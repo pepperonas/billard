@@ -134,4 +134,14 @@ describe('ball-ball', () => {
     collideBalls(a, b, R, m, ph)
     for (const x of [a.p.x, a.p.y, a.v.x, a.v.y, b.p.x, b.p.y, b.v.x, b.v.y]) expect(Number.isNaN(x)).toBe(false)
   })
+
+  it('vorausschauender Durchgang (correct = false) mit z = 0 bei beiden: kein Stoß, keine Korrektur, auch bei vz ≠ 0', () => {
+    // a ball lifting off (z = 0, vz > 0) next to a resting ball: the airborne contact is resolved after the move
+    const a = mk(0, 0, 0, 1, 0)
+    a.vz = 0.4
+    const b = mk(1, 2 * R - 1e-4, 0)
+    const before = JSON.stringify([a, b])
+    expect(collideBalls(a, b, R, m, ph, false, 0)).toBe(0)
+    expect(JSON.stringify([a, b])).toBe(before)
+  })
 })

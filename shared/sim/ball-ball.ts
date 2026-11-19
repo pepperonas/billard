@@ -14,10 +14,15 @@ export const touching = (a: Ball, b: Ball, R: number): boolean => {
 /**
  * Ball-ball impact with friction throw. Returns the approach speed along the line of
  * centres (0 = no impact, balls are separating or at rest relative to each other).
- * If both balls have z = 0 this is exactly the step-1 2D impact (bit-identical); otherwise
- * `collideBalls3` handles the airborne case (`correct = false`: velocity only, no overlap
- * correction; `allow` = approach speed along n that is still allowed, gap / dt, for the
- * predictive contact pass in `step`; `dt` = substep length, bounds the overlap rewind).
+ * Routing is by height only: if both balls have z = 0 this is exactly the step-1 2D impact
+ * (bit-identical, also for a ball at z = 0 with vz ≠ 0, e.g. one lifting off); otherwise
+ * `collideBalls3` handles the airborne case (`dt` = substep length, bounds the overlap rewind).
+ *
+ * `correct = false` is the predictive, velocity-only pass of `step` (before airborne balls
+ * move; `allow` = approach speed along n that is still allowed, gap / dt). It acts only through
+ * `collideBalls3`: with both z = 0 it does nothing and returns 0 (no impact, no overlap
+ * correction) — such a pair, e.g. a ball just lifting off next to a resting one, is resolved by
+ * the regular contact pass after the move.
  */
 export function collideBalls(
   a: Ball,
@@ -30,6 +35,7 @@ export function collideBalls(
   dt = 0,
 ): number {
   if (a.z !== 0 || b.z !== 0) return collideBalls3(a, b, R, m, ph, correct, allow, dt)
+  if (!correct) return 0
   const d = sub(b.p, a.p)
   const dist = Math.sqrt(d.x * d.x + d.y * d.y)
   const n = dist > 0 ? norm(d) : { x: 1, y: 0 }
