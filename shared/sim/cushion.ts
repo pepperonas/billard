@@ -48,6 +48,10 @@ export const cushionIterations = (): number => lastIterations
  * the cloth friction (slate slip) further brakes the ball along the rail, so reverse english shortens
  * the rebound angle. Returns the approach speed (0 = no impact).
  *
+ * Height: `step` calls this for every ball with z <= railH, so an airborne ball at the nose
+ * (0 < z <= railH) is treated as if it lay on the cloth, including the slate friction (muSlide).
+ * That only removes energy; a proper airborne cushion contact is deferred to step 5.
+ *
  * Effet sign convention (cushion normal n = +y, ball travelling towards -x): w.z > 0
  * makes the nose contact point move in +x, i.e. against the travel direction. That is
  * "running english": the cushion grips less, the rebound runs on and the angle widens.

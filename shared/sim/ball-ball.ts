@@ -145,9 +145,11 @@ const OVERLAP_TOL = 5e-5
  * energy: gravity was already added to the velocity for the whole substep). Returns vn if an impulse was applied.
  *
  * `correct = true` (regular contact pass, after the move): impulse, then an overlap above
- * OVERLAP_TOL is undone by rewinding each airborne ball along its own pre-impact velocity
- * (at most `dt`), i.e. back along the path it really travelled in this substep — no sideways
- * jump. The lift of a rewind is paid from vz (`shiftZ`), so energy including m·g·z never
+ * OVERLAP_TOL is undone by rewinding each airborne ball along its velocity at the time of this
+ * call (at most `dt`). That is the velocity it moved with in this substep unless an earlier pair
+ * in the same contact pass (a cluster impact) has already changed it; then the rewind follows
+ * the velocity after that pair's impulse, i.e. it approximates the travelled path — still no
+ * jump across the line of centres. The lift of a rewind is paid from vz (`shiftZ`), so energy including m·g·z never
  * rises. A remaining overlap is removed by pushing a ball on the cloth horizontally away, or
  * tolerated (≤ 2e-4 m in all tested cases).
  *
