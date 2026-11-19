@@ -15,6 +15,8 @@ const mk = (x: number, y: number, vx: number, vy: number, w = { x: 0, y: 0, z: 0
   p: { x, y },
   v: { x: vx, y: vy },
   w,
+  z: 0,
+  vz: 0,
   potted: false,
 })
 const rolling = (vx: number, vy: number) => ({ x: -vy / R, y: vx / R, z: 0 })

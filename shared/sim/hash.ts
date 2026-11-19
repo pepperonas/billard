@@ -4,7 +4,7 @@ const buf = new DataView(new ArrayBuffer(8))
 
 /**
  * FNV-1a (32 bit) over the Float64 bytes (little endian) of p.x, p.y, v.x, v.y, w.x, w.y,
- * w.z and one byte for `potted` (1/0) of every ball in id order. 8-digit lowercase hex.
+ * w.z, z, vz and one byte for `potted` (1/0) of every ball in id order. 8-digit lowercase hex.
  */
 export function hashWorld(w: World): string {
   let h = 0x811c9dc5
@@ -25,6 +25,8 @@ export function hashWorld(w: World): string {
     f64(b.w.x)
     f64(b.w.y)
     f64(b.w.z)
+    f64(b.z)
+    f64(b.vz)
     byte(b.potted ? 1 : 0)
   }
   return h.toString(16).padStart(8, '0')

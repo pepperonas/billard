@@ -12,6 +12,8 @@ const mk = (id: number, x: number, y: number, vx = 0, vy = 0, w = { x: 0, y: 0, 
   p: { x, y },
   v: { x: vx, y: vy },
   w,
+  z: 0,
+  vz: 0,
   potted: false,
 })
 const energy = (...bs: Ball[]) =>

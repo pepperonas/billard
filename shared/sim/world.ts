@@ -44,5 +44,7 @@ export function respotCue(w: World): void {
   cue.p = { x, y }
   cue.v = { x: 0, y: 0 }
   cue.w = { x: 0, y: 0, z: 0 }
+  cue.z = 0
+  cue.vz = 0
   cue.potted = false
 }

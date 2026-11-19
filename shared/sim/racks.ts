@@ -5,6 +5,8 @@ const mk = (id: number, x: number, y: number): Ball => ({
   p: { x, y },
   v: { x: 0, y: 0 },
   w: { x: 0, y: 0, z: 0 },
+  z: 0,
+  vz: 0,
   potted: false,
 })
 

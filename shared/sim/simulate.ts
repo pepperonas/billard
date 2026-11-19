@@ -1,6 +1,8 @@
 import type { Ball } from './types.ts'
 import type { World } from './world.ts'
 import { clothStep } from './cloth.ts'
+import { flightStep, onTable } from './flight.ts'
+import { CUE } from './cue.ts'
 import { collideBalls, touching } from './ball-ball.ts'
 import { bounceCushion, cushionContact } from './cushion.ts'
 
@@ -15,8 +17,19 @@ import { bounceCushion, cushionContact } from './cushion.ts'
  * and `cushion`; the ball's speed at capture for `pocket`. `b` is set only for `ball`
  * (a < b, array order). `seg` is set only for `cushion`: the index into `table.cushions` of
  * the segment (cushion or jaw) that was hit. `t` (s) is the end of the substep in which the event happened.
+ *
+ * `land`: an airborne ball hits the cloth, `speed` = vertical impact speed (only emitted above
+ * CUE.restVz). `offTable`: the ball left the table (it is then `potted`), `speed` = its
+ * horizontal speed at that moment.
  */
-export type SimEvent = { t: number; type: 'ball' | 'cushion' | 'pocket'; a: number; b?: number; seg?: number; speed: number }
+export type SimEvent = {
+  t: number
+  type: 'ball' | 'cushion' | 'pocket' | 'land' | 'offTable'
+  a: number
+  b?: number
+  seg?: number
+  speed: number
+}
 
 export const DT = 1 / 1000
 export const MAX_TIME = 60
@@ -28,7 +41,8 @@ const PASSES = 4
  */
 export const CONTACT_RELEASE = 1e-3
 
-const still = (b: Ball) => b.v.x === 0 && b.v.y === 0 && b.w.x === 0 && b.w.y === 0 && b.w.z === 0
+const still = (b: Ball) =>
+  b.v.x === 0 && b.v.y === 0 && b.w.x === 0 && b.w.y === 0 && b.w.z === 0 && b.z === 0 && b.vz === 0
 
 /**
  * Per-simulation scratch and contact memory (no module-level state). Allocated once per
@@ -41,6 +55,8 @@ export type SimScratch = {
   ns: number
   dirty: Uint8Array
   wasMoving: Uint8Array
+  /** ball was off the cloth at some point in the current substep */
+  air: Uint8Array
   /** ball-ball contact flags, index i * nb + j (i < j), last substep / current substep */
   pair: Uint8Array
   pairNow: Uint8Array
@@ -57,6 +73,7 @@ export function createScratch(w: World): SimScratch {
     ns,
     dirty: new Uint8Array(nb),
     wasMoving: new Uint8Array(nb),
+    air: new Uint8Array(nb),
     pair: new Uint8Array(nb * nb),
     pairNow: new Uint8Array(nb * nb),
     seg: new Uint8Array(nb * ns),
@@ -69,6 +86,17 @@ export function createScratch(w: World): SimScratch {
  * ball moves more than R/4 per substep. Per substep: cloth for every moving ball, contacts
  * in fixed order (ball pairs i<j, then ball x segment in index order, up to 4 passes while
  * impacts occur), then pockets. Resting balls skip the cloth but take part in contacts.
+ *
+ * Airborne balls (z > 0 or vz !== 0, see `flightStep`) fly instead of taking the cloth step;
+ * the substep count includes |vz|. Cushions and jaws act only on balls with z <= railH.
+ * Pockets capture only balls with z < R. A ball that was off the cloth in this substep and
+ * whose centre is more than R beyond a cushion line (|x| > L/2 + R or |y| > W/2 + R) leaves
+ * the table (`offTable`, potted, all speeds 0) — unless its centre is inside a pocket's
+ * capture circle: there the pocket rule always has priority (a ball high over the pocket
+ * keeps flying and is potted once z < R), so a ball ends with at most one of pocket/offTable.
+ * Note: the brief only demands offTable for z > railH; a lower airborne ball beyond the line
+ * (e.g. dropping onto the rail top, or out through a throat outside the capture circle) is
+ * also off the table, so no ball can come to rest outside the field without an event.
  */
 export function step(w: World, dt: number, t: number, events: SimEvent[], scratch?: SimScratch): void {
   const { balls, table } = w
@@ -77,7 +105,10 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
   const ns = cushions.length
   const sc = scratch ?? createScratch(w)
   if (sc.nb !== nb || sc.ns !== ns) throw new Error('scratch does not match world')
-  const { dirty, wasMoving } = sc
+  const { dirty, wasMoving, air } = sc
+  const { railH } = table
+  const hx = table.length / 2 + R
+  const hy = table.width / 2 + R
   // segments all lie on or outside the cushion lines: a centre further than R inside cannot touch one
   const sx = table.length / 2 - R - CONTACT_RELEASE
   const sy = table.width / 2 - R - CONTACT_RELEASE
@@ -87,7 +118,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
   for (let i = 0; i < nb; i++) {
     const b = balls[i]!
     if (b.potted) continue
-    maxV = Math.max(maxV, Math.sqrt(b.v.x * b.v.x + b.v.y * b.v.y))
+    maxV = Math.max(maxV, Math.sqrt(b.v.x * b.v.x + b.v.y * b.v.y + b.vz * b.vz))
   }
   const n = Math.max(1, Math.ceil((maxV * dt) / (R / 4)))
   const h = dt / n
@@ -98,9 +129,15 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
       const b = balls[i]!
       dirty[i] = 0
       wasMoving[i] = 0
+      air[i] = 0
       if (!b.potted && !still(b)) {
         wasMoving[i] = 1
-        clothStep(b, R, ph, h)
+        if (onTable(b)) clothStep(b, R, ph, h)
+        else {
+          air[i] = 1
+          const { landed } = flightStep(b, ph, h)
+          if (landed > CUE.restVz) events.push({ t: ts, type: 'land', a: b.id, speed: landed })
+        }
       }
     }
     // contact memory: `pair`/`seg` = previous substep; `*Now` is rebuilt (entries of skipped resting pairs are carried over)
@@ -121,7 +158,8 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
             if (pass === 0) {
               const dx = b.p.x - a.p.x
               const dy = b.p.y - a.p.y
-              if (!(dx * dx + dy * dy < nearPair)) sc.pairNow[key] = 0
+              const dz = b.z - a.z
+              if (!(dx * dx + dy * dy + dz * dz < nearPair)) sc.pairNow[key] = 0
             }
             continue
           }
@@ -138,7 +176,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
       for (let i = 0; i < nb; i++) {
         const b = balls[i]!
         if (b.potted) continue
-        if (Math.abs(b.p.x) < sx && Math.abs(b.p.y) < sy) {
+        if ((Math.abs(b.p.x) < sx && Math.abs(b.p.y) < sy) || b.z > railH) {
           if (pass === 0) for (let k = 0; k < ns; k++) sc.segNow[i * ns + k] = 0
           continue
         }
@@ -167,11 +205,15 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
       const b = balls[i]!
       // a ball that came to rest in this very substep (wasMoving) still counts for the pocket check
       if (b.potted || (still(b) && dirty[i] === 0 && wasMoving[i] === 0)) continue
+      if (!onTable(b)) air[i] = 1
+      let inPocket = false
       for (let k = 0; k < pockets.length; k++) {
         const p = pockets[k]!
         const dx = b.p.x - p.c.x
         const dy = b.p.y - p.c.y
         if (dx * dx + dy * dy < p.r * p.r) {
+          inPocket = true
+          if (!(b.z < R)) break // high over the pocket: keeps flying
           const speed = Math.sqrt(b.v.x * b.v.x + b.v.y * b.v.y)
           b.potted = true
           b.v.x = 0
@@ -179,9 +221,21 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           b.w.x = 0
           b.w.y = 0
           b.w.z = 0
+          b.vz = 0
           events.push({ t: ts, type: 'pocket', a: b.id, speed })
           break
         }
+      }
+      if (!inPocket && air[i] === 1 && (Math.abs(b.p.x) > hx || Math.abs(b.p.y) > hy)) {
+        const speed = Math.sqrt(b.v.x * b.v.x + b.v.y * b.v.y)
+        b.potted = true
+        b.v.x = 0
+        b.v.y = 0
+        b.w.x = 0
+        b.w.y = 0
+        b.w.z = 0
+        b.vz = 0
+        events.push({ t: ts, type: 'offTable', a: b.id, speed })
       }
     }
   }

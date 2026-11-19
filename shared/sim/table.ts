@@ -80,5 +80,6 @@ export function makeTable(kind: 'pool' | 'snooker'): Table {
     muCushion: 0.12,
     noseH: 0.635 * 2 * R,
   }
-  return { kind, length: s.length, width: s.width, R, m: s.m, cushions: [...cushions, ...jaws], pockets, physics }
+  const railH = physics.noseH + 0.012
+  return { kind, length: s.length, width: s.width, R, m: s.m, cushions: [...cushions, ...jaws], pockets, railH, physics }
 }

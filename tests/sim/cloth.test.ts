@@ -11,6 +11,8 @@ const ball = (vx: number, vy = 0, w = { x: 0, y: 0, z: 0 }): Ball => ({
   p: { x: 0, y: 0 },
   v: { x: vx, y: vy },
   w,
+  z: 0,
+  vz: 0,
   potted: false,
 })
 const slip = (b: Ball) => Math.hypot(b.v.x - R * b.w.y, b.v.y + R * b.w.x)
