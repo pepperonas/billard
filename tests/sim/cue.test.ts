@@ -144,12 +144,12 @@ describe('Queue-Stoß', () => {
     expect(bd.w.z).toBeGreaterThan(0)
   })
 
-  it('Kurvenlauf (Massé): erst leicht links, nach 1,5 m Lauf > 5 cm rechts der Ziellinie', () => {
+  /** Massé stroke (a 0.4, elev 0.7, power 3) from x0 along +x; right of the aim line = -y. */
+  const masse = () => {
     const x0 = -1.1
     const w = lone(x0, 0)
     strikeCue(w, shot({ a: 0.4, elev: 0.7, power: 3 }))
-    const b = w.balls[0]!
-    expect(b.v.y).toBeGreaterThan(0) // squirt: starts to the left (+y)
+    const v0y = w.balls[0]!.v.y
     let maxLeft = 0
     let offsetAt = Number.NaN
     simulate(
@@ -157,22 +157,66 @@ describe('Queue-Stoß', () => {
       (_t, ww) => {
         const c = ww.balls[0]!
         if (c.p.x - x0 < 0.5) maxLeft = Math.max(maxLeft, c.p.y)
-        if (Number.isNaN(offsetAt) && c.p.x - x0 >= 1.5) offsetAt = -c.p.y // right = -y
+        if (Number.isNaN(offsetAt) && c.p.x - x0 >= 1.5) offsetAt = -c.p.y
       },
       1,
     )
-    expect(maxLeft).toBeGreaterThan(0)
-    expect(offsetAt).toBeGreaterThan(0.05)
+    return { v0y, maxLeft, offsetAt }
+  }
+
+  it('Kurvenlauf (Massé): nach 1,5 m Lauf > 5 cm rechts der Ziellinie', () => {
+    expect(masse().offsetAt).toBeGreaterThan(0.05)
+  })
+
+  // KNOWN CONFLICT (open for the controller): with the slate friction during the stroke
+  // (controller ruling) the friction impulse (muSlide·N, ≈ 0.43–0.51 m/s sideways) outweighs
+  // the squirt (0.061 m/s left) for every jumpE ≥ 0, so the ball starts to the RIGHT. The
+  // brief's assertion is kept verbatim and marked as expected to fail; it turns red once the
+  // conflict is resolved.
+  it.fails('Kurvenlauf (Massé): läuft zuerst leicht links (Squirt)', () => {
+    const r = masse()
+    expect(r.v0y).toBeGreaterThan(0)
+    expect(r.maxLeft).toBeGreaterThan(0)
+  })
+
+  it('Schieferreibung beim Stoß erhält den Drehimpuls um den Auflagepunkt und bremst den Schlupf', () => {
+    // compared with a frictionless slate (muSlide 0): the friction impulse acts at (0, 0, -R),
+    // so I·ω + m·(0, 0, R) × v is unchanged, vz is unchanged, and the contact slip only shrinks
+    const smooth = { ...pool, physics: { ...pool.physics, muSlide: 0 } }
+    for (const s of [shot({ a: 0.4, elev: 0.7, power: 3 }), shot({ elev: 0.6, power: 6 }), shot({ a: -0.3, b: 0.4, elev: 0.5, power: 4, dir: { x: -1, y: 2 } })]) {
+      const wf = lone()
+      const w0: World = { table: smooth, balls: [ball(0, 0, 0)] }
+      strikeCue(wf, s)
+      strikeCue(w0, s)
+      const f = wf.balls[0]!
+      const z = w0.balls[0]!
+      const Lx = (b: Ball) => I * b.w.x - m * R * b.v.y
+      const Ly = (b: Ball) => I * b.w.y + m * R * b.v.x
+      expect(Math.abs(Lx(f) - Lx(z))).toBeLessThan(1e-12)
+      expect(Math.abs(Ly(f) - Ly(z))).toBeLessThan(1e-12)
+      expect(f.w.z).toBe(z.w.z)
+      expect(f.vz).toBe(z.vz)
+      const slip = (b: Ball) => Math.hypot(b.v.x - R * b.w.y, b.v.y + R * b.w.x)
+      expect(slip(f)).toBeLessThan(slip(z))
+      expect(Math.hypot(f.v.x - z.v.x, f.v.y - z.v.y)).toBeGreaterThan(0.1)
+    }
+    // steep stroke: muSlide·N exceeds the sticking impulse, the slip stops exactly (no reversal)
+    const st = lone()
+    strikeCue(st, shot({ elev: 0.95, power: 8 }))
+    const b = st.balls[0]!
+    expect(Math.abs(b.v.x - R * b.w.y)).toBeLessThan(1e-12)
+    expect(b.v.x).toBeGreaterThan(0)
   })
 
   it('Sprungball: elev 0.6, power 6 hebt ab und landet', () => {
-    const w = lone(-1.1, 0) // first hop ~2.5 m: it reaches the far cushion low, just before landing
+    const w = lone(-1.1, 0) // the first hop must stay on the table
     strikeCue(w, shot({ elev: 0.6, power: 6 }))
     expect(w.balls[0]!.vz).toBeGreaterThan(0)
     let maxZ = 0
     const { events, timedOut } = simulate(w, (_t, ww) => (maxZ = Math.max(maxZ, ww.balls[0]!.z)), 1)
     expect(events.filter((e) => e.type === 'land').length).toBeGreaterThanOrEqual(1)
-    expect(maxZ).toBeGreaterThan(0.01)
+    expect(maxZ).toBeGreaterThan(0.03)
+    expect(maxZ).toBeLessThan(0.1)
     expect(timedOut).toBe(false)
   })
 

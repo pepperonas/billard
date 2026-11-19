@@ -7,9 +7,11 @@ import { cross3 } from './vec.ts'
  * restitution, `squirt` = squirt factor (tan of the deflection ≈ squirt · a, a = tip offset
  * in R fractions), `miscue` = miscue limit for sqrt(a² + b²), `miscueKeep` = fraction of the
  * speed kept on a miscue, `tableE` = restitution cloth/slate when a ball lands, `restVz` =
- * vertical speed (m/s) below which a landing ball stays on the cloth.
+ * vertical speed (m/s) below which a landing ball stays on the cloth, `jumpE` = restitution of
+ * the slate while the cue presses the ball into it (the cue stroke's slate reaction; lower than
+ * `tableE` because the tip is still on the ball and the cloth is compressed).
  */
-export const CUE = { mass: 0.54, eTip: 0.75, squirt: 0.07, miscue: 0.55, miscueKeep: 0.3, tableE: 0.4, restVz: 0.05 }
+export const CUE = { mass: 0.54, eTip: 0.75, squirt: 0.07, miscue: 0.55, miscueKeep: 0.3, tableE: 0.5, restVz: 0.05, jumpE: 0.25 }
 
 /**
  * A cue stroke. `dir` = horizontal aim direction (normalised, must be non-zero), `power` = cue
@@ -26,8 +28,11 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
  * axis c = (d·cosE, −elev) through the tip contact point r = R·(a·rgt + b·up' − √(1−a²−b²)·c)
  * (rgt = d rotated −90°, up' = rgt × c). P = (1 + eTip)·power / (1/M + 1/mEff) with
  * 1/mEff = 1/m + |r × c|²/I; v_xy = J_xy/m, w = (r × J)/I. The downward part of J presses the
- * ball into the slate, which throws it back with vz = tableE·|J_z|/m (a jump, only above
- * restVz; z = 0 at the start). Squirt turns v_xy by tan ≈ squirt·a away from the hit side.
+ * ball into the slate. The slate reaction is its own impulse at the contact point (0, 0, −R):
+ * normal part N = m·(1 + jumpE)·|J_z|/m, so vz = jumpE·|J_z|/m (a jump, only above restVz;
+ * z = 0 at the start), plus impulsive cloth friction F = min(muSlide·N, 2/7·m·|u|) against the
+ * contact slip u = v_xy + ω × (0, 0, −R) (2/7·m·|u| stops the slip exactly), Δv = F/m,
+ * Δω = (r × F)/I. A massé therefore starts curving during the stroke. Squirt turns v_xy by tan ≈ squirt·a away from the hit side.
  * Miscue (√(a² + b²) > CUE.miscue after clamping): v and vz × miscueKeep, no spin.
  * The ball's previous motion is replaced; other balls are untouched. power 0 changes nothing.
  * `speed` = horizontal ball speed afterwards.
@@ -73,14 +78,28 @@ export function strikeCue(w: World, shot: Shot): { miscue: boolean; speed: numbe
   sy /= sl
   let vx = vh * sx
   let vy = vh * sy
-  // the slate takes the downward part of J and throws the ball back up
-  const down = (P * elev) / m
-  let vz = CUE.tableE * down
-  if (vz <= CUE.restVz) vz = 0
   const k = P / I
   let wx = k * rc.x
   let wy = k * rc.y
   let wz = k * rc.z
+  // slate reaction at the contact point (0, 0, -R)
+  const down = (P * elev) / m
+  let vz = CUE.jumpE * down
+  if (vz <= CUE.restVz) vz = 0
+  const ux = vx - R * wy
+  const uy = vy + R * wx
+  const ul = Math.sqrt(ux * ux + uy * uy)
+  if (down > 0 && ul > 0) {
+    const N = m * (1 + CUE.jumpE) * down
+    const f = Math.min(w.table.physics.muSlide * N, (2 / 7) * m * ul)
+    const fx = (-f * ux) / ul
+    const fy = (-f * uy) / ul
+    vx += fx / m
+    vy += fy / m
+    // r × F with r = (0, 0, -R), F = (fx, fy, 0): (R·fy, -R·fx, 0)
+    wx += (R * fy) / I
+    wy -= (R * fx) / I
+  }
 
   const miscue = a * a + b * b > CUE.miscue * CUE.miscue
   if (miscue) {
