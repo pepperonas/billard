@@ -1,7 +1,7 @@
 import type { Ball } from './types.ts'
 import type { World } from './world.ts'
 import { clothStep } from './cloth.ts'
-import { flightStep, onTable } from './flight.ts'
+import { flightPosition, flightVelocity, onTable } from './flight.ts'
 import { CUE } from './cue.ts'
 import { collideBalls, touching } from './ball-ball.ts'
 import { bounceCushion, cushionContact } from './cushion.ts'
@@ -57,6 +57,11 @@ export type SimScratch = {
   wasMoving: Uint8Array
   /** ball was off the cloth at some point in the current substep */
   air: Uint8Array
+  /** airborne ball was in ball contact before its position update (semi-implicit flight) */
+  touched: Uint8Array
+  /** height and vertical speed of airborne balls at the start of the substep */
+  z0: Float64Array
+  vz0: Float64Array
   /** ball-ball contact flags, index i * nb + j (i < j), last substep / current substep */
   pair: Uint8Array
   pairNow: Uint8Array
@@ -74,6 +79,9 @@ export function createScratch(w: World): SimScratch {
     dirty: new Uint8Array(nb),
     wasMoving: new Uint8Array(nb),
     air: new Uint8Array(nb),
+    touched: new Uint8Array(nb),
+    z0: new Float64Array(nb),
+    vz0: new Float64Array(nb),
     pair: new Uint8Array(nb * nb),
     pairNow: new Uint8Array(nb * nb),
     seg: new Uint8Array(nb * ns),
@@ -87,8 +95,15 @@ export function createScratch(w: World): SimScratch {
  * in fixed order (ball pairs i<j, then ball x segment in index order, up to 4 passes while
  * impacts occur), then pockets. Resting balls skip the cloth but take part in contacts.
  *
- * Airborne balls (z > 0 or vz !== 0, see `flightStep`) fly instead of taking the cloth step;
- * the substep count includes |vz|. Cushions and jaws act only on balls with z <= railH.
+ * Airborne balls (z > 0 or vz !== 0) fly instead of taking the cloth step, split in two
+ * halves: gravity on the velocity first (`flightVelocity`), then, before they move, a single
+ * velocity-only, predictive pass over every pair with an airborne ball that touches now or
+ * would overlap after this substep's move (resting contact at velocity level: the normal
+ * approach beyond gap/h is removed, restitution 0 below CUE.restVz; impacts above it bounce;
+ * see `collideBalls3`), then the position update (`flightPosition`: exact parabola if no contact
+ * touched the ball, semi-implicit otherwise). The usual contact passes follow. A ball resting
+ * on another ball therefore never sinks into it, and the normal force leaves exactly the
+ * tangential component of gravity: it tips off at the physical rate. The substep count includes |vz|. Cushions and jaws act only on balls with z <= railH.
  * Pockets capture only balls with z < R. A ball that was off the cloth in this substep and
  * whose centre is more than R beyond a cushion line (|x| > L/2 + R or |y| > W/2 + R) leaves
  * the table (`offTable`, potted, all speeds 0) — unless its centre is inside a pocket's
@@ -105,7 +120,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
   const ns = cushions.length
   const sc = scratch ?? createScratch(w)
   if (sc.nb !== nb || sc.ns !== ns) throw new Error('scratch does not match world')
-  const { dirty, wasMoving, air } = sc
+  const { dirty, wasMoving, air, touched, z0, vz0 } = sc
   const { railH } = table
   const hx = table.length / 2 + R
   const hy = table.width / 2 + R
@@ -125,24 +140,65 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
 
   for (let s = 0; s < n; s++) {
     const ts = t + (s + 1) * h
+    let anyAir = false
     for (let i = 0; i < nb; i++) {
       const b = balls[i]!
       dirty[i] = 0
       wasMoving[i] = 0
       air[i] = 0
+      touched[i] = 0
       if (!b.potted && !still(b)) {
         wasMoving[i] = 1
         if (onTable(b)) clothStep(b, R, ph, h)
         else {
           air[i] = 1
-          const { landed } = flightStep(b, ph, h)
-          if (landed > CUE.restVz) events.push({ t: ts, type: 'land', a: b.id, speed: landed })
+          anyAir = true
+          z0[i] = b.z
+          vz0[i] = b.vz
+          flightVelocity(b, ph, h)
         }
       }
     }
     // contact memory: `pair`/`seg` = previous substep; `*Now` is rebuilt (entries of skipped resting pairs are carried over)
     sc.pairNow.set(sc.pair)
     sc.segNow.set(sc.seg)
+
+    if (anyAir) {
+      // velocity-level contact of airborne balls, before they move
+      for (let i = 0; i < nb; i++) {
+        const a = balls[i]!
+        if (a.potted) continue
+        for (let j = i + 1; j < nb; j++) {
+          const b = balls[j]!
+          if (b.potted || (air[i] === 0 && air[j] === 0)) continue
+          // predictive: positions after this substep's flight move (resting balls do not move any more)
+          const ex = b.p.x - a.p.x
+          const ey = b.p.y - a.p.y
+          const ez = b.z - a.z
+          const fx = ex + (air[j] === 1 ? b.v.x * h : 0) - (air[i] === 1 ? a.v.x * h : 0)
+          const fy = ey + (air[j] === 1 ? b.v.y * h : 0) - (air[i] === 1 ? a.v.y * h : 0)
+          const fz = ez + (air[j] === 1 ? b.vz * h : 0) - (air[i] === 1 ? a.vz * h : 0)
+          const lim = 2 * R + 1e-9
+          if (!(fx * fx + fy * fy + fz * fz < lim * lim) && !touching(a, b, R)) continue
+          const gap = Math.sqrt(ex * ex + ey * ey + ez * ez) - 2 * R
+          const sp = collideBalls(a, b, R, m, ph, false, gap > 0 ? gap / h : 0)
+          if (!(sp > 0)) continue
+          if (air[i] === 1) touched[i] = 1
+          if (air[j] === 1) touched[j] = 1
+          dirty[i] = 1
+          dirty[j] = 1
+          const key = i * nb + j
+          sc.pairNow[key] = 1
+          if (sc.pair[key] === 0) events.push({ t: ts, type: 'ball', a: a.id, b: b.id, speed: sp })
+        }
+      }
+      for (let i = 0; i < nb; i++) {
+        if (air[i] === 0) continue
+        const b = balls[i]!
+        const landed = flightPosition(b, ph, h, z0[i]!, vz0[i]!, touched[i] === 0)
+        if (landed > CUE.restVz) events.push({ t: ts, type: 'land', a: b.id, speed: landed })
+      }
+    }
 
     for (let pass = 0; pass < PASSES; pass++) {
       let hit = false
@@ -166,7 +222,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           dirty[i] = 1
           dirty[j] = 1
           sc.pairNow[key] = 1
-          const sp = collideBalls(a, b, R, m, ph)
+          const sp = collideBalls(a, b, R, m, ph, true, 0, h)
           if (sp > 0) {
             if (sc.pair[key] === 0) events.push({ t: ts, type: 'ball', a: a.id, b: b.id, speed: sp })
             hit = true

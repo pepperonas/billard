@@ -181,7 +181,7 @@ describe('Flugphase', () => {
   }
 
   it('Kugel genau auf einer Kugel kippt in physikalischer Zeit ab', () => {
-    for (const off of [0, 1e-15, 1e-12, 1e-9, 1e-6]) {
+    for (const off of [0, 1e-15, 1e-12, 1e-9, 1e-6, 1e-4, 1e-3]) {
       const r = balance(off)
       expect(r.ok).toBe(true)
       expect(r.timedOut).toBe(false)
@@ -191,6 +191,45 @@ describe('Flugphase', () => {
       expect(r.worst).toBeLessThanOrEqual(2e-4)
     }
     expect(balance(1e-6).events).toEqual(balance(1e-6).events)
+  })
+
+  /** Ball at rest exactly on top of a resting ball (touching, z = 2R), horizontal offset `off`. */
+  const fromRest = (off: number) => {
+    const R = pool.R
+    const top = ball(0, 0.2 + off, 0.1, 0, 0, { z: 2 * R })
+    const under = ball(1, 0.2, 0.1)
+    const w: World = { table: pool, balls: [top, under] }
+    const events: SimEvent[] = []
+    const sc = createScratch(w)
+    let tBelow = -1
+    let worstJump = 0
+    for (let k = 0; k < 3000 && tBelow < 0; k++) {
+      const x0 = top.p.x
+      const y0 = top.p.y
+      const vx = top.v.x
+      const vy = top.v.y
+      step(w, DT, k * DT, events, sc)
+      // flight position update uses the velocity after this substep's contacts; bound by both
+      const v = Math.max(Math.hypot(vx, vy), Math.hypot(top.v.x, top.v.y))
+      const supported = Math.hypot(top.p.x - under.p.x, top.p.y - under.p.y, top.z - under.z) < 2 * R + 1e-3
+      if (supported && k > 0) worstJump = Math.max(worstJump, Math.hypot(top.p.x - x0, top.p.y - y0) - v * DT - 1e-9)
+      if (top.z < R) tBelow = (k + 1) * DT
+    }
+    return { tBelow, worstJump }
+  }
+
+  it('Abkippen von einer Kugel folgt der Schwerkraft (exponentiell, tau ~ sqrt(2R/g))', () => {
+    const a = fromRest(1e-6)
+    const b = fromRest(1e-3)
+    expect(a.tBelow).toBeGreaterThan(0)
+    expect(b.tBelow).toBeGreaterThan(0)
+    const diff = a.tBelow - b.tBelow
+    expect(diff).toBeGreaterThanOrEqual(0.41)
+    expect(diff).toBeLessThanOrEqual(0.83)
+  })
+
+  it('gestützte Kugel springt nie seitwärts (Verschiebung <= |v_xy|·h + 1e-9)', () => {
+    for (const off of [1e-6, 1e-4, 1e-3]) expect(fromRest(off).worstJump).toBeLessThanOrEqual(0)
   })
 
   it('über die Bande vom Tisch', () => {
