@@ -11,6 +11,7 @@ import {
   simulate,
   step,
   strike,
+  strikeCue,
 } from '../../shared/sim/index.ts'
 import type { SimEvent, World } from '../../shared/sim/index.ts'
 import type { Ball, Table } from '../../shared/sim/types.ts'
@@ -470,5 +471,57 @@ describe('simulate', () => {
     fewSn.table = { ...snooker, cushions: snooker.cushions.slice(1) }
     expect(() => step(few, DT, 0, [], createScratch(fewSn))).toThrow('scratch does not match world')
     expect(() => step(few, DT, 0, [], createScratch(few))).not.toThrow()
+  })
+})
+
+describe('Kontakt-Ereignisse: höchstens eines je Paar und Teilschritt', () => {
+  const dupes = (events: SimEvent[]) => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const e of events) {
+      const k = `${e.type}|${e.a}|${e.b ?? ''}|${e.seg ?? ''}|${e.t}`
+      if (seen.has(k)) out.push(k)
+      seen.add(k)
+    }
+    return out
+  }
+
+  it('Pool-Break mit 9 m/s', () => {
+    const w: World = { table: pool, balls: rackPool(pool, rng(11)) }
+    strike(w, { x: 1, y: 0.004 }, 9)
+    const { events } = simulate(w)
+    expect(events.filter((e) => e.type === 'ball').length).toBeGreaterThan(10)
+    expect(dupes(events)).toEqual([])
+  })
+
+  it('Snooker-Break', () => {
+    const w: World = { table: snooker, balls: rackSnooker(snooker) }
+    const cue = w.balls[0]!
+    const red = w.balls.reduce((a, b) => (b.id !== 0 && b.p.x > a.p.x ? b : a), w.balls[1]!)
+    strike(w, { x: red.p.x - cue.p.x, y: red.p.y - cue.p.y + 0.01 }, 8)
+    const { events } = simulate(w)
+    expect(events.filter((e) => e.type === 'ball').length).toBeGreaterThan(5)
+    expect(dupes(events)).toEqual([])
+  })
+
+  it('Sprung auf einen Haufen (Luftkontakte, vorausschauender Durchgang)', () => {
+    const w: World = { table: pool, balls: rackPool(pool, rng(3)) }
+    const cue = w.balls[0]!
+    const apex = w.balls.reduce((a, b) => (b.id !== 0 && b.p.x < a.p.x ? b : a), w.balls[1]!)
+    strikeCue(w, { dir: { x: apex.p.x - cue.p.x, y: apex.p.y - cue.p.y }, power: 6, a: 0, b: 0, elev: 0.6 })
+    const { events } = simulate(w)
+    expect(events.some((e) => e.type === 'land')).toBe(true)
+    expect(events.filter((e) => e.type === 'ball').length).toBeGreaterThan(5)
+    expect(dupes(events)).toEqual([])
+  })
+
+  it('Ball fällt auf einen ruhenden Haufen', () => {
+    const R = pool.R
+    const balls = [ball(0, 0, 0), ball(1, 2 * R, 0), ball(2, R, 1.7320508 * R), ball(3, R, 0.6 * R)]
+    balls[3]!.z = 0.04
+    const w: World = { table: pool, balls }
+    const { events } = simulate(w)
+    expect(events.some((e) => e.type === 'ball')).toBe(true)
+    expect(dupes(events)).toEqual([])
   })
 })

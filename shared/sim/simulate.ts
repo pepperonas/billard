@@ -11,7 +11,10 @@ import { bounceCushion, cushionContact } from './cushion.ts'
  * pair (ball-ball pair, or ball-segment pair) was not in contact in the previous substep,
  * where "in contact" lasts until the surfaces are more than CONTACT_RELEASE (1 mm) apart.
  * So a ball pressed against a rail or a settling cluster yields one event, not one per
- * micro-bounce. Impulses are applied every substep regardless.
+ * micro-bounce. Impulses are applied every substep regardless. Within one substep a pair can
+ * be resolved several times (the predictive airborne pass and up to 4 regular passes): it yields
+ * at most ONE event per ball pair / ball-segment pair and substep, whose `speed` is the largest
+ * impact speed of that pair in the substep (the event keeps the position of the first impact).
  *
  * `speed` (m/s): normal impact speed (approach speed along the contact normal) for `ball`
  * and `cushion`; the ball's speed at capture for `pocket`. `b` is set only for `ball`
@@ -68,6 +71,12 @@ export type SimScratch = {
   /** ball-segment contact flags, index i * ns + k */
   seg: Uint8Array
   segNow: Uint8Array
+  /**
+   * Events already emitted in the current substep: index into the `events` array + 1 (0 = none),
+   * per ball pair (i * nb + j) and per ball-segment pair (i * ns + k). Cleared every substep.
+   */
+  pairEv: Int32Array
+  segEv: Int32Array
 }
 
 export function createScratch(w: World): SimScratch {
@@ -86,6 +95,8 @@ export function createScratch(w: World): SimScratch {
     pairNow: new Uint8Array(nb * nb),
     seg: new Uint8Array(nb * ns),
     segNow: new Uint8Array(nb * ns),
+    pairEv: new Int32Array(nb * nb),
+    segEv: new Int32Array(nb * ns),
   }
 }
 
@@ -137,6 +148,26 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
   }
   const n = Math.max(1, Math.ceil((maxV * dt) / (R / 4)))
   const h = dt / n
+  const { pairEv, segEv } = sc
+  /** onset event for ball pair `key`: once per substep, keeping the largest speed */
+  const pairEvent = (key: number, ts: number, a: number, b: number, sp: number) => {
+    const k = pairEv[key]!
+    if (k > 0) {
+      const e = events[k - 1]!
+      if (sp > e.speed) e.speed = sp
+    } else if (sc.pair[key] === 0) {
+      pairEv[key] = events.push({ t: ts, type: 'ball', a, b, speed: sp })
+    }
+  }
+  const segEvent = (key: number, ts: number, a: number, seg: number, sp: number) => {
+    const k = segEv[key]!
+    if (k > 0) {
+      const e = events[k - 1]!
+      if (sp > e.speed) e.speed = sp
+    } else if (sc.seg[key] === 0) {
+      segEv[key] = events.push({ t: ts, type: 'cushion', a, seg, speed: sp })
+    }
+  }
 
   for (let s = 0; s < n; s++) {
     const ts = t + (s + 1) * h
@@ -162,6 +193,8 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
     // contact memory: `pair`/`seg` = previous substep; `*Now` is rebuilt (entries of skipped resting pairs are carried over)
     sc.pairNow.set(sc.pair)
     sc.segNow.set(sc.seg)
+    pairEv.fill(0)
+    segEv.fill(0)
 
     if (anyAir) {
       // velocity-level contact of airborne balls, before they move
@@ -189,7 +222,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           dirty[j] = 1
           const key = i * nb + j
           sc.pairNow[key] = 1
-          if (sc.pair[key] === 0) events.push({ t: ts, type: 'ball', a: a.id, b: b.id, speed: sp })
+          pairEvent(key, ts, a.id, b.id, sp)
         }
       }
       for (let i = 0; i < nb; i++) {
@@ -224,7 +257,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           sc.pairNow[key] = 1
           const sp = collideBalls(a, b, R, m, ph, true, 0, h)
           if (sp > 0) {
-            if (sc.pair[key] === 0) events.push({ t: ts, type: 'ball', a: a.id, b: b.id, speed: sp })
+            pairEvent(key, ts, a.id, b.id, sp)
             hit = true
           }
         }
@@ -247,7 +280,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           sc.segNow[i * ns + k] = 1
           const sp = bounceCushion(b, c.n, c.depth, R, m, ph)
           if (sp > 0) {
-            if (sc.seg[i * ns + k] === 0) events.push({ t: ts, type: 'cushion', a: b.id, seg: k, speed: sp })
+            segEvent(i * ns + k, ts, b.id, k, sp)
             hit = true
           }
         }
