@@ -1,0 +1,33 @@
+import * as THREE from 'three'
+import type { Quality } from './quality.ts'
+import { clothWearTexture, loadSurface } from './textures.ts'
+
+/** Tournament green (pool) and the slightly darker, bluer snooker green. */
+export const CLOTH_COLOR = { pool: 0x1f6b3a, snooker: 0x1d5a2c } as const
+
+/**
+ * The cloth: a dense worsted with a short nap. Sheen gives the velvety rim light along the fibres, the normal map
+ * (CC0 velvet, tiled finely) the fibre structure close up, the wear map (uv1, once over the table) the lighter
+ * haze where it is played on most. Vertex colours carry the darker fold where the cloth wraps the cushion rubber.
+ */
+export function clothMaterial(kind: 'pool' | 'snooker', q: Quality): THREE.MeshPhysicalMaterial {
+  const base = new THREE.Color(CLOTH_COLOR[kind])
+  const sheen = base.clone().lerp(new THREE.Color(0x9fd4ac), 0.18)
+  const { normalMap } = loadSurface('cloth', q, 20)
+  const m = new THREE.MeshPhysicalMaterial({
+    color: base,
+    roughness: 0.93,
+    metalness: 0,
+    sheen: 1,
+    sheenColor: sheen,
+    sheenRoughness: 0.55,
+    map: clothWearTexture(kind, q),
+    vertexColors: true,
+  })
+  if (normalMap) {
+    m.normalMap = normalMap
+    m.normalScale.set(1.1, 1.1)
+  }
+  m.name = `cloth-${kind}`
+  return m
+}

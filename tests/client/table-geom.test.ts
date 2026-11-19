@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+import { Object3D, Vector3 } from 'three'
+import { makeTable } from '../../shared/sim/table.ts'
+import type { Segment, Vec2 } from '../../shared/sim/types.ts'
+import { simFrame, toThree } from '../../client/src/render/coords.ts'
+import {
+  bedOutline,
+  cushionProfile,
+  cushionRows,
+  insidePolygon,
+  pocketOpening,
+  railHole,
+  tableSides,
+} from '../../client/src/render/table-geom.ts'
+
+const TOL = 0.0005 // 0.5 mm
+
+function distToLine(p: Vec2, s: Segment): number {
+  const dx = s.b.x - s.a.x
+  const dy = s.b.y - s.a.y
+  const len = Math.hypot(dx, dy)
+  return Math.abs((p.x - s.a.x) * dy - (p.y - s.a.y) * dx) / len
+}
+/** Parameter of p along the segment (0 at a, 1 at b). */
+function along(p: Vec2, s: Segment): number {
+  const dx = s.b.x - s.a.x
+  const dy = s.b.y - s.a.y
+  return ((p.x - s.a.x) * dx + (p.y - s.a.y) * dy) / (dx * dx + dy * dy)
+}
+
+for (const kind of ['pool', 'snooker'] as const) {
+  const t = makeTable(kind)
+  const sides = tableSides(t)
+  describe(`table geometry (${kind})`, () => {
+    it('six sides, chained pocket to pocket around the table', () => {
+      expect(sides).toHaveLength(6)
+      for (let i = 0; i < 6; i++) expect(sides[i]!.endPocket).toBe(sides[(i + 1) % 6]!.startPocket)
+      expect(new Set(sides.map((s) => s.startPocket)).size).toBe(6)
+    })
+
+    it('the cushion profile tops out exactly at railH, the nose at noseH on the segment line', () => {
+      const prof = cushionProfile(t)
+      expect(Math.max(...prof.pts.map(([, h]) => h))).toBeCloseTo(t.railH, 12)
+      const nose = prof.pts[prof.nose]!
+      expect(nose[0]).toBe(0)
+      expect(nose[1]).toBeCloseTo(t.physics.noseH, 12)
+      // nothing in front of the nose line: no rubber reaches into the playing area
+      expect(Math.min(...prof.pts.map(([d]) => d))).toBeGreaterThanOrEqual(0)
+    })
+
+    it('the swept cushions top out at railH', () => {
+      let top = -Infinity
+      for (const s of sides) for (const row of cushionRows(s, cushionProfile(t))) for (const p of row) top = Math.max(top, p.z)
+      expect(top).toBeCloseTo(t.railH, 12)
+    })
+
+    it('the nose line of the swept cushions lies on the physics segments (< 0.5 mm)', () => {
+      const prof = cushionProfile(t)
+      const covered = new Set<number>()
+      for (const s of sides) {
+        const nose = cushionRows(s, prof)[prof.nose]!
+        for (let k = 0; k + 1 < nose.length; k++) {
+          const a = nose[k]!
+          const b = nose[k + 1]!
+          expect(a.z).toBeCloseTo(t.physics.noseH, 12)
+          // the physics segment this piece of nose belongs to
+          const idx = t.cushions.findIndex((seg) => distToLine(a, seg) < TOL && distToLine(b, seg) < TOL &&
+            [along(a, seg), along(b, seg)].every((u) => u > -0.01 && u < 1.01))
+          expect(idx, `nose piece ${k} of a side has no physics segment`).toBeGreaterThanOrEqual(0)
+          const seg = t.cushions[idx]!
+          // the piece spans the whole segment (ends within 0.5 mm of a and b)
+          const ends = [a, b].map((p) => Math.min(Math.hypot(p.x - seg.a.x, p.y - seg.a.y), Math.hypot(p.x - seg.b.x, p.y - seg.b.y)))
+          expect(Math.max(...ends)).toBeLessThan(TOL)
+          covered.add(idx)
+        }
+      }
+      // every cushion and every jaw of the physics has its rubber
+      expect(covered.size).toBe(t.cushions.length)
+    })
+
+    it('every pocket has an opening as wide as the physics mouth', () => {
+      for (let p = 0; p < t.pockets.length; p++) {
+        const pocket = t.pockets[p]!
+        const o = pocketOpening(t, sides, p, 16)
+        const a1 = o[0]!
+        const a2 = o[o.length - 1]!
+        // the opening starts and ends at the cushion ends: its width there is the mouth (= 2 r)
+        expect(Math.abs(Math.hypot(a1.x - a2.x, a1.y - a2.y) - 2 * pocket.r)).toBeLessThan(TOL)
+        // both ends are cushion ends of the physics
+        for (const e of [a1, a2])
+          expect(t.cushions.some((s) => s.kind === 'cushion' && Math.min(Math.hypot(e.x - s.a.x, e.y - s.a.y), Math.hypot(e.x - s.b.x, e.y - s.b.y)) < 1e-9)).toBe(true)
+        // the pocket centre lies in the opening; the cloth is cut there, the rail is open
+        expect(insidePolygon(pocket.c, o)).toBe(true)
+        expect(insidePolygon(pocket.c, bedOutline(t, sides, 16))).toBe(false)
+        expect(insidePolygon(pocket.c, railHole(t, sides, 16))).toBe(true)
+      }
+    })
+
+    it('the cloth covers the playing area and reaches under the cushions', () => {
+      const bed = bedOutline(t, sides, 16)
+      expect(insidePolygon({ x: 0, y: 0 }, bed)).toBe(true)
+      expect(insidePolygon({ x: t.length / 4, y: t.width / 2 + 0.01 }, bed)).toBe(true) // under a cushion
+      expect(insidePolygon({ x: t.length / 4, y: t.width / 2 + 0.2 }, bed)).toBe(false) // beyond the rail
+    })
+  })
+}
+
+describe('sim frame', () => {
+  it('maps (x, y, height above cloth) like the ball mapping in coords.ts', () => {
+    const R = 0.028575
+    const root = new Object3D()
+    simFrame(root)
+    root.updateMatrixWorld()
+    const v = new Vector3(0.7, -0.3, 0.05).applyMatrix4(root.matrixWorld)
+    const ref = toThree({ x: 0.7, y: -0.3 }, 0.05 - R, R)
+    expect(v.x).toBeCloseTo(ref.x, 12)
+    expect(v.y).toBeCloseTo(ref.y, 12)
+    expect(v.z).toBeCloseTo(ref.z, 12)
+  })
+})

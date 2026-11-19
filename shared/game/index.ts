@@ -3,3 +3,4 @@ export { copyWorld, decide, gameHash, needsCall, needsNomination, newGame, play 
 export type { EightOption, EightState, Group } from '../rules/eightball.ts'
 export type { SnookerOn, SnookerOption, SnookerState } from '../rules/snooker.ts'
 export type { FoulCode, NoteCode, Player, Verdict } from '../rules/types.ts'
+export { BAULK_FROM_CUSHION, BLACK_FROM_CUSHION, D_RADIUS, baulkX, poolSpots, snookerSpots } from '../rules/spots.ts'

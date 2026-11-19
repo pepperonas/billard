@@ -10,7 +10,9 @@
     "e2e:determinism": "npm run build:sim && node e2e/determinism.mjs",
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "shots": "node e2e/shots.mjs",
+    "assets": "node tools/assets/build.mjs"
   },
   "devDependencies": {
     "@types/node": "^22",
