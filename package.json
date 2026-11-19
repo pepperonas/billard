@@ -7,13 +7,20 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:sim": "vite build -c vite.sim.config.ts",
-    "e2e:determinism": "npm run build:sim && node e2e/determinism.mjs"
+    "e2e:determinism": "npm run build:sim && node e2e/determinism.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@types/three": "^0.187.0",
     "playwright-core": "^1.65.1",
     "typescript": "^7",
     "vite": "^8.3.8",
     "vitest": "^5"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
   }
 }
