@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { makeTable } from '../../shared/sim/table.ts'
 import type { World } from '../../shared/sim/index.ts'
 import type { Ball } from '../../shared/sim/types.ts'
-import { clearPath, inD, inKitchen, placementFree, respotColour, respotOnAxis, snookered } from '../../shared/rules/geometry.ts'
+import { anyPartVisible, clearPath, inD, inKitchen, placementFree, respotColour, respotOnAxis, snookered } from '../../shared/rules/geometry.ts'
 import { baulkX, D_RADIUS, poolSpots, snookerSpots } from '../../shared/rules/spots.ts'
 import { rackPool, rackSnooker } from '../../shared/sim/index.ts'
 
@@ -208,5 +208,31 @@ describe('respotOnAxis', () => {
     expect(p.x).toBeLessThan(foot.x - 2 * PR)
     expect(p.x).toBeGreaterThan(foot.x - 2 * PR - 1e-6)
     expect(placementFree(w, 8, p)).toBe(true)
+  })
+})
+
+describe('anyPartVisible', () => {
+  it('freie Sicht → sichtbar; beide Ränder und Mitte verdeckt → nicht sichtbar', () => {
+    expect(anyPartVisible(ws([mk(0, -1, 0), mk(1, 0.5, 0)]), [1])).toBe(true)
+    expect(anyPartVisible(ws([mk(0, -1, 0), mk(5, -0.3, 0), mk(1, 0.5, 0)]), [1])).toBe(false)
+  })
+  it('nur ein Rand verdeckt → sichtbar (snookered meldet trotzdem gesnookert)', () => {
+    // centre line free too
+    const a = ws([mk(0, -1, 0), mk(5, -0.3, 0.06), mk(1, 0.5, 0)])
+    expect(snookered(a, [1])).toBe(true)
+    expect(anyPartVisible(a, [1])).toBe(true)
+    // one edge AND the centre line blocked, the other edge free
+    const b = ws([mk(0, -1, 0), mk(5, -0.3, 0.04), mk(1, 0.5, 0)])
+    expect(snookered(b, [1])).toBe(true)
+    expect(anyPartVisible(b, [1])).toBe(true)
+    expect(anyPartVisible(ws([mk(0, -1, 0), mk(5, -0.3, -0.04), mk(1, 0.5, 0)]), [1])).toBe(true)
+  })
+  it('eine sichtbare Kugel on genügt; berührt → sichtbar; ohne Kugel on / ohne Spielball nicht sichtbar', () => {
+    const w = ws([mk(0, -1, 0), mk(5, -0.3, 0), mk(1, 0.5, 0), mk(2, 0.5, 0.8)])
+    expect(anyPartVisible(w, [1])).toBe(false)
+    expect(anyPartVisible(w, [1, 2])).toBe(true)
+    expect(anyPartVisible(w, [])).toBe(false)
+    expect(anyPartVisible(ws([mk(1, 0.5, 0)]), [1])).toBe(false)
+    expect(anyPartVisible(ws([mk(0, 0, 0), mk(1, 2 * R, 0), mk(5, 0, 2 * R)]), [1])).toBe(true)
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { rng } from '../../shared/rng.ts'
-import { respotColour } from '../../shared/rules/geometry.ts'
+import { anyPartVisible, respotColour, snookered } from '../../shared/rules/geometry.ts'
 import {
   decideSnooker, judgeSnooker, newSnooker, pointsRemaining, VALUE, type SnookerShot, type SnookerState,
 } from '../../shared/rules/snooker.ts'
@@ -461,5 +461,24 @@ describe('Fix-Welle Schritt 3', () => {
     // counter-check: one point less behind, still a miss
     const w = judge(st({ scores: [10, 41] }), facts({ firstHit: null }), world([1]))
     expect(w.notes).toContain('miss')
+  })
+  it('Drei-Miss-Regel: ein Rand verdeckt (gesnookert für den Free Ball, aber sichtbar) zählt, dreimal replace → Frame verloren', () => {
+    // red at (0.5, 0), cue at (−0.5, 0), yellow at (0, 0.04) covers one edge and the full-ball line
+    // the other colours (not blue, which would block everything) keep 30 points on the table, so nobody needs snookers
+    const w = world([1], [16, 17, 18, 20, 21], { x: -0.5, y: 0 }, { 1: { x: 0.5, y: 0 }, 16: { x: 0, y: 0.04 } })
+    expect(pointsRemaining(st(), w)).toBe(30)
+    expect(snookered(w, [1])).toBe(true)
+    expect(anyPartVisible(w, [1])).toBe(true)
+    let s = st({ ballInHand: 'none' })
+    for (let k = 1; k <= 2; k++) {
+      const v = judge(s, facts({ firstHit: null }), w)
+      expect(v.notes).toContain('miss')
+      expect(v.state.misses).toEqual([k, 0])
+      expect(v.state.options).toContain('replace')
+      s = decideSnooker(v.state, 'replace')
+    }
+    const v = judge(s, facts({ firstHit: null }), w)
+    expect(v.state).toMatchObject({ phase: 'over', winner: 1 })
+    expect(v.notes).toContain('frameOver')
   })
 })

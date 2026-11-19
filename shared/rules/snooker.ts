@@ -1,6 +1,6 @@
 import { rng } from '../rng.ts'
 import type { World } from '../sim/world.ts'
-import { respotColour, snookered } from './geometry.ts'
+import { anyPartVisible, respotColour, snookered } from './geometry.ts'
 import { snookerSpots } from './spots.ts'
 import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from './types.ts'
 
@@ -36,8 +36,9 @@ import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from '
  *   stroke (`pointsRemaining(before) < |score difference|`) or as a result of it (penalty added,
  *   points remaining on the table after the respots, with the incoming player's ball on), or
  *   only the black was left (that foul ends the frame).
- *   A miss counts in `misses[turn]` only with a clear view of a ball on before the shot (for a
- *   colour on: of any colour). The 2nd counted miss in a row gives `threeMissWarning`, the 3rd
+ *   A miss counts in `misses[turn]` only if any part of a ball on was directly hittable before
+ *   the shot (`anyPartVisible`: one edge line or the full-ball line free; for a colour on: of any
+ *   colour). Free ball uses the stricter `snookered` (both edges). The 2nd counted miss in a row gives `threeMissWarning`, the 3rd
  *   loses the frame. A legal shot, a foul that is not a counted miss, or a decision other than
  *   `replace` resets the offender's counter.
  * - `replace`: the game layer restores the world from before the shot (it holds the snapshot;
@@ -239,7 +240,7 @@ export function judgeSnooker(s: SnookerState, f: ShotFacts, shot: SnookerShot, c
   const exempt = needsSnookers(s.scores, pointsRemaining(s, before)) || needsSnookers(scores, pointsRemaining({ ...s, on: next }, w))
   const miss = !firstLegal && !exempt
   const view = s.on === 'colour' ? objects(before).filter(isColour) : legal
-  const counted = miss && !snookered(before, view)
+  const counted = miss && anyPartVisible(before, view)
   const misses = setAt(s.misses, me, counted ? s.misses[me] + 1 : 0)
   const notes: NoteCode[] = miss ? ['miss'] : []
   if (counted && misses[me] >= 3) {

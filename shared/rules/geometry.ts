@@ -69,25 +69,60 @@ export function clearPath(w: World, from: Vec2, to: Vec2, ignore: number[]): boo
 export function snookered(w: World, onIds: number[]): boolean {
   const cue = w.balls.find((b) => b.id === 0)
   if (!cue || cue.potted) return false
-  const r = 2 * w.table.R * (1 - EPS)
   let any = false
   for (const id of onIds) {
-    const tg = w.balls.find((b) => b.id === id)
-    if (!tg || tg.potted) continue
-    const dx = cue.p.x - tg.p.x
-    const dy = cue.p.y - tg.p.y
-    const l2 = dx * dx + dy * dy
+    const lines = aimLines(w, cue.p, id)
+    if (lines === null) continue
     any = true
-    if (!(l2 > 4 * w.table.R * w.table.R)) return false // touching/overlapping: directly hittable
-    const s = Math.sqrt(l2 - r * r)
-    const k1 = (r * r) / l2
-    const k2 = (r * s) / l2
-    const ig = [0, id]
-    const qa = { x: tg.p.x + k1 * dx - k2 * dy, y: tg.p.y + k1 * dy + k2 * dx }
-    const qb = { x: tg.p.x + k1 * dx + k2 * dy, y: tg.p.y + k1 * dy - k2 * dx }
-    if (clearPath(w, cue.p, qa, ig) && clearPath(w, cue.p, qb, ig)) return false
+    if (lines === 'touching') return false
+    if (clearPath(w, cue.p, lines.qa, [0, id]) && clearPath(w, cue.p, lines.qb, [0, id])) return false
   }
   return any
+}
+
+/**
+ * Cue-centre end points of the three aim lines at ball `id`: the two extreme edges `qa`/`qb`
+ * (tangent contact points, see `snookered`) and the full-ball line `qc` (cue centre stops 2R in
+ * front of the target centre). `'touching'` if the cue ball touches/overlaps it, null if the
+ * ball is missing or potted.
+ */
+function aimLines(w: World, c: Vec2, id: number): { qa: Vec2; qb: Vec2; qc: Vec2 } | 'touching' | null {
+  const tg = w.balls.find((b) => b.id === id)
+  if (!tg || tg.potted) return null
+  const dx = c.x - tg.p.x
+  const dy = c.y - tg.p.y
+  const l2 = dx * dx + dy * dy
+  if (!(l2 > 4 * w.table.R * w.table.R)) return 'touching'
+  const r = 2 * w.table.R * (1 - EPS)
+  const s = Math.sqrt(l2 - r * r)
+  const k1 = (r * r) / l2
+  const k2 = (r * s) / l2
+  const kc = r / Math.sqrt(l2)
+  return {
+    qa: { x: tg.p.x + k1 * dx - k2 * dy, y: tg.p.y + k1 * dy + k2 * dx },
+    qb: { x: tg.p.x + k1 * dx + k2 * dy, y: tg.p.y + k1 * dy - k2 * dx },
+    qc: { x: tg.p.x + kc * dx, y: tg.p.y + kc * dy },
+  }
+}
+
+/**
+ * True if ANY part of some ball on can be hit directly: for at least one ball on, one of its
+ * two extreme edge lines or its full-ball centre line is free (same lines and corridor as
+ * `snookered`; a touching ball on counts as visible). Used for the snooker miss counter (WPBSA:
+ * a miss counts towards the three-miss rule when the striker had a clear view of any part of a
+ * ball on); `snookered` (both edges) stays the free-ball definition. No cue ball or no valid ball
+ * on → false.
+ */
+export function anyPartVisible(w: World, onIds: number[]): boolean {
+  const cue = w.balls.find((b) => b.id === 0)
+  if (!cue || cue.potted) return false
+  for (const id of onIds) {
+    const lines = aimLines(w, cue.p, id)
+    if (lines === null) continue
+    if (lines === 'touching') return true
+    for (const q of [lines.qa, lines.qb, lines.qc]) if (clearPath(w, cue.p, q, [0, id])) return true
+  }
+  return false
 }
 
 /**
