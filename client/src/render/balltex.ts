@@ -126,12 +126,15 @@ export function numberGlyph(n: number): Glyph {
  */
 export const BALL_TEX: Record<Quality, 256 | 512 | 1024> = { low: 256, medium: 512, high: 512, ultra: 1024 }
 
-/** The texture of a numbered ball for a quality level, or null for a plain ball. */
+/**
+ * The texture of a numbered ball for a quality level, or null for a ball without a number (every stripe ball has one,
+ * so a plain-coloured material is all an unnumbered ball needs).
+ */
 export function ballTexture(look: BallLook, q: Quality): THREE.Texture | null {
-  if (look.number === null && !look.stripe) return null
+  if (look.number === null) return null
   const W = BALL_TEX[q]
   const H = W / 2
-  const px = paintBall(look, W, H, look.number === null ? () => 0 : numberGlyph(look.number))
+  const px = paintBall(look, W, H, numberGlyph(look.number))
   const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat)
   t.colorSpace = THREE.SRGBColorSpace
   t.generateMipmaps = true

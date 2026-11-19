@@ -36,7 +36,7 @@ const loader = new THREE.TextureLoader()
 
 /**
  * Textures are shared between tables of the same kind and level (a rebuild after a quality change or a context loss
- * reuses them). `disposeTable` frees them and drops them from the cache, so the next build creates fresh ones.
+ * reuses them). `disposeTree` (dispose.ts) frees them and drops them from the cache, so the next build creates fresh ones.
  */
 const cache = new Map<string, THREE.Texture>()
 function cached<T extends THREE.Texture>(key: string, make: () => T): T {

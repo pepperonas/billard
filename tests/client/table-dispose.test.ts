@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { disposeTable } from '../../client/src/render/table.ts'
+import { disposeTree } from '../../client/src/render/dispose.ts'
 
 /** Counts dispose events per object, so double disposal and leaks both show. */
 function counter() {
@@ -13,7 +13,7 @@ function counter() {
   return { n, watch }
 }
 
-describe('disposeTable', () => {
+describe('disposeTree (a table subtree)', () => {
   it('releases every geometry, material and texture slot exactly once, shared ones included', () => {
     const { n, watch } = counter()
     const map = watch(new THREE.Texture())
@@ -28,7 +28,7 @@ describe('disposeTable', () => {
     const inner = new THREE.Group()
     root.add(new THREE.Mesh(g1, shared), inner)
     inner.add(new THREE.Mesh(g2, [shared, net]), new THREE.Mesh(g1, net))
-    disposeTable(root)
+    disposeTree(root)
     for (const [o, count] of n) expect(count, (o as { type?: string }).type).toBe(1)
     expect(n.size).toBe(8)
   })

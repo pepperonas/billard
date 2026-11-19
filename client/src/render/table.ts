@@ -21,7 +21,6 @@ import {
   tableSides,
 } from './table-geom.ts'
 import { brushedTexture, loadSurface, netTexture } from './textures.ts'
-import { disposeTree } from './dispose.ts'
 
 const sub3 = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
 const cross = (a: P3, b: P3): P3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x })
@@ -699,9 +698,4 @@ export function tableStats(g: THREE.Object3D): { triangles: number; drawCalls: n
     }
   })
   return { triangles, drawCalls }
-}
-
-/** Frees everything a table holds on the GPU (see `disposeTree`). */
-export function disposeTable(root: THREE.Object3D): void {
-  disposeTree(root)
 }
