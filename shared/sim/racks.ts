@@ -1,4 +1,5 @@
 import type { Ball, Table } from './types.ts'
+import { poolSpots, snookerSpots } from '../rules/spots.ts'
 
 const mk = (id: number, x: number, y: number): Ball => ({
   id,
@@ -22,7 +23,7 @@ export function rackPool(t: Table, jitter: () => number): Ball[] {
   const d = 2 * t.R + jitter() * 1e-5
   const fx = t.length / 4
   const ids = [1, 2, 3, 4, 8, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15] // row-major; index 4 = row 3 middle
-  const balls: Ball[] = [mk(0, -t.length / 4, 0)]
+  const balls: Ball[] = [mk(0, poolSpots(t).head.x, 0)]
   let k = 0
   for (let row = 0; row < 5; row++)
     for (let i = 0; i <= row; i++) {
@@ -43,19 +44,15 @@ export function rackPool(t: Table, jitter: () => number): Ball[] {
  */
 export function rackSnooker(t: Table): Ball[] {
   const R = t.R
-  const baulk = -t.length / 2 + 0.737
-  const pink = t.length / 4
+  const sp = snookerSpots(t)
+  const baulk = sp[18]!.x
+  const pink = sp[20]!.x
   const balls: Ball[] = [mk(0, baulk - 0.15, 0.1)]
   const ax = pink + 2 * R + 1e-3
   const dy = 2 * R + 1e-5
   let id = 1
   for (let row = 0; row < 5; row++)
     for (let i = 0; i <= row; i++) balls.push(mk(id++, ax + row * SQRT3 * R, (i - row / 2) * dy))
-  balls.push(mk(16, baulk, -0.292))
-  balls.push(mk(17, baulk, 0.292))
-  balls.push(mk(18, baulk, 0))
-  balls.push(mk(19, 0, 0))
-  balls.push(mk(20, pink, 0))
-  balls.push(mk(21, t.length / 2 - 0.324, 0))
+  for (let c = 16; c <= 21; c++) balls.push(mk(c, sp[c]!.x, sp[c]!.y))
   return balls
 }

@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest'
+import { makeTable } from '../../shared/sim/table.ts'
+import type { World } from '../../shared/sim/index.ts'
+import type { Ball } from '../../shared/sim/types.ts'
+import { clearPath, inD, inKitchen, placementFree, respotColour, snookered } from '../../shared/rules/geometry.ts'
+import { baulkX, D_RADIUS, poolSpots, snookerSpots } from '../../shared/rules/spots.ts'
+import { rackPool, rackSnooker } from '../../shared/sim/index.ts'
+
+const pool = makeTable('pool')
+const snooker = makeTable('snooker')
+const mk = (id: number, x: number, y: number): Ball => ({
+  id, p: { x, y }, v: { x: 0, y: 0 }, w: { x: 0, y: 0, z: 0 }, z: 0, vz: 0, potted: false,
+})
+const wp = (balls: Ball[]): World => ({ table: pool, balls })
+const ws = (balls: Ball[]): World => ({ table: snooker, balls })
+const R = snooker.R
+
+describe('spots', () => {
+  it('Pool-Spots und Snooker-Spots wie festgelegt', () => {
+    const p = poolSpots(pool)
+    expect(p.head).toEqual({ x: -pool.length / 4, y: 0 })
+    expect(p.foot).toEqual({ x: pool.length / 4, y: 0 })
+    const s = snookerSpots(snooker)
+    const b = baulkX(snooker)
+    expect(b).toBe(-snooker.length / 2 + 0.737)
+    expect(s[16]).toEqual({ x: b, y: -0.292 })
+    expect(s[17]).toEqual({ x: b, y: 0.292 })
+    expect(s[18]).toEqual({ x: b, y: 0 })
+    expect(s[19]).toEqual({ x: 0, y: 0 })
+    expect(s[20]).toEqual({ x: snooker.length / 4, y: 0 })
+    expect(s[21]).toEqual({ x: snooker.length / 2 - 0.324, y: 0 })
+  })
+
+  it('Racks stehen auf den Spots', () => {
+    const s = snookerSpots(snooker)
+    const rs = rackSnooker(snooker)
+    for (let c = 16; c <= 21; c++) expect(rs[c]!.p).toEqual(s[c])
+    expect(rackPool(pool, () => 0)[0]!.p).toEqual(poolSpots(pool).head)
+  })
+})
+
+describe('inKitchen / inD', () => {
+  const hx = -pool.length / 4
+  it('Kopflinie: davor ja, auf der Linie nein, ausserhalb des Tisches nein', () => {
+    expect(inKitchen(pool, { x: hx - 0.01, y: 0 })).toBe(true)
+    expect(inKitchen(pool, { x: hx, y: 0 })).toBe(false)
+    expect(inKitchen(pool, { x: hx + 0.01, y: 0 })).toBe(false)
+    expect(inKitchen(pool, { x: -pool.length / 2 + pool.R, y: 0 })).toBe(true)
+    expect(inKitchen(pool, { x: -pool.length / 2 + pool.R - 1e-6, y: 0 })).toBe(false)
+    expect(inKitchen(pool, { x: hx - 0.01, y: pool.width / 2 })).toBe(false)
+  })
+  it('D: auf Linie und Kreis zählt dazu, knapp ausserhalb nicht', () => {
+    const b = baulkX(snooker)
+    expect(inD(snooker, { x: b, y: 0 })).toBe(true)
+    expect(inD(snooker, { x: b, y: D_RADIUS })).toBe(true)
+    expect(inD(snooker, { x: b - D_RADIUS + 1e-9, y: 0 })).toBe(true)
+    expect(inD(snooker, { x: b - D_RADIUS - 1e-6, y: 0 })).toBe(false)
+    expect(inD(snooker, { x: b + 1e-6, y: 0 })).toBe(false)
+    expect(inD(snooker, { x: b - 0.21, y: 0.21 })).toBe(false) // 0.297 > 0.292
+    expect(inD(snooker, { x: b - 0.2, y: 0.2 })).toBe(true)
+  })
+})
+
+describe('placementFree', () => {
+  const w = wp([mk(0, 0, 0), mk(1, 0.5, 0)])
+  it('lehnt Überlappung und Platz ausserhalb ab, Berührung erlaubt', () => {
+    expect(placementFree(w, 0, { x: 0.5 + pool.R, y: 0 })).toBe(false)
+    expect(placementFree(w, 0, { x: 0.5 + 2 * pool.R + 1e-9, y: 0 })).toBe(true)
+    expect(placementFree(w, 0, { x: pool.length, y: 0 })).toBe(false)
+    expect(placementFree(w, 0, { x: 0, y: pool.width / 2 - pool.R + 1e-6 })).toBe(false)
+    expect(placementFree(w, 0, { x: 0, y: pool.width / 2 - pool.R })).toBe(true)
+  })
+  it('ignoriert die eigene Kugel und gelochte', () => {
+    expect(placementFree(w, 1, { x: 0.5, y: 0 })).toBe(true)
+    const g = wp([mk(0, 0, 0), { ...mk(1, 0.5, 0), potted: true }])
+    expect(placementFree(g, 0, { x: 0.5, y: 0 })).toBe(true)
+  })
+})
+
+describe('clearPath', () => {
+  const w = wp([mk(0, 0, 0), mk(1, 0.5, 0.05), mk(2, 1, 0)])
+  const from = { x: 0, y: 0 }
+  const to = { x: 1, y: 0 }
+  it('Hindernis im Korridor blockiert, knapp daneben nicht', () => {
+    expect(clearPath(w, from, to, [0, 2])).toBe(false)
+    expect(clearPath(w, from, to, [0, 1, 2])).toBe(true)
+    const near = wp([mk(0, 0, 0), mk(1, 0.5, 2 * pool.R - 1e-6)])
+    const far = wp([mk(0, 0, 0), mk(1, 0.5, 2 * pool.R + 1e-6)])
+    expect(clearPath(near, from, to, [0])).toBe(false)
+    expect(clearPath(far, from, to, [0])).toBe(true)
+  })
+  it('Kugel hinter dem Ende blockiert nicht', () => {
+    const b = wp([mk(0, 0, 0), mk(1, 1 + 3 * pool.R, 0)])
+    expect(clearPath(b, from, to, [0])).toBe(true)
+  })
+})
+
+describe('snookered', () => {
+  it('freie Sicht → nicht gesnookert', () => {
+    expect(snookered(ws([mk(0, -1, 0), mk(1, 0.5, 0)]), [1])).toBe(false)
+  })
+  it('eine Kugel verdeckt beide Ränder → gesnookert', () => {
+    expect(snookered(ws([mk(0, -1, 0), mk(5, -0.3, 0), mk(1, 0.5, 0)]), [1])).toBe(true)
+  })
+  it('eine Kugel verdeckt nur einen Rand → gesnookert (die ganze Kugel ist nicht zu treffen); weit daneben → frei', () => {
+    // Blocker liegt nur an der Linie zum einen Rand, die andere bleibt frei – trotzdem nicht beide Ränder erreichbar
+    expect(snookered(ws([mk(0, -1, 0), mk(5, -0.3, 0.06), mk(1, 0.5, 0)]), [1])).toBe(true)
+    expect(snookered(ws([mk(0, -1, 0), mk(5, -0.3, 0.2), mk(1, 0.5, 0)]), [1])).toBe(false)
+  })
+  it('eine freie Kugel on genügt; ohne Kugel on / ohne Spielball nicht gesnookert', () => {
+    const w = ws([mk(0, -1, 0), mk(5, -0.3, 0), mk(1, 0.5, 0), mk(2, 0.5, 0.8)])
+    expect(snookered(w, [1])).toBe(true)
+    expect(snookered(w, [1, 2])).toBe(false)
+    expect(snookered(w, [])).toBe(false)
+    expect(snookered(ws([mk(1, 0.5, 0)]), [1])).toBe(false)
+  })
+})
+
+describe('Wiedereinsetzen bei belegtem Spot', () => {
+  const s = snookerSpots(snooker)
+  const others = (ids: number[]) => ids.map((c) => mk(c, s[c]!.x, s[c]!.y))
+  it('eigener Spot frei', () => {
+    expect(respotColour(ws([mk(0, -1, 0)]), 20, s)).toEqual(s[20])
+  })
+  it('Pink belegt → höchstwertiger freier Spot (Schwarz)', () => {
+    const w = ws([mk(0, -1, 0), mk(1, s[20]!.x, 0)])
+    expect(respotColour(w, 20, s)).toEqual(s[21])
+  })
+  it('Pink und Schwarz belegt → Blau', () => {
+    const w = ws([mk(0, -1, 0), mk(1, s[20]!.x, 0), mk(2, s[21]!.x, 0)])
+    expect(respotColour(w, 20, s)).toEqual(s[19])
+  })
+  it('alle Spots belegt → Längsachse Richtung +x, so nah wie möglich', () => {
+    const w = ws([mk(0, -1, 0), ...others([16, 17, 18, 19, 21]), mk(1, s[20]!.x, 0)])
+    const p = respotColour(w, 20, s)
+    expect(p.y).toBe(0)
+    expect(p.x).toBeGreaterThan(s[20]!.x + 2 * R)
+    expect(p.x).toBeLessThan(s[20]!.x + 2 * R + 1e-6)
+    expect(placementFree(w, 20, p)).toBe(true)
+  })
+  it('auch +x belegt → Richtung −x', () => {
+    const chain = [1, 2, 3, 4, 5, 6].map((id, k) => mk(id, s[21]!.x + k * 2 * R, 0))
+    const w = ws([mk(0, -1, 0), ...others([16, 17, 18, 19, 20]), ...chain])
+    const p = respotColour(w, 21, s)
+    expect(p.y).toBe(0)
+    expect(p.x).toBeLessThan(s[21]!.x - 2 * R + 1e-6)
+    expect(p.x).toBeGreaterThan(s[21]!.x - 2 * R - 1e-6)
+    expect(placementFree(w, 21, p)).toBe(true)
+  })
+})

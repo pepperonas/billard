@@ -18,7 +18,7 @@ import { bounceCushion, cushionContact } from './cushion.ts'
  *
  * `speed` (m/s): normal impact speed (approach speed along the contact normal) for `ball`
  * and `cushion`; the ball's speed at capture for `pocket`. `b` is set only for `ball`
- * (a < b, array order). `seg` is set only for `cushion`: the index into `table.cushions` of
+ * (a < b, array order). `pocket` is set only for `pocket` (index into `table.pockets`). `seg` is set only for `cushion`: the index into `table.cushions` of
  * the segment (cushion or jaw) that was hit. `t` (s) is the end of the substep in which the event happened.
  *
  * `land`: an airborne ball hits the cloth, `speed` = vertical impact speed (only emitted above
@@ -31,6 +31,8 @@ export type SimEvent = {
   a: number
   b?: number
   seg?: number
+  /** Index into `table.pockets` of the pocket that captured the ball; set only for `pocket`. */
+  pocket?: number
   speed: number
 }
 
@@ -311,7 +313,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           b.w.y = 0
           b.w.z = 0
           b.vz = 0
-          events.push({ t: ts, type: 'pocket', a: b.id, speed })
+          events.push({ t: ts, type: 'pocket', a: b.id, pocket: k, speed })
           break
         }
       }

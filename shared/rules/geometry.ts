@@ -1,0 +1,119 @@
+import type { Table, Vec2 } from '../sim/types.ts'
+import type { World } from '../sim/world.ts'
+import { baulkX, D_RADIUS, poolSpots } from './spots.ts'
+
+const EPS = 1e-6
+const NUDGE = 1e-9
+
+const onTable = (t: Table, p: Vec2) =>
+  Math.abs(p.x) <= t.length / 2 - t.R && Math.abs(p.y) <= t.width / 2 - t.R
+
+/** Pool kitchen: behind the head string (`x < -L/4`, strict) and the ball wholly on the playing surface. */
+export function inKitchen(t: Table, p: Vec2): boolean {
+  return p.x < poolSpots(t).headX && onTable(t, p)
+}
+
+/** Snooker D: on or inside the semicircle (radius 0.292) around the brown spot, on the baulk side of the baulk line (line and arc included). */
+export function inD(t: Table, p: Vec2): boolean {
+  const dx = p.x - baulkX(t)
+  return dx <= 0 && dx * dx + p.y * p.y <= D_RADIUS * D_RADIUS && onTable(t, p)
+}
+
+/** True if a ball `id` placed at `p` would lie on the playing surface (centre ≥ R from the cushion lines) and overlap no resting ball (touching is fine). */
+export function placementFree(w: World, id: number, p: Vec2): boolean {
+  const { R } = w.table
+  if (!onTable(w.table, p)) return false
+  for (const b of w.balls) {
+    if (b.id === id || b.potted) continue
+    const dx = b.p.x - p.x
+    const dy = b.p.y - p.y
+    if (dx * dx + dy * dy < 4 * R * R) return false
+  }
+  return true
+}
+
+/**
+ * True if the cue ball (radius R) can travel its centre from `from` to `to` without touching
+ * another ball: no ball outside `ignore` (potted balls are skipped) has its centre closer than
+ * 2R to the segment (the corridor is the cue ball's width 2R, swept against balls of radius R).
+ */
+export function clearPath(w: World, from: Vec2, to: Vec2, ignore: number[]): boolean {
+  const lim = 4 * w.table.R * w.table.R
+  const sx = to.x - from.x
+  const sy = to.y - from.y
+  const len2 = sx * sx + sy * sy
+  for (const b of w.balls) {
+    if (b.potted || ignore.includes(b.id)) continue
+    let u = len2 > 0 ? ((b.p.x - from.x) * sx + (b.p.y - from.y) * sy) / len2 : 0
+    u = Math.max(0, Math.min(1, u))
+    const dx = b.p.x - (from.x + u * sx)
+    const dy = b.p.y - (from.y + u * sy)
+    if (dx * dx + dy * dy < lim) return false
+  }
+  return true
+}
+
+/**
+ * WPBSA snooker: the cue ball is snookered if NO ball "on" can be hit directly at BOTH extreme
+ * edges. For each ball on, the two extreme edges are the cue-centre positions at which the cue
+ * ball just grazes the target's left and right side: the target centre moved sideways by
+ * ±2R·(1 − 1e-6) perpendicular to the line cue→target. A line cue centre → that point is free
+ * if `clearPath` finds no ball other than cue and target in its corridor. Snookered = for no
+ * ball on are both lines free. No ball on on the table (or no cue ball) → not snookered.
+ */
+export function snookered(w: World, onIds: number[]): boolean {
+  const cue = w.balls.find((b) => b.id === 0)
+  if (!cue || cue.potted) return false
+  const k = 2 * w.table.R * (1 - EPS)
+  let any = false
+  for (const id of onIds) {
+    const tg = w.balls.find((b) => b.id === id)
+    if (!tg || tg.potted) continue
+    const dx = tg.p.x - cue.p.x
+    const dy = tg.p.y - cue.p.y
+    const l = Math.sqrt(dx * dx + dy * dy)
+    if (!(l > 0)) continue
+    any = true
+    const px = (-dy / l) * k
+    const py = (dx / l) * k
+    const ig = [0, id]
+    const a = clearPath(w, cue.p, { x: tg.p.x + px, y: tg.p.y + py }, ig)
+    const b = clearPath(w, cue.p, { x: tg.p.x - px, y: tg.p.y - py }, ig)
+    if (a && b) return false
+  }
+  return any
+}
+
+/**
+ * WPBSA respot of colour `id`: its own spot if free; else the highest-value free spot (black
+ * down to yellow); if all are taken, the nearest free point on the line through its own spot
+ * towards the top cushion (+x); if none, towards the baulk cushion (−x). `spots` = `snookerSpots`.
+ */
+export function respotColour(w: World, id: number, spots: Record<number, Vec2>): Vec2 {
+  const own = spots[id]
+  if (!own) throw new Error(`no spot for ball ${id}`)
+  if (placementFree(w, id, own)) return own
+  for (let c = 21; c >= 16; c--) {
+    const s = spots[c]
+    if (s && c !== id && placementFree(w, id, s)) return s
+  }
+  const R = w.table.R
+  const along = (dir: 1 | -1): Vec2 | null => {
+    const xs: number[] = []
+    for (const b of w.balls) {
+      if (b.id === id || b.potted) continue
+      const dy = b.p.y - own.y
+      const r2 = 4 * R * R - dy * dy
+      if (r2 <= 0) continue
+      xs.push(b.p.x + dir * (Math.sqrt(r2) + NUDGE))
+    }
+    xs.sort((a, b) => dir * (a - b))
+    for (const x of xs) {
+      if (dir * (x - own.x) < 0) continue
+      const p = { x, y: own.y }
+      if (placementFree(w, id, p)) return p
+    }
+    return null
+  }
+  return along(1) ?? along(-1) ?? own
+}
