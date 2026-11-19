@@ -1,0 +1,396 @@
+import * as THREE from 'three'
+import type { GameKind } from '../../../shared/game/index.ts'
+import type { Table, Vec2 } from '../../../shared/sim/index.ts'
+import type { BallSnap, Snapshot } from '../playback.ts'
+import { ballTexture, type BallLook } from './balltex.ts'
+import { toThree } from './coords.ts'
+import type { Quality } from './quality.ts'
+import { dropHole, insidePolygon, tableDims, tableSides } from './table-geom.ts'
+
+const G = 9.81
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pure logic (no WebGL): spin, looks, pocket drop, off-table flight, shadow fade
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Angular velocity from simulation space into Three.js space. The coordinate mapping (sim (x, y, z) → three
+ * (x, z, −y), see coords.ts) is a proper rotation (determinant +1), so the pseudovector ω maps exactly like a position.
+ */
+export function simOmegaToThree(w: { x: number; y: number; z: number }): THREE.Vector3 {
+  return new THREE.Vector3(w.x, w.z, -w.y)
+}
+
+const tmpAxis = new THREE.Vector3()
+const tmpQ = new THREE.Quaternion()
+
+/**
+ * Advances an orientation by the world-frame angular velocity `w` (three space, rad/s) over `dt`:
+ * q ← exp(½·ω·dt) · q. ω is the spin of the simulation, measured in the table's frame, so the step rotation is
+ * applied on the WORLD side (premultiplied); the body-frame form q · exp(½·ω·dt) would only agree for spin about
+ * the current body axes. Within a step ω is constant, and the exponential of a constant ω is exact, so the frame
+ * step needs no further subdivision.
+ */
+export function integrateSpin(q: THREE.Quaternion, w: THREE.Vector3, dt: number): void {
+  const speed = w.length()
+  const angle = speed * dt
+  if (!(angle > 1e-12)) return
+  tmpAxis.copy(w).divideScalar(speed)
+  tmpQ.setFromAxisAngle(tmpAxis, angle)
+  q.premultiply(tmpQ).normalize()
+}
+
+const POOL_COLOURS = ['#f2b705', '#1f45b0', '#c8161d', '#4e2a84', '#f26a12', '#0f6b3c', '#7b1e22']
+/** WPBSA order: 16 yellow, 17 green, 18 brown, 19 blue, 20 pink, 21 black. */
+const SNOOKER_COLOURS = ['#f3c400', '#0d6b33', '#6e3b1c', '#1a47ad', '#e8789c', '#121212']
+const CUE_WHITE = '#f7f4ec'
+
+/** Colour, stripe and number of a ball id (pool: 1–7 solids, 8, 9–15 stripes; snooker: 1–15 reds, 16–21 colours). */
+export function ballLook(kind: GameKind, id: number): BallLook {
+  if (id === 0) return { color: CUE_WHITE, stripe: false, number: null }
+  if (kind === 'snooker') return id <= 15 ? { color: '#b3121b', stripe: false, number: null } : { color: SNOOKER_COLOURS[id - 16]!, stripe: false, number: null }
+  if (id === 8) return { color: '#141414', stripe: false, number: 8 }
+  return { color: POOL_COLOURS[(id - 1) % 8]!, stripe: id > 8, number: id }
+}
+
+/** Duration of the visible sink into the pocket (s). */
+export const DROP_TIME = 0.28
+/** How deep the ball sinks (in radii below its resting height) before it is hidden in the pocket. */
+const DROP_DEPTH = 3.2
+/** A ball creeping into the pocket still gets there briskly (m/s). */
+const MIN_POT_SPEED = 0.6
+
+export type DropPath = { p0: Vec2; z0: number; dir: Vec2; dist: number; speed: number; tEdge: number; R: number }
+
+/**
+ * The way of a potted ball: from the capture point straight towards the pocket centre `c` (never beyond), at its entry
+ * speed (at least MIN_POT_SPEED); it stays at its height until its centre is over the drop hole (`tEdge`), then sinks
+ * (see the capture contract in table-geom.ts: on middle pockets capture happens up to ~4 cm before the hole).
+ */
+export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number): DropPath {
+  const dx = c.x - p0.x
+  const dy = c.y - p0.y
+  const dist = Math.hypot(dx, dy)
+  const dir = dist > 0 ? { x: dx / dist, y: dy / dist } : { x: 0, y: 0 }
+  const v = Math.max(speed, MIN_POT_SPEED)
+  let edge = dist
+  const step = 0.0005
+  for (let d = 0; d < dist; d += step)
+    if (insidePolygon({ x: p0.x + dir.x * d, y: p0.y + dir.y * d }, hole)) {
+      edge = d
+      break
+    }
+  return { p0, z0, dir, dist, speed: v, tEdge: edge / v, R }
+}
+
+export type Pose = { x: number; y: number; z: number; opacity: number; visible: boolean }
+
+/** Pose `t` seconds after capture: rolling to the hole, then sinking quadratically (gravity-like), fading a little. */
+export function dropPose(p: DropPath, t: number): Pose {
+  const d = Math.min(p.speed * t, p.dist)
+  const x = p.p0.x + p.dir.x * d
+  const y = p.p0.y + p.dir.y * d
+  if (t <= p.tEdge) return { x, y, z: p.z0, opacity: 1, visible: true }
+  const k = (t - p.tEdge) / DROP_TIME
+  if (k > 1) return { x, y, z: p.z0 - DROP_DEPTH * p.R, opacity: 0, visible: false }
+  const fade = k < 0.5 ? 0 : (k - 0.5) / 0.5
+  return { x, y, z: p.z0 - DROP_DEPTH * p.R * k * k, opacity: 1 - 0.55 * fade * fade, visible: true }
+}
+
+/** How long a ball that left the table stays in view (s). */
+export const FLY_TIME = 1
+export type Flight = { x: number; y: number; z: number; vx: number; vy: number; vz: number }
+
+/**
+ * Pose `t` seconds after a ball left the table: ballistic from its last position and velocity, bouncing (e 0.35) on
+ * whatever is below (`ground(x, y)` = height of the surface under the ball's bottom: rail top, floor), fading
+ * towards the end and hidden after FLY_TIME. Integrated in fixed 1/240 s steps (exact for the free flight).
+ */
+export function flyPose(f: Flight, t: number, ground: (x: number, y: number) => number): Pose {
+  const h = 1 / 240
+  let { x, y, z, vx, vy, vz } = f
+  const n = Math.ceil(Math.min(t, FLY_TIME) / h)
+  const dt = n > 0 ? Math.min(t, FLY_TIME) / n : 0
+  for (let i = 0; i < n; i++) {
+    x += vx * dt
+    y += vy * dt
+    z += vz * dt - 0.5 * G * dt * dt
+    vz -= G * dt
+    const gz = ground(x, y)
+    if (z < gz) {
+      z = gz
+      vz = vz < -0.3 ? -vz * 0.35 : 0
+      vx *= 0.85
+      vy *= 0.85
+    }
+  }
+  const k = t / FLY_TIME
+  return { x, y, z, opacity: k < 0.7 ? 1 : Math.max(0, 1 - (k - 0.7) / 0.3), visible: t <= FLY_TIME }
+}
+
+/** Strength of the contact shadow for a ball whose bottom is `z` above the cloth: 1 on it, fading as it rises. */
+export function shadowFade(z: number, R: number): number {
+  if (z < -1e-6) return 0
+  if (z <= 0) return 1
+  return Math.exp(-z / (1.6 * R))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The ball set
+// ---------------------------------------------------------------------------------------------------------------
+
+const SEGMENTS: Record<Quality, [number, number]> = { low: [24, 16], medium: [40, 28], high: [56, 40], ultra: [72, 48] }
+
+type Phase = 'table' | 'drop' | 'fly' | 'gone'
+type State = {
+  mesh: THREE.Mesh
+  mat: THREE.MeshPhysicalMaterial
+  phase: Phase
+  /** Last position seen on the table (sim space) and its snapshot time, for the entry velocity. */
+  prev: { x: number; y: number; z: number; t: number } | null
+  vel: { x: number; y: number; z: number }
+  w: THREE.Vector3
+  anim: number
+  drop: DropPath | null
+  fly: Flight | null
+}
+
+const SHADOW_VERT = /* glsl */ `
+attribute float aFade;
+varying vec2 vUv;
+varying float vFade;
+void main() {
+  vUv = uv * 2.0 - 1.0;
+  vFade = aFade;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}`
+// a dark core where the ball touches plus a wide soft penumbra (ambient occlusion of a sphere on a plane)
+const SHADOW_FRAG = /* glsl */ `
+varying vec2 vUv;
+varying float vFade;
+uniform float uStrength;
+void main() {
+  float r2 = dot(vUv, vUv);
+  float a = min(0.95, 0.8 * exp(-r2 * 3.3) + 0.3 * exp(-r2 * 25.0));
+  a *= 1.0 - smoothstep(0.8, 1.0, sqrt(r2));
+  gl_FragColor = vec4(0.0, 0.0, 0.0, a * vFade * uStrength);
+}`
+
+/** Deterministic start orientation per id, so the numbers face different ways (and the screenshots repeat). */
+function startOrientation(id: number): THREE.Quaternion {
+  let s = (id * 2654435761 + 12345) >>> 0
+  const r = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    return s / 4294967296
+  }
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * Math.PI * 2, r() * Math.PI * 2, r() * Math.PI * 2))
+}
+
+/**
+ * All balls of a table: one mesh per ball (shared sphere geometry, own physically based material with clearcoat:
+ * phenolic resin under lacquer), one instanced mesh of soft contact shadows on the cloth. `update` places the balls
+ * from a snapshot, integrates their orientation from the interpolated spin and animates potting (rolling into the
+ * pocket and sinking) and balls leaving the table (flying on, bouncing off the rail and floor).
+ */
+export class BallSet {
+  readonly group = new THREE.Group()
+  private readonly states = new Map<number, State>()
+  private readonly order: number[] = []
+  private readonly geometry: THREE.SphereGeometry
+  private readonly shadows: THREE.InstancedMesh
+  private readonly fade: THREE.InstancedBufferAttribute
+  private readonly holes = new Map<number, Vec2[]>()
+  private lastT = -Infinity
+  private readonly m = new THREE.Matrix4()
+
+  constructor(
+    kind: GameKind,
+    private readonly R: number,
+    q: Quality,
+    private readonly table: Table,
+    makeTexture: (look: BallLook, q: Quality) => THREE.Texture | null = ballTexture,
+  ) {
+    const [ws, hs] = SEGMENTS[q]
+    this.geometry = new THREE.SphereGeometry(R, ws, hs)
+    const n = kind === 'snooker' ? 22 : 16
+    for (let id = 0; id < n; id++) {
+      const look = ballLook(kind, id)
+      const map = look.number !== null ? makeTexture(look, q) : null
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: map ? 0xfffdf8 : look.color,
+        map,
+        roughness: 0.08,
+        metalness: 0,
+        clearcoat: 1,
+        clearcoatRoughness: 0.03,
+        ior: 1.55,
+        specularIntensity: 1,
+      })
+      const mesh = new THREE.Mesh(this.geometry, mat)
+      mesh.name = `ball-${id}`
+      mesh.castShadow = q !== 'low'
+      mesh.receiveShadow = q !== 'low'
+      mesh.quaternion.copy(startOrientation(id))
+      mesh.visible = false
+      this.group.add(mesh)
+      this.order.push(id)
+      this.states.set(id, { mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null })
+    }
+    const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+    this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)
+    quad.setAttribute('aFade', this.fade)
+    const smat = new THREE.ShaderMaterial({
+      vertexShader: SHADOW_VERT,
+      fragmentShader: SHADOW_FRAG,
+      uniforms: { uStrength: { value: 0.85 } },
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    })
+    this.shadows = new THREE.InstancedMesh(quad, smat, n)
+    this.shadows.name = 'ball-shadows'
+    this.shadows.frustumCulled = false
+    this.shadows.renderOrder = 1
+    for (let i = 0; i < n; i++) this.shadows.setMatrixAt(i, this.m.makeScale(0, 0, 0))
+    this.group.add(this.shadows)
+  }
+
+  /** The mesh of ball `id` (tests and debugging). */
+  mesh(id: number): THREE.Mesh | undefined {
+    return this.states.get(id)?.mesh
+  }
+
+  /** Forget all animation state: the next snapshot is shown as it is (a potted ball is simply hidden). */
+  reset(): void {
+    this.lastT = -Infinity
+    for (const s of this.states.values()) {
+      s.phase = 'gone'
+      s.prev = null
+      s.drop = null
+      s.fly = null
+      s.w.set(0, 0, 0)
+    }
+  }
+
+  /** Shows snapshot `s`; `dt` = time since the last frame (s), drives spin and the pot/off-table animations. */
+  update(s: Snapshot, dt: number): void {
+    // time moved back: a new shot or a looped playback, nothing carries over
+    if (s.t < this.lastT - 1e-9) this.reset()
+    for (const b of s.balls) {
+      const st = this.states.get(b.id)
+      if (st) this.updateBall(st, b, s.t, dt)
+    }
+    this.lastT = s.t
+    for (let i = 0; i < this.order.length; i++) {
+      const st = this.states.get(this.order[i]!)!
+      const p = st.mesh.position
+      const z = p.y - this.R // ball bottom above the cloth
+      const f = st.mesh.visible ? shadowFade(z, this.R) : 0
+      this.fade.setX(i, f)
+      const size = 4 * this.R * (1 + Math.max(0, z) / (2 * this.R))
+      this.m.makeScale(f > 0 ? size : 0, 1, f > 0 ? size : 0).setPosition(p.x, 0.0006, p.z)
+      this.shadows.setMatrixAt(i, this.m)
+    }
+    this.fade.needsUpdate = true
+    this.shadows.instanceMatrix.needsUpdate = true
+  }
+
+  private updateBall(st: State, b: BallSnap, t: number, dt: number): void {
+    if (!b.potted) {
+      if (st.prev && t - st.prev.t > 1e-6) {
+        const h = t - st.prev.t
+        st.vel = { x: (b.x - st.prev.x) / h, y: (b.y - st.prev.y) / h, z: (b.z - st.prev.z) / h }
+      }
+      st.prev = { x: b.x, y: b.y, z: b.z, t }
+      st.phase = 'table'
+      st.w.copy(simOmegaToThree({ x: b.wx, y: b.wy, z: b.wz }))
+      integrateSpin(st.mesh.quaternion, st.w, dt)
+      this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 1, visible: true })
+      return
+    }
+    if (st.phase === 'table') {
+      // potted since the last frame: from its capture position, with the velocity it came in with
+      if (st.prev && t - st.prev.t > 1e-6) {
+        const h = t - st.prev.t
+        st.vel = { x: (b.x - st.prev.x) / h, y: (b.y - st.prev.y) / h, z: (b.z - st.prev.z) / h }
+      }
+      st.anim = 0
+      if (b.out) {
+        st.phase = 'fly'
+        st.fly = { x: b.x, y: b.y, z: b.z, vx: st.vel.x, vy: st.vel.y, vz: st.vel.z }
+      } else {
+        st.phase = 'drop'
+        const k = this.nearestPocket(b)
+        const c = this.table.pockets[k]!.c
+        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), c, this.hole(k), this.R)
+      }
+    } else st.anim += dt
+    if (st.phase === 'drop' && st.drop) {
+      const pose = dropPose(st.drop, st.anim)
+      st.w.multiplyScalar(Math.exp(-3 * dt))
+      integrateSpin(st.mesh.quaternion, st.w, dt)
+      this.show(st, pose)
+      if (!pose.visible) st.phase = 'gone'
+    } else if (st.phase === 'fly' && st.fly) {
+      const pose = flyPose(st.fly, st.anim, this.ground)
+      integrateSpin(st.mesh.quaternion, st.w, dt)
+      this.show(st, pose)
+      if (!pose.visible) st.phase = 'gone'
+    } else this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+  }
+
+  private show(st: State, p: Pose): void {
+    st.mesh.visible = p.visible
+    if (!p.visible) return
+    st.mesh.position.copy(toThree({ x: p.x, y: p.y }, p.z, this.R))
+    const transparent = p.opacity < 1
+    st.mat.transparent = transparent
+    st.mat.opacity = p.opacity
+  }
+
+  private nearestPocket(p: Vec2): number {
+    let best = 0
+    let bd = Infinity
+    this.table.pockets.forEach((k, i) => {
+      const d = Math.hypot(k.c.x - p.x, k.c.y - p.y)
+      if (d < bd) {
+        bd = d
+        best = i
+      }
+    })
+    return best
+  }
+
+  private hole(k: number): Vec2[] {
+    let h = this.holes.get(k)
+    if (!h) {
+      h = dropHole(this.table, tableSides(this.table), k, 24)
+      this.holes.set(k, h)
+    }
+    return h
+  }
+
+  /** Height of the surface below an off-table ball (its bottom): cloth inside the cushions, rail top, then the floor. */
+  private readonly ground = (x: number, y: number): number => {
+    const hx = this.table.length / 2
+    const hy = this.table.width / 2
+    const d = tableDims(this.table)
+    if (Math.abs(x) < hx && Math.abs(y) < hy) return 0
+    if (Math.abs(x) < hx + d.rail && Math.abs(y) < hy + d.rail) return this.table.railH
+    return d.floor
+  }
+
+  /** Frees the shared geometry, every material and texture, and the shadow mesh. */
+  dispose(): void {
+    this.geometry.dispose()
+    for (const s of this.states.values()) {
+      s.mat.map?.dispose()
+      s.mat.dispose()
+    }
+    this.shadows.geometry.dispose()
+    ;(this.shadows.material as THREE.Material).dispose()
+    this.shadows.dispose()
+  }
+}

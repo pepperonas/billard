@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { makeTable } from '../../shared/sim/index.ts'
+import { BallSet, ballLook, dropPath, dropPose, DROP_TIME, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
+import { NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
+import { dropHole, insidePolygon, tableSides } from '../../client/src/render/table-geom.ts'
+import type { Snapshot } from '../../client/src/playback.ts'
+
+describe('spin integration', () => {
+  it('omega along sim z at 2π rad/s brings the orientation back after 1 s', () => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 1.1, -0.4))
+    const start = q.clone()
+    const w = simOmegaToThree({ x: 0, y: 0, z: 2 * Math.PI })
+    for (let i = 0; i < 60; i++) integrateSpin(q, w, 1 / 60)
+    // q and −q are the same rotation
+    expect(Math.abs(q.dot(start))).toBeCloseTo(1, 3)
+    // and after half the time it is really turned (the test is not trivially passed by doing nothing)
+    const h = start.clone()
+    for (let i = 0; i < 30; i++) integrateSpin(h, w, 1 / 60)
+    expect(Math.abs(h.dot(start))).toBeLessThan(0.5)
+  })
+
+  it('spin is about the table axes, whatever the ball orientation (world frame, not body frame)', () => {
+    const R = 0.03
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.7, -1.2, 2.1))
+    // the material point that touches the cloth now
+    const local = new THREE.Vector3(0, -R, 0).applyQuaternion(q.clone().invert())
+    const w = simOmegaToThree({ x: 0, y: 1 / R, z: 0 })
+    for (let i = 0; i < 50; i++) integrateSpin(q, w, (Math.PI / 2) * R / 50)
+    const p = local.applyQuaternion(q)
+    expect(p.x).toBeCloseTo(-R, 9)
+    expect(p.y).toBeCloseTo(0, 9)
+  })
+
+  it('maps sim axes like positions: sim (x, y, z) → three (x, z, −y)', () => {
+    expect(simOmegaToThree({ x: 1, y: 2, z: 3 }).toArray()).toEqual([1, 3, -2])
+  })
+
+  it('rolling without slipping: a surface point travels the same arc as the ball', () => {
+    const R = 0.028575
+    const v = 1.2 // m/s along sim +x, rolling: w.y = v / R
+    const w = simOmegaToThree({ x: 0, y: v / R, z: 0 })
+    const q = new THREE.Quaternion()
+    const T = (Math.PI / 2) * (R / v) // a quarter turn
+    const n = 100
+    // the point touching the cloth at the start (three: straight down from the centre)
+    const p0 = new THREE.Vector3(0, -R, 0)
+    for (let i = 0; i < n; i++) integrateSpin(q, w, T / n)
+    const p1 = p0.clone().applyQuaternion(q)
+    // arc length of the point round the centre equals the distance travelled
+    expect(R * p0.angleTo(p1)).toBeCloseTo(v * T, 9)
+    // and the bottom point went BACK (−x, against the travel) and up: no slip, not the opposite roll
+    expect(p1.x).toBeCloseTo(-R, 9)
+    expect(p1.y).toBeCloseTo(0, 9)
+    expect(p1.z).toBeCloseTo(0, 9)
+  })
+})
+
+describe('ball look', () => {
+  it('pool set: classic colours, 1–7 solid, 8 black, 9–15 striped in the same order, cue plain', () => {
+    const names = ['#f2b705', '#1f45b0', '#c8161d', '#4e2a84', '#f26a12', '#0f6b3c', '#7b1e22']
+    for (let i = 1; i <= 7; i++) {
+      expect(ballLook('8ball', i)).toEqual({ color: names[i - 1], stripe: false, number: i })
+      expect(ballLook('8ball', i + 8)).toEqual({ color: names[i - 1], stripe: true, number: i + 8 })
+    }
+    expect(ballLook('8ball', 8)).toEqual({ color: '#141414', stripe: false, number: 8 })
+    expect(ballLook('8ball', 0).number).toBeNull()
+    expect(ballLook('8ball', 0).stripe).toBe(false)
+  })
+
+  it('snooker set: WPBSA colours, no numbers', () => {
+    for (let i = 1; i <= 15; i++) expect(ballLook('snooker', i)).toEqual({ color: '#b3121b', stripe: false, number: null })
+    const col = ['#f3c400', '#0d6b33', '#6e3b1c', '#1a47ad', '#e8789c', '#121212']
+    for (let i = 16; i <= 21; i++) expect(ballLook('snooker', i)).toEqual({ color: col[i - 16], stripe: false, number: null })
+    expect(ballLook('snooker', 0).number).toBeNull()
+  })
+})
+
+describe('ball texture (equirectangular, three.js sphere UVs)', () => {
+  const W = 256
+  const H = 128
+  // a direction on the unit sphere → texel (same mapping as THREE.SphereGeometry: u = φ/2π, v = 1 − θ/π, row 0 = v 0)
+  const texel = (d: THREE.Vector3) => {
+    const theta = Math.acos(d.y)
+    let phi = Math.atan2(d.z, -d.x)
+    if (phi < 0) phi += 2 * Math.PI
+    const i = Math.min(W - 1, Math.floor((phi / (2 * Math.PI)) * W))
+    const j = Math.min(H - 1, Math.floor((1 - theta / Math.PI) * H))
+    return (j * W + i) * 4
+  }
+  const rgb = (px: Uint8Array, d: THREE.Vector3) => {
+    const k = texel(d.clone().normalize())
+    return [px[k]!, px[k + 1]!, px[k + 2]!]
+  }
+
+  it('solid: the number circle is round on the ball (same angular size along and across the equator)', () => {
+    const px = paintBall({ color: '#1f45b0', stripe: false, number: 2 }, W, H, () => 0)
+    const c = new THREE.Vector3(0, 0, 1)
+    const at = (yaw: number, pitch: number) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    const inside = NUMBER_RADIUS * 0.85
+    const outside = NUMBER_RADIUS * 1.2
+    for (const [y, p] of [[inside, 0], [-inside, 0], [0, inside], [0, -inside]] as const) expect(rgb(px, at(y, p))).toEqual([255, 255, 255])
+    for (const [y, p] of [[outside, 0], [0, outside], [0, -outside]] as const) expect(rgb(px, at(y, p))).not.toEqual([255, 255, 255])
+    // both sides carry the circle
+    expect(rgb(px, c.clone().negate())).toEqual([255, 255, 255])
+    // the poles are the ball colour
+    expect(rgb(px, new THREE.Vector3(0, 1, 0))).toEqual([0x1f, 0x45, 0xb0])
+  })
+
+  it('stripe: coloured band round the equator, white caps', () => {
+    const px = paintBall({ color: '#c8161d', stripe: true, number: 11 }, W, H, () => 0)
+    expect(rgb(px, new THREE.Vector3(1, 0, 0))).toEqual([0xc8, 0x16, 0x1d])
+    expect(rgb(px, new THREE.Vector3(1, Math.tan(STRIPE_HALF * 1.2), 0))).toEqual([255, 255, 255])
+    expect(rgb(px, new THREE.Vector3(1, Math.tan(STRIPE_HALF * 0.8), 0))).toEqual([0xc8, 0x16, 0x1d])
+    expect(rgb(px, new THREE.Vector3(0, -1, 0))).toEqual([255, 255, 255])
+  })
+
+  it('number glyph sits upright and unmirrored in the circle seen from outside', () => {
+    // glyph: dark only in the top-right quadrant of its box (sx > 0, sy > 0)
+    const px = paintBall({ color: '#f2b705', stripe: false, number: 1 }, W, H, (sx, sy) => (sx > 0.1 && sy > 0.1 ? 1 : 0))
+    const r = NUMBER_RADIUS * 0.4
+    // seen from +z (three), right is +x and up is +y
+    expect(rgb(px, new THREE.Vector3(Math.sin(r), Math.sin(r), 1))[0]).toBeLessThan(60)
+    expect(rgb(px, new THREE.Vector3(-Math.sin(r), Math.sin(r), 1))).toEqual([255, 255, 255])
+    // seen from −z right is −x
+    expect(rgb(px, new THREE.Vector3(-Math.sin(r), Math.sin(r), -1))[0]).toBeLessThan(60)
+  })
+})
+
+describe('pocket drop', () => {
+  const t = makeTable('pool')
+  const sides = tableSides(t)
+  const R = t.R
+
+  for (const p of [0, 4]) {
+    it(`pocket ${p}: rolls towards the centre, sinks only after crossing the hole edge, ends below the cloth`, () => {
+      const pk = t.pockets[p]!
+      const hole = dropHole(t, sides, p, 24)
+      // capture point: on the capture circle, on the side towards the table centre
+      const l = Math.hypot(pk.c.x, pk.c.y)
+      const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
+      const path = dropPath(p0, 0, 1.5, pk.c, hole, R)
+      let sunk = false
+      for (let k = 0; k <= 200; k++) {
+        const s = dropPose(path, (k / 200) * (path.tEdge + DROP_TIME))
+        if (s.z < -1e-9) {
+          sunk = true
+          expect(insidePolygon({ x: s.x, y: s.y }, hole) || Math.hypot(s.x - pk.c.x, s.y - pk.c.y) < 1e-6).toBe(true)
+        } else expect(sunk).toBe(false)
+        // never past the pocket centre
+        expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThanOrEqual(Math.hypot(p0.x - pk.c.x, p0.y - pk.c.y) + 1e-12)
+      }
+      const end = dropPose(path, path.tEdge + DROP_TIME)
+      expect(end.z).toBeLessThan(-2 * R)
+      expect(dropPose(path, path.tEdge + DROP_TIME + 0.01).visible).toBe(false)
+      expect(dropPose(path, path.tEdge * 0.5).visible).toBe(true)
+      expect(dropPose(path, path.tEdge * 0.5).opacity).toBe(1)
+    })
+  }
+
+  it('a slow ball still gets there in a short time (minimum speed)', () => {
+    const pk = t.pockets[4]!
+    const hole = dropHole(t, sides, 4, 24)
+    const p0 = { x: pk.c.x, y: pk.c.y - Math.sign(pk.c.y) * pk.r * 0.95 }
+    const path = dropPath(p0, 0, 0, pk.c, hole, R)
+    expect(path.tEdge).toBeLessThan(0.2)
+  })
+})
+
+describe('off-table flight', () => {
+  it('flies on ballistically, lands on the floor and is gone after a second', () => {
+    const ground = () => -0.79
+    const a = flyPose({ x: 1.3, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, 0.1, ground)
+    expect(a.x).toBeCloseTo(1.5)
+    expect(a.z).toBeCloseTo(0.03 + 0.1 - 0.5 * 9.81 * 0.01)
+    const b = flyPose({ x: 1.3, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, 0.9, ground)
+    expect(b.z).toBeGreaterThanOrEqual(-0.79)
+    expect(b.visible).toBe(true)
+    expect(flyPose({ x: 1.3, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, 1.01, ground).visible).toBe(false)
+  })
+})
+
+describe('contact shadow', () => {
+  it('is strongest on the cloth and fades with height, gone below the cloth', () => {
+    const R = 0.028575
+    expect(shadowFade(0, R)).toBe(1)
+    expect(shadowFade(R, R)).toBeLessThan(shadowFade(0.2 * R, R))
+    expect(shadowFade(6 * R, R)).toBeLessThan(0.1)
+    expect(shadowFade(-0.5 * R, R)).toBe(0)
+  })
+})
+
+describe('BallSet', () => {
+  const t = makeTable('pool')
+  const snap = (tt: number, x: number, potted = false, out = false): Snapshot => ({
+    t: tt,
+    balls: [{ id: 3, x, y: 0, z: 0, wx: 0, wy: 0, wz: 0, potted, out }],
+  })
+
+  it('places balls with the coords mapping and hides a ball potted before the first frame', () => {
+    const set = new BallSet('8ball', t.R, 'low', t, () => null)
+    set.update({ t: 0, balls: [{ id: 3, x: 0.2, y: 0.1, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }, { id: 5, x: 0, y: 0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0)
+    const m3 = set.mesh(3)!
+    expect(m3.position.toArray().map((v) => +v.toFixed(9))).toEqual([0.2, +t.R.toFixed(9), -0.1])
+    expect(set.mesh(5)!.visible).toBe(false)
+    set.dispose()
+  })
+
+  it('a ball potted during playback stays visible while it drops, then disappears', () => {
+    const set = new BallSet('8ball', t.R, 'low', t, () => null)
+    const c = t.pockets[4]!.c
+    const y0 = c.y - Math.sign(c.y) * t.pockets[4]!.r * 0.95
+    set.update({ t: 0, balls: [{ id: 3, x: c.x, y: y0 - Math.sign(c.y) * 0.02, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0)
+    set.update({ t: 0.016, balls: [{ id: 3, x: c.x, y: y0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0.016)
+    expect(set.mesh(3)!.visible).toBe(true)
+    let tt = 0.016
+    let low = Infinity
+    for (let k = 0; k < 60; k++) {
+      tt += 0.016
+      set.update(snap(tt, c.x, true), 0.016)
+      if (set.mesh(3)!.visible) low = Math.min(low, set.mesh(3)!.position.y)
+    }
+    expect(low).toBeLessThan(0)
+    expect(set.mesh(3)!.visible).toBe(false)
+    set.dispose()
+  })
+
+  it('dispose frees every geometry, material and texture exactly once', () => {
+    const n = new Map<object, number>()
+    const set = new BallSet('8ball', t.R, 'low', t, () => new THREE.Texture())
+    const seen = new Set<object>()
+    set.group.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      for (const x of [m.geometry, ...(Array.isArray(m.material) ? m.material : [m.material])]) seen.add(x)
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material])
+        for (const v of Object.values(mat)) if (v && (v as THREE.Texture).isTexture) seen.add(v)
+    })
+    for (const o of seen) {
+      n.set(o, 0)
+      ;(o as THREE.EventDispatcher<{ dispose: object }>).addEventListener('dispose', () => n.set(o, n.get(o)! + 1))
+    }
+    // 16 balls: shared sphere geometry, 16 materials, 15 numbered textures; plus the shadow quad and its material
+    expect(seen.size).toBe(1 + 16 + 15 + 2)
+    set.dispose()
+    for (const [o, k] of n) expect(k, (o as { type?: string }).type).toBe(1)
+  })
+})

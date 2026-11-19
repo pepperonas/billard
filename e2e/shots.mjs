@@ -51,16 +51,29 @@ const port = server.address().port
 const browser = await chromium.launch({ executablePath: browserPath(), args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 const shots = []
 try {
-  for (const table of ['pool', 'snooker'])
-    for (const view of ['top', 'angle', 'pocket', 'middle', 'rail']) {
-      const name = `${table}-${view}${Q === 'high' ? '' : `-${Q}`}`
+  // plain views of the opening position, then the demo break (seed 1) frozen at a playback time (&freeze=<s>):
+  // mid-motion, and balls dropping into pockets (pool: ball 1 into pocket 0 at 2.685 s, ball 10 into the middle
+  // pocket 4 at 3.438 s; snooker: red 1 into the middle pocket 4 at 4.963 s)
+  const BREAK = {
+    pool: [['angle', 0.45], ['top', 0.45], ['rack', 0.45], ['pocket', 2.72], ['middle', 3.5], ['middle', 3.62]],
+    snooker: [['angle', 0.7], ['top', 0.7], ['rack', 0.7], ['middle', 5.03], ['middle', 5.16]],
+  }
+  const jobs = []
+  for (const table of ['pool', 'snooker']) {
+    for (const view of ['top', 'angle', 'pocket', 'middle', 'rail', 'rack']) jobs.push({ table, view, name: `${table}-${view}`, extra: '' })
+    for (const [view, f] of BREAK[table])
+      jobs.push({ table, view, name: `${table}-break-${view}-${f}`, extra: `&demo=break&freeze=${f}` })
+  }
+  for (const { table, view, name: base, extra } of jobs) {
+      const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
       const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      await page.goto(`http://127.0.0.1:${port}/?table=${table}&view=${view}&q=${Q}`)
+      await page.goto(`http://127.0.0.1:${port}/?table=${table}&view=${view}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
+      if (extra) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
       await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)
       const file = join(OUT, `${name}.png`)

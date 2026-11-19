@@ -14,7 +14,10 @@ import {
 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { makeTable } from '../../shared/sim/index.ts'
+import { baulkX, newGame, type Game, type GameKind } from '../../shared/game/index.ts'
 import { advance, type Clock } from './clock.ts'
+import { recordShot, type Playback, type Snapshot } from './playback.ts'
+import { BallSet } from './render/balls.ts'
 import { langFrom, setLang, t } from './i18n.ts'
 import type { Quality } from './render/quality.ts'
 import { buildTable, tableStats } from './render/table.ts'
@@ -26,11 +29,15 @@ canvas.setAttribute('aria-label', t('page.table'))
 const loading = document.getElementById('loading')!
 loading.textContent = t('loading')
 
-// ?table=pool|snooker&view=top|angle|pocket|middle|rail&q=low|medium|high|ultra (views for the screenshot script)
+// ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack&q=low|medium|high|ultra (views for the screenshot script)
+// &demo=break plays a fixed break in a loop; &freeze=<s> stops the playback clock at that time (screenshots)
 const params = new URLSearchParams(location.search)
 const kind = params.get('table') === 'snooker' ? 'snooker' : 'pool'
 const view = params.get('view') ?? 'angle'
 const quality = (['low', 'medium', 'high', 'ultra'].includes(params.get('q') ?? '') ? params.get('q') : 'high') as Quality
+
+const demo = params.get('demo') === 'break'
+const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
 
 const renderer = new WebGLRenderer({ canvas, antialias: true })
 renderer.toneMapping = ACESFilmicToneMapping
@@ -75,6 +82,11 @@ function place(aspect: number): void {
     const c = table.pockets[4]!.c
     camera.position.set(c.x + 0.42, 0.3, -c.y - 0.5)
     camera.lookAt(c.x, -0.02, -c.y - 0.03)
+  } else if (view === 'rack') {
+    // close look at the rack (pool: foot spot, snooker: the reds behind the pink) from a low angle
+    const fx = kind === 'pool' ? table.length / 4 + 0.08 : table.length / 4 + 0.12
+    camera.position.set(fx - 0.52, 0.2, 0.3)
+    camera.lookAt(fx, 0.02, 0)
   } else if (view === 'rail') {
     // along the near long cushion: profile, diamonds, rail
     camera.position.set(-table.length / 2 + 0.25, 0.2, table.width / 2 - 0.28)
@@ -105,9 +117,46 @@ DefaultLoadingManager.onLoad = () => {
   hook.__table!.ready = true
 }
 
+// --- balls: the opening position, or with ?demo=break a fixed break played in a loop ---------------------------------
+const gameKind: GameKind = kind === 'pool' ? '8ball' : 'snooker'
+const balls = new BallSet(gameKind, table.R, quality, table)
+scene.add(balls.group)
+const rest = (g: Game): Snapshot => ({
+  t: 0,
+  balls: g.world.balls.map((b) => ({ id: b.id, x: b.p.x, y: b.p.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.potted, out: false })),
+})
+/** The demo break: cue ball on the head spot (pool) or in the D (snooker), centred hit at power 8 into the rack. */
+function breakShot(): Playback {
+  const g = newGame(gameKind, 1, 0)
+  const place = kind === 'pool' ? { x: -table.length / 4 - 0.05, y: -0.2 } : { x: baulkX(table) - 0.1, y: 0.06 }
+  const apex = kind === 'pool' ? { x: table.length / 4, y: 0 } : { x: table.length / 4 + 2 * table.R, y: 0 }
+  const dir = { x: apex.x - place.x, y: apex.y - place.y }
+  const r = recordShot(g, { shot: { dir, power: 8, a: 0, b: 0, elev: 0.087 }, place })
+  if (!r.playback) throw new Error('demo break rejected')
+  return r.playback
+}
+const PAUSE = 2.5
+let playback: Playback | null = demo ? breakShot() : null
+let playT = 0
+balls.update(rest(newGame(gameKind, 1, 0)), 0)
+
+const ballHook = window as unknown as { __balls?: { t: number; frozen: boolean } }
+ballHook.__balls = { t: 0, frozen: false }
+
 const clock: Clock = { last: null }
 function frame(now: number): void {
-  advance(clock, now) // dt (capped) drives playback in later tasks
+  const dt = advance(clock, now)
+  if (playback) {
+    let step = dt
+    if (freezeAt !== null) step = Math.max(0, Math.min(playT + dt, freezeAt) - playT)
+    playT += step
+    if (playT > playback.duration + PAUSE) {
+      playback = breakShot()
+      playT = 0
+    }
+    balls.update(playback.sample(playT), step)
+    ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt }
+  }
   renderer.render(scene, camera)
   loading.classList.add('done') // after the first rendered frame
   requestAnimationFrame(frame)
