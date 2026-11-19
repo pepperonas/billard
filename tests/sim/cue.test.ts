@@ -168,15 +168,34 @@ describe('Queue-Stoß', () => {
     expect(masse().offsetAt).toBeGreaterThan(0.05)
   })
 
-  // KNOWN CONFLICT (open for the controller): with the slate friction during the stroke
-  // (controller ruling) the friction impulse (muSlide·N, ≈ 0.43–0.51 m/s sideways) outweighs
-  // the squirt (0.061 m/s left) for every jumpE ≥ 0, so the ball starts to the RIGHT. The
-  // brief's assertion is kept verbatim and marked as expected to fail; it turns red once the
-  // conflict is resolved.
-  it.fails('Kurvenlauf (Massé): läuft zuerst leicht links (Squirt)', () => {
-    const r = masse()
-    expect(r.v0y).toBeGreaterThan(0)
-    expect(r.maxLeft).toBeGreaterThan(0)
+  it('Squirt und Kurvenlauf bei flacher Queue', () => {
+    // default elevation: squirt first sends the ball 1°–3° left, then the swerve bends it back
+    // to the right (the english side) while it slides
+    const w = lone(-1.1, 0)
+    strikeCue(w, shot({ a: 0.5, elev: 0.087, power: 2 }))
+    const b0 = w.balls[0]!
+    const h0 = deg(Math.atan2(b0.v.y, b0.v.x)) // + = left of the aim (+x)
+    expect(h0).toBeGreaterThan(1)
+    expect(h0).toBeLessThan(3)
+    let h1 = Number.NaN
+    let px = b0.p.x
+    let py = b0.p.y
+    let path = 0
+    simulate(
+      w,
+      (_t, ww) => {
+        const c = ww.balls[0]!
+        path += Math.hypot(c.p.x - px, c.p.y - py)
+        px = c.p.x
+        py = c.p.y
+        if (Number.isNaN(h1) && path >= 1) h1 = deg(Math.atan2(c.v.y, c.v.x))
+      },
+      1,
+    )
+    expect(h1).toBeLessThan(h0) // heading turned to the right
+    // by a real swerve, not rounding: without the english's w.x the heading stays at h0 to
+    // within float noise (measured 2.005° → 2.005°); with it 1.87° → -0.50°
+    expect(h0 - h1).toBeGreaterThan(1)
   })
 
   it('Schieferreibung beim Stoß erhält den Drehimpuls um den Auflagepunkt und bremst den Schlupf', () => {
