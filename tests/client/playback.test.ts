@@ -99,7 +99,7 @@ describe('markOut', () => {
     const snaps = [mk(0), mk(1), mk(2), mk(3)]
     markOut(snaps, [
       { t: 2, type: 'offTable', a: 1, speed: 1 },
-      { t: 1, type: 'ball', a: 0, b: 1 },
+      { t: 1, type: 'ball', a: 0, b: 1, speed: 1 },
       { t: 2.5, type: 'offTable', a: 1, speed: 1 },
     ])
     expect(snaps.map((s) => s.balls[1]!.out)).toEqual([false, false, true, true])
