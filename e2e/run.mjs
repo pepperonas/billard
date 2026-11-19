@@ -46,15 +46,19 @@ const BASE = `http://127.0.0.1:${server.address().port}/`
 const browser = await chromium.launch({ executablePath: browserPath(), args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 
 const results = []
-async function check(name, fn, viewport = { width: 1280, height: 800 }) {
+/**
+ * One check in a fresh context. `caught` = a piece of the message the check must fail with under --counter: a broken
+ * variant only counts as caught when the assertion it targets fires (not some other one, not a timeout).
+ */
+async function check(name, caught, fn, viewport = { width: 1280, height: 800 }) {
   if (ONLY && !name.includes(ONLY)) return
   const ctx = await browser.newContext({ viewport })
   const t0 = Date.now()
   try {
     await fn(ctx)
-    results.push([name, true, '', Date.now() - t0])
+    results.push([name, true, '', Date.now() - t0, caught])
   } catch (e) {
-    results.push([name, false, String(e.message ?? e).split('\n')[0], Date.now() - t0])
+    results.push([name, false, String(e.message ?? e).split('\n')[0], Date.now() - t0, caught])
   } finally {
     await ctx.close()
   }
@@ -112,20 +116,27 @@ async function camera(page, mode) {
 }
 
 // --- 1. it loads and draws ---------------------------------------------------------------------------------------
-for (const table of ['pool', 'snooker'])
-  await check(`${table}: loads without console errors, the picture centre is cloth`, async (ctx) => {
-    // broken: the picture is turned to its complementary colours (the canvas draws, but not the cloth)
-    const { page, errors } = await open(ctx, `table=${table}&cam=top`)
-    if (COUNTER) await page.addStyleTag({ content: '#view{filter:hue-rotate(180deg)}' })
+for (const table of ['pool', 'snooker']) {
+  await check(`${table}: loads without console errors`, 'console errors', async (ctx) => {
+    // broken: the page reports an error while it starts
+    const { page, errors } = await open(ctx, `table=${table}&cam=top`, COUNTER ? () => setTimeout(() => console.error('counter: broken start'), 0) : null)
     await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().frames > 10)
     await page.waitForTimeout(500)
     assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  })
+  await check(`${table}: the picture centre is cloth`, 'not cloth-coloured', async (ctx) => {
+    // broken: the picture is turned to its complementary colours (the canvas draws, but not the cloth)
+    const { page } = await open(ctx, `table=${table}&cam=top`)
+    if (COUNTER) await page.addStyleTag({ content: '#view{filter:hue-rotate(180deg)}' })
+    await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().frames > 10)
+    await page.waitForTimeout(500)
     await clothInCentre(page)
   })
+}
 
 // --- 2. the sandbox stroke ---------------------------------------------------------------------------------------
 for (const table of ['pool', 'snooker'])
-  await check(`${table}: a mouse drag from the cue ball strikes, balls move within 3 s`, async (ctx) => {
+  await check(`${table}: a mouse drag from the cue ball strikes, balls move within 3 s`, 'no stroke', async (ctx) => {
     // broken: pointer presses never reach the canvas
     const { page } = await open(ctx, `table=${table}`, COUNTER ? () => window.addEventListener('pointerdown', (e) => e.stopImmediatePropagation(), true) : null)
     await page.waitForFunction(() => window.__billard.state().settled)
@@ -150,7 +161,7 @@ for (const table of ['pool', 'snooker'])
 // --- 3. window size, aspect ratio, phone held upright ------------------------------------------------------------
 for (const [w, h] of [[1280, 800], [390, 844]])
   for (const table of ['pool', 'snooker']) {
-    await check(`${table} ${w}×${h}: no horizontal overflow`, async (ctx) => {
+    await check(`${table} ${w}×${h}: no horizontal overflow`, 'overflow', async (ctx) => {
       const { page } = await open(ctx, `table=${table}`)
       // broken: a button wider than the window
       if (COUNTER) await page.addStyleTag({ content: '#table-btn{min-width:1400px}' })
@@ -163,9 +174,10 @@ for (const [w, h] of [[1280, 800], [390, 844]])
       })
       assert(over.page <= 0 && over.body <= 0 && over.right <= 0.5 && over.left <= 0.5, `overflow ${JSON.stringify(over)}`)
     }, { width: w, height: h })
-    await check(`${table} ${w}×${h}: top and tv camera show the whole table, undistorted`, async (ctx) => {
-      // broken: the page sizes its picture for a wrong window width (stretched picture)
-      const { page } = await open(ctx, `table=${table}`, COUNTER ? () => Object.defineProperty(window, 'innerWidth', { get: () => 1600 }) : null)
+    await check(`${table} ${w}×${h}: top and tv camera show the whole table`, 'corner off screen', async (ctx) => {
+      const { page } = await open(ctx, `table=${table}`)
+      // broken: the picture is blown up past the window (same aspect, so only the corner check can see it)
+      if (COUNTER) await page.addStyleTag({ content: '#view{transform:scale(2)}' })
       for (const mode of ['top', 'tv']) {
         await camera(page, mode)
         const c = await page.evaluate(() => window.__billard.cornersOnScreen())
@@ -174,15 +186,23 @@ for (const [w, h] of [[1280, 800], [390, 844]])
         // inside the window with 1 % to spare
         for (const p of c.corners)
           assert(p.x >= 0.01 * vw && p.x <= 0.99 * vw && p.y >= 0.01 * vh && p.y <= 0.99 * vh, `${mode}: corner off screen ${JSON.stringify(p)} in ${vw}×${vh}`)
+      }
+    }, { width: w, height: h })
+    await check(`${table} ${w}×${h}: the picture is not stretched`, 'picture stretched', async (ctx) => {
+      // broken: the page sizes its picture for a wrong window width
+      const { page } = await open(ctx, `table=${table}`, COUNTER ? () => Object.defineProperty(window, 'innerWidth', { get: () => 1600 }) : null)
+      for (const mode of ['top', 'tv']) {
+        await camera(page, mode)
+        const c = await page.evaluate(() => window.__billard.cornersOnScreen())
         assert(Math.abs(c.cameraAspect / c.canvasAspect - 1) < 0.01, `${mode}: picture stretched, camera ${c.cameraAspect.toFixed(3)} vs canvas ${c.canvasAspect.toFixed(3)}`)
       }
     }, { width: w, height: h })
   }
 
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------
-await check('context loss: after WEBGL_lose_context and restore the scene draws again', async (ctx) => {
+await check('context loss: after WEBGL_lose_context and restore the scene draws again', 'never came back', async (ctx) => {
   // broken: the restore never reaches the page
-  const { page, errors } = await open(ctx, 'table=pool&cam=top', COUNTER ? () => window.addEventListener('webglcontextrestored', (e) => e.stopImmediatePropagation(), true) : null)
+  const { page, errors } = await open(ctx, 'table=pool&cam=top&q=high', COUNTER ? () => window.addEventListener('webglcontextrestored', (e) => e.stopImmediatePropagation(), true) : null)
   await page.waitForFunction(() => window.__billard.state().settled)
   await clothInCentre(page)
   await page.evaluate(() => {
@@ -206,10 +226,10 @@ await check('context loss: after WEBGL_lose_context and restore the scene draws 
 await browser.close()
 server.close()
 let wrong = 0
-for (const [name, ok, msg, ms] of results) {
-  const good = COUNTER ? !ok : ok
+for (const [name, ok, msg, ms, caught] of results) {
+  const good = COUNTER ? !ok && msg.includes(caught) : ok
   if (!good) wrong++
-  const tag = COUNTER ? (ok ? 'PASSED (should fail)' : 'failed as expected') : ok ? 'ok' : 'FAIL'
+  const tag = COUNTER ? (ok ? 'PASSED (should fail)' : good ? 'failed as expected' : `failed for another reason (expected "${caught}")`) : ok ? 'ok' : 'FAIL'
   console.log(`${good ? '✓' : '✗'} ${name} — ${tag}${msg ? `: ${msg}` : ''} (${(ms / 1000).toFixed(1)} s)`)
 }
 console.log(`${results.length - wrong}/${results.length} ${COUNTER ? 'checks caught their broken variant' : 'checks passed'}`)

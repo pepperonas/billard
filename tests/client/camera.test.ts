@@ -124,6 +124,33 @@ describe('CameraRig', () => {
     rig.update(0.016)
     expect(at(cam, poseFor('tv', t, 16 / 9, {}))).toBeLessThan(1e-9)
   })
+  it('with reduced motion the tv camera stands still while the balls move (no lean, no per-frame jerk)', () => {
+    const cam = new THREE.PerspectiveCamera()
+    const rig = new CameraRig(cam, () => true)
+    rig.fit(t, 16 / 9)
+    rig.mode = 'tv'
+    rig.update(0.016)
+    const p0 = cam.position.clone()
+    const q0 = cam.quaternion.clone()
+    for (let i = 0; i < 30; i++) {
+      // the moving balls' centre wanders across the table
+      rig.follow(new THREE.Vector3(-1 + i * 0.07, 0, 0.5 - i * 0.03))
+      rig.update(1 / 60)
+      expect(cam.position.distanceTo(p0)).toBeLessThan(1e-9)
+      expect(cam.quaternion.angleTo(q0)).toBeLessThan(1e-9)
+    }
+  })
+  it('without reduced motion the tv camera does lean towards the action', () => {
+    const cam = new THREE.PerspectiveCamera()
+    const rig = new CameraRig(cam, () => false)
+    rig.fit(t, 16 / 9)
+    rig.mode = 'tv'
+    rig.update(0.016)
+    const p0 = cam.position.clone()
+    rig.follow(new THREE.Vector3(1, 0, 0.5))
+    for (let i = 0; i < 60; i++) rig.update(1 / 60)
+    expect(cam.position.distanceTo(p0)).toBeGreaterThan(0.05)
+  })
   it('a long frame (tab in the background) does not explode the spring', () => {
     const cam = new THREE.PerspectiveCamera()
     const rig = new CameraRig(cam, () => false)

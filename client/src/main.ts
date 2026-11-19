@@ -343,7 +343,8 @@ function cueOnScreen(): { x: number; y: number; r: number } {
 let drag: { id: number } | null = null
 if (sandbox) {
   canvas.addEventListener('pointerdown', (e) => {
-    if (playback || drag || lost) return // no input while the balls run
+    // the primary button only (a right or middle press is no stroke); no input while the balls run
+    if (e.button !== 0 || playback || drag || lost) return
     const c = cueOnScreen()
     if (!grabs(Math.hypot(e.clientX - c.x, e.clientY - c.y), c.r)) return
     drag = { id: e.pointerId }
@@ -394,7 +395,8 @@ const hud = (() => {
   return { update }
 })()
 window.addEventListener('keydown', (e) => {
-  if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) cycleCam()
+  // a held key repeats: one press, one camera step
+  if ((e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) cycleCam()
 })
 
 // --- a lost WebGL context (GPU reset, driver update, too many contexts): rebuild everything on the GPU ----------

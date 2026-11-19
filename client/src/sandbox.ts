@@ -1,4 +1,4 @@
-import { baulkX, decide, D_RADIUS, needsCall, needsNomination, newGame, poolSpots, type Game, type PlayInput } from '../../shared/game/index.ts'
+import { baulkX, decide, inD, inKitchen, needsCall, needsNomination, newGame, placementFree, poolSpots, type Game, type PlayInput } from '../../shared/game/index.ts'
 import type { Shot, Vec2 } from '../../shared/sim/index.ts'
 
 /**
@@ -29,19 +29,14 @@ export function grabs(pxDist: number, ballRadiusPx: number): boolean {
   return pxDist <= Math.max(GRAB_PX, ballRadiusPx * 2.5)
 }
 
-/** Mirrors the game layer's placement checks (`placementOk`, which the client cannot import); `play` still decides. */
+/** The game layer's placement rule (zone + free spot), with a millimetre of air so the stroke never starts in a contact. */
 function fits(g: Game, p: Vec2): boolean {
   const t = g.world.table
-  const R = t.R
-  if (Math.abs(p.x) > t.length / 2 - R || Math.abs(p.y) > t.width / 2 - R) return false
   const zone = g.rules.ballInHand
-  if (zone === 'kitchen' && !(p.x < poolSpots(t).headX)) return false
-  if (zone === 'd') {
-    const dx = p.x - baulkX(t)
-    if (dx > 0 || dx * dx + p.y * p.y > D_RADIUS * D_RADIUS) return false
-  }
-  // a millimetre of air, so the stroke never starts in a touching contact
-  const min = 2 * R + 0.001
+  if (zone === 'kitchen' && !inKitchen(t, p)) return false
+  if (zone === 'd' && !inD(t, p)) return false
+  if (!placementFree(g.world, CUE, p)) return false
+  const min = 2 * t.R + 0.001
   return g.world.balls.every((b) => b.id === CUE || b.potted || (b.p.x - p.x) ** 2 + (b.p.y - p.y) ** 2 >= min * min)
 }
 

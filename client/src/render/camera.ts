@@ -169,9 +169,11 @@ export class CameraRig {
 
   update(dt: number): void {
     if (!this.table) return
-    this.goal = poseFor(this.mode, this.table, this.aspect, this.ctx)
+    const still = this.reducedMotion()
+    // reduced motion: poses jump, so a tv camera leaning towards the moving balls would jerk every frame — it stays put
+    this.goal = poseFor(this.mode, this.table, this.aspect, still ? { ...this.ctx, follow: undefined } : this.ctx)
     const g = flat(this.goal)
-    if (!this.x || this.reducedMotion()) {
+    if (!this.x || still) {
       this.x = g
       this.v.fill(0)
     } else {
