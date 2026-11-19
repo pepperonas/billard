@@ -20,7 +20,11 @@ export function cushionContact(b: Ball, seg: Segment, R: number): { n: Vec2; dep
 }
 
 /** Number of equal increments of the cushion normal impulse (Mathavan-style integration). */
-const CUSHION_STEPS = 40
+export const CUSHION_STEPS = 40
+
+/** Increments used by the last bounceCushion call (diagnostics for tests; deterministic, no effect). */
+let lastIterations = 0
+export const cushionIterations = (): number => lastIterations
 
 /**
  * Cushion impact with impulse integration (after Mathavan et al. 2010, simplified). The rubber nose
@@ -85,7 +89,9 @@ export function bounceCushion(b: Ball, n: Vec2, depth: number, R: number, m: num
   let compressing = true
   let wc = 0 // work absorbed during compression
   let wr = 0 // work released during restitution
-  for (let it = 0; it < 8 * CUSHION_STEPS; it++) {
+  let it = 0
+  let done = false
+  for (; it < 8 * CUSHION_STEPS && !done; it++) {
     const a0 = -cosT * (vx * n.x + vy * n.y)
     if (compressing && !(a0 > 0)) compressing = false
     if (!compressing && !(wc > 0)) break
@@ -99,10 +105,15 @@ export function bounceCushion(b: Ball, n: Vec2, depth: number, R: number, m: num
       }
     } else {
       const rem = e * e * wc - wr
-      if (!(rem > 0)) break
+      if (!(rem > 1e-12 * wc)) break
       const s0 = -a0 // separation speed
       const need = (Math.sqrt(s0 * s0 + 2 * kn * rem) - s0) / kn
-      if (need < dPi) dPi = need
+      // exact final increment: restitution ends after its friction blocks (a remainder left by
+      // rounding, 1e-19..2e-16, must not start a tail of vanishing increments)
+      if (need <= dPi) {
+        dPi = need
+        done = true
+      }
     }
     vx += (n.x * cosT * dPi) / m
     vy += (n.y * cosT * dPi) / m
@@ -113,7 +124,12 @@ export function bounceCushion(b: Ball, n: Vec2, depth: number, R: number, m: num
     // (the friction below may shift the approach speed a little; restitution handles either sign)
     if (lastCompression) compressing = false
 
-    // slate friction: slip of the contact point (0, 0, -R) is (vx - R wy, vy + R wx); mobility 7/(2m)
+    // slate friction. The cloth normal is taken as dN = dP sin(theta), the part pressed down by the
+    // tilted cushion normal; the vertical part jz of the nose friction (also absorbed by the slate) is
+    // left out, because the slate friction is applied before the nose friction of the same increment.
+    // Bound: |jz| <= muCushion cos(theta) dP = 0.173 dP < sin(theta) dP = 0.27 dP (sin(theta) = 0.27 on
+    // both tables), so the true cloth normal dN - jz stays positive and within 64 % of dN.
+    // slate slip of the contact point (0, 0, -R) is (vx - R wy, vy + R wx); mobility 7/(2m)
     const sx = vx - R * wy
     const sy = vy + R * wx
     const sl = Math.sqrt(sx * sx + sy * sy)
@@ -157,6 +173,7 @@ export function bounceCushion(b: Ball, n: Vec2, depth: number, R: number, m: num
       wz += (rcx * jy - rcy * jx) / I
     }
   }
+  lastIterations = it
   b.v.x = vx
   b.v.y = vy
   b.w.x = wx

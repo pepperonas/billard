@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeTable } from '../../shared/sim/table.ts'
-import { bounceCushion, cushionContact } from '../../shared/sim/cushion.ts'
+import { bounceCushion, cushionContact, cushionIterations, CUSHION_STEPS } from '../../shared/sim/cushion.ts'
 import { rng } from '../../shared/rng.ts'
 import type { Ball } from '../../shared/sim/types.ts'
 
@@ -77,6 +77,23 @@ describe('cushion', () => {
       expect(none - rev, `reverse vs none at ${sp} m/s`).toBeGreaterThanOrEqual(1)
       expect(run - none, `running vs none at ${sp} m/s`).toBeGreaterThanOrEqual(1)
     }
+  })
+
+  it('Inkremente: höchstens 2·CUSHION_STEPS + 2 je Stoß (kein Rundungsschwanz)', () => {
+    // the restitution ends with the exactly solved increment; a rounding remainder of e²·Wc must not
+    // start a tail of vanishing increments up to the iteration cap
+    hit(-1, -1, { x: 0, y: 0, z: 40 }) // running english at 45°: used to run into the cap
+    expect(cushionIterations()).toBeLessThanOrEqual(2 * CUSHION_STEPS + 2)
+    const r = rng(31)
+    let worst = 0
+    for (let i = 0; i < 500; i++) {
+      const sp = 0.3 + 5 * r()
+      const ang = 0.1 + 2.9 * r()
+      hit(sp * Math.cos(ang), -sp * Math.sin(ang), { x: 60 * (r() - 0.5), y: 60 * (r() - 0.5), z: 60 * (r() - 0.5) })
+      worst = Math.max(worst, cushionIterations())
+    }
+    expect(worst).toBeGreaterThan(CUSHION_STEPS / 2)
+    expect(worst).toBeLessThanOrEqual(2 * CUSHION_STEPS + 2)
   })
 
   it('Ecktreffer ohne NaN', () => {
@@ -165,11 +182,12 @@ describe('cushion', () => {
   })
 
   it('Haftfall: Schlupf an der Bandennase danach ≈ 0', () => {
-    // The nose slip drifts with every increment (the tilted normal impulse and the slate friction move it,
-    // estimated about 0.38 dP/m here); the nose friction holds it at zero once muCushion * k2 exceeds that
-    // drift. At the table value 0.18 (capacity 0.46 dP/m) it catches the initial slip and sticks (0.12
-    // would slide: 0.17 m/s left). It acts last in each increment, so the slip at the nose (final
-    // horizontal velocity and spin, vertical velocity discarded = 0) ends at zero.
+    // The nose slip drifts with every increment: the tilted normal impulse and the slate friction move
+    // it by about 0.38 dP/m here (analytic estimate, not measured). The nose friction holds it at zero
+    // once muCushion * k2 exceeds that drift. At the table value 0.18 (capacity 0.46 dP/m) it catches the
+    // initial slip and sticks (0.12 would slide: 0.17 m/s left, measured). It acts last in each
+    // increment, so the slip at the nose (final horizontal velocity and spin, vertical velocity
+    // discarded = 0) ends at zero.
     const sinT = ph.noseH / R - 1
     const cosT = Math.sqrt(1 - sinT * sinT)
     const rr = { x: 0, y: -R * cosT, z: R * sinT } // contact vector for n = +y
