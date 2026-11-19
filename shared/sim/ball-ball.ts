@@ -1,5 +1,5 @@
-import type { Ball, Physics } from './types.ts'
-import { norm, sub } from './vec.ts'
+import type { Ball, Physics, Vec3 } from './types.ts'
+import { cross3, norm, sub } from './vec.ts'
 
 export const touching = (a: Ball, b: Ball, R: number): boolean => {
   const dx = b.p.x - a.p.x
@@ -27,14 +27,17 @@ export function collideBalls(a: Ball, b: Ball, R: number, m: number, ph: Physics
   const vn = (a.v.x - b.v.x) * n.x + (a.v.y - b.v.y) * n.y
   if (!(vn > 0)) return 0
 
-  // Slip at the contact point (in plane), from the pre-impact state: r_a = R n, r_b = -R n.
-  const wz = a.w.z + b.w.z
-  let sx = a.v.x - b.v.x - wz * R * n.y
-  let sy = a.v.y - b.v.y + wz * R * n.x
+  // 3D slip at the contact point from the pre-impact state: r_a = R n, r_b = -R n (n.z = 0).
+  const rn: Vec3 = { x: R * n.x, y: R * n.y, z: 0 }
+  const wa = cross3(a.w, rn)
+  const wb = cross3(b.w, { x: -rn.x, y: -rn.y, z: 0 })
+  let sx = a.v.x + wa.x - (b.v.x + wb.x)
+  let sy = a.v.y + wa.y - (b.v.y + wb.y)
+  const sz = wa.z - wb.z
   const sn = sx * n.x + sy * n.y
   sx -= sn * n.x
   sy -= sn * n.y
-  const sl = Math.sqrt(sx * sx + sy * sy)
+  const sl = Math.sqrt(sx * sx + sy * sy + sz * sz)
 
   const jn = ((1 + ph.eBall) * m * vn) / 2
   a.v.x -= (jn / m) * n.x
@@ -44,18 +47,21 @@ export function collideBalls(a: Ball, b: Ball, R: number, m: number, ph: Physics
 
   if (sl > 1e-12) {
     const jt = Math.min(ph.muBall * jn, (sl * m) / 7)
-    // Friction on a opposes the slip; the z-part of the velocity change is zero (J lies in the plane).
-    const jx = (-jt * sx) / sl
-    const jy = (-jt * sy) / sl
-    a.v.x += jx / m
-    a.v.y += jy / m
-    b.v.x -= jx / m
-    b.v.y -= jy / m
+    // Friction on a opposes the slip (3D impulse); the z velocity change is discarded, the spin change kept.
+    const J: Vec3 = { x: (-jt * sx) / sl, y: (-jt * sy) / sl, z: (-jt * sz) / sl }
+    a.v.x += J.x / m
+    a.v.y += J.y / m
+    b.v.x -= J.x / m
+    b.v.y -= J.y / m
     const I = 0.4 * m * R * R
-    // dw = (r x J) / I, only the z-component is non-zero for in-plane r and J.
-    const dwa = (R * (n.x * jy - n.y * jx)) / I
-    a.w.z += dwa
-    b.w.z += dwa // r_b = -r_a and J_b = -J_a: same sign
+    // dw = (r x J) / I; for ball b both r and J flip sign, so the change is identical.
+    const dw = cross3(rn, J)
+    a.w.x += dw.x / I
+    a.w.y += dw.y / I
+    a.w.z += dw.z / I
+    b.w.x += dw.x / I
+    b.w.y += dw.y / I
+    b.w.z += dw.z / I
   }
   return vn
 }

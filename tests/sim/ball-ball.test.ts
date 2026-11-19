@@ -81,6 +81,23 @@ describe('ball-ball', () => {
     console.log('throw angle deg', (ang * 180) / Math.PI)
   })
 
+  it('Nachlauf/Rückläufer mindern den Throw', () => {
+    const c = Math.cos(Math.PI / 6)
+    const s = Math.sin(Math.PI / 6)
+    const throwDeg = (w: { x: number; y: number; z: number }) => {
+      const a = mk(0, 0, 0, 2, 0, w)
+      const b = mk(1, 2 * R * c, 2 * R * s)
+      collideBalls(a, b, R, m, ph)
+      return Math.abs(Math.atan2(c * b.v.y - s * b.v.x, c * b.v.x + s * b.v.y)) * (180 / Math.PI)
+    }
+    const stun = throwDeg({ x: 0, y: 0, z: 0 })
+    const follow = throwDeg({ x: 0, y: 2 / R, z: 0 })
+    const draw = throwDeg({ x: 0, y: -2 / R, z: 0 })
+    console.log('stun/follow/draw deg', stun, follow, draw)
+    expect(follow).toBeLessThan(stun)
+    expect(draw).toBeLessThan(stun)
+  })
+
   it('Seitendrall erzeugt Throw beim vollen Treffer', () => {
     const angs: number[] = []
     for (const wz of [40, -40]) {
