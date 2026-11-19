@@ -1,0 +1,17 @@
+{
+  "name": "pool",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7",
+    "vite": "^8.3.8",
+    "vitest": "^5"
+  }
+}

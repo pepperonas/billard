@@ -3,3 +3,5 @@ dist/
 dist-server/
 temp/
 .DS_Store
+.superpowers/
+dist-sim/

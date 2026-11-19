@@ -1,0 +1,81 @@
+import type { Physics, Pocket, Segment, Table, Vec2 } from './types.ts'
+
+const SQRT1_2 = Math.sqrt(0.5)
+// cos/sin of 15 deg without trigonometry
+const COS15 = (Math.sqrt(6) + Math.sqrt(2)) / 4
+const SIN15 = (Math.sqrt(6) - Math.sqrt(2)) / 4
+const JAW_LEN = 0.05
+
+const SPEC = {
+  pool: { length: 2.54, width: 1.27, R: 0.028575, m: 0.17, muRoll: 0.01, corner: 0.116, middle: 0.13 },
+  snooker: { length: 3.569, width: 1.778, R: 0.02625, m: 0.142, muRoll: 0.008, corner: 0.089, middle: 0.105 },
+} as const
+
+/**
+ * Jaw convention: a jaw starts at a cushion end (on the cushion line) and runs into the
+ * pocket. Its direction is  cos(theta)*outward + sin(theta)*t,  where `outward` is the unit
+ * vector pointing out of the table (opposite of the cushion normal) and `t` is the unit
+ * tangent along the cushion pointing from the cushion end towards the pocket's side
+ * (theta = 45 deg corner, 15 deg middle; i.e. theta is the angle against the cushion
+ * normal). The jaw normal is perpendicular to that direction and faces the pocket centre.
+ */
+function jaw(a: Vec2, outward: Vec2, t: Vec2, cs: number, sn: number, c: Vec2): Segment {
+  const d = { x: cs * outward.x + sn * t.x, y: cs * outward.y + sn * t.y }
+  const b = { x: a.x + JAW_LEN * d.x, y: a.y + JAW_LEN * d.y }
+  let n = { x: -d.y, y: d.x }
+  if (n.x * (c.x - a.x) + n.y * (c.y - a.y) < 0) n = { x: d.y, y: -d.x }
+  return { a, b, n }
+}
+
+export function makeTable(kind: 'pool' | 'snooker'): Table {
+  const s = SPEC[kind]
+  const hx = s.length / 2
+  const hy = s.width / 2
+  const R = s.R
+  const dc = s.corner * SQRT1_2 // cushion end distance from the corner (mouth = sqrt2 * dc)
+  const hm = s.middle / 2
+
+  const cushions: Segment[] = [
+    // long sides (y = +-hy): left and right half
+    { a: { x: -(hx - dc), y: hy }, b: { x: -hm, y: hy }, n: { x: 0, y: -1 } },
+    { a: { x: hm, y: hy }, b: { x: hx - dc, y: hy }, n: { x: 0, y: -1 } },
+    { a: { x: -(hx - dc), y: -hy }, b: { x: -hm, y: -hy }, n: { x: 0, y: 1 } },
+    { a: { x: hm, y: -hy }, b: { x: hx - dc, y: -hy }, n: { x: 0, y: 1 } },
+    // short sides (x = +-hx)
+    { a: { x: hx, y: -(hy - dc) }, b: { x: hx, y: hy - dc }, n: { x: -1, y: 0 } },
+    { a: { x: -hx, y: -(hy - dc) }, b: { x: -hx, y: hy - dc }, n: { x: 1, y: 0 } },
+  ]
+
+  const pockets: Pocket[] = []
+  const jaws: Segment[] = []
+  const off = 0.7 * R * SQRT1_2
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1]) {
+      const c = { x: sx * (hx + off), y: sy * (hy + off) }
+      pockets.push({ c, r: s.corner / 2, kind: 'corner' })
+      // end on the long side, tangent towards the corner (along x)
+      jaws.push(jaw({ x: sx * (hx - dc), y: sy * hy }, { x: 0, y: sy }, { x: sx, y: 0 }, SQRT1_2, SQRT1_2, c))
+      // end on the short side, tangent towards the corner (along y)
+      jaws.push(jaw({ x: sx * hx, y: sy * (hy - dc) }, { x: sx, y: 0 }, { x: 0, y: sy }, SQRT1_2, SQRT1_2, c))
+    }
+  for (const sy of [-1, 1]) {
+    const c = { x: 0, y: sy * (hy + R) }
+    pockets.push({ c, r: hm, kind: 'middle' })
+    // tangent points from each cushion end towards x = 0
+    jaws.push(jaw({ x: -hm, y: sy * hy }, { x: 0, y: sy }, { x: 1, y: 0 }, COS15, SIN15, c))
+    jaws.push(jaw({ x: hm, y: sy * hy }, { x: 0, y: sy }, { x: -1, y: 0 }, COS15, SIN15, c))
+  }
+
+  const physics: Physics = {
+    g: 9.81,
+    muSlide: 0.2,
+    muRoll: s.muRoll,
+    muSpin: 0.022,
+    eBall: 0.95,
+    muBall: 0.06,
+    eCushion: 0.85,
+    muCushion: 0.2,
+    noseH: 0.635 * 2 * R,
+  }
+  return { kind, length: s.length, width: s.width, R, m: s.m, cushions: [...cushions, ...jaws], pockets, physics }
+}
