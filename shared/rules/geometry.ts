@@ -55,31 +55,37 @@ export function clearPath(w: World, from: Vec2, to: Vec2, ignore: number[]): boo
 
 /**
  * WPBSA snooker: the cue ball is snookered if NO ball "on" can be hit directly at BOTH extreme
- * edges. For each ball on, the two extreme edges are the cue-centre positions at which the cue
- * ball just grazes the target's left and right side: the target centre moved sideways by
- * ±2R·(1 − 1e-6) perpendicular to the line cue→target. A line cue centre → that point is free
- * if `clearPath` finds no ball other than cue and target in its corridor. Snookered = for no
- * ball on are both lines free. No ball on on the table (or no cue ball) → not snookered.
+ * edges. For each ball on, the two extreme edges are the two tangent lines from the cue centre
+ * to the circle of radius 2R·(1 − 1e-6) around the target centre (the cue centre paths that
+ * just graze the target's left and right side). Each line runs from the cue centre to its
+ * true tangent contact point Q = T + (r²·d ± r·s·d⊥)/l² (d = C − T, l = |d|, s = sqrt(l² − r²),
+ * no trig) and is free if `clearPath` finds no ball other than cue and target within its
+ * corridor, so nothing behind or beside the target can block it. Snookered = for no ball on are
+ * both lines free. A ball on that the cue ball touches or overlaps (l ≤ 2R) is directly
+ * playable (not snookered). No valid ball on / no cue ball → not snookered. Other balls frozen
+ * to the cue ball block only if they lie closer than 2R to the path (a ball touching the cue sideways blocks the edge line tilting
+ * towards it; one a hair further out does not).
  */
 export function snookered(w: World, onIds: number[]): boolean {
   const cue = w.balls.find((b) => b.id === 0)
   if (!cue || cue.potted) return false
-  const k = 2 * w.table.R * (1 - EPS)
+  const r = 2 * w.table.R * (1 - EPS)
   let any = false
   for (const id of onIds) {
     const tg = w.balls.find((b) => b.id === id)
     if (!tg || tg.potted) continue
-    const dx = tg.p.x - cue.p.x
-    const dy = tg.p.y - cue.p.y
-    const l = Math.sqrt(dx * dx + dy * dy)
-    if (!(l > 0)) continue
+    const dx = cue.p.x - tg.p.x
+    const dy = cue.p.y - tg.p.y
+    const l2 = dx * dx + dy * dy
     any = true
-    const px = (-dy / l) * k
-    const py = (dx / l) * k
+    if (!(l2 > 4 * w.table.R * w.table.R)) return false // touching/overlapping: directly hittable
+    const s = Math.sqrt(l2 - r * r)
+    const k1 = (r * r) / l2
+    const k2 = (r * s) / l2
     const ig = [0, id]
-    const a = clearPath(w, cue.p, { x: tg.p.x + px, y: tg.p.y + py }, ig)
-    const b = clearPath(w, cue.p, { x: tg.p.x - px, y: tg.p.y - py }, ig)
-    if (a && b) return false
+    const qa = { x: tg.p.x + k1 * dx - k2 * dy, y: tg.p.y + k1 * dy + k2 * dx }
+    const qb = { x: tg.p.x + k1 * dx + k2 * dy, y: tg.p.y + k1 * dy - k2 * dx }
+    if (clearPath(w, cue.p, qa, ig) && clearPath(w, cue.p, qb, ig)) return false
   }
   return any
 }
@@ -115,5 +121,7 @@ export function respotColour(w: World, id: number, spots: Record<number, Vec2>):
     }
     return null
   }
-  return along(1) ?? along(-1) ?? own
+  const p = along(1) ?? along(-1)
+  if (!p) throw new Error(`no free respot position for ball ${id}`)
+  return p
 }

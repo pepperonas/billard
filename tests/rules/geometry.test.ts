@@ -116,7 +116,40 @@ describe('snookered', () => {
   })
 })
 
+describe('snookered: exakte Randlinien', () => {
+  it('Kugel direkt hinter dem Ziel blockiert bei kurzem Stoss (0,2 m) nicht', () => {
+    // hinter dem Ziel, aber innerhalb 2R des alten Endpunkts P = T ± 2R·n
+    const w = ws([mk(0, 0, 0), mk(1, 0.2, 0), mk(5, 0.2 + 0.04, 0.06)])
+    expect(snookered(w, [1])).toBe(false)
+    // Gegenprobe: dieselbe Kugel wirklich im Korridor (vor dem Ziel) blockiert
+    expect(snookered(ws([mk(0, 0, 0), mk(1, 0.2, 0), mk(5, 0.1, 0.02)]), [1])).toBe(true)
+  })
+  it('Spielball berührt die Kugel on (Abstand genau 2R) → nicht gesnookert', () => {
+    expect(snookered(ws([mk(0, 0, 0), mk(1, 2 * R, 0)]), [1])).toBe(false)
+    expect(snookered(ws([mk(0, 0, 0), mk(1, 2 * R, 0), mk(5, 0, 2 * R)]), [1])).toBe(false)
+  })
+  it('an den Spielball gefrorene Fremdkugel: seitlich dicht blockiert die zugeneigte Randlinie, weiter weg nicht; schräg nach vorn blockiert', () => {
+    // direkt seitlich im Abstand 2R: die Randlinie auf dieser Seite neigt sich zur Kugel hin und streift sie → gesnookert
+    expect(snookered(ws([mk(0, 0, 0), mk(5, 0, 2 * R + 1e-9), mk(1, 1, 0)]), [1])).toBe(true)
+    // etwas weiter weg bleibt sie ausser Reichweite
+    expect(snookered(ws([mk(0, 0, 0), mk(5, 0, 2 * R + 0.01), mk(1, 1, 0)]), [1])).toBe(false)
+    const ahead = ws([mk(0, 0, 0), mk(5, Math.sqrt(2) * R, Math.sqrt(2) * R), mk(1, 1, 0)])
+    expect(snookered(ahead, [1])).toBe(true)
+  })
+})
+
 describe('Wiedereinsetzen bei belegtem Spot', () => {
+  it('ganze Längsachse belegt → Fehler statt Überlappung', () => {
+    const s = snookerSpots(snooker)
+    const x0 = s[21]!.x
+    const balls: Ball[] = [mk(0, -1, 0.5)]
+    let id = 1
+    for (let x = x0 - 2 * R * Math.floor((x0 + snooker.length / 2) / (2 * R)); x <= snooker.length / 2; x += 2 * R)
+      balls.push(mk(id++, x, 0))
+    // eigener Spot belegt (x0 ist Kettenglied bis auf Rundung)
+    balls.push(mk(id++, x0, 0))
+    expect(() => respotColour(ws(balls), 21, { 21: s[21]! })).toThrow('no free respot position for ball 21')
+  })
   const s = snookerSpots(snooker)
   const others = (ids: number[]) => ids.map((c) => mk(c, s[c]!.x, s[c]!.y))
   it('eigener Spot frei', () => {
