@@ -45,10 +45,13 @@ const pmrem = new PMREMGenerator(renderer)
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
 scene.environmentIntensity = 0.28
 scene.add(new AmbientLight(0xffffff, 0.05))
-const lamp = new SpotLight(0xfff1dc, 22, 6, 0.95, 0.6, 1.6)
-lamp.position.set(0, 1.6, 0)
-lamp.target.position.set(0, 0, 0)
-scene.add(lamp, lamp.target)
+// a club hood: one lamp per half of the table
+for (const x of [-table.length / 4, table.length / 4]) {
+  const lamp = new SpotLight(0xfff4e6, 11, 6, 0.9, 0.65, 1.6)
+  lamp.position.set(x, 1.5, 0)
+  lamp.target.position.set(x, 0, 0)
+  scene.add(lamp, lamp.target)
+}
 const floor = new Mesh(new CircleGeometry(5, 48).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x15100d, roughness: 0.85 }))
 floor.position.y = kind === 'pool' ? -0.79 : -0.835
 scene.add(floor)

@@ -5,7 +5,8 @@
       "name": "wood",
       "id": "lacquered_cherry_wood",
       "detail": "color",
-      "use": "Banden, Rahmen, Zarge und Beine (dunkles Holz, im Material weiter abgedunkelt)"
+      "use": "Banden, Rahmen, Zarge und Beine (nur Farbe; die Normal-Map ist praktisch flach und wird nicht ausgeliefert)",
+      "normals": false
     },
     {
       "name": "cloth",
@@ -22,9 +23,8 @@
   ],
   "sha256": {
     "lacquered_cherry_wood_diff_1k.jpg": "781a173cfbe1b11a00d2f73a7736b7db6f908e47bbad8eaaf9d59c36490ab857",
-    "lacquered_cherry_wood_nor_gl_1k.jpg": "69ff5072f14469c391b5af28185cb3835b85858eff57e2d2902e1fbc9d882b68",
     "velour_velvet_nor_gl_1k.jpg": "046c92c48c1cb36656d394addf21dea9582f563479b73f2c0b16f356128e872b",
-    "brown_leather_diff_1k.jpg": "7e9e1d6566d1fd91d4ceb4966c4820361e85d53a7a828b6bab3b2a093a876cd1",
-    "brown_leather_nor_gl_1k.jpg": "506a0b7650c2dea285e247f26ed2d0d6ec38fc10dd584359f0d203e9c082236d"
+    "brown_leather_nor_gl_1k.jpg": "506a0b7650c2dea285e247f26ed2d0d6ec38fc10dd584359f0d203e9c082236d",
+    "brown_leather_diff_1k.jpg": "7e9e1d6566d1fd91d4ceb4966c4820361e85d53a7a828b6bab3b2a093a876cd1"
   }
 }

@@ -1,8 +1,8 @@
 // Fetches the CC0 sources listed in sources.json (Poly Haven), checks them against pinned SHA-256 sums and turns
 // them into what the game loads, per quality level: client/public/assets/tex/<name>-<size>.webp (colour maps) and
 // <name>-<size>-n.webp (normal maps, 512 and 1024 only; `low` does without). Needs ImageMagick (`magick`).
-// Usage: node tools/assets/build.mjs. New sources print their sum once; copy it into sources.json so a changed file
-// upstream is noticed (pattern: Netzroller tools/assets/build.mjs).
+// Usage: node tools/assets/build.mjs [--pin]. Every source must have a pinned sum in sources.json; an unpinned or
+// changed file stops the build. `--pin` writes the sums of new sources into sources.json (review them first).
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,6 +15,7 @@ const cfg = JSON.parse(readFileSync(join(ROOT, 'tools/assets/sources.json'), 'ut
 for (const d of [SRC, join(OUT, 'tex')]) mkdirSync(d, { recursive: true })
 
 const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
+const PIN = process.argv.includes('--pin')
 const unpinned = {}
 async function fetchFile(url, file) {
   if (!existsSync(file)) {
@@ -34,11 +35,11 @@ const magick = (...args) => execFileSync('magick', args, { stdio: 'pipe' }).toSt
 
 for (const t of cfg.textures) {
   const files = await api(t.id)
-  const nor = await fetchFile(files.nor_gl['1k'].jpg.url, join(SRC, `${t.id}_nor_gl_1k.jpg`))
+  const nor = t.normals === false ? null : await fetchFile(files.nor_gl['1k'].jpg.url, join(SRC, `${t.id}_nor_gl_1k.jpg`))
   const diff = t.detail === 'normal' ? null : await fetchFile(files.Diffuse['1k'].jpg.url, join(SRC, `${t.id}_diff_1k.jpg`))
   for (const size of [256, 512, 1024]) {
     if (diff) magick(diff, '-resize', `${size}x${size}`, '-quality', '82', join(OUT, 'tex', `${t.name}-${size}.webp`))
-    if (size >= 512) magick(nor, '-resize', `${size}x${size}`, '-quality', size === 1024 ? '85' : '76', join(OUT, 'tex', `${t.name}-${size}-n.webp`))
+    if (size >= 512 && nor) magick(nor, '-resize', `${size}x${size}`, '-quality', size === 1024 ? '85' : '76', join(OUT, 'tex', `${t.name}-${size}-n.webp`))
   }
 }
 // The licence list ships with the assets.
@@ -55,7 +56,13 @@ const lic = [
 ]
 writeFileSync(join(OUT, 'LICENSES.md'), lic.join('\n'))
 if (Object.keys(unpinned).length) {
-  console.log('New sources, pin these sums in tools/assets/sources.json:')
-  console.log(JSON.stringify(unpinned, null, 2))
+  if (!PIN) {
+    console.error('Unpinned sources (run with --pin after checking them):')
+    console.error(JSON.stringify(unpinned, null, 2))
+    process.exit(1)
+  }
+  cfg.sha256 = { ...cfg.sha256, ...unpinned }
+  writeFileSync(join(ROOT, 'tools/assets/sources.json'), JSON.stringify(cfg, null, 2) + '\n')
+  console.log('Pinned:', Object.keys(unpinned).join(', '))
 }
 console.log('done')

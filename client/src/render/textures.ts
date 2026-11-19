@@ -7,6 +7,8 @@ import type { Quality } from './quality.ts'
  */
 export type TexName = 'wood' | 'cloth' | 'leather'
 const HAS_COLOR: Record<TexName, boolean> = { wood: true, cloth: false, leather: true }
+/** The lacquered wood's normal map is practically flat: it is not shipped (the clearcoat does the work). */
+const HAS_NORMAL: Record<TexName, boolean> = { wood: false, cloth: true, leather: true }
 
 /** What each level loads: the lowest takes small maps and no normal maps. */
 export function texSpec(q: Quality): { size: 256 | 512 | 1024; normals: boolean; anisotropy: number } {
@@ -20,11 +22,30 @@ export function texFiles(name: TexName, q: Quality): { map: string | null; norma
   const s = texSpec(q)
   return {
     map: HAS_COLOR[name] ? `assets/tex/${name}-${s.size}.webp` : null,
-    normal: s.normals ? `assets/tex/${name}-${s.size}-n.webp` : null,
+    normal: s.normals && HAS_NORMAL[name] ? `assets/tex/${name}-${s.size}-n.webp` : null,
   }
 }
 
 const loader = new THREE.TextureLoader()
+
+/**
+ * Textures are shared between tables of the same kind and level (a rebuild after a quality change or a context loss
+ * reuses them). `disposeTable` frees them and drops them from the cache, so the next build creates fresh ones.
+ */
+const cache = new Map<string, THREE.Texture>()
+function cached<T extends THREE.Texture>(key: string, make: () => T): T {
+  const hit = cache.get(key)
+  if (hit) return hit as T
+  const t = make()
+  cache.set(key, t)
+  return t
+}
+/** Forget a texture (after it was disposed). */
+export function forgetTexture(t: THREE.Texture): void {
+  for (const [k, v] of cache) if (v === t) cache.delete(k)
+}
+/** Number of cached textures (for tests). */
+export const cachedTextureCount = (): number => cache.size
 
 /**
  * A surface's colour map and (from medium up) normal map, `perMetre` tiles per metre of UV (all table geometry has
@@ -41,8 +62,8 @@ export function loadSurface(name: TexName, q: Quality, perMetre: number): { map:
     return t
   }
   return {
-    map: f.map ? setup(loader.load(f.map), true) : null,
-    normalMap: f.normal ? setup(loader.load(f.normal), false) : null,
+    map: f.map ? cached(`${f.map}@${perMetre}`, () => setup(loader.load(f.map!), true)) : null,
+    normalMap: f.normal ? cached(`${f.normal}@${perMetre}`, () => setup(loader.load(f.normal!), false)) : null,
   }
 }
 
@@ -84,7 +105,11 @@ function blob(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry:
  * the nap. The map multiplies the cloth colour: mostly ~0.9, worn places up to ~1.
  */
 export function clothWearTexture(kind: 'pool' | 'snooker', q: Quality): THREE.CanvasTexture {
-  const w = q === 'low' ? 256 : 512
+  return cached(`wear-${kind}-${q}`, () => makeWear(kind, q))
+}
+
+function makeWear(kind: 'pool' | 'snooker', q: Quality): THREE.CanvasTexture {
+  const w = q === 'low' ? 512 : 1024
   const h = w / 2
   const [c, g] = canvas(w, h)
   const r = rand(kind === 'pool' ? 7 : 13)
@@ -92,11 +117,12 @@ export function clothWearTexture(kind: 'pool' | 'snooker', q: Quality): THREE.Ca
   g.fillRect(0, 0, w, h)
   // low-frequency unevenness of the dye and the stretch
   for (let i = 0; i < 70; i++) blob(g, r() * w, r() * h, w * (0.05 + r() * 0.12), h * (0.08 + r() * 0.2), r() < 0.5 ? 205 : 245, 0.18)
-  // brushing streaks along the table (the nap runs from baulk to top)
-  g.globalAlpha = 0.05
-  for (let i = 0; i < 160; i++) {
-    g.fillStyle = r() < 0.5 ? '#fff' : '#bdbdbd'
-    g.fillRect(0, r() * h, w, 0.5 + r() * 1.5)
+  // the nap: long soft streaks along the table (brushed from baulk to top) and shorter dashes of fibre direction
+  for (let i = 0; i < 90; i++) blob(g, r() * w, r() * h, w * (0.15 + r() * 0.35), h * (0.004 + r() * 0.012), r() < 0.5 ? 255 : 200, 0.22)
+  g.globalAlpha = 0.07
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = r() < 0.5 ? '#fff' : '#a8a8a8'
+    g.fillRect(r() * w, r() * h, 6 + r() * 40, 0.6 + r() * 0.8)
   }
   g.globalAlpha = 1
   // play wear: racking/break area at the foot (pool) or the reds (snooker), the head/baulk area, the pocket fronts
@@ -114,6 +140,10 @@ export function clothWearTexture(kind: 'pool' | 'snooker', q: Quality): THREE.Ca
 
 /** Pocket net: a diamond lattice of dark cord on transparent ground (used with alphaTest), `perMetre` cells. */
 export function netTexture(perMetre: number): THREE.CanvasTexture {
+  return cached(`net-${perMetre}`, () => makeNet(perMetre))
+}
+
+function makeNet(perMetre: number): THREE.CanvasTexture {
   const s = 64
   const [c, g] = canvas(s, s)
   g.clearRect(0, 0, s, s)
@@ -137,4 +167,28 @@ export function netTexture(perMetre: number): THREE.CanvasTexture {
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.repeat.set(perMetre, perMetre)
   return t
+}
+
+/**
+ * Roughness for metal fittings: brushed along u with faint scratches and a few polished spots (green channel is
+ * read by three.js), so edges and flats catch highlights unevenly.
+ */
+export function brushedTexture(): THREE.CanvasTexture {
+  return cached('brushed', () => {
+    const s = 256
+    const [c, g] = canvas(s, s)
+    const r = rand(29)
+    g.fillStyle = 'rgb(84,84,84)'
+    g.fillRect(0, 0, s, s)
+    for (let i = 0; i < 900; i++) {
+      const v = 60 + Math.floor(r() * 70)
+      g.fillStyle = `rgba(${v},${v},${v},0.35)`
+      g.fillRect(r() * s, r() * s, 20 + r() * 120, 0.7)
+    }
+    for (let i = 0; i < 14; i++) blob(g, r() * s, r() * s, 10 + r() * 30, 10 + r() * 30, 40, 0.5)
+    const t = new THREE.CanvasTexture(c)
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.repeat.set(12, 12)
+    return t
+  })
 }

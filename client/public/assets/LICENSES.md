@@ -5,6 +5,6 @@ Alles Übrige am Tisch (Netze, Abnutzung des Tuchs, Messing, Markierungen) entst
 
 | Datei | Quelle | Verwendung |
 |---|---|---|
-| tex/wood-* | https://polyhaven.com/a/lacquered_cherry_wood | Banden, Rahmen, Zarge und Beine (dunkles Holz, im Material weiter abgedunkelt) |
+| tex/wood-* | https://polyhaven.com/a/lacquered_cherry_wood | Banden, Rahmen, Zarge und Beine (nur Farbe; die Normal-Map ist praktisch flach und wird nicht ausgeliefert) |
 | tex/cloth-* | https://polyhaven.com/a/velour_velvet | Tuch: nur die Normal-Map (Faser/Flor), die Farbe setzt das Material |
 | tex/leather-* | https://polyhaven.com/a/brown_leather | Taschen: Lederauskleidung |

@@ -3,8 +3,14 @@
  * Everything is derived from the physics: the cushion and jaw segments are the nose lines of the rubber, the pocket
  * openings start at the cushion ends (the mouth of the physics) and run round the jaws. No Three.js here, so the
  * shapes can be checked without WebGL; `table.ts` turns them into meshes.
+ *
+ * Capture contract (for the pot animation): the physics pots a ball when its centre comes within `pocket.r` of
+ * `pocket.c` (the capture circle). The visible hole in the cloth (`dropHole`) lies entirely inside that circle, so a
+ * potted ball is always over cloth or over the hole, never over rubber or wood. The animation moves the ball towards
+ * `c` and lets it sink once its centre has crossed the `dropHole` edge; the lining narrows to a throat of radius `r`
+ * round `c` below the cloth.
  */
-import type { Table, Vec2 } from '../../../shared/sim/types.ts'
+import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 
 export type P3 = { x: number; y: number; z: number }
 
@@ -138,9 +144,22 @@ export function cushionProfile(t: Table): Profile {
 
 /** The cushion swept along a side: rows[profile point][side point]. */
 export function cushionRows(s: Side, prof: Profile): P3[][] {
-  return prof.pts.map(([d, h]) => [0, 1, 2, 3].map((i) => ({ ...offsetSide(s, i, d), z: h })))
+  return prof.pts.map(([d, h]) => [0, 1, 2, 3].map((i) => ({ ...offsetSide(s, i, depthAt(i, d)), z: h })))
 }
 
+/** Profile depth at a side point: the jaws taper to `TIP` at their tips (points 0 and 3). */
+export function depthAt(i: number, d: number): number {
+  return i === 0 || i === 3 ? Math.min(d, TIP) : d
+}
+
+/** Back of the rubber (where the wood begins) at a side point. */
+export function backPoint(t: Table, s: Side, i: number): Vec2 {
+  return offsetSide(s, i, depthAt(i, tableDims(t).cushion))
+}
+
+/** Depth of the jaw rubber at its tip (m): the jaws taper from the full cushion depth so the wood round the pocket
+ * shows behind them instead of a block of cloth sticking out beyond the hole. */
+const TIP = 0.02
 const TAU = Math.PI * 2
 /** Cloth left between the jaw/mouth lines and the drop hole (m). */
 const SHELF = 0.008
@@ -190,28 +209,34 @@ export function pocketOpening(t: Table, sides: Side[], p: number, arcSeg: number
 
 /** Outline of the cloth bed: playing area plus the strip under every cushion, cut at the pockets. */
 export function bedOutline(t: Table, sides: Side[], arcSeg: number): Vec2[] {
-  const w = tableDims(t).cushion
   const out: Vec2[] = []
   sides.forEach((s, i) => {
     const hole = dropHole(t, sides, s.endPocket, arcSeg)
     // from this side's jaw tip along the front of the hole (the cloth shelf) to the next side's jaw tip
     const front = hole.slice(arcSeg + 1).reverse()
-    out.push(...[0, 1, 2, 3].map((k) => offsetSide(s, k, w)), s.pts[3], ...front, sides[(i + 1) % sides.length]!.pts[0])
+    out.push(...[0, 1, 2, 3].map((k) => backPoint(t, s, k)), s.pts[3], ...front, sides[(i + 1) % sides.length]!.pts[0])
   })
   return out
 }
 
 /**
- * The hole the ball drops through: a disc round the pocket centre through both jaw tips, cut by the pocket opening.
- * Its back is the back of the opening (`arcSeg` + 1 points from the first jaw tip to the second); its front, towards
- * the table, ends at the jaws and the mouth, so the cloth runs on as a shelf between the mouth and the hole.
+ * The hole the ball drops through: a disc round the pocket centre through both jaw tips (no wider than the capture
+ * circle), cut by the pocket opening. Its back (`arcSeg` + 1 points, from the first jaw tip's direction to the
+ * second's) lies under the back of the opening; its front, towards the table, ends at the jaws and a little behind
+ * the mouth, so the cloth runs on as a shelf between the mouth and the hole.
  * Returns the closed outline: back arc first, then the front from the second jaw tip back (both tips excluded).
  */
 export function dropHole(t: Table, sides: Side[], p: number, arcSeg: number): Vec2[] {
   const [a, b] = around(sides, p)
   const c = t.pockets[p]!.c
-  const back = farArc(c, a.pts[3], b.pts[0], arcSeg)
   const { a1, delta, r1, r2 } = arcSpec(c, a.pts[3], b.pts[0])
+  // never wider than the capture circle (see the capture contract at the top)
+  const cap = t.pockets[p]!.r
+  const rh = Math.min((r1 + r2) / 2, cap)
+  const back = farArc(c, a.pts[3], b.pts[0], arcSeg).map((q) => {
+    const l = len(sub(q, c))
+    return l > rh ? { x: c.x + ((q.x - c.x) * rh) / l, y: c.y + ((q.y - c.y) * rh) / l } : q
+  })
   const open = pocketOpening(t, sides, p, arcSeg)
   const rest = Math.sign(delta) * (TAU - Math.abs(delta))
   const n = Math.max(6, Math.round(arcSeg * Math.abs(rest) / Math.abs(delta)))
@@ -224,7 +249,9 @@ export function dropHole(t: Table, sides: Side[], p: number, arcSeg: number): Ve
   if (mn.x * (c.x - m1.x) + mn.y * (c.y - m1.y) < 0) mn = { x: -mn.x, y: -mn.y }
   const cut = { x: m1.x + SHELF * mn.x, y: m1.y + SHELF * mn.y }
   const radius = (dir: Vec2) => {
-    let r = Math.min((r1 + r2) / 2, len(sub(rayExit(c, dir, open), c)))
+    // the front may reach out to the capture circle: it follows the jaw noses instead of leaving a cloth tongue
+    // between the jaws and a smaller disc
+    let r = Math.min(cap, len(sub(rayExit(c, dir, open), c)))
     const towards = dir.x * mn.x + dir.y * mn.y // < 0: the ray heads for the mouth
     if (towards < 0) r = Math.min(r, ((c.x - cut.x) * mn.x + (c.y - cut.y) * mn.y) / -towards)
     return r
@@ -241,7 +268,7 @@ export function dropHole(t: Table, sides: Side[], p: number, arcSeg: number): Ve
     if (q) ts.add(param(q))
   }
   const h = (c.x - cut.x) * mn.x + (c.y - cut.y) * mn.y // centre's distance from the cut line
-  const rr = (r1 + r2) / 2
+  const rr = cap
   if (Math.abs(h) < rr) {
     const w = Math.sqrt(rr * rr - h * h)
     const foot = { x: c.x - h * mn.x, y: c.y - h * mn.y }
@@ -264,12 +291,11 @@ export function dropHole(t: Table, sides: Side[], p: number, arcSeg: number): Ve
  * Everything inside it is cloth, rubber or hole.
  */
 export function railHole(t: Table, sides: Side[], arcSeg: number): Vec2[] {
-  const w = tableDims(t).cushion
   const out: Vec2[] = []
   sides.forEach((s, i) => {
     const next = sides[(i + 1) % sides.length]!
     const arc = farArc(t.pockets[s.endPocket]!.c, s.pts[3], next.pts[0], arcSeg)
-    out.push(s.pts[0], ...[0, 1, 2, 3].map((k) => offsetSide(s, k, w)), ...arc.slice(0, -1))
+    out.push(s.pts[0], ...[0, 1, 2, 3].map((k) => backPoint(t, s, k)), ...arc.slice(0, -1))
   })
   return out
 }
@@ -300,31 +326,19 @@ export function railOutline(t: Table, e: number, n: number): Vec2[] {
  * opening (jaw ends and the back of the pocket) out to a circle `width` beyond the furthest cushion corner, clipped to
  * the rail top so it never hangs over the edge or covers rubber.
  */
-export function platePolygon(t: Table, sides: Side[], p: number, arcSeg: number): Vec2[] {
+export function platePolygon(t: Table, sides: Side[], p: number, arcSeg: number, width = tableDims(t).plate): Vec2[] {
   const d = tableDims(t)
   const [a, b] = around(sides, p)
   const c = t.pockets[p]!.c
-  const back1 = offsetSide(a, 3, d.cushion)
-  const back2 = offsetSide(b, 0, d.cushion)
+  const back1 = backPoint(t, a, 3)
+  const back2 = backPoint(t, b, 0)
   const inner = farArc(c, a.pts[3], b.pts[0], arcSeg)
-  const ro = Math.max(len(sub(back1, c)), len(sub(back2, c))) + d.plate
+  const ro = Math.max(len(sub(back1, c)), len(sub(back2, c))) + width
   const outer = farArc(c, { x: c.x + ((back1.x - c.x) * ro) / len(sub(back1, c)), y: c.y + ((back1.y - c.y) * ro) / len(sub(back1, c)) },
     { x: c.x + ((back2.x - c.x) * ro) / len(sub(back2, c)), y: c.y + ((back2.y - c.y) * ro) / len(sub(back2, c)) }, arcSeg)
   const poly = [back1, ...inner, back2, ...outer.reverse()]
   const e = d.rail - d.edge
   return clipRect(poly, t.length / 2 + e, t.width / 2 + e)
-}
-
-/** A narrow band round the back of a pocket (the leather lip of a snooker pocket), `width` beyond the opening. */
-export function lipPolygon(t: Table, sides: Side[], p: number, arcSeg: number, width = 0.011): Vec2[] {
-  const [a, b] = around(sides, p)
-  const c = t.pockets[p]!.c
-  const inner = farArc(c, a.pts[3], b.pts[0], arcSeg)
-  const outer = inner.map((q) => {
-    const l = len(sub(q, c))
-    return { x: c.x + ((q.x - c.x) * (l + width)) / l, y: c.y + ((q.y - c.y) * (l + width)) / l }
-  })
-  return [...inner, ...outer.reverse()]
 }
 
 /** Sutherland–Hodgman clip of a polygon to the rectangle |x| ≤ hx, |y| ≤ hy. */

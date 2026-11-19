@@ -6,6 +6,8 @@ import { simFrame, toThree } from '../../client/src/render/coords.ts'
 import {
   bedOutline,
   cushionProfile,
+  dropHole,
+  platePolygon,
   cushionRows,
   insidePolygon,
   pocketOpening,
@@ -94,6 +96,36 @@ for (const kind of ['pool', 'snooker'] as const) {
         expect(insidePolygon(pocket.c, bedOutline(t, sides, 16))).toBe(false)
         expect(insidePolygon(pocket.c, railHole(t, sides, 16))).toBe(true)
       }
+    })
+
+    it('capture contract: every visible drop hole lies inside the capture circle of its pocket', () => {
+      for (let p = 0; p < t.pockets.length; p++) {
+        const { c, r } = t.pockets[p]!
+        const hole = dropHole(t, sides, p, 16)
+        for (const q of hole) expect(Math.hypot(q.x - c.x, q.y - c.y)).toBeLessThanOrEqual(r + 1e-9)
+        expect(insidePolygon(c, hole)).toBe(true)
+      }
+    })
+
+    it('plates and lips round a pocket lie on the wood: never over the rubber or the hole', () => {
+      const hole = railHole(t, sides, 16)
+      const onEdge = (q: Vec2) => hole.some((a, i) => {
+        const b = hole[(i + 1) % hole.length]!
+        const l = Math.hypot(b.x - a.x, b.y - a.y)
+        const u = ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / (l * l)
+        return u >= -1e-9 && u <= 1 + 1e-9 && Math.abs((q.x - a.x) * (b.y - a.y) - (q.y - a.y) * (b.x - a.x)) / l < 1e-7
+      })
+      for (let p = 0; p < t.pockets.length; p++)
+        for (const width of [0.007, 0.03]) {
+          const poly = platePolygon(t, sides, p, 16, width)
+          for (const q of poly) expect(onEdge(q) || !insidePolygon(q, hole)).toBe(true)
+          // the middle of each plate edge as well (catches an edge cutting across the rubber)
+          poly.forEach((a, i) => {
+            const b = poly[(i + 1) % poly.length]!
+            const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+            expect(onEdge(m) || !insidePolygon(m, hole)).toBe(true)
+          })
+        }
     })
 
     it('the cloth covers the playing area and reaches under the cushions', () => {

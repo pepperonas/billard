@@ -12,13 +12,14 @@ export const CLOTH_COLOR = { pool: 0x1f6b3a, snooker: 0x1d5a2c } as const
  */
 export function clothMaterial(kind: 'pool' | 'snooker', q: Quality): THREE.MeshPhysicalMaterial {
   const base = new THREE.Color(CLOTH_COLOR[kind])
-  const sheen = base.clone().lerp(new THREE.Color(0x9fd4ac), 0.18)
-  const { normalMap } = loadSurface('cloth', q, 20)
+  // sheen in the cloth's own hue, a little lighter: a rim glow along the fibres, not a pale haze
+  const sheen = base.clone().multiplyScalar(1.35)
+  const { normalMap } = loadSurface('cloth', q, 5)
   const m = new THREE.MeshPhysicalMaterial({
     color: base,
     roughness: 0.93,
     metalness: 0,
-    sheen: 1,
+    sheen: 0.5,
     sheenColor: sheen,
     sheenRoughness: 0.55,
     map: clothWearTexture(kind, q),
@@ -26,7 +27,7 @@ export function clothMaterial(kind: 'pool' | 'snooker', q: Quality): THREE.MeshP
   })
   if (normalMap) {
     m.normalMap = normalMap
-    m.normalScale.set(1.1, 1.1)
+    m.normalScale.set(1.5, 1.5)
   }
   m.name = `cloth-${kind}`
   return m

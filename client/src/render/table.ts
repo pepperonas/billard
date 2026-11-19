@@ -10,8 +10,9 @@ import {
   bedOutline,
   cushionProfile,
   cushionRows,
+  depthAt,
+  farArc,
   offsetSide,
-  lipPolygon,
   platePolygon,
   dropHole,
   railHole,
@@ -19,13 +20,30 @@ import {
   tableDims,
   tableSides,
 } from './table-geom.ts'
-import { loadSurface, netTexture } from './textures.ts'
+import { brushedTexture, forgetTexture, loadSurface, netTexture } from './textures.ts'
 
 const sub3 = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
 const cross = (a: P3, b: P3): P3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x })
 const dot3 = (a: P3, b: P3): number => a.x * b.x + a.y * b.y + a.z * b.z
 const dist3 = (a: P3, b: P3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const area2 = (p: Vec2[]): number => p.reduce((s, a, i) => s + a.x * p[(i + 1) % p.length]!.y - p[(i + 1) % p.length]!.x * a.y, 0)
+
+/** Part of a convex or concave polygon with n·p ≤ k (Sutherland–Hodgman, one plane). */
+function clipHalf(poly: Vec2[], n: Vec2, k: number): Vec2[] {
+  const out: Vec2[] = []
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!
+    const q = poly[(i + 1) % poly.length]!
+    const dp = p.x * n.x + p.y * n.y - k
+    const dq = q.x * n.x + q.y * n.y - k
+    if (dp <= 0) out.push(p)
+    if (dp * dq < 0) {
+      const u = dp / (dp - dq)
+      out.push({ x: p.x + u * (q.x - p.x), y: p.y + u * (q.y - p.y) })
+    }
+  }
+  return out
+}
 
 type GridOpts = { hint: P3; sharpRows?: boolean[]; sharpCols?: boolean[]; shade?: number[] }
 
@@ -169,6 +187,77 @@ class Geo {
     }
   }
 
+  /**
+   * A flat polygon (with holes) facing up, split along the given convex regions (half-planes n·p ≤ k), each with its
+   * own UV mapping: the rail top is cut at the mitres so the grain runs along every rail.
+   */
+  flatRegions(contour: Vec2[], holes: Vec2[][], z: number, regions: { planes: [Vec2, number][]; uv: (p: Vec2) => [number, number] }[]): void {
+    const ccw = area2(contour) > 0 ? contour : [...contour].reverse()
+    const hs = holes.map((h) => (area2(h) < 0 ? h : [...h].reverse()))
+    const all = [ccw, ...hs].flat()
+    const faces = THREE.ShapeUtils.triangulateShape(
+      ccw.map((p) => new THREE.Vector2(p.x, p.y)),
+      hs.map((h) => h.map((p) => new THREE.Vector2(p.x, p.y))),
+    )
+    const up = { x: 0, y: 0, z: 1 }
+    for (const f of faces) {
+      let tri = (f as number[]).map((i) => all[i]!)
+      if (area2(tri) < 0) tri = tri.reverse()
+      for (const reg of regions) {
+        let poly = tri
+        for (const [n, k] of reg.planes) poly = clipHalf(poly, n, k)
+        if (poly.length < 3 || Math.abs(area2(poly)) < 1e-12) continue
+        const ids = poly.map((q) => {
+          const [u, v] = reg.uv(q)
+          return this.vert({ x: q.x, y: q.y, z }, up, u, v)
+        })
+        for (let i = 1; i + 1 < ids.length; i++) this.idx.push(ids[0]!, ids[i]!, ids[i + 1]!)
+      }
+    }
+  }
+
+  /**
+   * A metal plate `z1 - z0` thick whose top edge is rounded off with radius `bevel`, so the edge catches a highlight
+   * (sharp vertical walls, a quarter round, a flat top inset by the bevel).
+   */
+  plate(poly: Vec2[], z0: number, z1: number, bevel: number): void {
+    let p = area2(poly) > 0 ? poly : [...poly].reverse()
+    p = p.filter((q, i) => Math.hypot(q.x - p[(i + 1) % p.length]!.x, q.y - p[(i + 1) % p.length]!.y) > 1e-6)
+    const n = p.length
+    const edgeIn = p.map((a, i) => {
+      const b = p[(i + 1) % n]!
+      const l = Math.hypot(b.x - a.x, b.y - a.y)
+      return { x: -(b.y - a.y) / l, y: (b.x - a.x) / l }
+    })
+    const inset = p.map((_, i) => {
+      const a = edgeIn[(i - 1 + n) % n]!
+      const b = edgeIn[i]!
+      const m = { x: a.x + b.x, y: a.y + b.y }
+      const l = Math.hypot(m.x, m.y) || 1
+      const k = 1 / Math.max(0.35, (m.x * b.x + m.y * b.y) / l)
+      return { x: (m.x / l) * k, y: (m.y / l) * k }
+    })
+    const sharp = p.map((_, i) => {
+      const a = edgeIn[(i - 1 + n) % n]!
+      const b = edgeIn[i]!
+      return a.x * b.x + a.y * b.y < Math.cos((30 * Math.PI) / 180)
+    })
+    const ring = (off: number, z: number): P3[] => {
+      const r = p.map((q, i) => ({ x: q.x + inset[i]!.x * off, y: q.y + inset[i]!.y * off, z }))
+      return [...r, r[0]!]
+    }
+    const sharpCols = [...sharp, sharp[0]!]
+    const out = { x: -edgeIn[0]!.x, y: -edgeIn[0]!.y, z: 0 }
+    this.grid([ring(0, z0), ring(0, z1 - bevel)], { hint: out, sharpCols })
+    const round: P3[][] = []
+    for (let k = 0; k <= 3; k++) {
+      const a = ((Math.PI / 2) * k) / 3
+      round.push(ring(bevel * (1 - Math.cos(a)), z1 - bevel + bevel * Math.sin(a)))
+    }
+    this.grid(round, { hint: { x: out.x, y: out.y, z: 1 }, sharpCols })
+    this.flat(p.map((q, i) => ({ x: q.x + inset[i]!.x * bevel, y: q.y + inset[i]!.y * bevel })), [], z1)
+  }
+
   /** A planar polygon in 3D given by 2D coordinates in its own plane; faces `n`. */
   cap(pts2: [number, number][], to3: (p: [number, number]) => P3, n: P3): void {
     const faces = THREE.ShapeUtils.triangulateShape(pts2.map(([a, b]) => new THREE.Vector2(a, b)), [])
@@ -212,8 +301,12 @@ function detail(q: Quality): { arc: number; corner: number; lathe: number } {
 function addCushions(g: Geo, t: Table, sides: Side[]): void {
   const prof = cushionProfile(t)
   const w = tableDims(t).cushion
-  // the closed cross-section (with the base back to the crease) for the caps at the jaw tips
-  const capPts: [number, number][] = [...prof.pts, [w, 0]]
+  // the closed cross-section (with the base back to the crease) for the caps at the jaw tips, where the rubber is
+  // tapered (depthAt); repeated points after the clamp are dropped
+  const capAt = (i: number): [number, number][] => {
+    const pts = [...prof.pts, [w, 0] as [number, number]].map(([d, h]): [number, number] => [depthAt(i, d), h])
+    return pts.filter((q, k) => k === 0 || Math.hypot(q[0] - pts[k - 1]![0], q[1] - pts[k - 1]![1]) > 1e-6)
+  }
   for (const s of sides) {
     const rows = cushionRows(s, prof)
     for (let k = 0; k < 3; k++)
@@ -226,7 +319,7 @@ function addCushions(g: Geo, t: Table, sides: Side[]): void {
       const p = s.pts[i]
       const q = s.pts[from]
       const l = Math.hypot(p.x - q.x, p.y - q.y)
-      g.cap(capPts, ([d, h]) => ({ ...offsetSide(s, i, d), z: h }), { x: (p.x - q.x) / l, y: (p.y - q.y) / l, z: 0 })
+      g.cap(capAt(i), ([d, h]) => ({ ...offsetSide(s, i, d), z: h }), { x: (p.x - q.x) / l, y: (p.y - q.y) / l, z: 0 })
     }
   }
 }
@@ -277,7 +370,16 @@ function bodyProfile(t: Table): { pts: [number, number][]; sharp: boolean[] } {
 
 function addRailAndBody(g: Geo, t: Table, sides: Side[], dt: ReturnType<typeof detail>): void {
   const d = tableDims(t)
-  g.flat(railOutline(t, d.rail - d.edge, dt.corner), [railHole(t, sides, dt.arc)], t.railH)
+  // four rails meeting in mitres at the corners: the long rails take the grain along x, the short ones along y
+  const k = t.width / 2 - t.length / 2 // the mitre lines y = ±x + k pass through the outer corners
+  const along: (p: Vec2) => [number, number] = (p) => [p.x, p.y]
+  const across: (p: Vec2) => [number, number] = (p) => [p.y, p.x]
+  g.flatRegions(railOutline(t, d.rail - d.edge, dt.corner), [railHole(t, sides, dt.arc)], t.railH, [
+    { planes: [[{ x: 1, y: -1 }, -k], [{ x: -1, y: -1 }, -k]], uv: along }, // y ≥ |x| + k: far long rail
+    { planes: [[{ x: 1, y: 1 }, -k], [{ x: -1, y: 1 }, -k]], uv: along }, // y ≤ −(|x| + k): near long rail
+    { planes: [[{ x: -1, y: 1 }, k], [{ x: -1, y: -1 }, k]], uv: across }, // x ≥ |y| − k: short rail at +x
+    { planes: [[{ x: 1, y: 1 }, k], [{ x: 1, y: -1 }, k]], uv: across }, // x ≤ −(|y| − k): short rail at −x
+  ])
   const prof = bodyProfile(t)
   const rows = prof.pts.map(([e, z]) => {
     const ring = railOutline(t, d.rail + e, dt.corner).map((p) => ({ ...p, z }))
@@ -345,46 +447,92 @@ function addLegs(g: Geo, t: Table, dt: ReturnType<typeof detail>): void {
     }
 }
 
-/** Leather lining of a pocket (from the opening down into a round throat) and the net bag below it. */
-function addPocket(leather: Geo, net: Geo, t: Table, sides: Side[], p: number, dt: ReturnType<typeof detail>): void {
+/** Height of the metal fitting round a pocket above the rail (brass plate on pool, iron edge on snooker). */
+const FITTING = { pool: 0.004, snooker: 0.002 } as const
+
+/**
+ * A pocket: the cloth rolled over the front edge of the drop hole, a leather lining from the rail opening and the
+ * shelf into a round throat at the capture radius, a rounded leather roll along the rim at the back, and the bag
+ * below (pool: a net right under a short leather drop, visible from playing angles; snooker: a deeper leather
+ * pocket ending in a dark net).
+ */
+function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, sides: Side[], p: number, dt: ReturnType<typeof detail>): void {
   const hole = dropHole(t, sides, p, dt.arc)
   const c = t.pockets[p]!.c
   const r = t.pockets[p]!.r
-  // columns round the drop hole: its back (the rail opening) is lined up to the rail top, its front (the cloth
-  // shelf, the jaws) from the cloth down; the jaw tips appear twice so the lining steps there
-  const back = hole.slice(0, dt.arc + 1)
-  const front = hole.slice(dt.arc + 1)
-  const cols: { p: Vec2; top: number }[] = [
-    ...back.map((q) => ({ p: q, top: t.railH })),
-    { p: back[back.length - 1]!, top: 0 },
-    ...front.map((q) => ({ p: q, top: 0 })),
-    { p: back[0]!, top: 0 },
+  const before = sides.find((s) => s.endPocket === p)!
+  const after = sides.find((s) => s.startPocket === p)!
+  const rim = farArc(c, before.pts[3], after.pts[0], dt.arc) // the rail opening at the back, jaw tip to jaw tip
+  const front = hole.slice(dt.arc + 1) // cloth edge in front of the hole, from the second jaw tip round to the first
+  const toC = (q: Vec2): Vec2 => {
+    const l = Math.hypot(c.x - q.x, c.y - q.y)
+    return { x: (c.x - q.x) / l, y: (c.y - q.y) / l }
+  }
+  // the cloth wraps over the slate edge: a quarter round of radius `wrap` from the shelf down into the hole
+  const wrap = 0.004
+  const wrapRows: P3[][] = []
+  for (let k = 0; k <= 4; k++) {
+    const a = ((Math.PI / 2) * k) / 4
+    wrapRows.push(front.map((q) => {
+      const u = toC(q)
+      return { x: q.x + u.x * wrap * Math.sin(a), y: q.y + u.y * wrap * Math.sin(a), z: -wrap * (1 - Math.cos(a)) }
+    }))
+  }
+  geo.cloth.grid(wrapRows, { hint: { x: 0, y: 0, z: 1 }, shade: [1, 0.9, 0.75, 0.6, 0.5] })
+  const wrapped = wrapRows[wrapRows.length - 1]!
+  // lining columns: the rim at rail height, then the wrapped front edge
+  const cols: P3[] = [
+    ...rim.map((q) => ({ ...q, z: t.railH })),
+    { ...rim[rim.length - 1]!, z: -wrap },
+    ...wrapped,
+    { ...rim[0]!, z: -wrap },
   ]
   cols.push(cols[0]!)
-  const round = (q: Vec2, s: number): Vec2 => {
+  const throat = (q: P3, s: number, z: number): P3 => {
     const l = Math.hypot(q.x - c.x, q.y - c.y)
-    const target = { x: c.x + ((q.x - c.x) * r) / l, y: c.y + ((q.y - c.y) * r) / l }
-    return { x: q.x + (target.x - q.x) * s, y: q.y + (target.y - q.y) * s }
+    const tx = c.x + ((q.x - c.x) * r) / l
+    const ty = c.y + ((q.y - c.y) * r) / l
+    return { x: q.x + (tx - q.x) * s, y: q.y + (ty - q.y) * s, z }
   }
+  const pool = t.kind === 'pool'
+  const bottom = pool ? -0.032 : -0.075 // where the leather ends and the bag begins
   const rows: P3[][] = [
-    cols.map((k) => ({ ...k.p, z: k.top })),
-    cols.map((k) => ({ ...k.p, z: -0.014 })),
-    cols.map((k) => ({ ...round(k.p, 0.65), z: -0.045 })),
-    cols.map((k) => ({ ...round(k.p, 1), z: -0.075 })),
+    cols,
+    cols.map((q) => ({ ...q, z: Math.min(q.z, -0.014) })),
+    cols.map((q) => throat(q, 0.65, (bottom - 0.014) / 2 - 0.007)),
+    cols.map((q) => throat(q, 1, bottom)),
   ]
-  leather.grid(rows, { hint: { x: c.x - cols[0]!.p.x, y: c.y - cols[0]!.p.y, z: 0 }, sharpRows: [false, true, false, false] })
-  // the net bag: a rounded sack hanging from the throat
-  const a0 = Math.atan2(cols[0]!.p.y - c.y, cols[0]!.p.x - c.x)
-  const bag: [number, number][] = [[1, -0.075], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]]
-  const nrows = bag.map(([s, z]) => {
+  geo.leather.grid(rows, { hint: { x: c.x - cols[0]!.x, y: c.y - cols[0]!.y, z: 0 }, sharpRows: [false, true, false, false] })
+
+  // leather roll along the rim, sitting on the metal fitting
+  const top = t.railH + FITTING[t.kind]
+  const rr = pool ? 0.0045 : 0.004
+  const prof: [number, number][] = [[-0.4 * rr, top - 0.012]]
+  for (let k = 0; k <= 8; k++) {
+    const a = Math.PI - (Math.PI * k) / 8
+    prof.push([0.6 * rr + rr * Math.cos(a), top + rr * Math.sin(a) * (k === 0 || k === 8 ? 0 : 1)])
+  }
+  prof.push([1.6 * rr + 0.0012, top - 0.0004])
+  const rollRows = prof.map(([q, z]) => rim.map((m) => {
+    const u = toC(m)
+    return { x: m.x - u.x * q, y: m.y - u.y * q, z }
+  }))
+  geo.leather.grid(rollRows, { hint: { x: 0, y: 0, z: 1 } })
+
+  // the bag
+  const a0 = Math.atan2(cols[0]!.y - c.y, cols[0]!.x - c.x)
+  const bag: [number, number][] = pool
+    ? [[1, bottom], [1.08, bottom - 0.035], [1.02, bottom - 0.08], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]]
+    : [[1, bottom], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]]
+  const nrows = bag.map(([sc, z]) => {
     const ring: P3[] = []
     for (let k = 0; k <= dt.lathe; k++) {
       const a = a0 + (2 * Math.PI * k) / dt.lathe
-      ring.push({ x: c.x + s * r * Math.cos(a), y: c.y + s * r * Math.sin(a), z })
+      ring.push({ x: c.x + sc * r * Math.cos(a), y: c.y + sc * r * Math.sin(a), z })
     }
     return ring
   })
-  net.grid(nrows, { hint: { x: -Math.cos(a0), y: -Math.sin(a0), z: 0 } })
+  geo.net.grid(nrows, { hint: { x: -Math.cos(a0), y: -Math.sin(a0), z: 0 } })
 }
 
 /** Pool: 18 sight diamonds inlaid in the rail top (every eighth of the length, every quarter of the width). */
@@ -462,11 +610,11 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
   addRailAndBody(geo.wood, t, sides, dt)
   addLegs(geo.wood, t, dt)
   for (let p = 0; p < t.pockets.length; p++) {
-    addPocket(geo.leather, geo.net, t, sides, p, dt)
-    // brass plates on the pool table; on the snooker table the wood runs round the pocket and a leather lip
-    // finishes the pocket edge
-    if (t.kind === 'pool') geo.plate.slab(platePolygon(t, sides, p, dt.arc), t.railH, t.railH + 0.0028)
-    else geo.leather.slab(lipPolygon(t, sides, p, dt.arc), t.railH, t.railH + 0.0025)
+    addPocket(geo, t, sides, p, dt)
+    // brass plates on the pool table; on the snooker table the wood runs round the pocket and a narrow dark iron
+    // edge carries the leather roll
+    const width = t.kind === 'pool' ? d.plate : 0.006
+    geo.plate.plate(platePolygon(t, sides, p, dt.arc, width), t.railH - 0.001, t.railH + FITTING[t.kind], t.kind === 'pool' ? 0.0016 : 0.0009)
   }
   if (t.kind === 'pool') addDiamonds(geo.pearl, t)
   addMarkings(geo.chalk, t)
@@ -495,12 +643,13 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'wood' | 'plate'
       name: 'wood',
       color: t.kind === 'pool' ? 0xc4826a : 0xb07454,
       map: wood.map,
-      normalMap: wood.normalMap,
       roughness: 0.45,
       clearcoat: 1,
       clearcoatRoughness: 0.07,
     }),
-    plate: new THREE.MeshPhysicalMaterial({ name: 'brass', color: 0xcf9d45, metalness: 1, roughness: 0.3 }),
+    plate: t.kind === 'pool'
+      ? new THREE.MeshPhysicalMaterial({ name: 'brass', color: 0xd4a24c, metalness: 1, roughness: 0.32, roughnessMap: brushedTexture() })
+      : new THREE.MeshPhysicalMaterial({ name: 'iron', color: 0x34322f, metalness: 1, roughness: 0.42, roughnessMap: brushedTexture() }),
     leather: new THREE.MeshPhysicalMaterial({
       name: 'leather',
       color: 0x5a3e30,
@@ -513,7 +662,8 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'wood' | 'plate'
     }),
     net: new THREE.MeshStandardMaterial({
       name: 'net',
-      color: 0x241a14,
+      // pool nets hang open under the pocket and should read as cord; snooker's sits deep in a leather pocket
+      color: t.kind === 'pool' ? 0x7a6a58 : 0x2a201a,
       alphaMap: netTexture(40),
       alphaTest: 0.5,
       roughness: 0.9,
@@ -546,4 +696,28 @@ export function tableStats(g: THREE.Object3D): { triangles: number; drawCalls: n
     }
   })
   return { triangles, drawCalls }
+}
+
+/**
+ * Frees everything a table holds on the GPU: geometries, materials and every texture any material slot refers to
+ * (shared ones only once). Cached textures are dropped from the cache so a later build makes fresh ones.
+ */
+export function disposeTable(root: THREE.Object3D): void {
+  const geoms = new Set<THREE.BufferGeometry>()
+  const mats = new Set<THREE.Material>()
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh) return
+    geoms.add(m.geometry)
+    for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x)
+  })
+  const texs = new Set<THREE.Texture>()
+  for (const m of mats)
+    for (const v of Object.values(m)) if (v && (v as THREE.Texture).isTexture) texs.add(v as THREE.Texture)
+  for (const g of geoms) g.dispose()
+  for (const m of mats) m.dispose()
+  for (const t of texs) {
+    t.dispose()
+    forgetTexture(t)
+  }
 }
