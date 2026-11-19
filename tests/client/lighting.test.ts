@@ -250,6 +250,36 @@ describe('room', () => {
 })
 
 describe('room details', () => {
+  it('nothing but the floor faces up in the floor plane (a coplanar face z-fights: the blocky floor artefact)', () => {
+    const stub = () => ({ map: null, normalMap: null })
+    for (const t of tables) {
+      const room = buildRoom(t, 'high', { surface: stub, backlight: () => null, wash: () => null })
+      room.updateMatrixWorld(true)
+      const floorY = new THREE.Box3().setFromObject(room.getObjectByName('floor')!).max.y
+      const a = new THREE.Vector3()
+      const b = new THREE.Vector3()
+      const c = new THREE.Vector3()
+      room.traverse((o) => {
+        const m = o as THREE.Mesh
+        if (!m.isMesh || m.name === 'floor' || m.name === 'floor-shadow' || (m as THREE.InstancedMesh).isInstancedMesh) return
+        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry
+        const p = g.attributes.position!
+        for (let i = 0; i < p.count; i += 3) {
+          a.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld)
+          b.fromBufferAttribute(p, i + 1).applyMatrix4(m.matrixWorld)
+          c.fromBufferAttribute(p, i + 2).applyMatrix4(m.matrixWorld)
+          const flat = [a, b, c].every((v) => Math.abs(v.y - floorY) < 0.005)
+          // the side that is drawn: front by winding, back for BackSide, both for DoubleSide
+          const ny = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).y
+          const side = (m.material as THREE.Material).side
+          const up = side === THREE.DoubleSide ? ny !== 0 : side === THREE.BackSide ? ny < 0 : ny > 0
+          expect(flat && up, `${t.kind} ${m.name}`).toBe(false)
+        }
+      })
+      disposeTree(room)
+    }
+  })
+
   it('metre UVs: a 6 m rail spans 6 units of texture, a 3 cm face 0.03 (no stretch)', () => {
     const g = metreUV(new THREE.BoxGeometry(6, 0.04, 0.03).translate(1, 2, 3))
     const uv = g.attributes.uv!

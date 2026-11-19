@@ -3,7 +3,9 @@ import type { Quality } from './quality.ts'
 import { clothWearTexture, loadSurface } from './textures.ts'
 
 /** Tournament green (pool) and the slightly darker snooker green, both towards blue-green: the 3800 K key pulls them warm. */
-export const CLOTH_COLOR = { pool: 0x145a48, snooker: 0x124e3a } as const
+export const CLOTH_COLOR = { pool: 0x175f40, snooker: 0x114f42 } as const
+/** Sheen strength: the snooker cloth's sheen drifted it towards olive under the warm key, it gets less. */
+export const CLOTH_SHEEN = { pool: 0.5, snooker: 0.4 } as const
 
 /**
  * Strength of the fibre normal map: the bed, and the cushion faces, which are seen at steep angles under the lamp
@@ -25,7 +27,11 @@ export function clothMaterial(kind: 'pool' | 'snooker', q: Quality, normalScale:
     color: base,
     roughness: 0.93,
     metalness: 0,
-    sheen: 0.5,
+    // wool fibres scatter, they do not mirror: at grazing angles a full Fresnel specular laid the warm key and the
+    // bar HDRI over the green as a grey-orange film (the olive drift seen in low spectator views)
+    specularIntensity: 0.35,
+    envMapIntensity: 0.5,
+    sheen: CLOTH_SHEEN[kind],
     sheenColor: sheen,
     sheenRoughness: 0.55,
     map: clothWearTexture(kind, q),

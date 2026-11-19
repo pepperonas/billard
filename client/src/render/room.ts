@@ -117,17 +117,28 @@ export function washTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c)
 }
 
-/** A rectangle with a wide soft edge (white with alpha), for the table's shadow on the floor. */
+/** A rectangle with a wide soft edge (grey = alpha, alphaMap reads green), for the table's shadow on the floor. */
 export function softRectTexture(): THREE.CanvasTexture {
-  const [c, g] = canvas(128, 64)
-  const steps = 24
-  for (let i = 0; i < steps; i++) {
-    const k = i / steps
-    g.fillStyle = `rgba(255,255,255,${(1 / steps) * 1.6})`
-    const ix = 4 + k * 40
-    const iy = 2 + k * 20
-    g.fillRect(ix, iy, 128 - 2 * ix, 64 - 2 * iy)
+  const w = 256
+  const h = 128
+  const [c, g] = canvas(w, h)
+  const img = g.createImageData(w, h)
+  // a rounded-rectangle distance field: full inside, smoothstep to 0 over the outer 30 % of each half-axis
+  const smooth = (e0: number, e1: number, x: number) => {
+    const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
+    return k * k * (3 - 2 * k)
   }
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const u = Math.abs((x + 0.5) / w - 0.5) * 2
+      const v = Math.abs((y + 0.5) / h - 0.5) * 2
+      const d = Math.hypot(Math.max(0, u - 0.6) / 0.4, Math.max(0, v - 0.45) / 0.55)
+      const a = 1 - smooth(0, 1, d)
+      const i = 4 * (y * w + x)
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(255 * a)
+      img.data[i + 3] = 255
+    }
+  g.putImageData(img, 0, 0)
   return new THREE.CanvasTexture(c)
 }
 
@@ -171,13 +182,31 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS): 
   add(
     'floor-shadow',
     new THREE.PlaneGeometry(t.length + 2 * d.rail + 0.9, t.width + 2 * d.rail + 0.7).rotateX(-Math.PI / 2).translate(0, fy + 0.002, 0),
-    new THREE.MeshBasicMaterial({ name: 'floor-shadow', color: 0x000000, alphaMap: deps.softRect?.() ?? null, transparent: true, opacity: 0.85, depthWrite: false }),
+    new THREE.MeshBasicMaterial({
+      name: 'floor-shadow',
+      color: 0x000000,
+      alphaMap: deps.softRect?.() ?? null,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
     { cast: false, receive: false },
   )
 
-  // --- walls and ceiling: one inward-facing box, warm dark plaster ----------------------------------------------
-  const wallGeo = new THREE.BoxGeometry(2 * hx, ROOM_H, 2 * hz).translate(0, fy + ROOM_H / 2, 0)
-  add('walls', wallGeo, new THREE.MeshStandardMaterial({ name: 'plaster', color: 0x2b2420, roughness: 0.95, side: THREE.BackSide }))
+  // --- walls and ceiling: four inward-facing planes and a ceiling, warm dark plaster. Not a box: a box's bottom
+  // face lies exactly in the floor's plane and z-fights with it (screen-aligned blocks of plaster in the boards) ---
+  const yc = fy + ROOM_H / 2
+  const wallGeo = mergeGeometries([
+    new THREE.PlaneGeometry(2 * hx, ROOM_H).translate(0, yc, -hz), // far wall, facing +z
+    new THREE.PlaneGeometry(2 * hx, ROOM_H).rotateY(Math.PI).translate(0, yc, hz),
+    new THREE.PlaneGeometry(2 * hz, ROOM_H).rotateY(Math.PI / 2).translate(-hx, yc, 0),
+    new THREE.PlaneGeometry(2 * hz, ROOM_H).rotateY(-Math.PI / 2).translate(hx, yc, 0),
+    new THREE.PlaneGeometry(2 * hx, 2 * hz).rotateX(Math.PI / 2).translate(0, fy + ROOM_H, 0), // ceiling, facing down
+  ])!
+  add('walls', wallGeo, new THREE.MeshStandardMaterial({ name: 'plaster', color: 0x2b2420, roughness: 0.95 }))
 
   // dark wood panelling, 1.05 m high; its own copy of the wood map (not the table's: disposing the room must not
   // free the table's texture), lacquered so the cap rail catches a line of light

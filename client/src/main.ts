@@ -50,6 +50,12 @@ scene.add(lighting.group, buildRoom(table, quality))
 const disposeEnvironment = loadEnvironment(renderer, scene)
 window.addEventListener('pagehide', disposeEnvironment)
 
+;(window as unknown as { __scene?: Scene }).__scene = scene
+// debug: &hide=name,name hides scene objects by name (bisecting render artefacts)
+for (const name of (params.get('hide') ?? '').split(',').filter(Boolean)) scene.traverse((o) => {
+  if (o.name === name) o.visible = false
+})
+
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 function place(aspect: number): void {
   const L = table.length + 0.35
