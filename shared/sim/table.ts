@@ -17,14 +17,17 @@ const SPEC = {
  * vector pointing out of the table (opposite of the cushion normal) and `t` is the unit
  * tangent along the cushion pointing from the cushion end towards the pocket's side
  * (theta = 45 deg corner, 15 deg middle; i.e. theta is the angle against the cushion
- * normal). The jaw normal is perpendicular to that direction and faces the pocket centre.
+ * normal). Real pockets taper: corner jaw tips are as far apart as the mouth, but the
+ * middle jaws converge, so the throat (mouth - 2*JAW_LEN*sin15) is narrower than the mouth
+ * (pool 0.104 m vs 0.130 m). The capture radius `r` is half the MOUTH, measured on the ball
+ * centre from `c`; a ball reaches it only after passing between the jaws. The jaw normal is perpendicular to that direction and faces the pocket centre.
  */
 function jaw(a: Vec2, outward: Vec2, t: Vec2, cs: number, sn: number, c: Vec2): Segment {
   const d = { x: cs * outward.x + sn * t.x, y: cs * outward.y + sn * t.y }
   const b = { x: a.x + JAW_LEN * d.x, y: a.y + JAW_LEN * d.y }
   let n = { x: -d.y, y: d.x }
   if (n.x * (c.x - a.x) + n.y * (c.y - a.y) < 0) n = { x: d.y, y: -d.x }
-  return { a, b, n }
+  return { a, b, n, kind: 'jaw' }
 }
 
 export function makeTable(kind: 'pool' | 'snooker'): Table {
@@ -37,13 +40,13 @@ export function makeTable(kind: 'pool' | 'snooker'): Table {
 
   const cushions: Segment[] = [
     // long sides (y = +-hy): left and right half
-    { a: { x: -(hx - dc), y: hy }, b: { x: -hm, y: hy }, n: { x: 0, y: -1 } },
-    { a: { x: hm, y: hy }, b: { x: hx - dc, y: hy }, n: { x: 0, y: -1 } },
-    { a: { x: -(hx - dc), y: -hy }, b: { x: -hm, y: -hy }, n: { x: 0, y: 1 } },
-    { a: { x: hm, y: -hy }, b: { x: hx - dc, y: -hy }, n: { x: 0, y: 1 } },
+    { a: { x: -(hx - dc), y: hy }, b: { x: -hm, y: hy }, n: { x: 0, y: -1 }, kind: 'cushion' },
+    { a: { x: hm, y: hy }, b: { x: hx - dc, y: hy }, n: { x: 0, y: -1 }, kind: 'cushion' },
+    { a: { x: -(hx - dc), y: -hy }, b: { x: -hm, y: -hy }, n: { x: 0, y: 1 }, kind: 'cushion' },
+    { a: { x: hm, y: -hy }, b: { x: hx - dc, y: -hy }, n: { x: 0, y: 1 }, kind: 'cushion' },
     // short sides (x = +-hx)
-    { a: { x: hx, y: -(hy - dc) }, b: { x: hx, y: hy - dc }, n: { x: -1, y: 0 } },
-    { a: { x: -hx, y: -(hy - dc) }, b: { x: -hx, y: hy - dc }, n: { x: 1, y: 0 } },
+    { a: { x: hx, y: -(hy - dc) }, b: { x: hx, y: hy - dc }, n: { x: -1, y: 0 }, kind: 'cushion' },
+    { a: { x: -hx, y: -(hy - dc) }, b: { x: -hx, y: hy - dc }, n: { x: 1, y: 0 }, kind: 'cushion' },
   ]
 
   const pockets: Pocket[] = []
