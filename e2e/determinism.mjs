@@ -24,6 +24,7 @@ function browserPath() {
   return undefined
 }
 
+const sortK = (k) => Object.fromEntries(Object.entries(k).sort(([x], [y]) => (x < y ? -1 : 1)))
 const bundlePath = join(process.cwd(), 'dist-sim/sim.js')
 const t0 = Date.now()
 const node = (await import(pathToFileURL(bundlePath).href)).runScenario(SEED, SHOTS)
@@ -48,7 +49,7 @@ try {
   const res = await page.waitForFunction(() => window.__result, null, { timeout: 120_000 })
   const browserRes = await res.jsonValue()
   const tBrowser = Date.now() - t1
-  const same = browserRes.hash === node.hash && browserRes.events === node.events
+  const same = browserRes.hash === node.hash && browserRes.events === node.events && JSON.stringify(sortK(browserRes.kinds)) === JSON.stringify(sortK(node.kinds))
   if (COUNTER) {
     if (same) {
       console.error(`counter: check sees nothing (both ${node.hash})`)
@@ -56,7 +57,7 @@ try {
     }
     console.log(`counter: mismatch detected as expected (node ${node.hash}/${node.events}, browser ${browserRes.hash}/${browserRes.events})`)
   } else if (same) {
-    console.log(`OK ${node.hash} (events ${node.events}; node ${tNode} ms, chromium ${tBrowser} ms)`)
+    console.log(`OK ${node.hash} (events ${node.events}; kinds ${JSON.stringify(sortK(node.kinds))}; node ${tNode} ms, chromium ${tBrowser} ms)`)
   } else {
     console.error(`MISMATCH node ${node.hash}/${node.events} browser ${browserRes.hash}/${browserRes.events}`)
     process.exit(1)
