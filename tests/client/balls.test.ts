@@ -250,6 +250,40 @@ describe('BallSet', () => {
     set.dispose()
   })
 
+  it('a new set (level swap, context restore) takes over orientations and a running drop from the old one', () => {
+    const a = new BallSet('8ball', t.R, 'low', t, () => null, null)
+    // spin every ball a while, so the orientations are far from the deterministic start ones
+    const spin = (tt: number): Snapshot => ({ t: tt, balls: [...Array(16).keys()].map((id) => ({ id, x: -0.5 + id * 0.06, y: 0.2, z: 0, wx: 3 + id, wy: -2, wz: 1.5 * id, potted: false, out: false })) })
+    for (let k = 0; k <= 40; k++) a.update(spin(k * 0.016), 0.016)
+    // ball 3 starts dropping into a middle pocket
+    const c = t.pockets[4]!.c
+    const y0 = c.y - Math.sign(c.y) * t.pockets[4]!.r * 0.95
+    a.update({ t: 0.7, balls: [{ id: 3, x: c.x, y: y0 - Math.sign(c.y) * 0.02, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0.016)
+    a.update({ t: 0.716, balls: [{ id: 3, x: c.x, y: y0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0.016)
+    a.update(snap(0.732, c.x, true), 0.016)
+    const b = new BallSet('8ball', t.R, 'medium', t, () => null, null)
+    b.carry(a)
+    for (let id = 0; id < 16; id++) expect(b.mesh(id)!.quaternion.toArray(), `ball ${id}`).toEqual(a.mesh(id)!.quaternion.toArray())
+    // the drop goes on in the new set (it is not restarted, nor the ball shown back on the cloth)
+    let low = Infinity
+    for (let k = 1; k <= 30; k++) {
+      a.update(snap(0.732 + k * 0.016, c.x, true), 0.016)
+      b.update(snap(0.732 + k * 0.016, c.x, true), 0.016)
+      expect(b.mesh(3)!.visible, `frame ${k}`).toBe(a.mesh(3)!.visible)
+      if (b.mesh(3)!.visible) {
+        expect(b.mesh(3)!.position.toArray(), `frame ${k}`).toEqual(a.mesh(3)!.position.toArray())
+        low = Math.min(low, b.mesh(3)!.position.y)
+      }
+    }
+    expect(low).toBeLessThan(0)
+    // the copy is independent: spinning the old set further leaves the new one alone
+    const q = b.mesh(1)!.quaternion.toArray()
+    a.update(spin(0.8), 0.016)
+    expect(b.mesh(1)!.quaternion.toArray()).toEqual(q)
+    a.dispose()
+    b.dispose()
+  })
+
   it('dispose frees every geometry, material and texture exactly once', () => {
     const n = new Map<object, number>()
     const set = new BallSet('8ball', t.R, 'low', t, () => new THREE.Texture(), null)

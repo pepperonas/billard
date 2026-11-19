@@ -410,8 +410,11 @@ canvas.addEventListener('webglcontextlost', (e) => {
   // free while the context is gone (the GL calls are silent no-ops then), build the CPU side anew
   disposeEnvironment()
   post.dispose()
-  stage.root.removeFromParent()
+  const old = stage
+  old.root.removeFromParent()
   stage = levels.reset()
+  // the old balls are freed but their state is plain data: orientations and running drops carry over
+  stage.balls.carry(old.balls)
   scene.add(stage.root)
   stage.balls.update(snap, 0)
   if (debug) applyHide()
@@ -482,6 +485,8 @@ if (debug)
 const SETTLE = 30
 let settle = SETTLE
 function onSwap(next: Stage, q: Quality): void {
+  // the numbers keep facing where they did, a falling ball keeps falling
+  next.balls.carry(stage.balls)
   stage.root.removeFromParent()
   scene.add(next.root)
   stage = next

@@ -353,6 +353,31 @@ export class BallSet {
     return this.states.get(id)?.mesh
   }
 
+  /**
+   * Takes over the state of the set it replaces (a level swap, a rebuild after a lost context): every ball's
+   * orientation, pose and running animation (drop into a pocket, flight off the table), so the numbers do not jump
+   * back to their start orientation and a falling ball goes on falling. Reads only plain data, so `from` may already
+   * be disposed. The drop and flight paths are immutable and shared.
+   */
+  carry(from: BallSet): void {
+    this.lastT = from.lastT
+    for (const [id, st] of this.states) {
+      const o = from.states.get(id)
+      if (!o) continue
+      st.mesh.quaternion.copy(o.mesh.quaternion)
+      st.mesh.position.copy(o.mesh.position)
+      st.mesh.visible = o.mesh.visible
+      st.mat.opacity = o.mat.opacity
+      st.phase = o.phase
+      st.prev = o.prev && { ...o.prev }
+      st.vel = { ...o.vel }
+      st.w.copy(o.w)
+      st.anim = o.anim
+      st.drop = o.drop
+      st.fly = o.fly
+    }
+  }
+
   /** Forget all animation state: the next snapshot is shown as it is (a potted ball is simply hidden). */
   reset(): void {
     this.lastT = -Infinity
