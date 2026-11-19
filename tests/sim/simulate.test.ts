@@ -14,6 +14,7 @@ import {
 } from '../../shared/sim/index.ts'
 import type { SimEvent, World } from '../../shared/sim/index.ts'
 import type { Ball, Table } from '../../shared/sim/types.ts'
+import { createScratch } from '../../shared/sim/simulate.ts'
 
 const pool = makeTable('pool')
 const snooker = makeTable('snooker')
@@ -437,5 +438,35 @@ describe('simulate', () => {
     w.balls[1]!.p = { x: 1, y: 0 }
     respotCue(w)
     expect(c.p).toEqual({ x: -t.length / 4, y: 0 })
+  })
+
+  it('erneuter Treffer derselben Bande zählt', () => {
+    const w: World = { table: pool, balls: [ball(0, 1.0, -0.3, 0, -3)] }
+    const { events } = simulate(w)
+    const segs = events.filter((e) => e.type === 'cushion').map((e) => e.seg)
+    expect(segs.every((s) => typeof s === 'number')).toBe(true)
+    const counts = new Map<number, number>()
+    for (const s of segs) counts.set(s!, (counts.get(s!) ?? 0) + 1)
+    expect(Math.max(...counts.values())).toBeGreaterThanOrEqual(2)
+  })
+
+  it('erneuter Treffer desselben Kugelpaars zählt', () => {
+    const w: World = { table: pool, balls: [ball(0, -0.5, 0.2, 6, 0), ball(1, -0.2, 0.2)] }
+    const { events } = simulate(w)
+    const hits = events.filter((e) => e.type === 'ball' && e.a === 0 && e.b === 1)
+    expect(hits.length).toBeGreaterThanOrEqual(2)
+    expect(hits[1]!.t - hits[0]!.t).toBeGreaterThan(0.1) // separated, not one continuous contact
+  })
+
+  it('fremde Scratch wird abgewiesen', () => {
+    const sn: World = { table: snooker, balls: rackSnooker(snooker) }
+    const pw: World = { table: pool, balls: rackPool(pool, rng(1)) }
+    expect(() => step(pw, DT, 0, [], createScratch(sn))).toThrow('scratch does not match world')
+    // same ball count, different segment count
+    const few: World = { table: pool, balls: [ball(0, 0, 0)] }
+    const fewSn: World = { table: snooker, balls: [ball(0, 0, 0)] }
+    fewSn.table = { ...snooker, cushions: snooker.cushions.slice(1) }
+    expect(() => step(few, DT, 0, [], createScratch(fewSn))).toThrow('scratch does not match world')
+    expect(() => step(few, DT, 0, [], createScratch(few))).not.toThrow()
   })
 })

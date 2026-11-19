@@ -88,4 +88,90 @@ describe('cushion', () => {
       expect(energy(b)).toBeLessThanOrEqual(e0 * (1 + 1e-9))
     }
   })
+
+  const finiteBall = (b: Ball) => [b.p.x, b.p.y, b.v.x, b.v.y, b.w.x, b.w.y, b.w.z].every(Number.isFinite)
+  const rot = (n: { x: number; y: number }, a: number) => ({
+    x: n.x * Math.cos(a) - n.y * Math.sin(a),
+    y: n.x * Math.sin(a) + n.y * Math.cos(a),
+  })
+
+  it('schräger Treffer auf Backen-Endpunkt mit Drall', () => {
+    const r = rng(11)
+    const jaws = t.cushions.filter((s) => s.kind === 'jaw')
+    for (let i = 0; i < 50; i++) {
+      const jaw = jaws[Math.floor(r() * jaws.length)]!
+      const end = r() < 0.5 ? jaw.a : jaw.b
+      const other = end === jaw.a ? jaw.b : jaw.a
+      const dx = end.x - other.x
+      const dy = end.y - other.y
+      const L = Math.sqrt(dx * dx + dy * dy)
+      const out = rot({ x: dx / L, y: dy / L }, (r() - 0.5) * 2 * 1.0) // approach side, up to 57 deg off the axis
+      const b = mk(end.x + out.x * (R - 1e-4), end.y + out.y * (R - 1e-4), 0, 0)
+      const c = cushionContact(b, jaw, R)!
+      expect(c).not.toBeNull()
+      const sp = 0.3 + 4 * r()
+      const dir = rot({ x: -c.n.x, y: -c.n.y }, (r() - 0.5) * 2 * 1.2)
+      b.v = { x: sp * dir.x, y: sp * dir.y }
+      const wm = sp / R
+      b.w = { x: wm * (2 * r() - 1), y: wm * (2 * r() - 1), z: wm * (2 * r() - 1) }
+      const e0 = energy(b)
+      bounceCushion(b, c.n, c.depth, R, m, ph)
+      expect(finiteBall(b)).toBe(true)
+      expect(energy(b)).toBeLessThanOrEqual(e0 * (1 + 1e-9))
+    }
+  })
+
+  it('Energie 200 Fälle inkl. Backen', () => {
+    const r = rng(23)
+    for (let i = 0; i < 200; i++) {
+      const seg = t.cushions[Math.floor(r() * t.cushions.length)]!
+      const f = r()
+      const px = seg.a.x + f * (seg.b.x - seg.a.x)
+      const py = seg.a.y + f * (seg.b.y - seg.a.y)
+      const b = mk(px + seg.n.x * (R - 0.0005), py + seg.n.y * (R - 0.0005), 0, 0)
+      const c = cushionContact(b, seg, R)!
+      expect(c).not.toBeNull()
+      const sp = 0.3 + 5 * r()
+      const dir = rot({ x: -c.n.x, y: -c.n.y }, (r() - 0.5) * 2 * 1.4)
+      b.v = { x: sp * dir.x, y: sp * dir.y }
+      b.w = { x: 60 * (r() - 0.5), y: 60 * (r() - 0.5), z: 60 * (r() - 0.5) }
+      const e0 = energy(b)
+      bounceCushion(b, c.n, c.depth, R, m, ph)
+      expect(finiteBall(b)).toBe(true)
+      expect(energy(b)).toBeLessThanOrEqual(e0 * (1 + 1e-9))
+    }
+  })
+
+  it('Haftfall: Schlupf danach ≈ 0', () => {
+    // small tangential slip, fast normal approach: |s| 2m/7 < muCushion * Jn, so friction sticks
+    const sinT = ph.noseH / R - 1
+    const cosT = Math.sqrt(1 - sinT * sinT)
+    const rr = { x: 0, y: -R * cosT, z: R * sinT } // contact vector for n = +y
+    // bounceCushion discards the vertical velocity (the cloth absorbs it), so the sticking condition
+    // holds for the full 3D impulse: pass the vertical velocity that impulse would have given.
+    const slipAt = (b: Ball, vz = 0) => {
+      const wr = { x: b.w.y * rr.z - b.w.z * rr.y, y: b.w.z * rr.x - b.w.x * rr.z, z: b.w.x * rr.y - b.w.y * rr.x }
+      let sx = b.v.x + wr.x
+      let sy = b.v.y + wr.y
+      let sz = vz + wr.z
+      const sr = (sx * rr.x + sy * rr.y + sz * rr.z) / (R * R)
+      sx -= sr * rr.x
+      sy -= sr * rr.y
+      sz -= sr * rr.z
+      return Math.sqrt(sx * sx + sy * sy + sz * sz)
+    }
+    const b = mk(1.0, -hy + R - 0.0005, 0.1, -3)
+    const vn = 3
+    const before = slipAt(b)
+    expect((before * 2 * m) / 7).toBeLessThan(ph.muCushion * (1 + ph.eCushion) * m * vn)
+    const c = cushionContact(b, bottom, R)!
+    const w0 = b.w.z
+    bounceCushion(b, c.n, c.depth, R, m, ph)
+    // sticking impulse: J.z/m = -(1+e) vn tanT - (2/7) s_z, where s_z is the vertical part of the slip
+    // left after removing the contact-normal component: -vn cosT sinT (v = (vx, -vn, 0), w = 0)
+    expect(w0).toBe(0)
+    const sz = -vn * cosT * sinT
+    const vzIdeal = (-(1 + ph.eCushion) * vn * sinT) / cosT - (2 / 7) * sz
+    expect(slipAt(b, vzIdeal)).toBeLessThan(1e-9)
+  })
 })

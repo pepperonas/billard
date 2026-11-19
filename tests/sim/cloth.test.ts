@@ -100,4 +100,31 @@ describe('cloth', () => {
     expect(b.v).toEqual({ x: 0, y: 0 })
     expect(b.w).toEqual({ x: 0, y: 0, z: 0 })
   })
+
+  it('schräger Start: Übergang ins Rollen bei 5/7 v0 in beiden Komponenten', () => {
+    const v0 = 2
+    const c = (v0 / Math.sqrt(2))
+    const b = ball(c, c)
+    untilRolling(b)
+    expect(slip(b)).toBeLessThan(1e-6)
+    expect(Math.abs(b.v.x - (5 / 7) * c)).toBeLessThan(0.005)
+    expect(Math.abs(b.v.y - (5 / 7) * c)).toBeLessThan(0.005)
+  })
+
+  it('negativer Seitendrall klingt wie positiver ab', () => {
+    const run = (wz: number) => {
+      const b = ball(0, 0, { x: 0, y: 0, z: wz })
+      let n = 0
+      while (b.w.z !== 0 && n < 100000) {
+        clothStep(b, R, ph, DT)
+        n++
+      }
+      return n
+    }
+    const pos = run(30)
+    const neg = run(-30)
+    expect(neg).toBe(pos)
+    const decay = (5 * ph.muSpin * ph.g) / (2 * R)
+    expect(Math.abs(neg * DT - 30 / decay)).toBeLessThan(0.002)
+  })
 })

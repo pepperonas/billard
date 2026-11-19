@@ -13,9 +13,10 @@ import { bounceCushion, cushionContact } from './cushion.ts'
  *
  * `speed` (m/s): normal impact speed (approach speed along the contact normal) for `ball`
  * and `cushion`; the ball's speed at capture for `pocket`. `b` is set only for `ball`
- * (a < b, array order). `t` (s) is the end of the substep in which the event happened.
+ * (a < b, array order). `seg` is set only for `cushion`: the index into `table.cushions` of
+ * the segment (cushion or jaw) that was hit. `t` (s) is the end of the substep in which the event happened.
  */
-export type SimEvent = { t: number; type: 'ball' | 'cushion' | 'pocket'; a: number; b?: number; speed: number }
+export type SimEvent = { t: number; type: 'ball' | 'cushion' | 'pocket'; a: number; b?: number; seg?: number; speed: number }
 
 export const DT = 1 / 1000
 export const MAX_TIME = 60
@@ -35,6 +36,9 @@ const still = (b: Ball) => b.v.x === 0 && b.v.y === 0 && b.w.x === 0 && b.w.y ==
  * counts as an onset on that call).
  */
 export type SimScratch = {
+  /** ball and segment count the scratch was created for */
+  nb: number
+  ns: number
   dirty: Uint8Array
   wasMoving: Uint8Array
   /** ball-ball contact flags, index i * nb + j (i < j), last substep / current substep */
@@ -49,6 +53,8 @@ export function createScratch(w: World): SimScratch {
   const nb = w.balls.length
   const ns = w.table.cushions.length
   return {
+    nb,
+    ns,
     dirty: new Uint8Array(nb),
     wasMoving: new Uint8Array(nb),
     pair: new Uint8Array(nb * nb),
@@ -70,6 +76,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
   const nb = balls.length
   const ns = cushions.length
   const sc = scratch ?? createScratch(w)
+  if (sc.nb !== nb || sc.ns !== ns) throw new Error('scratch does not match world')
   const { dirty, wasMoving } = sc
   // segments all lie on or outside the cushion lines: a centre further than R inside cannot touch one
   const sx = table.length / 2 - R - CONTACT_RELEASE
@@ -146,7 +153,7 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           sc.segNow[i * ns + k] = 1
           const sp = bounceCushion(b, c.n, c.depth, R, m, ph)
           if (sp > 0) {
-            if (sc.seg[i * ns + k] === 0) events.push({ t: ts, type: 'cushion', a: b.id, speed: sp })
+            if (sc.seg[i * ns + k] === 0) events.push({ t: ts, type: 'cushion', a: b.id, seg: k, speed: sp })
             hit = true
           }
         }
