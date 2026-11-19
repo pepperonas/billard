@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { makeTable } from '../../shared/sim/table.ts'
 import type { World } from '../../shared/sim/index.ts'
 import type { Ball } from '../../shared/sim/types.ts'
-import { clearPath, inD, inKitchen, placementFree, respotColour, snookered } from '../../shared/rules/geometry.ts'
+import { clearPath, inD, inKitchen, placementFree, respotColour, respotOnAxis, snookered } from '../../shared/rules/geometry.ts'
 import { baulkX, D_RADIUS, poolSpots, snookerSpots } from '../../shared/rules/spots.ts'
 import { rackPool, rackSnooker } from '../../shared/sim/index.ts'
 
@@ -179,5 +179,34 @@ describe('Wiedereinsetzen bei belegtem Spot', () => {
     expect(p.x).toBeLessThan(s[21]!.x - 2 * R + 1e-6)
     expect(p.x).toBeGreaterThan(s[21]!.x - 2 * R - 1e-6)
     expect(placementFree(w, 21, p)).toBe(true)
+  })
+})
+
+describe('respotOnAxis', () => {
+  const foot = poolSpots(pool).foot
+  const PR = pool.R
+  it('Punkt frei → genau dort', () => {
+    expect(respotOnAxis(wp([mk(0, -1, 0)]), 8, foot)).toEqual(foot)
+  })
+  it('die Kugel selbst und gelochte Kugeln blockieren nicht', () => {
+    const w = wp([mk(0, -1, 0), mk(8, foot.x, 0), { ...mk(3, foot.x, 0), potted: true }])
+    expect(respotOnAxis(w, 8, foot)).toEqual(foot)
+  })
+  it('belegt → so nah wie möglich Richtung +x', () => {
+    const w = wp([mk(0, -1, 0), mk(5, foot.x, 0)])
+    const p = respotOnAxis(w, 8, foot)
+    expect(p.y).toBe(0)
+    expect(p.x).toBeGreaterThan(foot.x + 2 * PR)
+    expect(p.x).toBeLessThan(foot.x + 2 * PR + 1e-6)
+    expect(placementFree(w, 8, p)).toBe(true)
+  })
+  it('+x bis zur Bande belegt → Richtung −x', () => {
+    const chain = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15].map((id, k) => mk(id, foot.x + k * 2 * PR, 0)).filter((b) => b.p.x <= pool.length / 2 - PR)
+    const w = wp([mk(0, -1, 0), ...chain])
+    const p = respotOnAxis(w, 8, foot)
+    expect(p.y).toBe(0)
+    expect(p.x).toBeLessThan(foot.x - 2 * PR)
+    expect(p.x).toBeGreaterThan(foot.x - 2 * PR - 1e-6)
+    expect(placementFree(w, 8, p)).toBe(true)
   })
 })

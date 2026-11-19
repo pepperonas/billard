@@ -17,7 +17,7 @@ describe('factsFrom', () => {
   it('ohne Ereignisse: nichts', () => {
     expect(factsFrom([], w0)).toEqual({
       firstHit: null, firstHitTie: [], railAfterContact: false, railBallsOnBreak: 0,
-      potted: [], offTable: [], cueGone: false, cueLandedBeforeContact: false,
+      potted: [], offTable: [], cueGone: false, cueOffTable: false, cueLandedBeforeContact: false,
     })
   })
 
@@ -65,6 +65,12 @@ describe('factsFrom', () => {
     expect(factsFrom([ev(1, 'offTable', 0)], w0).cueGone).toBe(true)
     expect(factsFrom([ev(1, 'offTable', 0)], w0).offTable).toEqual([])
     expect(factsFrom([ev(1, 'pocket', 3, { pocket: 0 })], w0).cueGone).toBe(false)
+  })
+
+  it('cueOffTable nur bei vom Tisch gesprungenem Spielball, nicht beim Einlochen', () => {
+    expect(factsFrom([ev(1, 'offTable', 0)], w0).cueOffTable).toBe(true)
+    expect(factsFrom([ev(1, 'pocket', 0, { pocket: 2 })], w0).cueOffTable).toBe(false)
+    expect(factsFrom([ev(1, 'offTable', 4)], w0).cueOffTable).toBe(false)
   })
 
   it('cueLandedBeforeContact', () => {

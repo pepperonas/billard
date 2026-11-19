@@ -21,6 +21,8 @@ export type ShotFacts = {
   offTable: number[]
   /** The cue ball was potted or left the table. */
   cueGone: boolean
+  /** The cue ball left the table (`offTable`); `cueGone && !cueOffTable` = it was potted. */
+  cueOffTable: boolean
   /** The cue ball landed (`land` event) before it touched any ball. */
   cueLandedBeforeContact: boolean
 }
@@ -41,3 +43,23 @@ export type FoulCode =
   | 'colourPotted'
   | 'wrongColour'
   | 'jumpShot'
+
+/** Rule notes (codes, translated by the client). */
+export type NoteCode =
+  | 'groupAssigned'
+  | 'legalBreak'
+  | 'illegalBreak'
+  | 'eightOnBreak'
+  | 'won'
+  | 'lost'
+  | 'frameOver'
+  | 'respottedBlack'
+  | 'freeBall'
+  | 'miss'
+  | 'threeMissWarning'
+
+/**
+ * Result of judging one shot: the new rule state, the foul (if any), whether the shooter stays
+ * at the table, ball placements the game layer applies (id → position), and notes.
+ */
+export type Verdict<S> = { state: S; foul: FoulCode | null; continues: boolean; placements: Placement[]; notes: NoteCode[] }

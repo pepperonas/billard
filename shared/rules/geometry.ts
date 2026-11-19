@@ -103,20 +103,30 @@ export function respotColour(w: World, id: number, spots: Record<number, Vec2>):
     const s = spots[c]
     if (s && c !== id && placementFree(w, id, s)) return s
   }
+  return respotOnAxis(w, id, own)
+}
+
+/**
+ * Places ball `id` at `from` if free; else at the nearest free point on the line through `from`
+ * parallel to the long axis towards +x (top/foot cushion); if none, towards −x. Used for the
+ * snooker colours (via `respotColour`) and the pool 8 (foot spot). Throws if no point is free.
+ */
+export function respotOnAxis(w: World, id: number, from: Vec2): Vec2 {
+  if (placementFree(w, id, from)) return from
   const R = w.table.R
   const along = (dir: 1 | -1): Vec2 | null => {
     const xs: number[] = []
     for (const b of w.balls) {
       if (b.id === id || b.potted) continue
-      const dy = b.p.y - own.y
+      const dy = b.p.y - from.y
       const r2 = 4 * R * R - dy * dy
       if (r2 <= 0) continue
       xs.push(b.p.x + dir * (Math.sqrt(r2) + NUDGE))
     }
     xs.sort((a, b) => dir * (a - b))
     for (const x of xs) {
-      if (dir * (x - own.x) < 0) continue
-      const p = { x, y: own.y }
+      if (dir * (x - from.x) < 0) continue
+      const p = { x, y: from.y }
       if (placementFree(w, id, p)) return p
     }
     return null

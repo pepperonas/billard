@@ -44,6 +44,7 @@ export function factsFrom(events: SimEvent[], _before: World): ShotFacts {
     (x, y) => x - y,
   )
   const cueGone = events.some((e) => (e.type === 'pocket' || e.type === 'offTable') && e.a === CUE)
+  const cueOffTable = events.some((e) => e.type === 'offTable' && e.a === CUE)
   const cueLandedBeforeContact = events.some((e) => e.type === 'land' && e.a === CUE && e.t < tFirst)
 
   return {
@@ -54,6 +55,7 @@ export function factsFrom(events: SimEvent[], _before: World): ShotFacts {
     potted,
     offTable,
     cueGone,
+    cueOffTable,
     cueLandedBeforeContact,
   }
 }

@@ -1,0 +1,195 @@
+import type { World } from '../sim/world.ts'
+import { respotOnAxis } from './geometry.ts'
+import { poolSpots } from './spots.ts'
+import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from './types.ts'
+
+/**
+ * Eight-ball after the WPA rules, as pure functions over `ShotFacts`.
+ *
+ * Interpretations (binding for this implementation):
+ * - `phase: 'break'` means the next shot is the break. After every legal break the table is
+ *   open; groups are assigned only on a later shot (WPA: the table is always open after the break).
+ * - Simultaneous first contact (`firstHitTie`): the shot is legal if ANY of the tied balls is
+ *   legal for the shooter (WPBSA-style, applied to eight-ball too). The same holds for the
+ *   kitchen rule: it is only violated if every tied ball lay in the kitchen.
+ * - "Own group cleared" is judged on `ctx.before`: potting the last group ball and the 8 in the
+ *   same shot loses (`eightEarly`).
+ * - The call (pocket index) only matters when the 8 is legally the ball on; an 8 potted without
+ *   a call counts as `eightWrongPocket`.
+ * - Only one foul code is reported, by priority: cue ball potted / off table, no ball hit,
+ *   wrong ball first, kitchen violation, no rail after contact, object ball off table.
+ * - On the break, any foul together with the 8 pocketed gives the opponent the choice
+ *   `reRack | spotEightAndShoot` with ball in hand in the kitchen (the brief names the scratch;
+ *   an object ball off the table is treated the same). An illegal break with a foul keeps the
+ *   illegal-break options, but the opponent then has ball in hand in the kitchen.
+ * - Placements are only ever made for the 8 (foot spot, then along the long axis). When the 8
+ *   is pocketed on the break its foot-spot placement is emitted at once; on `reRack` the game
+ *   layer re-racks anyway. A potted cue ball is put back by the game layer, not here.
+ */
+
+export type Group = 'solids' | 'stripes'
+export type EightOption = 'acceptTable' | 'reBreakSelf' | 'reBreakOpponent' | 'spotEightAndShoot' | 'reRack' | 'bihKitchen'
+export type EightState = {
+  kind: '8ball'
+  turn: Player
+  phase: 'break' | 'open' | 'groups' | 'decision' | 'over'
+  groups: [Group | null, Group | null]
+  ballInHand: 'none' | 'kitchen' | 'anywhere'
+  winner: Player | null
+  options: EightOption[]
+}
+/** `call` = index into `table.pockets`; needed when the 8 is played. */
+export type EightShot = { call?: number }
+
+const EIGHT = 8
+
+export function groupOf(id: number): Group | null {
+  if (id >= 1 && id <= 7) return 'solids'
+  if (id >= 9 && id <= 15) return 'stripes'
+  return null
+}
+
+const other = (p: Player): Player => (p === 0 ? 1 : 0)
+const otherGroup = (g: Group): Group => (g === 'solids' ? 'stripes' : 'solids')
+
+export function newEight(first: Player): EightState {
+  return { kind: '8ball', turn: first, phase: 'break', groups: [null, null], ballInHand: 'kitchen', winner: null, options: [] }
+}
+
+/** The 8 back on the foot spot (or the nearest free point on the long axis), in the world after the shot. */
+function spotEight(w: World): Placement {
+  return { id: EIGHT, p: respotOnAxis(w, EIGHT, poolSpots(w.table).foot) }
+}
+
+/** Foul common to every shot (break included), by priority; null = none. */
+function baseFoul(s: EightState, f: ShotFacts, before: World, legal: (id: number) => boolean): FoulCode | null {
+  if (f.cueGone) return f.cueOffTable ? 'cueBallOffTable' : 'cueBallPotted'
+  if (f.firstHit === null) return 'noBallHit'
+  if (!f.firstHitTie.some(legal)) return 'wrongBallFirst'
+  if (s.ballInHand === 'kitchen') {
+    const headX = poolSpots(before.table).headX
+    const inKitchen = (id: number) => {
+      const b = before.balls.find((x) => x.id === id)
+      return b !== undefined && b.p.x < headX
+    }
+    if (f.firstHitTie.every(inKitchen)) return 'kitchenViolation'
+  }
+  if (!f.railAfterContact) return 'noRailAfterContact'
+  if (f.offTable.length > 0) return 'objectBallOffTable'
+  return null
+}
+
+function judgeBreak(s: EightState, f: ShotFacts, ctx: { before: World; after: World }): Verdict<EightState> {
+  const me = s.turn
+  const opp = other(me)
+  const anyObject = (id: number) => id !== 0
+  // the break may hit any ball; the kitchen rule cannot apply to a racked table
+  let foul = baseFoul({ ...s, ballInHand: 'none' }, f, ctx.before, anyObject)
+  if (foul === 'noBallHit' || foul === 'noRailAfterContact') foul = null // covered by the legal-break test
+  const eightPotted = f.potted.some((p) => p.id === EIGHT)
+  const eightOff = f.offTable.includes(EIGHT)
+  const legal = f.potted.length > 0 || f.railBallsOnBreak >= 4
+  const placements: Placement[] = eightPotted || eightOff ? [spotEight(ctx.after)] : []
+  const base = { ...s, groups: [null, null] as [null, null], winner: null }
+
+  if (eightPotted) {
+    const notes: NoteCode[] = ['legalBreak', 'eightOnBreak']
+    if (foul !== null)
+      return {
+        state: { ...base, phase: 'decision', turn: opp, ballInHand: 'kitchen', options: ['reRack', 'spotEightAndShoot'] },
+        foul, continues: false, placements, notes,
+      }
+    return {
+      state: { ...base, phase: 'decision', turn: me, ballInHand: 'none', options: ['spotEightAndShoot', 'reRack'] },
+      foul: null, continues: true, placements, notes,
+    }
+  }
+  if (!legal)
+    return {
+      state: {
+        ...base, phase: 'decision', turn: opp, ballInHand: foul === null ? 'none' : 'kitchen',
+        options: ['acceptTable', 'reBreakSelf', 'reBreakOpponent'],
+      },
+      foul, continues: false, placements, notes: ['illegalBreak'],
+    }
+  if (foul === 'cueBallPotted' || foul === 'cueBallOffTable')
+    return { state: { ...base, phase: 'open', turn: opp, ballInHand: 'kitchen', options: [] }, foul, continues: false, placements, notes: ['legalBreak'] }
+  if (foul === 'objectBallOffTable')
+    return {
+      state: { ...base, phase: 'decision', turn: opp, ballInHand: 'none', options: ['acceptTable', 'bihKitchen'] },
+      foul, continues: false, placements, notes: ['legalBreak'],
+    }
+  const continues = f.potted.length > 0
+  return {
+    state: { ...base, phase: 'open', turn: continues ? me : opp, ballInHand: 'none', options: [] },
+    foul: null, continues, placements, notes: ['legalBreak'],
+  }
+}
+
+export function judgeEight(s: EightState, f: ShotFacts, shot: EightShot, ctx: { before: World; after: World }): Verdict<EightState> {
+  if (s.phase === 'over') throw new Error('frame is over')
+  if (s.phase === 'decision') throw new Error('a decision is pending')
+  if (s.phase === 'break') return judgeBreak(s, f, ctx)
+
+  const me = s.turn
+  const opp = other(me)
+  const mine = s.groups[me]
+  const left = (g: Group) => ctx.before.balls.filter((b) => !b.potted && groupOf(b.id) === g).length
+  const cleared = mine !== null && left(mine) === 0
+  const legalFirst = (id: number) => (mine === null ? groupOf(id) !== null : cleared ? id === EIGHT : groupOf(id) === mine)
+  const foul = baseFoul(s, f, ctx.before, legalFirst)
+
+  const eightPotted = f.potted.find((p) => p.id === EIGHT)
+  const eightOff = f.offTable.includes(EIGHT)
+  if (eightPotted || eightOff) {
+    let code: FoulCode | null
+    if (eightOff) code = 'objectBallOffTable'
+    else if (foul !== null) code = 'eightOnFoul'
+    else if (!cleared) code = 'eightEarly'
+    else if (shot.call === undefined || shot.call !== eightPotted!.pocket) code = 'eightWrongPocket'
+    else code = null
+    const winner = code === null ? me : opp
+    return {
+      state: { ...s, phase: 'over', winner, ballInHand: 'none', options: [] },
+      foul: code, continues: false, placements: [], notes: [code === null ? 'won' : 'lost'],
+    }
+  }
+
+  if (foul !== null)
+    return { state: { ...s, turn: opp, ballInHand: 'anywhere', options: [] }, foul, continues: false, placements: [], notes: [] }
+
+  if (mine === null) {
+    const first = f.potted.find((p) => groupOf(p.id) !== null)
+    if (!first) return { state: { ...s, turn: opp, ballInHand: 'none', options: [] }, foul: null, continues: false, placements: [], notes: [] }
+    const g = groupOf(first.id)!
+    const groups: [Group, Group] = me === 0 ? [g, otherGroup(g)] : [otherGroup(g), g]
+    return {
+      state: { ...s, phase: 'groups', groups, turn: me, ballInHand: 'none', options: [] },
+      foul: null, continues: true, placements: [], notes: ['groupAssigned'],
+    }
+  }
+
+  const continues = f.potted.some((p) => groupOf(p.id) === mine)
+  return {
+    state: { ...s, turn: continues ? me : opp, ballInHand: 'none', options: [] },
+    foul: null, continues, placements: [], notes: [],
+  }
+}
+
+export function decideEight(s: EightState, o: EightOption): EightState {
+  if (s.phase !== 'decision') throw new Error('no decision pending')
+  if (!s.options.includes(o)) throw new Error(`option ${o} not offered`)
+  const base = { ...s, options: [] as EightOption[], groups: [null, null] as [null, null] }
+  switch (o) {
+    case 'acceptTable':
+    case 'spotEightAndShoot':
+      return { ...base, phase: 'open' }
+    case 'bihKitchen':
+      return { ...base, phase: 'open', ballInHand: 'kitchen' }
+    case 'reBreakSelf':
+    case 'reRack':
+      return { ...base, phase: 'break', ballInHand: 'kitchen' }
+    case 'reBreakOpponent':
+      return { ...base, phase: 'break', turn: other(s.turn), ballInHand: 'kitchen' }
+  }
+}
