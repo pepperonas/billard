@@ -29,6 +29,10 @@ export function clothStep(b: Ball, R: number, ph: Physics, dt: number): void {
     // sliding
     const hx = ux / ul
     const hy = uy / ul
+    const v0x = b.v.x
+    const v0y = b.v.y
+    const w0x = b.w.x
+    const w0y = b.w.y
     const a = ph.muSlide * ph.g
     b.v.x -= a * hx * dt
     b.v.y -= a * hy * dt
@@ -38,7 +42,12 @@ export function clothStep(b: Ball, R: number, ph: Physics, dt: number): void {
     const nx = b.v.x - R * b.w.y
     const ny = b.v.y + R * b.w.x
     if (nx * ux + ny * uy <= 0) {
-      // Slip flipped sign this step: snap to rolling, derived from the current (post-step) v.
+      // Slip flipped sign this step: snap to the exact rolling state. Cloth friction acts at the
+      // contact point, so angular momentum about it is conserved: v_roll = (5 v0 + 2 R (w0 x z))/7
+      // from the pre-step state. (Deriving it from the overshot post-step v added energy when
+      // mu*g*dt exceeded the slip, e.g. a nearly still ball with leftover spin.)
+      b.v.x = (5 * v0x + 2 * R * w0y) / 7
+      b.v.y = (5 * v0y - 2 * R * w0x) / 7
       b.w.x = -b.v.y / R
       b.w.y = b.v.x / R
     }

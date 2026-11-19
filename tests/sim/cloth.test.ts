@@ -28,7 +28,27 @@ describe('cloth', () => {
   it('Gleiten geht bei 5/7 v0 in Rollen über', () => {
     const b = ball(2)
     untilRolling(b)
+    expect(slip(b)).toBeLessThan(1e-6) // really rolling, not chattering around zero slip
     expect(Math.abs(Math.hypot(b.v.x, b.v.y) - (5 / 7) * 2)).toBeLessThan(0.005)
+  })
+
+  it('Einrasten ins Rollen erzeugt nie Energie (auch wenn μg·dt größer als der Schlupf ist)', () => {
+    // Found by the 200-shot test: a nearly still ball with leftover topspin overshot in one
+    // step and snapped to rolling from the overshot velocity -> energy rose, endless contact.
+    const { m } = t
+    const I = 0.4 * m * R * R
+    const e = (b: Ball) => 0.5 * m * (b.v.x ** 2 + b.v.y ** 2) + 0.5 * I * (b.w.x ** 2 + b.w.y ** 2 + b.w.z ** 2)
+    for (const [vx, vy, wx, wy] of [
+      [-3.6773e-5, -3.0526e-5, 0.03648, -0.04395],
+      [1e-3, 0, 0, 0],
+      [0, 0, 0, 0.05],
+      [0.5, 0, 0, -20],
+    ] as const) {
+      const b = ball(vx, vy, { x: wx, y: wy, z: 0 })
+      const before = e(b)
+      clothStep(b, R, ph, DT)
+      expect(e(b)).toBeLessThanOrEqual(before + 1e-15)
+    }
   })
 
   it('Zeit bis Rollen = 2 v0 /(7 μs g)', () => {
