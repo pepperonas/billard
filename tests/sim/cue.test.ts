@@ -239,6 +239,18 @@ describe('Queue-Stoß', () => {
     expect(timedOut).toBe(false)
   })
 
+  it('normale Queuehöhe (elev 0.087) bleibt auf dem Tuch: kein land, z bleibt 0', () => {
+    for (let power = 1; power <= 8; power++) {
+      const w = lone(-1.1, 0)
+      strikeCue(w, shot({ elev: 0.087, power }))
+      expect(w.balls[0]!.vz).toBe(0)
+      let maxZ = 0
+      const { events } = simulate(w, (_t, ww) => (maxZ = Math.max(maxZ, ww.balls[0]!.z)), 1)
+      expect(events.some((e) => e.type === 'land')).toBe(false)
+      expect(maxZ).toBe(0)
+    }
+  })
+
   it('Fehlstoß: a = 0.5, b = 0.4 → miscue, Tempo ≤ 0.3 × mittig, kein Drall', () => {
     const ref = strikeCue(lone(), shot({ power: 3 })).speed
     const w = lone()

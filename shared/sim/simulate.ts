@@ -110,7 +110,7 @@ export function createScratch(w: World): SimScratch {
  * halves: gravity on the velocity first (`flightVelocity`), then, before they move, a single
  * velocity-only, predictive pass over every pair with an airborne ball that touches now or
  * would overlap after this substep's move (resting contact at velocity level: the normal
- * approach beyond gap/h is removed, restitution 0 below CUE.restVz; impacts above it bounce;
+ * approach beyond gap/h is removed, restitution 0 below CUE.contactRestVz; impacts above it bounce;
  * see `collideBalls3`), then the position update (`flightPosition`: exact parabola if no contact
  * touched the ball, semi-implicit otherwise). The usual contact passes follow. A ball resting
  * on another ball therefore never sinks into it, and the normal force leaves exactly the

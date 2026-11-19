@@ -126,7 +126,7 @@ const OVERLAP_TOL = 5e-5
  * move down, so it responds to the normal impulse only horizontally (inverse mass |n_xy|²/m
  * along n instead of 1/m): jn = (1 + e)·vn·m / (ka + kb), ka = |n_xy|² for a ball on the
  * cloth, 1 otherwise (both airborne: the step-1 formula). Restitution e = eBall for approach
- * speeds ≥ CUE.restVz, 0 below (resting contact). Friction as in 2D (capped at sl·m/7).
+ * speeds ≥ CUE.contactRestVz, 0 below (resting contact). Friction as in 2D (capped at sl·m/7).
  * Vertical velocity changes go to vz, except that a ball on the cloth does not take a downward
  * part (the cloth absorbs it). The impulse only removes energy.
  *
@@ -134,9 +134,9 @@ const OVERLAP_TOL = 5e-5
  * resting contacts only. The approach beyond `allow` (= gap/dt) is removed with e = 0, so the
  * ball closes the gap and touches without overlapping. A supported ball's gravity-gained
  * normal velocity is removed and its tangential part stays: the tangential acceleration
- * g·sinφ·cosφ along the supporting sphere, i.e. the physical tip-off. Impacts (vn ≥ restVz)
- * are left to the regular contact pass (bouncing before the move would add energy: gravity
- * was already added to the velocity for the whole substep). Returns vn if an impulse was applied.
+ * g·sinφ·cosφ along the supporting sphere, i.e. the physical tip-off. Impacts
+ * (vn ≥ contactRestVz) are left to the regular contact pass (bouncing before the move would add
+ * energy: gravity was already added to the velocity for the whole substep). Returns vn if an impulse was applied.
  *
  * `correct = true` (regular contact pass, after the move): impulse, then an overlap above
  * OVERLAP_TOL is undone by rewinding each airborne ball along its own pre-impact velocity
@@ -164,7 +164,7 @@ function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics, corr
   const vn = (a.v.x - b.v.x) * n.x + (a.v.y - b.v.y) * n.y + (a.vz - b.vz) * n.z
 
   if (!correct) {
-    if (!(vn < CUE.restVz) || !(vn - allow > 0)) return 0
+    if (!(vn < CUE.contactRestVz) || !(vn - allow > 0)) return 0
     impulse3(a, b, ga, gb, n, vn - allow, 0, R, m, ph)
     return vn
   }
@@ -180,7 +180,7 @@ function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics, corr
   const bvz = b.vz
   let hit = 0
   if (vn > 0) {
-    impulse3(a, b, ga, gb, n, vn, vn < CUE.restVz ? 0 : ph.eBall, R, m, ph)
+    impulse3(a, b, ga, gb, n, vn, vn < CUE.contactRestVz ? 0 : ph.eBall, R, m, ph)
     hit = vn
   }
 

@@ -7,11 +7,28 @@ import { cross3 } from './vec.ts'
  * restitution, `squirt` = squirt factor (tan of the deflection ≈ squirt · a, a = tip offset
  * in R fractions), `miscue` = miscue limit for sqrt(a² + b²), `miscueKeep` = fraction of the
  * speed kept on a miscue, `tableE` = restitution cloth/slate when a ball lands, `restVz` =
- * vertical speed (m/s) below which a landing ball stays on the cloth, `jumpE` = restitution of
- * the slate while the cue presses the ball into it (the cue stroke's slate reaction; lower than
- * `tableE` because the tip is still on the ball and the cloth is compressed).
+ * vertical speed (m/s) below which a LANDING ball stays on the cloth (also the threshold for
+ * emitting `land` events), `contactRestVz` = approach speed (m/s) below which a ball-ball contact
+ * with an airborne ball is resting contact (restitution 0) instead of an impact, `jumpE` =
+ * restitution of the slate while the cue presses the ball into it (the cue stroke's slate
+ * reaction; lower than `tableE` because the tip is still on the ball and the cloth is
+ * compressed), `jumpMinVz` = launch speed (m/s) a stroke must give the ball to leave the cloth:
+ * below it the slate reaction's vz is dropped and the ball stays on the cloth (so strokes at the
+ * default elevation 0.087 never hop at any power; centre hit, the ball leaves the cloth from
+ * elev ≈ 0.90/power: 0.45 at power 2, 0.113 at power 8).
  */
-export const CUE = { mass: 0.54, eTip: 0.75, squirt: 0.07, miscue: 0.55, miscueKeep: 0.3, tableE: 0.5, restVz: 0.05, jumpE: 0.25 }
+export const CUE = {
+  mass: 0.54,
+  eTip: 0.75,
+  squirt: 0.07,
+  miscue: 0.55,
+  miscueKeep: 0.3,
+  tableE: 0.5,
+  restVz: 0.05,
+  contactRestVz: 0.05,
+  jumpE: 0.25,
+  jumpMinVz: 0.3,
+}
 
 /**
  * A cue stroke. `dir` = horizontal aim direction (normalised, must be non-zero), `power` = cue
@@ -29,11 +46,12 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
  * (rgt = d rotated −90°, up' = rgt × c). P = (1 + eTip)·power / (1/M + 1/mEff) with
  * 1/mEff = 1/m + |r × c|²/I; v_xy = J_xy/m, w = (r × J)/I. The downward part of J presses the
  * ball into the slate. The slate reaction is its own impulse at the contact point (0, 0, −R):
- * normal part N = m·(1 + jumpE)·|J_z|/m, so vz = jumpE·|J_z|/m (a jump, only above restVz;
- * z = 0 at the start), plus impulsive cloth friction F = min(muSlide·N, 2/7·m·|u|) against the
+ * normal part N = m·(1 + jumpE)·|J_z|/m, so vz = jumpE·|J_z|/m (a jump, only if at least
+ * CUE.jumpMinVz, else vz = 0; z = 0 at the start), plus impulsive cloth friction F = min(muSlide·N, 2/7·m·|u|) against the
  * contact slip u = v_xy + ω × (0, 0, −R) (2/7·m·|u| stops the slip exactly), Δv = F/m,
  * Δω = (r × F)/I. A massé therefore starts curving during the stroke. Squirt turns v_xy by tan ≈ squirt·a away from the hit side.
- * Miscue (√(a² + b²) > CUE.miscue after clamping): v and vz × miscueKeep, no spin.
+ * Miscue (√(a² + b²) > CUE.miscue after clamping): v and vz × miscueKeep (vz again dropped below
+ * jumpMinVz), no spin.
  * The ball's previous motion is replaced; other balls are untouched. power 0 changes nothing.
  * `speed` = horizontal ball speed afterwards.
  */
@@ -85,7 +103,7 @@ export function strikeCue(w: World, shot: Shot): { miscue: boolean; speed: numbe
   // slate reaction at the contact point (0, 0, -R)
   const down = (P * elev) / m
   let vz = CUE.jumpE * down
-  if (vz <= CUE.restVz) vz = 0
+  if (vz < CUE.jumpMinVz) vz = 0
   const ux = vx - R * wy
   const uy = vy + R * wx
   const ul = Math.sqrt(ux * ux + uy * uy)
@@ -106,7 +124,7 @@ export function strikeCue(w: World, shot: Shot): { miscue: boolean; speed: numbe
     vx *= CUE.miscueKeep
     vy *= CUE.miscueKeep
     vz *= CUE.miscueKeep
-    if (vz <= CUE.restVz) vz = 0
+    if (vz < CUE.jumpMinVz) vz = 0
     wx = 0
     wy = 0
     wz = 0
