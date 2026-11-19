@@ -50,23 +50,28 @@ const HELPS = 0.85
 /**
  * Picks a quality level from measured frame times. It looks at the median frame of two-second windows, so a hitch
  * while textures load does not count. A slow window steps down one level, eight seconds of fast windows step up one.
- * It never steps up past AUTO_MAX. A level that proved too slow is not tried again. If a step down did not make frames faster, the device is capped
+ * It never steps up past its ceiling (AUTO_MAX, medium on phones). A level that proved too slow is not tried again. If a step down did not make frames faster, the device is capped
  * (a 30 Hz power-saving mode, for instance): the step is undone and the level stays where it was.
  */
 export class AutoQuality {
   level: Quality
   private fixed: boolean
-  private ceiling = LEVELS.indexOf(AUTO_MAX)
+  private ceiling: number
   private time = 0
   private frames: number[] = []
   private fast = 0
   /** Median before the last step down, to see whether the step helped. */
   private before: number | null = null
 
-  /** `chosen`: a level set by hand, never changed. `start`: where automatic quality begins (by graphics chip). */
-  constructor(chosen?: Quality, start: Quality = 'high') {
+  /**
+   * `chosen`: a level set by hand, never changed (it also ignores the ceiling). `start`: where automatic quality begins
+   * (by graphics chip). `ceiling`: the highest level it steps up to — AUTO_MAX, `medium` on phones (no ambient
+   * occlusion, no depth of field there); a start above it is clamped to it.
+   */
+  constructor(chosen?: Quality, start: Quality = 'high', ceiling: Quality = AUTO_MAX) {
     this.fixed = chosen !== undefined
-    this.level = chosen ?? start
+    this.ceiling = LEVELS.indexOf(ceiling)
+    this.level = chosen ?? LEVELS[Math.min(LEVELS.indexOf(start), this.ceiling)]!
   }
 
   /** Feed one frame's duration in seconds. Returns true when the level changed. */

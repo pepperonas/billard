@@ -101,6 +101,22 @@ describe('automatic quality', () => {
     expect(AUTO_MAX).toBe('high')
   })
 
+  it('a phone (ceiling medium) never climbs past medium, however fast its frames are', () => {
+    const q = new AutoQuality(undefined, 'medium', 'medium')
+    let changes = 0
+    for (let t = 0; t < 120; t += 1 / 120) if (q.frame(1 / 120)) changes++
+    expect(q.level).toBe('medium')
+    expect(changes).toBe(0)
+    // from low it climbs to the ceiling and stops there
+    const low = new AutoQuality(undefined, 'low', 'medium')
+    feed(low, 1 / 120, 120)
+    expect(low.level).toBe('medium')
+  })
+
+  it('a start above the ceiling is clamped to the ceiling', () => {
+    expect(new AutoQuality(undefined, 'high', 'medium').level).toBe('medium')
+  })
+
   it('ultra only when chosen (?q=ultra), and then it stays', () => {
     const q = new AutoQuality('ultra')
     feed(q, 1 / 20, 30)

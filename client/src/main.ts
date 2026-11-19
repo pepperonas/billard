@@ -13,7 +13,7 @@ import { buildLighting, EXPOSURE, loadEnvironment, updateLamp } from './render/l
 import { disposeTree, texturesOf } from './render/dispose.ts'
 import { LevelSwap } from './render/levels.ts'
 import { passesFor, Post } from './render/post.ts'
-import { AutoQuality, QUALITY, type Quality } from './render/quality.ts'
+import { AUTO_MAX, AutoQuality, QUALITY, type Quality } from './render/quality.ts'
 import { buildRoom } from './render/room.ts'
 import { buildTable, tableStats } from './render/table.ts'
 
@@ -42,7 +42,9 @@ const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
 const renderer = new WebGLRenderer({ canvas, antialias: true })
 // ?q= pins a level; without it the start level is judged by the graphics chip and automatic quality moves on from there
 const asked = (['low', 'medium', 'high', 'ultra'] as const).find((q) => q === params.get('q'))
-const auto = new AutoQuality(asked, startLevel(rendererName(renderer.getContext()), /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)))
+const mobile = /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)
+// phones step up to medium at most (the spec: no ambient occlusion, no depth of field on phones); ?q= still pins any level
+const auto = new AutoQuality(asked, startLevel(rendererName(renderer.getContext()), mobile), mobile ? 'medium' : AUTO_MAX)
 // the renderer tone-maps only when it draws to the screen (low); with a chain the OutputPass applies the same ACES
 renderer.toneMapping = ACESFilmicToneMapping
 renderer.toneMappingExposure = EXPOSURE
