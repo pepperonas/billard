@@ -14,7 +14,7 @@ export function hashWorld(w: World): string {
     h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0
   }
   const f64 = (x: number) => {
-    buf.setFloat64(0, x, true)
+    buf.setFloat64(0, x + 0, true) // x + 0 turns -0 into +0 so JSON round-trips keep the hash
     for (let i = 0; i < 8; i++) byte(buf.getUint8(i))
   }
   for (const b of [...w.balls].sort((a, c) => a.id - c.id)) {

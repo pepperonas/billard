@@ -5,19 +5,58 @@ import { collideBalls, touching } from './ball-ball.ts'
 import { bounceCushion, cushionContact } from './cushion.ts'
 
 /**
- * `speed` is the impact normal speed for `ball`/`cushion` and the ball's speed at capture
- * for `pocket`. `b` is set only for `ball` (a < b, array order). `t` is the end of the
- * substep in which the event happened.
+ * Contact events have ONSET semantics: a `ball` / `cushion` event is emitted only when the
+ * pair (ball-ball pair, or ball-segment pair) was not in contact in the previous substep,
+ * where "in contact" lasts until the surfaces are more than CONTACT_RELEASE (1 mm) apart.
+ * So a ball pressed against a rail or a settling cluster yields one event, not one per
+ * micro-bounce. Impulses are applied every substep regardless.
+ *
+ * `speed` (m/s): normal impact speed (approach speed along the contact normal) for `ball`
+ * and `cushion`; the ball's speed at capture for `pocket`. `b` is set only for `ball`
+ * (a < b, array order). `t` (s) is the end of the substep in which the event happened.
  */
 export type SimEvent = { t: number; type: 'ball' | 'cushion' | 'pocket'; a: number; b?: number; speed: number }
 
 export const DT = 1 / 1000
 export const MAX_TIME = 60
 const PASSES = 4
+/**
+ * Contact memory is released only once the surfaces are more than this far apart (m), not
+ * the instant they separate: a ball driven into a rail by spin bounces in micro-hops of a
+ * few tenths of a millimetre, and each hop must not count as a new impact.
+ */
+export const CONTACT_RELEASE = 1e-3
 
 const still = (b: Ball) => b.v.x === 0 && b.v.y === 0 && b.w.x === 0 && b.w.y === 0 && b.w.z === 0
 
-let dirty = new Uint8Array(0)
+/**
+ * Per-simulation scratch and contact memory (no module-level state). Allocated once per
+ * `simulate` call; `step` creates a throwaway one when called without it (every contact then
+ * counts as an onset on that call).
+ */
+export type SimScratch = {
+  dirty: Uint8Array
+  wasMoving: Uint8Array
+  /** ball-ball contact flags, index i * nb + j (i < j), last substep / current substep */
+  pair: Uint8Array
+  pairNow: Uint8Array
+  /** ball-segment contact flags, index i * ns + k */
+  seg: Uint8Array
+  segNow: Uint8Array
+}
+
+export function createScratch(w: World): SimScratch {
+  const nb = w.balls.length
+  const ns = w.table.cushions.length
+  return {
+    dirty: new Uint8Array(nb),
+    wasMoving: new Uint8Array(nb),
+    pair: new Uint8Array(nb * nb),
+    pairNow: new Uint8Array(nb * nb),
+    seg: new Uint8Array(nb * ns),
+    segNow: new Uint8Array(nb * ns),
+  }
+}
 
 /**
  * Advances the world by `dt`, starting at time `t`, appending events. Substeps so that no
@@ -25,14 +64,17 @@ let dirty = new Uint8Array(0)
  * in fixed order (ball pairs i<j, then ball x segment in index order, up to 4 passes while
  * impacts occur), then pockets. Resting balls skip the cloth but take part in contacts.
  */
-export function step(w: World, dt: number, t: number, events: SimEvent[]): void {
+export function step(w: World, dt: number, t: number, events: SimEvent[], scratch?: SimScratch): void {
   const { balls, table } = w
   const { R, m, physics: ph, cushions, pockets } = table
   const nb = balls.length
-  if (dirty.length < nb) dirty = new Uint8Array(nb)
+  const ns = cushions.length
+  const sc = scratch ?? createScratch(w)
+  const { dirty, wasMoving } = sc
   // segments all lie on or outside the cushion lines: a centre further than R inside cannot touch one
-  const sx = table.length / 2 - R
-  const sy = table.width / 2 - R
+  const sx = table.length / 2 - R - CONTACT_RELEASE
+  const sy = table.width / 2 - R - CONTACT_RELEASE
+  const nearPair = (2 * R + CONTACT_RELEASE) * (2 * R + CONTACT_RELEASE)
 
   let maxV = 0
   for (let i = 0; i < nb; i++) {
@@ -48,8 +90,15 @@ export function step(w: World, dt: number, t: number, events: SimEvent[]): void 
     for (let i = 0; i < nb; i++) {
       const b = balls[i]!
       dirty[i] = 0
-      if (!b.potted && !still(b)) clothStep(b, R, ph, h)
+      wasMoving[i] = 0
+      if (!b.potted && !still(b)) {
+        wasMoving[i] = 1
+        clothStep(b, R, ph, h)
+      }
     }
+    // contact memory: `pair`/`seg` = previous substep; `*Now` is rebuilt (entries of skipped resting pairs are carried over)
+    sc.pairNow.set(sc.pair)
+    sc.segNow.set(sc.seg)
 
     for (let pass = 0; pass < PASSES; pass++) {
       let hit = false
@@ -59,36 +108,58 @@ export function step(w: World, dt: number, t: number, events: SimEvent[]): void 
         for (let j = i + 1; j < nb; j++) {
           const b = balls[j]!
           // fresh check: a may have been hit by an earlier j in this pass
-          if (b.potted || (dirty[i] === 0 && dirty[j] === 0 && still(a) && still(b)) || !touching(a, b, R)) continue
+          if (b.potted || (dirty[i] === 0 && dirty[j] === 0 && still(a) && still(b))) continue
+          const key = i * nb + j
+          if (!touching(a, b, R)) {
+            if (pass === 0) {
+              const dx = b.p.x - a.p.x
+              const dy = b.p.y - a.p.y
+              if (!(dx * dx + dy * dy < nearPair)) sc.pairNow[key] = 0
+            }
+            continue
+          }
           dirty[i] = 1
           dirty[j] = 1
+          sc.pairNow[key] = 1
           const sp = collideBalls(a, b, R, m, ph)
           if (sp > 0) {
-            events.push({ t: ts, type: 'ball', a: a.id, b: b.id, speed: sp })
+            if (sc.pair[key] === 0) events.push({ t: ts, type: 'ball', a: a.id, b: b.id, speed: sp })
             hit = true
           }
         }
       }
       for (let i = 0; i < nb; i++) {
         const b = balls[i]!
-        if (b.potted || (Math.abs(b.p.x) < sx && Math.abs(b.p.y) < sy)) continue
-        for (let k = 0; k < cushions.length; k++) {
+        if (b.potted) continue
+        if (Math.abs(b.p.x) < sx && Math.abs(b.p.y) < sy) {
+          if (pass === 0) for (let k = 0; k < ns; k++) sc.segNow[i * ns + k] = 0
+          continue
+        }
+        for (let k = 0; k < ns; k++) {
           const c = cushionContact(b, cushions[k]!, R)
-          if (!c) continue
+          if (!c) {
+            // hysteresis: the flag is only cleared beyond the release distance, and only set by real contact
+            if (pass === 0 && !cushionContact(b, cushions[k]!, R + CONTACT_RELEASE)) sc.segNow[i * ns + k] = 0
+            continue
+          }
           dirty[i] = 1
+          sc.segNow[i * ns + k] = 1
           const sp = bounceCushion(b, c.n, c.depth, R, m, ph)
           if (sp > 0) {
-            events.push({ t: ts, type: 'cushion', a: b.id, speed: sp })
+            if (sc.seg[i * ns + k] === 0) events.push({ t: ts, type: 'cushion', a: b.id, speed: sp })
             hit = true
           }
         }
       }
       if (!hit) break
     }
+    sc.pair.set(sc.pairNow)
+    sc.seg.set(sc.segNow)
 
     for (let i = 0; i < nb; i++) {
       const b = balls[i]!
-      if (b.potted || (still(b) && dirty[i] === 0)) continue
+      // a ball that came to rest in this very substep (wasMoving) still counts for the pocket check
+      if (b.potted || (still(b) && dirty[i] === 0 && wasMoving[i] === 0)) continue
       for (let k = 0; k < pockets.length; k++) {
         const p = pockets[k]!
         const dx = b.p.x - p.c.x
@@ -110,22 +181,30 @@ export function step(w: World, dt: number, t: number, events: SimEvent[]): void 
 }
 
 /**
- * Steps with DT until every unpotted ball rests or MAX_TIME is reached. `onFrame` is
- * called every `frameEvery` steps (about 60 Hz at the default 16).
+ * Steps with DT until every unpotted ball rests or `maxTime` is reached. `onFrame` is called
+ * at t = 0 before stepping, then every `frameEvery` steps (about 60 Hz at the default 16),
+ * and once more with the final state if the last step was not already delivered: in total
+ * 1 + ceil(steps / frameEvery) calls. `timedOut` is true iff `maxTime` was reached while
+ * balls were still moving.
  */
 export function simulate(
   w: World,
   onFrame?: (t: number, w: World) => void,
   frameEvery = 16,
-): { events: SimEvent[]; time: number } {
+  maxTime = MAX_TIME,
+): { events: SimEvent[]; time: number; timedOut: boolean } {
   const events: SimEvent[] = []
-  const maxSteps = Math.floor(MAX_TIME / DT + 0.5)
+  const scratch = createScratch(w)
+  const maxSteps = Math.floor(maxTime / DT + 0.5)
+  const allRest = () => w.balls.every((b) => b.potted || still(b))
   let k = 0
+  if (onFrame) onFrame(0, w)
   while (k < maxSteps) {
-    if (w.balls.every((b) => b.potted || still(b))) break
-    step(w, DT, k * DT, events)
+    if (allRest()) break
+    step(w, DT, k * DT, events, scratch)
     k++
     if (onFrame && k % frameEvery === 0) onFrame(k * DT, w)
   }
-  return { events, time: k * DT }
+  if (onFrame && k > 0 && k % frameEvery !== 0) onFrame(k * DT, w)
+  return { events, time: k * DT, timedOut: k >= maxSteps && !allRest() }
 }

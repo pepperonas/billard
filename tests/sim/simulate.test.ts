@@ -319,14 +319,86 @@ describe('simulate', () => {
   it('Bilder für die Animation', () => {
     const w: World = { table: pool, balls: rackPool(pool, rng(2)) }
     strike(w, { x: 1, y: 0.01 }, 5)
-    let frames = 0
-    let lastT = 0
-    const { time } = simulate(w, (t) => {
-      frames++
-      expect(t).toBeGreaterThan(lastT)
-      lastT = t
-    })
-    expect(Math.abs(frames - time / (16 * DT))).toBeLessThanOrEqual(1)
+    const ts: number[] = []
+    const { time } = simulate(w, (t) => ts.push(t))
+    // frame count = 1 (t = 0) + ceil(steps / 16); the final state is always delivered
+    const steps = Math.round(time / DT)
+    expect(ts).toHaveLength(1 + Math.ceil(steps / 16))
+    expect(ts[0]).toBe(0)
+    expect(ts[ts.length - 1]).toBeCloseTo(time, 12)
+    for (let i = 1; i < ts.length; i++) expect(ts[i]!).toBeGreaterThan(ts[i - 1]!)
+  })
+
+  it('Bilder: bei Stillstand sofort genau ein Bild (t = 0)', () => {
+    const w: World = { table: pool, balls: [ball(0, 0, 0)] }
+    const ts: number[] = []
+    simulate(w, (t) => ts.push(t))
+    expect(ts).toEqual([0])
+  })
+
+  it('timedOut: false bei normalen Stößen, true bei erzwungenem Zeitlimit', () => {
+    const w: World = { table: pool, balls: [ball(0, -0.5, 0)] }
+    strike(w, { x: 1, y: 0 }, 2)
+    expect(simulate(w).timedOut).toBe(false)
+    const w2: World = { table: pool, balls: [ball(0, -0.5, 0)] }
+    strike(w2, { x: 1, y: 0 }, 2)
+    const r = simulate(w2, undefined, 16, 0.1)
+    expect(r.timedOut).toBe(true)
+    expect(r.time).toBeCloseTo(0.1, 9)
+  })
+
+  it('hashWorld: -0 und +0 hashen gleich (JSON-Roundtrip)', () => {
+    const mk = (z: number): World => ({ table: pool, balls: [ball(0, 0.1, 0.2, 0, 0, { x: z, y: 0, z: 0 })] })
+    expect(hashWorld(mk(-0))).toBe(hashWorld(mk(0)))
+    const w = mk(-0)
+    expect(hashWorld(JSON.parse(JSON.stringify(w)))).toBe(hashWorld(w))
+  })
+
+  it('Ereignisse haben Onset-Semantik: Kugel mit Drall an der Bande = höchstens ein cushion-Ereignis', () => {
+    const t = pool
+    const hy = t.width / 2
+    for (const wx of [-100, 100]) {
+      const w: World = { table: t, balls: [ball(0, 0.3, hy - t.R + 1e-4, 0, 0, { x: wx, y: 0, z: 0 })] }
+      const { events } = simulate(w, undefined, 16, 3)
+      expect(events.filter((e) => e.type === 'cushion').length).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('Ereignisse: Bande - weg - zurück ergibt zwei cushion-Ereignisse', () => {
+    const w: World = { table: pool, balls: [ball(0, 0.5, 0, 0, 4)] } // x = 0.5: clear of the middle pocket
+    const { events } = simulate(w)
+    const c = events.filter((e) => e.type === 'cushion')
+    expect(c.length).toBeGreaterThanOrEqual(2)
+    expect(c[0]!.t).toBeLessThan(c[1]!.t - 0.05)
+  })
+
+  it('Snooker-Break: höchstens 3 ball-Ereignisse je Paar, Überlappung ≤ 2e-4 m', () => {
+    const w: World = { table: snooker, balls: rackSnooker(snooker) }
+    strike(w, { x: 1, y: 0.003 }, 8)
+    const events: SimEvent[] = []
+    let worst = 0
+    run(w, (w) => (worst = Math.max(worst, maxOverlap(w))), events)
+    const per = new Map<string, number>()
+    for (const e of events) if (e.type === 'ball') per.set(`${e.a}-${e.b}`, (per.get(`${e.a}-${e.b}`) ?? 0) + 1)
+    expect(events.filter((e) => e.type === 'ball').length).toBeGreaterThan(5)
+    expect(Math.max(...per.values())).toBeLessThanOrEqual(3)
+    // global overlap bound 2e-4 m per ruling (the pool break test keeps 1e-4)
+    expect(worst).toBeLessThanOrEqual(2e-4)
+  })
+
+  it('Kugel, die im selben Teilschritt stehenbleibt, in dem ihr Mittelpunkt den Fangkreis erreicht, wird gelocht', () => {
+    const t = pool
+    const p = t.pockets.find((q) => q.kind === 'corner' && q.c.x > 0 && q.c.y > 0)!
+    const d = Math.SQRT1_2
+    // v < 1e-4 comes to rest after the very first substep (isAtRest) - 9.5e-8 m of travel crosses the circle
+    const v = 0.95e-4
+    const dist = p.r + 5e-8
+    const R = t.R
+    const b = ball(0, p.c.x - d * dist, p.c.y - d * dist, v * d, v * d, { x: -(v * d) / R, y: (v * d) / R, z: 0 })
+    const w: World = { table: t, balls: [b] }
+    step(w, DT, 0, [])
+    expect(b.v.x).toBe(0) // it did stop in that substep
+    expect(b.potted).toBe(true)
   })
 
   it('hashWorld: 8 Hexstellen, reagiert auf jedes Feld, unabhängig von der Array-Reihenfolge', () => {

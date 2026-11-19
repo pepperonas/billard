@@ -78,7 +78,6 @@ describe('ball-ball', () => {
     expect(ang).toBeLessThan(0)
     expect(Math.abs(ang) * (180 / Math.PI)).toBeGreaterThan(1)
     expect(Math.abs(ang) * (180 / Math.PI)).toBeLessThan(4)
-    console.log('throw angle deg', (ang * 180) / Math.PI)
   })
 
   it('Nachlauf/Rückläufer mindern den Throw', () => {
@@ -93,7 +92,6 @@ describe('ball-ball', () => {
     const stun = throwDeg({ x: 0, y: 0, z: 0 })
     const follow = throwDeg({ x: 0, y: 2 / R, z: 0 })
     const draw = throwDeg({ x: 0, y: -2 / R, z: 0 })
-    console.log('stun/follow/draw deg', stun, follow, draw)
     expect(follow).toBeLessThan(stun)
     expect(draw).toBeLessThan(stun)
   })
@@ -106,7 +104,6 @@ describe('ball-ball', () => {
       collideBalls(a, b, R, m, ph)
       angs.push((Math.atan2(b.v.y, b.v.x) * 180) / Math.PI)
     }
-    console.log('sidespin throw deg', angs)
     expect(Math.abs(angs[0]!)).toBeGreaterThan(0.5)
     expect(Math.abs(angs[1]!)).toBeGreaterThan(0.5)
     expect(Math.sign(angs[0]!)).toBe(-Math.sign(angs[1]!))
