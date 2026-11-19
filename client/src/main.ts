@@ -7,6 +7,7 @@ import { BallSet } from './render/balls.ts'
 import { langFrom, setLang, t, type Key } from './i18n.ts'
 import { CAM_MODES, CameraRig, tableCorners, type CamMode } from './render/camera.ts'
 import { fromThree, toThree } from './render/coords.ts'
+import { readParams, type View } from './params.ts'
 import { aimDir, dragToShot, freeSpot, grabs, ready, sandboxInput } from './sandbox.ts'
 import { rendererName, startLevel } from './render/gpu.ts'
 import { buildLighting, EXPOSURE, loadEnvironment, updateLamp } from './render/lighting.ts'
@@ -23,23 +24,40 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = document.getElementById('loading')!
 loading.textContent = t('loading')
+/** A message the page cannot recover from by itself (no WebGL, the graphics context gone): shown in place of the loading text. */
+function fail(key: Key): void {
+  loading.textContent = t(key)
+  loading.classList.remove('done')
+  loading.classList.add('error')
+  loading.hidden = false
+}
 
 // ?table=pool|snooker&q=low|medium|high|ultra&cam=aim|top|tv (the in-game cameras, key C cycles them).
 // Fixed views for the screenshot and perf scripts: &view=top|angle|pocket|middle|rail|rack|wide|film (no camera rig);
 // &demo=break plays a fixed break in a loop, &demo=jump a jump shot off the table (pool); &freeze=<s> stops the
 // playback clock at that time (screenshots); &hud=0 hides the buttons. Without a demo the sandbox stroke is live.
+// Wrong values are dropped with a console warning (params.ts), never thrown.
 const params = new URLSearchParams(location.search)
-const kind = params.get('table') === 'snooker' ? 'snooker' : 'pool'
+const page = readParams(params)
+const { kind, freezeAt } = page
 /** A fixed screenshot view, or null: the camera rig. */
-const view = params.get('view')
-
-const demo = (['break', 'jump'] as const).find((d) => d === params.get('demo')) ?? null
-const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
+const view: View | null = page.view
+/** The demo shot played in a loop, or null: the sandbox (also when the demo cannot be played, see below). */
+let demo = page.demo
 
 // antialias (MSAA on the default framebuffer) is only used on low, where the scene draws straight to the screen;
 // with a chain only the final full-screen pass lands there and the MSAA is wasted. It is fixed at context creation, so
-// switching it per level would mean recreating the renderer (and everything on the GPU) — not done, see the task-5 report
-const renderer = new WebGLRenderer({ canvas, antialias: true })
+// switching it per level would mean recreating the renderer (and everything on the GPU) — not done, see the task-5 report.
+// So it stays on for every level (low is the level of the weakest devices, where the jagged edges would show most).
+// high-performance: on a laptop with two GPUs, the dedicated one.
+let renderer: WebGLRenderer
+try {
+  renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+} catch (e) {
+  // no WebGL at all (switched off, blocked, unsupported): say so instead of a black page with an eternal loading text
+  fail('error.webgl')
+  throw e
+}
 // ?q= pins a level; without it the start level is judged by the graphics chip and automatic quality moves on from there
 const asked = (['low', 'medium', 'high', 'ultra'] as const).find((q) => q === params.get('q'))
 const mobile = /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)
@@ -120,6 +138,11 @@ scene.add(stage.root)
 // the handle frees the pre-filtered HDRI (shared by every level; a context loss rebuilds it, Task 6)
 let disposeEnvironment = loadEnvironment(renderer, scene)
 window.addEventListener('pagehide', () => disposeEnvironment())
+// back from the back/forward cache: the page and its context live on, but the environment was freed on pagehide (the
+// balls would lose their reflections). Load it again; a lost context reloads it on restore itself.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted && !lost) disposeEnvironment = loadEnvironment(renderer, scene)
+})
 
 // debug hooks (the screenshot, perf and e2e scripts pass ?debug=1): the scene, &hide=name,name hides objects by name
 const debug = params.get('debug') === '1'
@@ -255,7 +278,18 @@ function demoShot(): Playback {
   return r.playback
 }
 const PAUSE = 2.5
-let playback: Playback | null = demo ? demoShot() : null
+/** The demo's recorded shot: simulated once and replayed in a loop (sampling handles time going back). */
+let demoPlayback: Playback | null = null
+if (demo) {
+  try {
+    demoPlayback = demoShot()
+  } catch (e) {
+    // a demo that cannot be played (rejected, no ball off the table): the sandbox instead of a dead page
+    console.warn(`?demo=${demo} could not be played, using the sandbox`, e)
+    demo = null
+  }
+}
+let playback: Playback | null = demoPlayback
 let playT = 0
 
 // --- the sandbox (temporary, replaced by the real cue controls in step 5): one game, strokes by dragging --------
@@ -396,17 +430,27 @@ const hud = (() => {
   update()
   return { update }
 })()
+/** Typing into a field (later: names, chat) must not switch the camera. */
+function editable(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+}
 window.addEventListener('keydown', (e) => {
   // a held key repeats: one press, one camera step
-  if ((e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) cycleCam()
+  if ((e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target)) cycleCam()
 })
 
 // --- a lost WebGL context (GPU reset, driver update, too many contexts): rebuild everything on the GPU ----------
 let lost = false
+/** Milliseconds without a restored context before the page asks for a reload. */
+const LOST_MESSAGE_AFTER = 4000
+let lostTimer: ReturnType<typeof setTimeout> | undefined
 canvas.addEventListener('webglcontextlost', (e) => {
   // without preventDefault the browser never restores the context
   e.preventDefault()
   lost = true
+  // most losses come back within a second or two; one that does not needs a reload, and the page says so
+  lostTimer = setTimeout(() => fail('error.contextLost'), LOST_MESSAGE_AFTER)
   // free while the context is gone (the GL calls are silent no-ops then), build the CPU side anew
   disposeEnvironment()
   post.dispose()
@@ -420,6 +464,12 @@ canvas.addEventListener('webglcontextlost', (e) => {
   if (debug) applyHide()
 })
 canvas.addEventListener('webglcontextrestored', () => {
+  clearTimeout(lostTimer)
+  if (loading.classList.contains('error')) {
+    loading.classList.remove('error')
+    loading.textContent = t('loading')
+    loading.hidden = true
+  }
   // three.js has reset its own GL state by now (its listener came first); our part: the composer, the environment
   disposeEnvironment = loadEnvironment(renderer, scene)
   configure(levels.level)
@@ -516,6 +566,7 @@ function action(): Vector3 | null {
   return n ? c.divideScalar(n) : null
 }
 
+let loaded = false
 const clock: Clock = { last: null }
 let lastNow: number | null = null
 function frame(now: number): void {
@@ -527,10 +578,7 @@ function frame(now: number): void {
   if (playback) {
     if (freezeAt !== null) step = Math.max(0, Math.min(playT + dt, freezeAt) - playT)
     playT += step
-    if (!sandbox && playT > playback.duration + PAUSE) {
-      playback = demoShot()
-      playT = 0
-    }
+    if (!sandbox && playT > playback.duration + PAUSE) playT = 0
     snap = playback.sample(playT)
     if (sandbox && playT > playback.duration + SETTLE_AFTER) shotDone()
     stage.balls.update(snap, step)
@@ -555,7 +603,14 @@ function frame(now: number): void {
     if (settle > 0) settle--
     else if (!levels.pending && auto.frame(raw)) levels.request(auto.level)
   }
-  loading.classList.add('done') // after the first rendered frame
+  if (!loaded && frames > 0) {
+    // after the first rendered frame: fade out, then leave the page (and the accessibility tree) for good
+    loaded = true
+    loading.classList.add('done')
+    setTimeout(() => {
+      if (!loading.classList.contains('error')) loading.hidden = true
+    }, 400)
+  }
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

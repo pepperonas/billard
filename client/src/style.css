@@ -2,6 +2,8 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #view { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; transition: opacity .3s; }
 #loading.done { opacity: 0; }
+#loading[hidden] { display: none; }
+#loading.error { opacity: 1; padding: 24px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f1ece2; background: #0d1a14; }
 #hud { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: flex-end; }
 #hud[hidden], #hint[hidden] { display: none; }
 #hud button { font: 600 14px/1 system-ui, sans-serif; color: #f1ece2; background: rgba(20, 16, 12, .72); border: 1px solid rgba(241, 236, 226, .35); border-radius: 999px; padding: 10px 16px; min-height: 40px; cursor: pointer; backdrop-filter: blur(6px); }

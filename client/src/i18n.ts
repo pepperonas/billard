@@ -10,6 +10,8 @@ const de = {
   'hud.toPool': '8-Ball',
   'hud.tableKey': 'Spiel wechseln (8-Ball / Snooker)',
   'hint.drag': 'Vom Spielball wegziehen und loslassen',
+  'error.webgl': 'Dieser Browser kann den Tisch nicht zeichnen: WebGL ist nicht verfügbar oder abgeschaltet.',
+  'error.contextLost': 'Die Grafik ist ausgefallen. Bitte die Seite neu laden.',
 }
 const en: Record<keyof typeof de, string> = {
   'page.table': 'Billiard table',
@@ -23,6 +25,8 @@ const en: Record<keyof typeof de, string> = {
   'hud.toPool': '8-ball',
   'hud.tableKey': 'Switch game (8-ball / snooker)',
   'hint.drag': 'Drag away from the cue ball and let go',
+  'error.webgl': 'This browser cannot draw the table: WebGL is not available or switched off.',
+  'error.contextLost': 'The graphics stopped working. Please reload the page.',
 }
 export type Lang = 'de' | 'en'
 export type Key = keyof typeof de

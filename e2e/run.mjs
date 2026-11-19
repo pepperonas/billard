@@ -223,6 +223,74 @@ await check('context loss: after WEBGL_lose_context and restore the scene draws 
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 
+/** The loading/error element as the viewer sees it: shown (not hidden, opaque, has a size) and its text. */
+const message = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('loading')
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    return { shown: !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.5 && r.width > 0 && r.height > 0, text: el.textContent }
+  })
+
+await check('no WebGL: the page says so instead of a black page', 'no message', async (ctx) => {
+  const page = await ctx.newPage()
+  // the browser has no WebGL (switched off, blocked): every WebGL context request fails
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      return /webgl/.test(type) ? null : get.call(this, type, ...rest)
+    }
+  })
+  await page.goto(`${BASE}?debug=1&table=pool`)
+  // broken: the message is there but not visible
+  if (COUNTER) await page.addStyleTag({ content: '#loading{visibility:hidden}' })
+  await page.waitForTimeout(1500)
+  const m = await message(page)
+  assert(m.shown && /WebGL/.test(m.text), `no message: ${JSON.stringify(m)}`)
+})
+
+await check('context never restored: the page asks for a reload', 'no reload message', async (ctx) => {
+  const { page } = await open(ctx, 'table=pool&cam=top&q=medium')
+  // broken: the message is there but not visible
+  if (COUNTER) await page.addStyleTag({ content: '#loading{visibility:hidden}' })
+  assert(!(await message(page)).shown, 'the loading text is still shown on a running page')
+  assert(await page.evaluate(() => document.getElementById('loading').hidden), 'the loading element is not hidden on a running page')
+  await page.evaluate(() => document.getElementById('view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
+  await page.waitForTimeout(5000)
+  const m = await message(page)
+  assert(m.shown && m.text.length > 10, `no reload message: ${JSON.stringify(m)}`)
+})
+
+await check('typing C into a text field does not switch the camera', 'camera switched', async (ctx) => {
+  // broken: the field reports itself as a plain element (the shortcut cannot tell it is typing)
+  const { page } = await open(ctx, 'table=pool&cam=top', COUNTER ? () => Object.defineProperty(HTMLInputElement.prototype, 'tagName', { get: () => 'DIV' }) : null)
+  await page.evaluate(() => {
+    const i = document.createElement('input')
+    i.id = 'typing'
+    document.body.append(i)
+  })
+  await page.focus('#typing')
+  await page.keyboard.type('c')
+  const mode = await page.evaluate(() => window.__billard.mode())
+  assert(mode === 'top', `camera switched while typing: ${mode}`)
+  // and outside a field the key still works
+  await page.evaluate(() => document.activeElement.blur())
+  await page.keyboard.press('c')
+  assert((await page.evaluate(() => window.__billard.mode())) !== 'top', 'key C no longer switches the camera')
+})
+
+await check('back/forward cache: the environment freed on pagehide comes back on pageshow', 'no environment', async (ctx) => {
+  // broken: the page never hears pageshow
+  const { page } = await open(ctx, 'table=pool&cam=top&q=medium', COUNTER ? () => window.addEventListener('pageshow', (e) => e.stopImmediatePropagation(), true) : null)
+  await page.waitForFunction(() => window.__scene.environment !== null, null, { timeout: 10_000 })
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+  assert(await page.evaluate(() => window.__scene.environment === null), 'pagehide did not free the environment')
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await page.waitForFunction(() => window.__scene.environment !== null, null, { timeout: 10_000 }).catch(() => {
+    throw new Error('no environment after pageshow')
+  })
+})
+
 await browser.close()
 server.close()
 let wrong = 0
