@@ -96,6 +96,11 @@ const shiftZ = (b: Ball, dz: number, g: number): number => {
   return d
 }
 
+/** Below this horizontal centre offset (m) a ball resting on another counts as exactly centred. */
+const CENTRED = 1e-9
+/** Fixed symmetry break (m, along +x) for an exactly centred ball on top of another. */
+const TIP_OFFSET = 1e-6
+
 /**
  * Impact when at least one ball is off the cloth: 3D line of centres n (centre height R + z),
  * same impulse model as the 2D case (restitution, friction capped at the sticking impulse).
@@ -103,10 +108,20 @@ const shiftZ = (b: Ball, dz: number, g: number): number => {
  * goes to vz, except that a ball lying on the cloth (z = 0 and vz = 0) does not take a downward
  * part (absorbed by the cloth; this only removes energy).
  *
+ * Order: impulse first, positional correction second. A ball supported by another gains
+ * vz = -g·h per substep in flight; the impulse removes the normal part of that velocity and
+ * leaves the tangential part, whose horizontal component is g·h·nz·sin(tilt) away from the
+ * supporting ball (sin = horizontal offset / 2R). That is gravity along the sphere, so the
+ * unstable balance grows exponentially (time constant ~ sqrt(2R/g) ≈ 0.08 s). (The opposite
+ * order let the energy-paid lift below consume vz first: no impulse, no tip-off.)
+ * Symmetry break: an upper ball whose horizontal offset is below CENTRED is moved TIP_OFFSET
+ * along +x (deterministic; only increases the distance, costs no energy).
+ *
  * Positional correction: the overlap is removed along n with the vertical part given to the
  * airborne ball(s) and paid from their vertical kinetic energy (`shiftZ`); whatever vertical
  * correction that cannot pay for is made up by separating the balls horizontally (no energy
- * cost). So the correction never raises the total energy including m·g·z.
+ * cost). That horizontal make-up moves only airborne balls, so a ball on the cloth is never
+ * pushed beyond a cushion line by it. The correction never raises the total energy including m·g·z.
  */
 function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics): number {
   const ga = a.z === 0 && a.vz === 0
@@ -114,9 +129,18 @@ function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics): num
   let dx = b.p.x - a.p.x
   let dy = b.p.y - a.p.y
   let dz = b.z - a.z
+  if (dz !== 0 && dx * dx + dy * dy < CENTRED * CENTRED) {
+    if (dz > 0) b.p.x += TIP_OFFSET
+    else a.p.x += TIP_OFFSET
+    dx = b.p.x - a.p.x
+  }
   const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
   const n: Vec3 = dist > 0 ? { x: dx / dist, y: dy / dist, z: dz / dist } : { x: 0, y: 0, z: 1 }
   const overlap = 2 * R - dist
+
+  const vn = (a.v.x - b.v.x) * n.x + (a.v.y - b.v.y) * n.y + (a.vz - b.vz) * n.z
+  if (vn > 0) impulse3(a, b, ga, gb, n, vn, R, m, ph)
+
   if (overlap > 0) {
     const h = overlap / 2
     a.p.x -= n.x * h
@@ -130,7 +154,7 @@ function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics): num
       shiftZ(a, -vz / 2, ph.g)
       shiftZ(b, vz / 2, ph.g)
     }
-    // horizontal make-up for any vertical correction that was not paid for
+    // horizontal make-up for any vertical correction that was not paid for (airborne balls only)
     dx = b.p.x - a.p.x
     dy = b.p.y - a.p.y
     dz = b.z - a.z
@@ -140,16 +164,18 @@ function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics): num
       const hd = Math.sqrt(hd2)
       const ux = hd > 0 ? dx / hd : 1
       const uy = hd > 0 ? dy / hd : 0
-      const push = (Math.sqrt(need) - hd) / 2
-      a.p.x -= ux * push
-      a.p.y -= uy * push
-      b.p.x += ux * push
-      b.p.y += uy * push
+      const push = Math.sqrt(need) - hd
+      const fa = ga ? 0 : gb ? 1 : 0.5
+      a.p.x -= ux * push * fa
+      a.p.y -= uy * push * fa
+      b.p.x += ux * push * (1 - fa)
+      b.p.y += uy * push * (1 - fa)
     }
   }
-  const vn = (a.v.x - b.v.x) * n.x + (a.v.y - b.v.y) * n.y + (a.vz - b.vz) * n.z
-  if (!(vn > 0)) return 0
+  return vn > 0 ? vn : 0
+}
 
+function impulse3(a: Ball, b: Ball, ga: boolean, gb: boolean, n: Vec3, vn: number, R: number, m: number, ph: Physics): void {
   const rn: Vec3 = { x: R * n.x, y: R * n.y, z: R * n.z }
   const wa = cross3(a.w, rn)
   const wb = cross3(b.w, { x: -rn.x, y: -rn.y, z: -rn.z })
@@ -188,5 +214,4 @@ function collideBalls3(a: Ball, b: Ball, R: number, m: number, ph: Physics): num
   b.v.y -= dvy
   addVz(a, ga, dvz)
   addVz(b, gb, -dvz)
-  return vn
 }

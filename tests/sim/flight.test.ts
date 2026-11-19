@@ -156,6 +156,43 @@ describe('Flugphase', () => {
     }
   })
 
+  /** Drops a ball (bottom 1 mm above the top of a resting ball) with horizontal offset `off`. */
+  const balance = (off: number) => {
+    const R = pool.R
+    const top = ball(0, 0.2 + off, 0.1, 0, 0, { z: 2 * R + 1e-3 })
+    const w: World = { table: pool, balls: [top, ball(1, 0.2, 0.1)] }
+    let e = energy(w)
+    let rise = 0
+    let worst = 0
+    let ok = true
+    const res = simulate(
+      w,
+      (_t, w) => {
+        ok &&= finite(w)
+        const e2 = energy(w)
+        rise = Math.max(rise, e2 - e)
+        e = e2
+        worst = Math.max(worst, maxOverlap3(w))
+      },
+      1,
+      5,
+    )
+    return { ...res, top: w.balls[0]!, rise, worst, ok }
+  }
+
+  it('Kugel genau auf einer Kugel kippt in physikalischer Zeit ab', () => {
+    for (const off of [0, 1e-15, 1e-12, 1e-9, 1e-6]) {
+      const r = balance(off)
+      expect(r.ok).toBe(true)
+      expect(r.timedOut).toBe(false)
+      expect(r.top.z).toBe(0)
+      expect(r.top.vz).toBe(0)
+      expect(r.rise).toBeLessThanOrEqual(1e-9)
+      expect(r.worst).toBeLessThanOrEqual(2e-4)
+    }
+    expect(balance(1e-6).events).toEqual(balance(1e-6).events)
+  })
+
   it('über die Bande vom Tisch', () => {
     const hy = pool.width / 2
     const b = ball(0, 0.5, hy - pool.R - 0.05, 0, 2, { z: pool.railH + 0.01, vz: 0.5 })
