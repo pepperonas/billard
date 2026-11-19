@@ -12,7 +12,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "shots": "node e2e/shots.mjs",
-    "assets": "node tools/assets/build.mjs"
+    "assets": "node tools/assets/build.mjs",
+    "perf": "node e2e/perf.mjs"
   },
   "devDependencies": {
     "@types/node": "^22",

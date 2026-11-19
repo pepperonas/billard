@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Color, DefaultLoadingManager, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from 'three'
+import { ACESFilmicToneMapping, Color, DefaultLoadingManager, Group, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
 import { baulkX, newGame, type Game, type GameKind } from '../../shared/game/index.ts'
 import { advance, type Clock } from './clock.ts'
@@ -7,7 +7,10 @@ import { BallSet } from './render/balls.ts'
 import { langFrom, setLang, t } from './i18n.ts'
 import { rendererName, startLevel } from './render/gpu.ts'
 import { buildLighting, EXPOSURE, loadEnvironment, updateLamp } from './render/lighting.ts'
-import { QUALITY, type Quality } from './render/quality.ts'
+import { disposeTree, texturesOf } from './render/dispose.ts'
+import { LevelSwap } from './render/levels.ts'
+import { Post } from './render/post.ts'
+import { AutoQuality, QUALITY, type Quality } from './render/quality.ts'
 import { buildRoom } from './render/room.ts'
 import { buildTable, tableStats } from './render/table.ts'
 
@@ -28,35 +31,64 @@ const demo = (['break', 'jump'] as const).find((d) => d === params.get('demo')) 
 const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
 
 const renderer = new WebGLRenderer({ canvas, antialias: true })
-// without ?q= the level is picked by the graphics chip (automatic adjustment while playing comes with the post chain)
-const asked = params.get('q')
-const quality: Quality = (['low', 'medium', 'high', 'ultra'] as const).find((q) => q === asked) ??
-  startLevel(rendererName(renderer.getContext()), /Mobi|Android|iPhone|iPad/.test(navigator.userAgent))
+// ?q= pins a level; without it the start level is judged by the graphics chip and automatic quality moves on from there
+const asked = (['low', 'medium', 'high', 'ultra'] as const).find((q) => q === params.get('q'))
+const auto = new AutoQuality(asked, startLevel(rendererName(renderer.getContext()), /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)))
+// the renderer tone-maps only when it draws to the screen (low); with a chain the OutputPass applies the same ACES
 renderer.toneMapping = ACESFilmicToneMapping
-const scene = new Scene()
-const table = makeTable(kind)
-const tableGroup = buildTable(table, quality)
-scene.add(tableGroup)
-
-// --- the dark club: one lamp over the table, the room in half-darkness, a dim HDRI for reflections ------------------
-const settings = QUALITY[quality]
-renderer.shadowMap.enabled = settings.shadowMap > 0
-renderer.shadowMap.type = PCFShadowMap
 renderer.toneMappingExposure = EXPOSURE
+renderer.shadowMap.type = PCFShadowMap
+const scene = new Scene()
 scene.background = new Color(0x050404)
-const lighting = buildLighting(table, quality)
-scene.add(lighting.group, buildRoom(table, quality))
-// the handle frees the pre-filtered HDRI (a rebuild after a level change or a context loss uses it, Task 5/6)
+const table = makeTable(kind)
+const gameKind: GameKind = kind === 'pool' ? '8ball' : 'snooker'
+
+// --- one stage per quality level: table, the dark club's lighting, the room, the balls ------------------------------
+type Stage = { q: Quality; root: Group; table: Group; lamp: Group; balls: BallSet; buildMs: number }
+function buildStage(q: Quality): Stage {
+  const root = new Group()
+  root.name = `stage-${q}`
+  const tableGroup = buildTable(table, q)
+  const lighting = buildLighting(table, q)
+  const t0 = performance.now()
+  const balls = new BallSet(gameKind, table.R, q, table)
+  const buildMs = performance.now() - t0
+  root.add(tableGroup, lighting.group, buildRoom(table, q), balls.group)
+  return { q, root, table: tableGroup, lamp: lighting.lamp, balls, buildMs }
+}
+/** Ready to be shown: every texture has its image, every ball its number. */
+function stageReady(s: Stage): boolean {
+  if (s.balls.unpainted > 0) return false
+  for (const t of texturesOf(s.root)) if (t.image == null) return false
+  return true
+}
+function disposeStage(s: Stage, keep: Stage | null): void {
+  s.root.removeFromParent()
+  s.balls.dispose()
+  s.root.remove(s.balls.group)
+  disposeTree(s.root, keep ? texturesOf(keep.root) : new Set())
+}
+const levels = new LevelSwap<Stage>(auto.level, buildStage, stageReady, disposeStage)
+let stage = levels.current
+scene.add(stage.root)
+// the handle frees the pre-filtered HDRI (shared by every level; a context loss rebuilds it, Task 6)
 const disposeEnvironment = loadEnvironment(renderer, scene)
 window.addEventListener('pagehide', disposeEnvironment)
 
-;(window as unknown as { __scene?: Scene }).__scene = scene
-// debug: &hide=name,name hides scene objects by name (bisecting render artefacts)
-for (const name of (params.get('hide') ?? '').split(',').filter(Boolean)) scene.traverse((o) => {
-  if (o.name === name) o.visible = false
-})
+// debug hooks (screenshot and perf scripts pass ?debug=1): the scene, &hide=name,name hides objects by name
+const debug = params.get('debug') === '1'
+function applyHide(): void {
+  for (const name of (params.get('hide') ?? '').split(',').filter(Boolean)) scene.traverse((o) => {
+    if (o.name === name) o.visible = false
+  })
+}
+if (debug) {
+  ;(window as unknown as { __scene?: Scene }).__scene = scene
+  applyHide()
+}
 
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
+const look = (x: number, y: number, z: number) => camera.lookAt(x, y, z)
 function place(aspect: number): void {
   const L = table.length + 0.35
   const W = table.width + 0.35
@@ -64,65 +96,78 @@ function place(aspect: number): void {
   const fitH = (h: number, w: number) => Math.max(h / 2 / Math.tan(vfov / 2), w / 2 / (Math.tan(vfov / 2) * aspect))
   if (view === 'top') {
     camera.position.set(0, fitH(W, L) * 1.04, 0.0001)
-    camera.lookAt(0, 0, 0)
+    look(0, 0, 0)
   } else if (view === 'pocket') {
     // close look into a corner pocket from the playing surface
     const c = table.pockets[0]!.c
     camera.position.set(c.x + 0.62, 0.34, -c.y - 0.5)
-    camera.lookAt(c.x + 0.06, -0.02, -c.y - 0.06)
+    look(c.x + 0.06, -0.02, -c.y - 0.06)
   } else if (view === 'middle') {
     const c = table.pockets[4]!.c
     camera.position.set(c.x + 0.42, 0.3, -c.y - 0.5)
-    camera.lookAt(c.x, -0.02, -c.y - 0.03)
+    look(c.x, -0.02, -c.y - 0.03)
   } else if (view === 'rack') {
     // close look at the rack (pool: foot spot, snooker: the reds behind the pink) from a low angle
     const fx = kind === 'pool' ? table.length / 4 + 0.08 : table.length / 4 + 0.12
     camera.position.set(fx - 0.52, 0.2, 0.3)
-    camera.lookAt(fx, 0.02, 0)
+    look(fx, 0.02, 0)
   } else if (view === 'film') {
     // the spectator view at a lower pitch, below the lamp: its glowing underside across the top of the frame
     camera.position.set(-table.length * 0.95, 0.62, table.width * 1.3)
-    camera.lookAt(table.length * 0.12, 0.2, -table.width * 0.25)
+    look(table.length * 0.12, 0.2, -table.width * 0.25)
   } else if (view === 'wide') {
     // from behind the near-left corner, low, across the table towards the bar on the far wall
     camera.position.set(-table.length / 2 - 0.9, 0.75, table.width / 2 + 1.5)
-    camera.lookAt(table.length * 0.25, 0.15, -table.width / 2 - 1.2)
+    look(table.length * 0.25, 0.15, -table.width / 2 - 1.2)
   } else if (view === 'rail') {
     // along the near long cushion: profile, diamonds, rail
     camera.position.set(-table.length / 2 + 0.25, 0.2, table.width / 2 - 0.28)
-    camera.lookAt(0.1, 0, table.width / 2 + 0.03)
+    look(0.1, 0, table.width / 2 + 0.03)
   } else {
     const d = fitH(W, L) * 1.05
     camera.position.set(-table.length * 0.62, d * 0.62, d * 0.78)
-    camera.lookAt(0, -0.12, 0)
+    look(0, -0.12, 0)
   }
 }
+
+// --- the picture's last stage: post-processing per level --------------------------------------------------------
+const post = new Post(renderer, scene, camera)
+// depth of field only in the spectator views, and never for viewers who asked for reduced motion
+const spectator = view === 'angle' || view === 'film' || view === 'wide'
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const ratioFor = (q: Quality) => Math.min(window.devicePixelRatio, QUALITY[q].pixelRatio)
+function configure(q: Quality): void {
+  const s = QUALITY[q]
+  renderer.shadowMap.enabled = s.shadowMap > 0
+  post.configure(s, { dof: spectator && !reducedMotion.matches }, ratioFor(q))
+}
+reducedMotion.addEventListener('change', () => configure(levels.level))
 
 function resize(): void {
   const w = window.innerWidth
   const h = window.innerHeight
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatio))
+  const ratio = ratioFor(levels.level)
+  renderer.setPixelRatio(ratio)
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
   place(w / h)
+  post.setSize(w, h, ratio)
+  // the spectator views keep the table sharp (its centre), the room before and behind it softens
+  post.setFocus(camera.position.length())
 }
 window.addEventListener('resize', resize)
 resize()
+configure(levels.level)
 
 // Test hook for the screenshot script: textures loaded, plus table statistics.
 const hook = window as unknown as { __table?: { ready: boolean; stats: ReturnType<typeof tableStats> } }
-hook.__table = { ready: false, stats: tableStats(tableGroup) }
+hook.__table = { ready: false, stats: tableStats(stage.table) }
 DefaultLoadingManager.onLoad = () => {
   hook.__table!.ready = true
 }
 
 // --- balls: the opening position, or with ?demo=break a fixed break played in a loop ---------------------------------
-const gameKind: GameKind = kind === 'pool' ? '8ball' : 'snooker'
-const buildStart = performance.now()
-const balls = new BallSet(gameKind, table.R, quality, table)
-const buildMs = performance.now() - buildStart
-scene.add(balls.group)
 const rest = (g: Game): Snapshot => ({
   t: 0,
   balls: g.world.balls.map((b) => ({ id: b.id, x: b.p.x, y: b.p.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.potted, out: false })),
@@ -147,28 +192,76 @@ function demoShot(): Playback {
 const PAUSE = 2.5
 let playback: Playback | null = demo ? demoShot() : null
 let playT = 0
-balls.update(rest(newGame(gameKind, 1, 0)), 0)
+let snap = rest(newGame(gameKind, 1, 0))
+stage.balls.update(snap, 0)
 
 const ballHook = window as unknown as { __balls?: { t: number; frozen: boolean; buildMs: number; paintMs: () => number; unpainted: () => number } }
-const hookInfo = { buildMs, paintMs: () => balls.paintMs, unpainted: () => balls.unpainted }
+const hookInfo = { buildMs: stage.buildMs, paintMs: () => stage.balls.paintMs, unpainted: () => stage.balls.unpainted }
 ballHook.__balls = { t: 0, frozen: false, ...hookInfo }
+type QualityHook = {
+  level: () => Quality
+  passes: () => string[]
+  pending: () => boolean
+  swaps: number
+  /** Ask for a level as automatic quality would (debug: level-change tests). */
+  request: (q: Quality) => void
+  memory: () => { geometries: number; textures: number; programs: number }
+}
+const qualityHook = window as unknown as { __quality?: QualityHook }
+if (debug)
+  qualityHook.__quality = {
+    level: () => levels.level,
+    passes: () => post.passes,
+    pending: () => levels.pending,
+    swaps: 0,
+    request: (q) => levels.request(q),
+    memory: () => ({ ...renderer.info.memory, programs: renderer.info.programs?.length ?? 0 }),
+  }
+
+/** Frames not counted by automatic quality after a level change (the new level's shaders compile on its first frames). */
+const SETTLE = 30
+let settle = SETTLE
+function onSwap(next: Stage, q: Quality): void {
+  stage.root.removeFromParent()
+  scene.add(next.root)
+  stage = next
+  configure(q)
+  resize()
+  hook.__table!.stats = tableStats(next.table)
+  if (debug) {
+    applyHide()
+    qualityHook.__quality!.swaps++
+  }
+  settle = SETTLE
+}
 
 const clock: Clock = { last: null }
+let lastNow: number | null = null
 function frame(now: number): void {
+  // automatic quality sees the real frame time (it ignores pauses over half a second); playback gets the capped step
+  const raw = lastNow === null ? 0 : (now - lastNow) / 1000
+  lastNow = now
   const dt = advance(clock, now)
+  let step = dt
   if (playback) {
-    let step = dt
     if (freezeAt !== null) step = Math.max(0, Math.min(playT + dt, freezeAt) - playT)
     playT += step
     if (playT > playback.duration + PAUSE) {
       playback = demoShot()
       playT = 0
     }
-    balls.update(playback.sample(playT), step)
+    snap = playback.sample(playT)
+    stage.balls.update(snap, step)
     ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt, ...hookInfo }
   }
-  updateLamp(lighting.lamp, table, camera.position.y, dt)
-  renderer.render(scene, camera)
+  // a stage being prepared for a new level follows the playback, so it is in step when it is swapped in
+  levels.preparing?.balls.update(snap, step)
+  levels.tick(onSwap)
+  updateLamp(stage.lamp, table, camera.position.y, dt)
+  post.render()
+  // automatic quality: the frame time decides; nothing is measured while a level change is on its way
+  if (settle > 0) settle--
+  else if (!levels.pending && auto.frame(raw)) levels.request(auto.level)
   loading.classList.add('done') // after the first rendered frame
   requestAnimationFrame(frame)
 }

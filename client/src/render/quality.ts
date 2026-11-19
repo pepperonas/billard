@@ -2,6 +2,7 @@
  * Quality levels (step-4 constraints) and the automatic choice between them (ported from Netzroller).
  * low: no shadow map (contact shadows only), no post-processing, pixel ratio 1.
  * medium: 1024 shadows, bloom. high: 2048 soft shadows, GTAO, bloom, SMAA. ultra: plus depth of field, 4096 shadows.
+ * high draws at pixel ratio 1.5 (ultra 2): at 2 the high chain held only 30 fps on an M1 Pro (e2e/perf.mjs), at 1.5 60.
  */
 export type Quality = 'low' | 'medium' | 'high' | 'ultra'
 export const LEVELS: Quality[] = ['low', 'medium', 'high', 'ultra']
@@ -27,7 +28,7 @@ export interface QualitySettings {
 export const QUALITY: Record<Quality, QualitySettings> = {
   low: { name: 'low', pixelRatio: 1, shadowMap: 0, shadowRadius: 0, areaLight: false, bloom: false, ao: false, smaa: false, dof: false },
   medium: { name: 'medium', pixelRatio: 1.5, shadowMap: 1024, shadowRadius: 1.5, areaLight: false, bloom: true, ao: false, smaa: false, dof: false },
-  high: { name: 'high', pixelRatio: 2, shadowMap: 2048, shadowRadius: 5, areaLight: true, bloom: true, ao: true, smaa: true, dof: false },
+  high: { name: 'high', pixelRatio: 1.5, shadowMap: 2048, shadowRadius: 5, areaLight: true, bloom: true, ao: true, smaa: true, dof: false },
   ultra: { name: 'ultra', pixelRatio: 2, shadowMap: 4096, shadowRadius: 10, areaLight: true, bloom: true, ao: true, smaa: true, dof: true },
 }
 

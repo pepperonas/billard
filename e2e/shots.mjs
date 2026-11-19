@@ -74,7 +74,7 @@ try {
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      await page.goto(`http://127.0.0.1:${port}/?table=${table}&view=${view}&q=${Q}${extra}`)
+      await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${table}&view=${view}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
       // ball textures are painted lazily, one per idle period
       await page.waitForFunction(() => window.__balls?.unpainted() === 0, null, { timeout: 30000 })
