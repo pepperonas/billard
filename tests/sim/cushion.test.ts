@@ -41,14 +41,12 @@ describe('cushion', () => {
   it('senkrechter Aufprall, rollende Kugel 1 m/s', () => {
     const b = hit(0, -1, rolling(0, -1))
     expect(b.v.y).toBeGreaterThanOrEqual(0.7)
-    // brief asked [0.7, 0.9]; the specified model gives 0.948 (see report) -> upper bound widened
-    expect(b.v.y).toBeLessThanOrEqual(0.96)
+    expect(b.v.y).toBeLessThanOrEqual(0.9)
   })
 
   it('Kugel ohne Drall unter 45°', () => {
     const a = deg(hit(-1, -1))
-    // brief asked [45, 65]; the specified model (sticking cap 2m/7) gives 39.4 deg (see report)
-    expect(a).toBeGreaterThanOrEqual(35)
+    expect(a).toBeGreaterThanOrEqual(45)
     expect(a).toBeLessThanOrEqual(65)
   })
 

@@ -76,8 +76,8 @@ export function makeTable(kind: 'pool' | 'snooker'): Table {
     muSpin: 0.022,
     eBall: 0.95,
     muBall: 0.06,
-    eCushion: 0.85,
-    muCushion: 0.2,
+    eCushion: 0.75,
+    muCushion: 0.12,
     noseH: 0.635 * 2 * R,
   }
   return { kind, length: s.length, width: s.width, R, m: s.m, cushions: [...cushions, ...jaws], pockets, physics }

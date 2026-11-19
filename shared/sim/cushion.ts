@@ -53,9 +53,10 @@ export function bounceCushion(b: Ball, n: Vec2, depth: number, R: number, m: num
   const sl = Math.sqrt(sx * sx + sy * sy + sz * sz)
 
   const jn = (1 + ph.eCushion) * m * vn
-  // Normal force acts along the contact normal -r/R: its horizontal part is jn*n (restitution
-  // as specified), its vertical part presses the ball into the cloth (reaction absorbed there,
-  // z velocity is discarded) and, being parallel to r, produces no torque.
+  // Han model: the normal force acts along the contact normal -r/R. Its horizontal part is jn*n
+  // (restitution as specified); its vertical part presses the ball into the cloth (reaction absorbed
+  // there, z velocity discarded) and, being parallel to r, produces no torque. A purely horizontal
+  // Jn applied at the raised contact point would exert a torque and feed spin energy in (energy rose).
   let J: Vec3 = { x: jn * n.x, y: jn * n.y, z: (-jn * sinT) / cosT }
   if (sl > 1e-12) {
     const jt = Math.min(ph.muCushion * jn, (sl * 2 * m) / 7)
