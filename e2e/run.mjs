@@ -1,0 +1,216 @@
+// Browser checks for step 4 (scene, cameras, sandbox stroke, robustness): builds the client, serves dist/ and drives
+// real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>].
+// `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
+// proves the checks can see what they claim to check. The run exits non-zero if any check gives the wrong answer.
+import { spawnSync } from 'node:child_process'
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { homedir } from 'node:os'
+import { extname, join, normalize } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const COUNTER = process.argv.includes('--counter')
+const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
+const DIST = join(process.cwd(), 'dist')
+
+/** Playwright's own browser if its version is installed, else the newest Chromium in its cache. */
+function browserPath() {
+  if (process.env.CHROMIUM) return process.env.CHROMIUM
+  const cache = join(homedir(), 'Library/Caches/ms-playwright')
+  if (!existsSync(cache)) return undefined
+  const dirs = readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+  for (const d of dirs) {
+    const app = join(cache, d, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')
+    if (existsSync(app)) return app
+    const linux = join(cache, d, 'chrome-linux/chrome')
+    if (existsSync(linux)) return linux
+  }
+  return undefined
+}
+
+if (!process.argv.includes('--no-build')) {
+  const b = spawnSync('npm', ['run', 'build'], { stdio: 'inherit' })
+  if (b.status !== 0) process.exit(b.status ?? 1)
+}
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/plain' }
+const server = createServer((req, res) => {
+  let file = join(DIST, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, ''))
+  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
+  if (!file.startsWith(DIST) || !existsSync(file)) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+  createReadStream(file).pipe(res)
+})
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+const BASE = `http://127.0.0.1:${server.address().port}/`
+// the same GPU path as the screenshot script (ANGLE on Metal)
+const browser = await chromium.launch({ executablePath: browserPath(), args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+
+const results = []
+async function check(name, fn, viewport = { width: 1280, height: 800 }) {
+  if (ONLY && !name.includes(ONLY)) return
+  const ctx = await browser.newContext({ viewport })
+  const t0 = Date.now()
+  try {
+    await fn(ctx)
+    results.push([name, true, '', Date.now() - t0])
+  } catch (e) {
+    results.push([name, false, String(e.message ?? e).split('\n')[0], Date.now() - t0])
+  } finally {
+    await ctx.close()
+  }
+}
+const assert = (ok, msg) => {
+  if (!ok) throw new Error(msg)
+}
+
+/** Opens the game (debug hooks on) and waits until the table and the ball numbers are there. `init` = broken variant. */
+async function open(ctx, query, init = null) {
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  if (init) await page.addInitScript(init)
+  await page.goto(`${BASE}?debug=1&${query}`)
+  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
+  return { page, errors }
+}
+const state = (page) => page.evaluate(() => window.__billard.state())
+
+/** Colours of screen points (fractions of the viewport), read from a real screenshot (what the viewer sees). */
+async function pixels(page, points) {
+  const png = (await page.screenshot()).toString('base64')
+  return page.evaluate(
+    async ([data, pts]) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${data}`
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = img.width
+      c.height = img.height
+      const g = c.getContext('2d')
+      g.drawImage(img, 0, 0)
+      return pts.map(([fx, fy]) => [...g.getImageData(Math.floor(fx * img.width), Math.floor(fy * img.height), 1, 1).data.slice(0, 3)])
+    },
+    [png, points],
+  )
+}
+/** The cloth (pool and snooker: green under the warm lamp, measured ≈ rgb(30, 110, 50)): green clearly dominant. */
+const isCloth = ([r, g, b]) => g > 45 && g > 1.5 * r && g > 1.2 * b
+// the centre and four points round it (snooker has the blue ball on the centre spot)
+const CENTRE = [[0.5, 0.5], [0.42, 0.5], [0.58, 0.5], [0.5, 0.44], [0.5, 0.56]]
+async function clothInCentre(page) {
+  const px = await pixels(page, CENTRE)
+  const n = px.filter(isCloth).length
+  assert(n >= 3, `centre is not cloth-coloured: ${JSON.stringify(px)}`)
+}
+
+/** Switches the camera with key C until `mode` is on, then waits until it has settled. */
+async function camera(page, mode) {
+  for (let i = 0; i < 3 && (await page.evaluate(() => window.__billard.mode())) !== mode; i++) await page.keyboard.press('c')
+  assert((await page.evaluate(() => window.__billard.mode())) === mode, `key C never reached the ${mode} camera`)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+}
+
+// --- 1. it loads and draws ---------------------------------------------------------------------------------------
+for (const table of ['pool', 'snooker'])
+  await check(`${table}: loads without console errors, the picture centre is cloth`, async (ctx) => {
+    // broken: the picture is turned to its complementary colours (the canvas draws, but not the cloth)
+    const { page, errors } = await open(ctx, `table=${table}&cam=top`)
+    if (COUNTER) await page.addStyleTag({ content: '#view{filter:hue-rotate(180deg)}' })
+    await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().frames > 10)
+    await page.waitForTimeout(500)
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+    await clothInCentre(page)
+  })
+
+// --- 2. the sandbox stroke ---------------------------------------------------------------------------------------
+for (const table of ['pool', 'snooker'])
+  await check(`${table}: a mouse drag from the cue ball strikes, balls move within 3 s`, async (ctx) => {
+    // broken: pointer presses never reach the canvas
+    const { page } = await open(ctx, `table=${table}`, COUNTER ? () => window.addEventListener('pointerdown', (e) => e.stopImmediatePropagation(), true) : null)
+    await page.waitForFunction(() => window.__billard.state().settled)
+    const before = await state(page)
+    assert(before.cue, 'no cue ball on screen')
+    const { x, y } = before.cue
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    // pull towards the camera: the aim camera looks along the stroke, so the stroke goes into the table
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x, y + 16 * i)
+    await page.mouse.up()
+    await page.waitForTimeout(3000)
+    const after = await state(page)
+    const moved = after.balls.filter((b) => {
+      const o = before.balls.find((q) => q.id === b.id)
+      return Math.hypot(b.x - o.x, b.y - o.y) > 0.005
+    })
+    assert(after.shots === 1, `no stroke (shots ${after.shots})`)
+    assert(moved.length >= 2, `only ${moved.length} balls moved`)
+  })
+
+// --- 3. window size, aspect ratio, phone held upright ------------------------------------------------------------
+for (const [w, h] of [[1280, 800], [390, 844]])
+  for (const table of ['pool', 'snooker']) {
+    await check(`${table} ${w}×${h}: no horizontal overflow`, async (ctx) => {
+      const { page } = await open(ctx, `table=${table}`)
+      // broken: a button wider than the window
+      if (COUNTER) await page.addStyleTag({ content: '#table-btn{min-width:1400px}' })
+      // the page must not scroll sideways, and nothing may stick out of the window on either side (the buttons sit
+      // at the right edge and would grow to the left, which no scroll width shows)
+      const over = await page.evaluate(() => {
+        const rects = [...document.querySelectorAll('#hud, #hud button, #hint, #view')].map((e) => e.getBoundingClientRect())
+        const w = document.documentElement.clientWidth
+        return { page: document.documentElement.scrollWidth - w, body: document.body.scrollWidth - w, right: Math.max(...rects.map((r) => r.right)) - w, left: -Math.min(...rects.map((r) => r.left)) }
+      })
+      assert(over.page <= 0 && over.body <= 0 && over.right <= 0.5 && over.left <= 0.5, `overflow ${JSON.stringify(over)}`)
+    }, { width: w, height: h })
+    await check(`${table} ${w}×${h}: top and tv camera show the whole table, undistorted`, async (ctx) => {
+      // broken: the page sizes its picture for a wrong window width (stretched picture)
+      const { page } = await open(ctx, `table=${table}`, COUNTER ? () => Object.defineProperty(window, 'innerWidth', { get: () => 1600 }) : null)
+      for (const mode of ['top', 'tv']) {
+        await camera(page, mode)
+        const c = await page.evaluate(() => window.__billard.cornersOnScreen())
+        const vw = await page.evaluate(() => document.documentElement.clientWidth)
+        const vh = await page.evaluate(() => document.documentElement.clientHeight)
+        // inside the window with 1 % to spare
+        for (const p of c.corners)
+          assert(p.x >= 0.01 * vw && p.x <= 0.99 * vw && p.y >= 0.01 * vh && p.y <= 0.99 * vh, `${mode}: corner off screen ${JSON.stringify(p)} in ${vw}×${vh}`)
+        assert(Math.abs(c.cameraAspect / c.canvasAspect - 1) < 0.01, `${mode}: picture stretched, camera ${c.cameraAspect.toFixed(3)} vs canvas ${c.canvasAspect.toFixed(3)}`)
+      }
+    }, { width: w, height: h })
+  }
+
+// --- 4. a lost WebGL context -------------------------------------------------------------------------------------
+await check('context loss: after WEBGL_lose_context and restore the scene draws again', async (ctx) => {
+  // broken: the restore never reaches the page
+  const { page, errors } = await open(ctx, 'table=pool&cam=top', COUNTER ? () => window.addEventListener('webglcontextrestored', (e) => e.stopImmediatePropagation(), true) : null)
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await clothInCentre(page)
+  await page.evaluate(() => {
+    window.__lose = document.getElementById('view').getContext('webgl2').getExtension('WEBGL_lose_context')
+    window.__lose.loseContext()
+  })
+  await page.waitForFunction(() => window.__billard.state().contextLost, null, { timeout: 5000 })
+  await page.waitForTimeout(300)
+  await page.evaluate(() => window.__lose.restoreContext())
+  await page.waitForFunction(() => !window.__billard.state().contextLost, null, { timeout: 5000 }).catch(() => {
+    throw new Error('the context never came back')
+  })
+  const f0 = (await state(page)).frames
+  await page.waitForFunction((f) => window.__billard.state().frames > f + 30, f0, { timeout: 10_000 })
+  await page.waitForFunction(() => window.__billard.state().ready, null, { timeout: 20_000 })
+  await page.waitForTimeout(800)
+  await clothInCentre(page)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+await browser.close()
+server.close()
+let wrong = 0
+for (const [name, ok, msg, ms] of results) {
+  const good = COUNTER ? !ok : ok
+  if (!good) wrong++
+  const tag = COUNTER ? (ok ? 'PASSED (should fail)' : 'failed as expected') : ok ? 'ok' : 'FAIL'
+  console.log(`${good ? '✓' : '✗'} ${name} — ${tag}${msg ? `: ${msg}` : ''} (${(ms / 1000).toFixed(1)} s)`)
+}
+console.log(`${results.length - wrong}/${results.length} ${COUNTER ? 'checks caught their broken variant' : 'checks passed'}`)
+process.exit(wrong || results.length === 0 ? 1 : 0)

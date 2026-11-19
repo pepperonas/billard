@@ -40,6 +40,22 @@ export class LevelSwap<S> {
     this.next = { q, stage: this.build(q) }
   }
 
+  /**
+   * A new stage for the level on screen (after a lost WebGL context: everything on the GPU is gone). Frees a pending
+   * stage and the old one (keeping what the new one shares with it) and returns the new one; the caller puts it into
+   * the scene.
+   */
+  reset(): S {
+    if (this.next) {
+      this.dispose(this.next.stage, this.current)
+      this.next = null
+    }
+    const old = this.current
+    this.current = this.build(this.level)
+    this.dispose(old, this.current)
+    return this.current
+  }
+
   /** Swaps when the pending stage is ready; true when it did. */
   tick(onSwap: (stage: S, q: Quality) => void): boolean {
     if (!this.next || !this.ready(this.next.stage)) return false

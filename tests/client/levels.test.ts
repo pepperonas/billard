@@ -106,3 +106,21 @@ describe('dispose keeps textures the new stage still uses', () => {
     expect(ownFreed).toBe(1)
   })
 })
+
+describe('LevelSwap.reset (context loss)', () => {
+  it('builds the current level anew, frees the old stage and any pending one, and keeps the level', () => {
+    const { swap, built } = setup('medium')
+    const first = swap.current
+    swap.request('low')
+    const pending = built[1]!
+    const fresh = swap.reset()
+    expect(fresh).toBe(swap.current)
+    expect(fresh).not.toBe(first)
+    expect(fresh.q).toBe('medium')
+    expect(swap.level).toBe('medium')
+    expect(first.disposed).toBe(true)
+    expect(pending.disposed).toBe(true)
+    expect(fresh.disposed).toBe(false)
+    expect(swap.pending).toBe(false)
+  })
+})

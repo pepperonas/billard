@@ -67,18 +67,25 @@ try {
   // a jump shot off the table (pool only; the cue ball leaves over the near long cushion at ~0.2 s)
   for (const [view, f] of [['angle', 0.23], ['angle', 0.36], ['rail', 0.21], ['rail', 0.3]])
     jobs.push({ table: 'pool', view, name: `pool-jump-${view}-${f}`, extra: `&demo=jump&freeze=${f}` })
-  for (const { table, view, name: base, extra } of jobs) {
+  // the in-game camera rig (no fixed view): its three modes per table, landscape and a phone held upright
+  for (const table of ['pool', 'snooker'])
+    for (const cam of ['top', 'aim', 'tv']) {
+      jobs.push({ table, view: null, name: `${table}-cam-${cam}`, extra: `&cam=${cam}&hud=0` })
+      jobs.push({ table, view: null, name: `${table}-cam-${cam}-portrait`, extra: `&cam=${cam}`, size: { width: 390, height: 844 } })
+    }
+  for (const { table, view, name: base, extra, size } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
-      const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+      const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: size ? 2 : 1 })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${table}&view=${view}&q=${Q}${extra}`)
+      await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${table}${view ? `&view=${view}` : ''}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
       // ball textures are painted lazily, one per idle period
       await page.waitForFunction(() => window.__balls?.unpainted() === 0, null, { timeout: 30000 })
-      if (extra) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
+      if (!view) await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30000 })
+      if (extra.includes('freeze')) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
       await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)
       const file = join(OUT, `${name}.png`)

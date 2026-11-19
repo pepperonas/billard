@@ -1,10 +1,13 @@
-import { ACESFilmicToneMapping, Color, DefaultLoadingManager, Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Scene, type Texture, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three'
-import { makeTable } from '../../shared/sim/index.ts'
+import { ACESFilmicToneMapping, Color, DefaultLoadingManager, Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, type Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three'
+import { makeTable, type Vec2 } from '../../shared/sim/index.ts'
 import { baulkX, newGame, type Game, type GameKind } from '../../shared/game/index.ts'
 import { advance, type Clock } from './clock.ts'
 import { recordShot, type Playback, type Snapshot } from './playback.ts'
 import { BallSet } from './render/balls.ts'
-import { langFrom, setLang, t } from './i18n.ts'
+import { langFrom, setLang, t, type Key } from './i18n.ts'
+import { CAM_MODES, CameraRig, tableCorners, type CamMode } from './render/camera.ts'
+import { fromThree, toThree } from './render/coords.ts'
+import { aimDir, dragToShot, freeSpot, grabs, ready, sandboxInput } from './sandbox.ts'
 import { rendererName, startLevel } from './render/gpu.ts'
 import { buildLighting, EXPOSURE, loadEnvironment, updateLamp } from './render/lighting.ts'
 import { disposeTree, texturesOf } from './render/dispose.ts'
@@ -21,11 +24,14 @@ canvas.setAttribute('aria-label', t('page.table'))
 const loading = document.getElementById('loading')!
 loading.textContent = t('loading')
 
-// ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack|wide|film&q=low|medium|high|ultra (views for the screenshot script)
-// &demo=break plays a fixed break in a loop, &demo=jump a jump shot off the table (pool); &freeze=<s> stops the playback clock at that time (screenshots)
+// ?table=pool|snooker&q=low|medium|high|ultra&cam=aim|top|tv (the in-game cameras, key C cycles them).
+// Fixed views for the screenshot and perf scripts: &view=top|angle|pocket|middle|rail|rack|wide|film (no camera rig);
+// &demo=break plays a fixed break in a loop, &demo=jump a jump shot off the table (pool); &freeze=<s> stops the
+// playback clock at that time (screenshots); &hud=0 hides the buttons. Without a demo the sandbox stroke is live.
 const params = new URLSearchParams(location.search)
 const kind = params.get('table') === 'snooker' ? 'snooker' : 'pool'
-const view = params.get('view') ?? 'angle'
+/** A fixed screenshot view, or null: the camera rig. */
+const view = params.get('view')
 
 const demo = (['break', 'jump'] as const).find((d) => d === params.get('demo')) ?? null
 const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
@@ -110,10 +116,10 @@ const levels = new LevelSwap<Stage>(auto.level, buildStage, stageReady, disposeS
 let stage = levels.current
 scene.add(stage.root)
 // the handle frees the pre-filtered HDRI (shared by every level; a context loss rebuilds it, Task 6)
-const disposeEnvironment = loadEnvironment(renderer, scene)
-window.addEventListener('pagehide', disposeEnvironment)
+let disposeEnvironment = loadEnvironment(renderer, scene)
+window.addEventListener('pagehide', () => disposeEnvironment())
 
-// debug hooks (screenshot and perf scripts pass ?debug=1): the scene, &hide=name,name hides objects by name
+// debug hooks (the screenshot, perf and e2e scripts pass ?debug=1): the scene, &hide=name,name hides objects by name
 const debug = params.get('debug') === '1'
 function applyHide(): void {
   for (const name of (params.get('hide') ?? '').split(',').filter(Boolean)) scene.traverse((o) => {
@@ -128,6 +134,7 @@ if (debug) {
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 const look = (x: number, y: number, z: number) => camera.lookAt(x, y, z)
 function place(aspect: number): void {
+  if (view === null) return
   const L = table.length + 0.35
   const W = table.width + 0.35
   const vfov = (camera.fov * Math.PI) / 180
@@ -162,6 +169,7 @@ function place(aspect: number): void {
     camera.position.set(-table.length / 2 + 0.25, 0.2, table.width / 2 - 0.28)
     look(0.1, 0, table.width / 2 + 0.03)
   } else {
+    // 'angle'
     const d = fitH(W, L) * 1.05
     camera.position.set(-table.length * 0.62, d * 0.62, d * 0.78)
     look(0, -0.12, 0)
@@ -171,16 +179,28 @@ function place(aspect: number): void {
 // --- the picture's last stage: post-processing per level --------------------------------------------------------
 const post = new Post(renderer, scene, camera)
 if (params.get('debug') === '1' && params.has('msaa')) post.samplesOverride = Number(params.get('msaa'))
-// depth of field only in the spectator views, and never for viewers who asked for reduced motion
-const spectator = view === 'angle' || view === 'film' || view === 'wide'
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+// the in-game cameras (without a fixed screenshot view)
+const rig = new CameraRig(camera, () => reducedMotion.matches)
+const askedCam = CAM_MODES.find((m) => m === params.get('cam'))
+rig.mode = askedCam ?? 'aim'
+/** The camera mode the player picked (key C); during a shot from the aim camera the tv camera watches. */
+let chosenCam: CamMode = rig.mode
+// depth of field only in the spectator views, and never for viewers who asked for reduced motion
+const spectator = () => (view === null ? rig.mode === 'tv' : view === 'angle' || view === 'film' || view === 'wide')
 const ratioFor = (q: Quality) => Math.min(window.devicePixelRatio, QUALITY[q].pixelRatio)
 function configure(q: Quality): void {
   const s = QUALITY[q]
   renderer.shadowMap.enabled = s.shadowMap > 0
-  post.configure(s, { dof: spectator && !reducedMotion.matches })
+  post.configure(s, { dof: spectator() && !reducedMotion.matches })
 }
 reducedMotion.addEventListener('change', () => configure(levels.level))
+function setCam(m: CamMode): void {
+  if (rig.mode === m) return
+  rig.mode = m
+  configure(levels.level) // the chain changes only if depth of field comes or goes
+  hud.update()
+}
 
 function resize(): void {
   const w = window.innerWidth
@@ -190,7 +210,10 @@ function resize(): void {
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
-  place(w / h)
+  if (view === null) {
+    rig.fit(table, w / h)
+    rig.update(0)
+  } else place(w / h)
   post.setSize(w, h, ratio)
   // the spectator views keep the table sharp: the focus is the table centre's depth along the view direction (what
   // the bokeh shader compares with), the room before and behind it softens
@@ -200,11 +223,11 @@ window.addEventListener('resize', resize)
 resize()
 configure(levels.level)
 
-// Test hook for the screenshot script: textures loaded, plus table statistics.
+// Test hook for the screenshot script (debug only): textures loaded, plus table statistics.
 const hook = window as unknown as { __table?: { ready: boolean; stats: ReturnType<typeof tableStats> } }
-hook.__table = { ready: false, stats: tableStats(stage.table) }
+if (debug) hook.__table = { ready: false, stats: tableStats(stage.table) }
 DefaultLoadingManager.onLoad = () => {
-  hook.__table!.ready = true
+  if (hook.__table) hook.__table.ready = true
 }
 
 // --- balls: the opening position, or with ?demo=break a fixed break played in a loop ---------------------------------
@@ -232,12 +255,175 @@ function demoShot(): Playback {
 const PAUSE = 2.5
 let playback: Playback | null = demo ? demoShot() : null
 let playT = 0
-let snap = rest(newGame(gameKind, 1, 0))
+
+// --- the sandbox (temporary, replaced by the real cue controls in step 5): one game, strokes by dragging --------
+const sandbox = demo === null
+let game = newGame(gameKind, 1, 0)
+/** Where the cue ball waits when the rules give ball in hand (placed automatically, passed with the stroke). */
+let inHand: Vec2 | null = null
+/** Snapshot of the game at rest at time `t` (the cue ball shown at its automatic place when it is in hand). */
+function restOf(g: Game, t: number): Snapshot {
+  inHand = freeSpot(g)
+  return {
+    t,
+    balls: g.world.balls.map((b) => {
+      const p = b.id === 0 && inHand ? inHand : b.p
+      const potted = b.id === 0 && inHand ? false : b.potted
+      return { id: b.id, x: p.x, y: p.y, z: b.z, wx: 0, wy: 0, wz: 0, potted, out: false }
+    }),
+  }
+}
+const cuePos = (): Vec2 => {
+  const c = snap.balls.find((b) => b.id === 0)!
+  return { x: c.x, y: c.y }
+}
+function aimRig(): void {
+  const c = cuePos()
+  rig.aim(c, aimDir(game, c))
+}
+let snap = sandbox ? restOf(game, 0) : rest(newGame(gameKind, 1, 0))
 stage.balls.update(snap, 0)
+if (sandbox) aimRig()
+/** Seconds the end of a shot stays as it was before the rest position (with a cue ball in hand) is shown. */
+const SETTLE_AFTER = 0.5
+let shots = 0
+
+function strike(pointer: Vec2): void {
+  const shot = dragToShot(cuePos(), pointer)
+  if (!shot) return
+  game = ready(game)
+  try {
+    const r = recordShot(game, sandboxInput(game, shot, inHand))
+    if (!r.playback) {
+      console.warn('sandbox stroke rejected', r.result)
+      snap = restOf(game, snap.t)
+      return
+    }
+    playback = r.playback
+    playT = 0
+    shots++
+    // the aim camera hands over to the tv camera while the balls run
+    if (rig.mode === 'aim') setCam('tv')
+  } catch (e) {
+    // a simulation timeout: start afresh rather than stop the page
+    console.warn('sandbox stroke failed', e)
+    game = newGame(gameKind, (game.seed + 1) >>> 0, 0)
+    snap = restOf(game, 0)
+  }
+}
+/** After a shot: the rules settle (decision, new game), the balls rest, the camera goes back to the player's choice. */
+function shotDone(): void {
+  playback = null
+  game = ready(game)
+  snap = restOf(game, playT)
+  aimRig()
+  setCam(chosenCam)
+}
+
+// pointer: press on (or near) the cue ball, drag away, release — on the cloth plane through the balls' centres
+const ray = new Raycaster()
+const clothPlane = new Plane(new Vector3(0, 1, 0), -table.R)
+function onCloth(e: { clientX: number; clientY: number }): Vec2 | null {
+  const r = canvas.getBoundingClientRect()
+  ray.setFromCamera(new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
+  const hit = ray.ray.intersectPlane(clothPlane, new Vector3())
+  return hit ? fromThree(hit, table.R).p : null
+}
+/** The cue ball on screen (CSS px) and its radius there. */
+function cueOnScreen(): { x: number; y: number; r: number } {
+  const c = cuePos()
+  const r = canvas.getBoundingClientRect()
+  const centre = toThree(c, 0, table.R)
+  const p = centre.clone().project(camera)
+  const edge = centre.clone().addScaledVector(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0), table.R).project(camera)
+  const x = r.left + ((p.x + 1) / 2) * r.width
+  const y = r.top + ((1 - p.y) / 2) * r.height
+  return { x, y, r: Math.abs(edge.x - p.x) * 0.5 * r.width }
+}
+let drag: { id: number } | null = null
+if (sandbox) {
+  canvas.addEventListener('pointerdown', (e) => {
+    if (playback || drag || lost) return // no input while the balls run
+    const c = cueOnScreen()
+    if (!grabs(Math.hypot(e.clientX - c.x, e.clientY - c.y), c.r)) return
+    drag = { id: e.pointerId }
+    canvas.setPointerCapture?.(e.pointerId)
+    e.preventDefault()
+  })
+  // on the window, not the canvas: a capture lost on the way must not leave a drag hanging
+  window.addEventListener('pointerup', (e) => {
+    if (!drag || e.pointerId !== drag.id) return
+    drag = null
+    const p = onCloth(e)
+    if (p) strike(p)
+  })
+  window.addEventListener('pointercancel', (e) => {
+    if (drag && e.pointerId === drag.id) drag = null
+  })
+}
+
+// --- buttons: camera mode and the table (8-ball / snooker) -------------------------------------------------------
+const camKey: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv' }
+function cycleCam(): void {
+  if (view !== null) return
+  chosenCam = CAM_MODES[(CAM_MODES.indexOf(chosenCam) + 1) % CAM_MODES.length]!
+  if (!playback || chosenCam !== 'aim') setCam(chosenCam)
+  hud.update()
+}
+const hud = (() => {
+  const box = document.getElementById('hud')!
+  const camBtn = document.getElementById('cam-btn') as HTMLButtonElement
+  const tableBtn = document.getElementById('table-btn') as HTMLButtonElement
+  const hint = document.getElementById('hint')!
+  box.hidden = view !== null || params.get('hud') === '0'
+  hint.hidden = !sandbox || box.hidden
+  hint.textContent = t('hint.drag')
+  tableBtn.textContent = t(kind === 'pool' ? 'hud.toSnooker' : 'hud.toPool')
+  tableBtn.title = t('hud.tableKey')
+  tableBtn.addEventListener('click', () => {
+    const q = new URLSearchParams(location.search)
+    q.set('table', kind === 'pool' ? 'snooker' : 'pool')
+    location.search = q.toString()
+  })
+  camBtn.addEventListener('click', cycleCam)
+  const update = () => {
+    camBtn.textContent = `${t('hud.camera')}: ${t(camKey[chosenCam])}`
+    camBtn.title = t('hud.cameraKey')
+  }
+  update()
+  return { update }
+})()
+window.addEventListener('keydown', (e) => {
+  if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) cycleCam()
+})
+
+// --- a lost WebGL context (GPU reset, driver update, too many contexts): rebuild everything on the GPU ----------
+let lost = false
+canvas.addEventListener('webglcontextlost', (e) => {
+  // without preventDefault the browser never restores the context
+  e.preventDefault()
+  lost = true
+  // free while the context is gone (the GL calls are silent no-ops then), build the CPU side anew
+  disposeEnvironment()
+  post.dispose()
+  stage.root.removeFromParent()
+  stage = levels.reset()
+  scene.add(stage.root)
+  stage.balls.update(snap, 0)
+  if (debug) applyHide()
+})
+canvas.addEventListener('webglcontextrestored', () => {
+  // three.js has reset its own GL state by now (its listener came first); our part: the composer, the environment
+  disposeEnvironment = loadEnvironment(renderer, scene)
+  configure(levels.level)
+  resize()
+  settle = SETTLE
+  lost = false
+})
 
 const ballHook = window as unknown as { __balls?: { t: number; frozen: boolean; buildMs: number; paintMs: () => number; unpainted: () => number } }
 const hookInfo = { buildMs: stage.buildMs, paintMs: () => stage.balls.paintMs, unpainted: () => stage.balls.unpainted }
-ballHook.__balls = { t: 0, frozen: false, ...hookInfo }
+if (debug) ballHook.__balls = { t: 0, frozen: false, ...hookInfo }
 type QualityHook = {
   level: () => Quality
   passes: () => string[]
@@ -257,6 +443,36 @@ if (debug)
     request: (q) => levels.request(q),
     memory: () => ({ ...renderer.info.memory, programs: renderer.info.programs?.length ?? 0 }),
   }
+let frames = 0
+// e2e hook (debug only): the game state, the table corners on screen, the camera mode
+type BillardHook = {
+  state: () => unknown
+  cornersOnScreen: () => { corners: { x: number; y: number }[]; width: number; height: number; cameraAspect: number; canvasAspect: number }
+  mode: () => CamMode | null
+}
+if (debug)
+  (window as unknown as { __billard?: BillardHook }).__billard = {
+    state: () => ({
+      kind: gameKind,
+      shots,
+      playing: playback !== null,
+      frames,
+      contextLost: lost,
+      settled: view !== null || rig.settled,
+      ready: hook.__table?.ready === true && stage.balls.unpainted === 0,
+      cue: sandbox ? cueOnScreen() : null,
+      balls: snap.balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),
+    }),
+    cornersOnScreen: () => {
+      const r = canvas.getBoundingClientRect()
+      const corners = tableCorners(table).map((p) => {
+        const q = p.project(camera)
+        return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height }
+      })
+      return { corners, width: window.innerWidth, height: window.innerHeight, cameraAspect: camera.aspect, canvasAspect: r.width / r.height }
+    },
+    mode: () => (view === null ? rig.mode : null),
+  }
 
 /** Frames not counted by automatic quality after a level change (the new level's shaders compile on its first frames). */
 const SETTLE = 30
@@ -267,12 +483,28 @@ function onSwap(next: Stage, q: Quality): void {
   stage = next
   configure(q)
   resize()
-  hook.__table!.stats = tableStats(next.table)
+  if (hook.__table) hook.__table.stats = tableStats(next.table)
   if (debug) {
     applyHide()
     qualityHook.__quality!.swaps++
   }
   settle = SETTLE
+}
+
+/** The tv camera leans towards the moving balls (their centre, three space), or the table centre when all rest. */
+const lastPos = new Map<number, Vec2>()
+function action(): Vector3 | null {
+  let n = 0
+  const c = new Vector3()
+  for (const b of snap.balls) {
+    const p = lastPos.get(b.id)
+    if (!b.potted && p && Math.hypot(b.x - p.x, b.y - p.y) > 1e-5) {
+      c.add(toThree(b, 0, table.R))
+      n++
+    }
+    lastPos.set(b.id, { x: b.x, y: b.y })
+  }
+  return n ? c.divideScalar(n) : null
 }
 
 const clock: Clock = { last: null }
@@ -286,22 +518,34 @@ function frame(now: number): void {
   if (playback) {
     if (freezeAt !== null) step = Math.max(0, Math.min(playT + dt, freezeAt) - playT)
     playT += step
-    if (playT > playback.duration + PAUSE) {
+    if (!sandbox && playT > playback.duration + PAUSE) {
       playback = demoShot()
       playT = 0
     }
     snap = playback.sample(playT)
+    if (sandbox && playT > playback.duration + SETTLE_AFTER) shotDone()
     stage.balls.update(snap, step)
-    ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt, ...hookInfo }
-  }
+    if (debug) ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt, ...hookInfo }
+  } else if (sandbox) stage.balls.update(snap, step)
   // a stage being prepared for a new level follows the playback, so it is in step when it is swapped in
   levels.preparing?.balls.update(snap, step)
-  levels.tick(onSwap)
-  updateLamp(stage.lamp, table, camera.position.y, dt)
-  post.render()
-  // automatic quality: the frame time decides; nothing is measured while a level change is on its way
-  if (settle > 0) settle--
-  else if (!levels.pending && auto.frame(raw)) levels.request(auto.level)
+  if (view === null) {
+    // during a shot the tv camera leans towards the moving balls (and stays when they stop); at rest: the table centre
+    const a = action()
+    if (!playback) rig.follow(null)
+    else if (a) rig.follow(a)
+    rig.update(dt)
+    if (rig.mode === 'tv') post.setFocus(rig.focusDistance())
+  }
+  if (!lost) {
+    levels.tick(onSwap)
+    updateLamp(stage.lamp, table, camera.position.y, dt)
+    post.render()
+    frames++
+    // automatic quality: the frame time decides; nothing is measured while a level change is on its way
+    if (settle > 0) settle--
+    else if (!levels.pending && auto.frame(raw)) levels.request(auto.level)
+  }
   loading.classList.add('done') // after the first rendered frame
   requestAnimationFrame(frame)
 }
