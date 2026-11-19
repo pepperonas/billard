@@ -2,7 +2,8 @@
 // with the CPU throttled 4×). Builds the client, serves dist/, plays ?demo=break pinned to a level and takes the
 // median frame time over ~5 s. Usage: npm run perf [-- --no-build] [-- --angle=metal|default|swiftshader] [-- --dpr=2]
 // Headless Chromium paces requestAnimationFrame at the display rate (60 Hz here), so 60 fps is the ceiling it can show;
-// the p90 frame time says how close a level runs to that ceiling.
+// the p90 frame time says how close a level runs to that ceiling. --uncapped lifts the cap to show the headroom.
+// Also: --levels=high,low  --table=snooker  --extra='&msaa=0'  --seconds=5
 import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -16,6 +17,12 @@ const DPR = Number(arg('dpr', '2'))
 const TABLE = arg('table', 'pool')
 const SECONDS = Number(arg('seconds', '5'))
 const DIST = join(process.cwd(), 'dist')
+// --uncapped: no vsync, no frame-rate limit, so the frame time shows the headroom above 60 fps
+const UNCAPPED = process.argv.includes('--uncapped')
+// --extra='&msaa=0': appended to the page query (debug parameters for measurements)
+const EXTRA = arg('extra', '')
+// --levels=high,low: which runs
+const ONLY = arg('levels', '')
 
 function browserPath() {
   if (process.env.CHROMIUM) return process.env.CHROMIUM
@@ -45,7 +52,10 @@ const server = createServer((req, res) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const port = server.address().port
 
-const args = ANGLE === 'default' ? [] : ANGLE === 'swiftshader' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [`--use-angle=${ANGLE}`, '--enable-gpu', '--ignore-gpu-blocklist']
+const args = [
+  ...(ANGLE === 'default' ? [] : ANGLE === 'swiftshader' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [`--use-angle=${ANGLE}`, '--enable-gpu', '--ignore-gpu-blocklist']),
+  ...(UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
+]
 const browser = await chromium.launch({ executablePath: browserPath(), headless: true, args })
 const runs = [
   { level: 'high', throttle: 1, target: 60 },
@@ -56,11 +66,11 @@ const runs = [
 const results = []
 let gpu = 'unknown'
 try {
-  for (const r of runs) {
+  for (const r of runs.filter((x) => !ONLY || ONLY.split(',').includes(x.level))) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR })
     const page = await ctx.newPage()
     const cdp = await ctx.newCDPSession(page)
-    await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${TABLE}&view=angle&demo=break&q=${r.level}`)
+    await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${TABLE}&view=angle&demo=break&q=${r.level}${EXTRA}`)
     await page.waitForFunction(() => window.__table?.ready && window.__balls?.unpainted() === 0, null, { timeout: 60000 })
     gpu = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl2')
@@ -102,5 +112,5 @@ try {
   await browser.close()
   server.close()
 }
-console.log(`GPU: ${gpu} (angle ${ANGLE}), DPR ${DPR}, 1440×900, ${TABLE}, demo break, ${SECONDS} s per level`)
+console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, 1440×900, ${TABLE}, demo break, ${SECONDS} s per level`)
 console.table(results)

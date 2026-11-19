@@ -220,13 +220,25 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS): 
     box(pd, ph, 2 * hz, hx - pd / 2, fy + ph / 2, 0),
   ])!
   add('panelling', panel, new THREE.MeshPhysicalMaterial({ name: 'panel', color: 0x3a2418, map: wood.map, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.3 }))
+  // the cap rail: a block with a half-round nose (bullnose). Seen across the room the rail is only a few pixels tall,
+  // and a flat lacquered top caught its highlight in a strip thinner than a pixel at a grazing angle, which broke into
+  // dashes; the nose's normals sweep from up to forward, so the lamp and sconces draw a continuous line on it
+  const nose = 0.035
+  const rod = (len: number, alongX: boolean, x: number, z: number) => {
+    const c = new THREE.CylinderGeometry(nose, nose, len, 20, 1, false)
+    return metreUV((alongX ? c.rotateZ(Math.PI / 2) : c.rotateX(Math.PI / 2)).translate(x, fy + ph, z))
+  }
   const cap = mergeGeometries([
-    box(2 * hx, 0.04, 0.06, 0, fy + ph, -hz + 0.03),
-    box(2 * hx, 0.04, 0.06, 0, fy + ph, hz - 0.03),
-    box(0.06, 0.04, 2 * hz, -hx + 0.03, fy + ph, 0),
-    box(0.06, 0.04, 2 * hz, hx - 0.03, fy + ph, 0),
+    box(2 * hx, nose, 0.06, 0, fy + ph - nose / 2, -hz + 0.03),
+    box(2 * hx, nose, 0.06, 0, fy + ph - nose / 2, hz - 0.03),
+    box(0.06, nose, 2 * hz, -hx + 0.03, fy + ph - nose / 2, 0),
+    box(0.06, nose, 2 * hz, hx - 0.03, fy + ph - nose / 2, 0),
+    rod(2 * hx, true, 0, -hz + 0.06 - nose),
+    rod(2 * hx, true, 0, hz - 0.06 + nose),
+    rod(2 * hz, false, -hx + 0.06 - nose, 0),
+    rod(2 * hz, false, hx - 0.06 + nose, 0),
   ])!
-  add('cap-rail', cap, new THREE.MeshPhysicalMaterial({ name: 'cap-rail', color: 0x5a3824, map: wood.map, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 }))
+  add('cap-rail', cap, new THREE.MeshPhysicalMaterial({ name: 'cap-rail', color: 0x5a3824, map: wood.map, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.32 }))
 
   // --- the bar along the far wall (−z: behind the table from the spectator view) ---------------------------------
   const barLen = Math.min(3.6, 2 * hx - 1.6)

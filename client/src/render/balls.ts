@@ -212,8 +212,10 @@ void main() {
  * Outside a browser (tests) nothing is scheduled; call `paintNext` directly.
  */
 function defaultSchedule(paint: () => boolean): void {
-  const g = globalThis as { requestIdleCallback?: (cb: () => void) => number; requestAnimationFrame?: (cb: () => void) => number }
-  const next = g.requestIdleCallback ? (cb: () => void) => g.requestIdleCallback!(cb) : g.requestAnimationFrame ? (cb: () => void) => g.requestAnimationFrame!(cb) : null
+  const g = globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; requestAnimationFrame?: (cb: () => void) => number }
+  // with a timeout: a busy main thread (a slow device, an uncapped frame rate) has no idle periods, and a level change
+  // waits for the numbers
+  const next = g.requestIdleCallback ? (cb: () => void) => g.requestIdleCallback!(cb, { timeout: 250 }) : g.requestAnimationFrame ? (cb: () => void) => g.requestAnimationFrame!(cb) : null
   if (!next) return
   const run = () => {
     if (paint()) next(run)

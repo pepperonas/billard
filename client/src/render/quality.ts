@@ -2,7 +2,8 @@
  * Quality levels (step-4 constraints) and the automatic choice between them (ported from Netzroller).
  * low: no shadow map (contact shadows only), no post-processing, pixel ratio 1.
  * medium: 1024 shadows, bloom. high: 2048 soft shadows, GTAO, bloom, SMAA. ultra: plus depth of field, 4096 shadows.
- * high draws at pixel ratio 1.5 (ultra 2): at 2 the high chain held only 30 fps on an M1 Pro (e2e/perf.mjs), at 1.5 60.
+ * high draws at pixel ratio 1.5 (ultra 2): at 2 the high chain ran at 60 fps median but p90 33 ms on an M1 Pro, at 1.5
+ * steadily 60 (12.8 ms uncapped; e2e/perf.mjs). Automatic quality tops out at high (AUTO_MAX); ultra is opt-in.
  */
 export type Quality = 'low' | 'medium' | 'high' | 'ultra'
 export const LEVELS: Quality[] = ['low', 'medium', 'high', 'ultra']
@@ -32,6 +33,13 @@ export const QUALITY: Record<Quality, QualitySettings> = {
   ultra: { name: 'ultra', pixelRatio: 2, shadowMap: 4096, shadowRadius: 10, areaLight: true, bloom: true, ao: true, smaa: true, dof: true },
 }
 
+/**
+ * The highest level automatic quality steps up to. Ultra (depth of field, 4096 shadows, ratio 2) is opt-in only
+ * (`?q=ultra`, later a settings menu): on an M1 Pro it ran at 30 fps, so stepping up into it after eight fast seconds
+ * only meant stepping back down again, two rebuilds and two hitches per session.
+ */
+export const AUTO_MAX: Quality = 'high'
+
 const WINDOW = 2
 const SLOW = 1 / 45
 const FAST = 1 / 58
@@ -42,13 +50,13 @@ const HELPS = 0.85
 /**
  * Picks a quality level from measured frame times. It looks at the median frame of two-second windows, so a hitch
  * while textures load does not count. A slow window steps down one level, eight seconds of fast windows step up one.
- * A level that proved too slow is not tried again. If a step down did not make frames faster, the device is capped
+ * It never steps up past AUTO_MAX. A level that proved too slow is not tried again. If a step down did not make frames faster, the device is capped
  * (a 30 Hz power-saving mode, for instance): the step is undone and the level stays where it was.
  */
 export class AutoQuality {
   level: Quality
   private fixed: boolean
-  private ceiling = LEVELS.length - 1
+  private ceiling = LEVELS.indexOf(AUTO_MAX)
   private time = 0
   private frames: number[] = []
   private fast = 0

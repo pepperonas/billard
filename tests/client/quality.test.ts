@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AutoQuality, LEVELS, QUALITY, type Quality } from '../../client/src/render/quality.ts'
+import { AUTO_MAX, AutoQuality, LEVELS, QUALITY, type Quality } from '../../client/src/render/quality.ts'
 import { startLevel } from '../../client/src/render/gpu.ts'
 
 /** A device whose frame time depends on the level it is asked to draw. */
@@ -75,21 +75,36 @@ describe('automatic quality', () => {
       q.frame(0.4)
       q.frame(0.4)
     }
-    expect(q.level).toBe('ultra')
+    expect(q.level).toBe('high')
   })
 
   it('steps up only after eight fast seconds, and settles instead of oscillating', () => {
-    const q = new AutoQuality()
+    const q = new AutoQuality(undefined, 'low')
     feed(q, 1 / 60, 7)
-    expect(q.level).toBe('high')
+    expect(q.level).toBe('low')
     feed(q, 1 / 60, 2)
-    expect(q.level).toBe('ultra')
+    expect(q.level).toBe('medium')
     for (let t = 0; t < 100; ) {
-      const f = q.level === 'ultra' ? 1 / 30 : 1 / 60
+      const f = q.level === 'high' ? 1 / 30 : 1 / 60
       q.frame(f)
       t += f
     }
+    expect(q.level).toBe('medium')
+  })
+
+  it('never steps up into ultra by itself: automatic quality tops out at high', () => {
+    const q = new AutoQuality()
+    let changes = 0
+    for (let t = 0; t < 120; t += 1 / 120) if (q.frame(1 / 120)) changes++
     expect(q.level).toBe('high')
+    expect(changes).toBe(0)
+    expect(AUTO_MAX).toBe('high')
+  })
+
+  it('ultra only when chosen (?q=ultra), and then it stays', () => {
+    const q = new AutoQuality('ultra')
+    feed(q, 1 / 20, 30)
+    expect(q.level).toBe('ultra')
   })
 
   it('a chosen level is never changed', () => {

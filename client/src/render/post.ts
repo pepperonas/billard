@@ -3,11 +3,12 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import type { Pass } from 'three/addons/postprocessing/Pass.js'
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { CopyShader } from 'three/addons/shaders/CopyShader.js'
 import type { QualitySettings } from './quality.ts'
 
 /**
@@ -46,10 +47,8 @@ export const POST = {
   /** Depth of field: blur per metre off the focus distance (UV units), capped. */
   bokeh: { aperture: 0.0012, maxblur: 0.005 },
   vignette: { strength: 0.32, inner: 0.35, outer: 0.95 },
-  /** MSAA samples on the chain's scene target where it is needed (see `msaaSamples`). */
+  /** MSAA samples for the scene draw where there is no SMAA (see `msaaSamples`). */
   samples: 4,
-  /** From this pixel ratio on, SMAA alone is enough. */
-  smaaAloneFrom: 1.5,
 } as const
 
 /** Darkens the corners a little (linear HDR, before tone mapping), aspect-corrected so it is round, not oval. */
@@ -82,14 +81,50 @@ class HalfGTAO extends GTAOPass {
 }
 
 /**
- * MSAA on the scene target: without SMAA (medium) always; with SMAA only below a pixel ratio of 1.5. Thin lit edges
- * seen at a grazing angle (the cap rail on the far wall) are thinner than a pixel at ratio 1 and break into dashes,
- * which SMAA cannot rebuild; from 1.5 on they are wide enough. MSAA ×4 on a half-float target at ratio 2 cost
- * high its 60 fps (measured: 30 fps with, 60 without, M1 Pro), so it is not spent where SMAA suffices.
+ * MSAA samples for the scene draw: only where the chain has no SMAA (medium). Where SMAA runs (high, ultra) MSAA ×4
+ * was not visibly better once the far wall's cap rail was rounded (its flat lacquered top had broken into dashes at a
+ * grazing angle with or without MSAA, see room.ts) and it cost a lot: high at ratio 1 went from 6.4 to 14.5 ms per frame
+ * (M1 Pro, uncapped, e2e/perf.mjs).
  */
-export function msaaSamples(passes: PassName[], pixelRatio: number): number {
-  if (!passes.includes('smaa')) return POST.samples
-  return pixelRatio < POST.smaaAloneFrom ? POST.samples : 0
+export function msaaSamples(passes: PassName[]): number {
+  return passes.includes('smaa') ? 0 : POST.samples
+}
+
+/**
+ * Draws the scene into its own multisampled target and copies the resolved picture into the chain's (single-sample)
+ * read buffer. Only the scene draw pays for MSAA: a multisampled composer target would be cloned into both ping-pong
+ * buffers, and every full-screen pass after it would draw into and resolve 4× half-float.
+ */
+class MsaaRenderPass extends Pass {
+  private readonly target: THREE.WebGLRenderTarget
+  private readonly quad: FullScreenQuad
+  private readonly copy = new THREE.ShaderMaterial({ ...CopyShader, uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), depthTest: false, depthWrite: false })
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly camera: THREE.Camera,
+    samples: number,
+  ) {
+    super()
+    this.needsSwap = false
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples })
+    this.quad = new FullScreenQuad(this.copy)
+  }
+  override setSize(width: number, height: number): void {
+    this.target.setSize(width, height)
+  }
+  override render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): void {
+    renderer.setRenderTarget(this.target)
+    renderer.clear()
+    renderer.render(this.scene, this.camera)
+    this.copy.uniforms.tDiffuse!.value = this.target.texture
+    renderer.setRenderTarget(this.renderToScreen ? null : read)
+    this.quad.render(renderer)
+  }
+  override dispose(): void {
+    this.target.dispose()
+    this.copy.dispose()
+    this.quad.dispose()
+  }
 }
 
 /** A built chain. */
@@ -111,7 +146,6 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     const ratio = renderer.getPixelRatio()
     const target = new THREE.WebGLRenderTarget(size.x * ratio, size.y * ratio, {
       type: THREE.HalfFloatType,
-      samples,
     })
     const composer = new EffectComposer(renderer, target)
     const all: Pass[] = []
@@ -119,7 +153,7 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     let vignette: ShaderPass | null = null
     for (const name of passes) {
       let pass: Pass
-      if (name === 'render') pass = new RenderPass(scene, camera)
+      if (name === 'render') pass = samples > 0 ? new MsaaRenderPass(scene, camera, samples) : new RenderPass(scene, camera)
       else if (name === 'gtao') {
         const g = new HalfGTAO(scene, camera, size.x, size.y)
         const p = POST.gtao
@@ -177,14 +211,13 @@ export class Post {
   passes: PassName[] = []
 
   private q: QualitySettings | null = null
+  /** Debug (`?debug=1&msaa=n`): MSAA samples for every chain, to measure what they cost and buy. */
+  samplesOverride: number | null = null
 
   /**
-   * Picks the chain for a level. Rebuilds only when the pass list, the level or the MSAA samples (which follow the
-   * pixel ratio, see `setSize`) change; the old chain is freed first. `pixelRatio`: the ratio the level will draw at.
+   * Picks the chain for a level. Rebuilds only when the pass list or the level change; the old chain is freed first.
    */
-  configure(q: QualitySettings, opts: PostOptions = { dof: false }, pixelRatio?: number): void {
-    // the level's pixel ratio, when the caller already knows it: a later setSize with it rebuilds nothing
-    if (pixelRatio !== undefined && this.size) this.size = [this.size[0], this.size[1], pixelRatio]
+  configure(q: QualitySettings, opts: PostOptions = { dof: false }): void {
     this.q = q
     this.passes = passesFor(q, opts)
     this.rebuild()
@@ -193,7 +226,7 @@ export class Post {
   private rebuild(): void {
     const { q, passes } = this
     if (!q) return
-    const samples = msaaSamples(passes, this.size?.[2] ?? 1)
+    const samples = this.samplesOverride ?? msaaSamples(passes)
     const key = passes.length ? `${q.name}:${passes.join(',')}:${samples}` : 'direct'
     if (key === this.key) return
     this.key = key
@@ -213,7 +246,6 @@ export class Post {
   setSize(width: number, height: number, pixelRatio: number): void {
     this.size = [width, height, pixelRatio]
     this.chain?.setSize(width, height, pixelRatio)
-    this.rebuild()
   }
 
   render(): void {

@@ -112,46 +112,25 @@ describe('Stufenwechsel', () => {
 })
 
 describe('anti-aliasing per chain', () => {
-  it('MSAA without SMAA always; with SMAA only below pixel ratio 1.5', () => {
-    const med = passesFor(QUALITY.medium)
-    const high = passesFor(QUALITY.high)
-    expect(msaaSamples(med, 2)).toBe(4)
-    expect(msaaSamples(high, 1)).toBe(4)
-    expect(msaaSamples(high, 1.5)).toBe(0)
-    expect(msaaSamples(high, 2)).toBe(0)
+  it('MSAA only where there is no SMAA (medium), at any pixel ratio', () => {
+    expect(msaaSamples(passesFor(QUALITY.medium))).toBe(4)
+    expect(msaaSamples(passesFor(QUALITY.high))).toBe(0)
+    expect(msaaSamples(passesFor(QUALITY.ultra, { dof: true }))).toBe(0)
   })
-})
 
-describe('Post follows the pixel ratio', () => {
-  it('builds with the samples for the current ratio and rebuilds once when it crosses 1.5', () => {
+  it('the chain is built with those samples and not rebuilt on a resize', () => {
     const built: number[] = []
     let freed = 0
     const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), (_p, _q, samples) => {
       built.push(samples)
       return { render() {}, setSize() {}, setFocus() {}, dispose: () => void freed++ }
     })
-    post.setSize(800, 600, 2)
-    post.configure(QUALITY.high)
-    expect(built).toEqual([0])
-    post.setSize(900, 600, 2)
-    expect(built).toEqual([0])
-    post.setSize(900, 600, 1)
-    expect(built).toEqual([0, 4])
-    expect(freed).toBe(1)
-  })
-})
-
-describe('a level change at another pixel ratio', () => {
-  it('builds once when configure is told the new ratio before the resize', () => {
-    const built: number[] = []
-    const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), (_p, _q, samples) => {
-      built.push(samples)
-      return { render() {}, setSize() {}, setFocus() {}, dispose() {} }
-    })
     post.setSize(800, 600, 1)
-    post.configure(QUALITY.low, undefined, 1)
-    post.configure(QUALITY.high, undefined, 1.5)
-    post.setSize(800, 600, 1.5)
-    expect(built).toEqual([0])
+    post.configure(QUALITY.medium)
+    post.setSize(900, 600, 2)
+    post.configure(QUALITY.high)
+    post.setSize(900, 600, 1)
+    expect(built).toEqual([4, 0])
+    expect(freed).toBe(1)
   })
 })
