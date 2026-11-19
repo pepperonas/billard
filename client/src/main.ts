@@ -32,7 +32,7 @@ const clock: Clock = { last: null }
 function frame(now: number): void {
   advance(clock, now) // dt (capped) drives playback in later tasks
   renderer.render(scene, camera)
+  loading.classList.add('done') // after the first rendered frame
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-loading.classList.add('done')

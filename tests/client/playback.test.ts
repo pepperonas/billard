@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newGame } from '../../shared/game/index.ts'
-import { Playback, recordShot, type Snapshot } from '../../client/src/playback.ts'
+import { markOut, Playback, recordShot, type Snapshot } from '../../client/src/playback.ts'
 import { advance, MAX_DT } from '../../client/src/clock.ts'
 
 const ball = (id: number, x: number, o: Partial<{ potted: boolean; out: boolean; wx: number }> = {}) => ({ id, x, y: 0, z: 0, wx: o.wx ?? 0, wy: 0, wz: 0, potted: o.potted ?? false, out: o.out ?? false })
@@ -76,15 +76,39 @@ describe('recordShot', () => {
     expect(r.result.ok).toBe(false)
     expect(r.playback).toBeNull()
   })
-  it('flags out only from the offTable event on', () => {
-    const g = newGame('8ball', 3, 0)
+  it('a shot that really jumps a ball off the table flags out from its snapshot on', () => {
+    // Pinned: seed 1, power 8, elev 0.6 on the break produces an offTable event.
+    const g = newGame('8ball', 1, 0)
     const L = g.world.table.length
-    const { result, playback } = recordShot(g, { shot: { dir: { x: 1, y: 0 }, power: 8, a: 0, b: 0, elev: 0.5 }, place: { x: -L / 4 - 0.1, y: 0 } })
+    const { result, playback } = recordShot(g, { shot: { dir: { x: 1, y: 0 }, power: 8, a: 0, b: 0, elev: 0.6 }, place: { x: -L / 4 - 0.1, y: 0 } })
     if (!result.ok) throw new Error('rejected')
-    for (const e of result.events.filter((e) => e.type === 'offTable')) {
-      expect(playback!.sample(e.t - 0.0001).balls.find((b) => b.id === e.a)!.out).toBe(false)
-      expect(playback!.sample(playback!.duration).balls.find((b) => b.id === e.a)!.out).toBe(true)
-    }
+    const offs = result.events.filter((e) => e.type === 'offTable')
+    expect(offs.length).toBeGreaterThan(0)
+    const e = offs[0]!
+    const pb = playback!
+    const at = (t: number) => pb.sample(t).balls.find((b) => b.id === e.a)!
+    expect(at(0).out).toBe(false)
+    expect(at(pb.duration).out).toBe(true)
+    expect(at(pb.duration).potted).toBe(true)
+  })
+})
+
+describe('markOut', () => {
+  const mk = (t: number): Snapshot => ({ t, balls: [ball(0, 0), ball(1, 0)] })
+  it('flips at/after the first offTable event, never before, first event wins', () => {
+    const snaps = [mk(0), mk(1), mk(2), mk(3)]
+    markOut(snaps, [
+      { t: 2, type: 'offTable', a: 1, speed: 1 },
+      { t: 1, type: 'ball', a: 0, b: 1 },
+      { t: 2.5, type: 'offTable', a: 1, speed: 1 },
+    ])
+    expect(snaps.map((s) => s.balls[1]!.out)).toEqual([false, false, true, true])
+    expect(snaps.every((s) => !s.balls[0]!.out)).toBe(true)
+  })
+  it('an event between snapshots flags the next one only', () => {
+    const snaps = [mk(0), mk(1), mk(2)]
+    markOut(snaps, [{ t: 1.2, type: 'offTable', a: 0, speed: 1 }])
+    expect(snaps.map((s) => s.balls[0]!.out)).toEqual([false, false, true])
   })
 })
 
