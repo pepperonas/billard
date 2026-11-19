@@ -77,7 +77,7 @@ export function makeTable(kind: 'pool' | 'snooker'): Table {
     eBall: 0.95,
     muBall: 0.06,
     eCushion: 0.75,
-    muCushion: 0.12,
+    muCushion: 0.18,
     noseH: 0.635 * 2 * R,
   }
   const railH = physics.noseH + 0.012

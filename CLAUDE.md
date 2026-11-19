@@ -18,8 +18,7 @@ Browser billiards (8-ball + snooker). Render-free simulation core in `shared/sim
 Measured from the code at the end of step 1 so that step 2 cannot shift them unnoticed. Constants: `eCushion 0.75`, `muCushion 0.12` (table.ts; `muBall 0.06`, `eBall 0.95`).
 - Ball-ball throw, 30° cut at 2 m/s: stun 3.43°, follow (w.y = 2/R) 1.72°, draw (w.y = -2/R) 1.72° (follow/draw equal by symmetry). Side spin, full hit, w.z = ±40: ±3.43°.
 - 30° rule, rolling cue ball at 1 m/s, half-ball hit: deflection 34.3° with ball friction, 32.27° frictionless (theory 32.27°).
-- Cushion: rolling ball, 1 m/s normal: rebound normal speed ≈ 0.807 m/s. Stun 45° approach: exit angle ≈ 46.2°. English ±40 rad/s at 45°: exit ≈ 53.2° (running, w.z = +40) / ≈ 46.3° (reverse, w.z = -40).
-- Note: reverse english ≈ stun angle (the Coulomb cap saturates) — to be revisited in step 2.
+- Cushion (step 1 model, superseded by step 2 Task 4 below): rolling 1 m/s rebound ≈ 0.807 m/s, stun 45° ≈ 46.2°, ±40 → 53.2° / 46.3°.
 - Determinism: `runScenario(1, 1000)` → `OK 7022373e7b3a7cbc` (5237 events). The hash did NOT change with the fix wave (onset events, pocket-at-rest check, scratch state and -0 hashing do not alter the trajectories); only the event count changed (5262 → 5237, chatter removed).
 - Determinism after step 2 / Task 2 (airborne balls): `OK e5d15afec856c33c` (5237 events). Changed only because `hashWorld` now also hashes `z` and `vz`; the old hash formula over the same run still gives `7022373e7b3a7cbc` (ground physics bit-identical).
 - Airborne balls (Task 2): free fall from z = 0.05 m lands at 0.9905 m/s (theory √(2g·0.05) = 0.99045, exact ballistic integration); bounces 0.990/0.495/0.248/0.124/0.062 m/s (`CUE.tableE` 0.5), then rests. Ball dropped onto a resting ball (offset R/2): worst 3D overlap ~1e-17 m, largest energy rise per step 2.8e-17 J. `railH` = noseH + 0.012 (pool 0.0483 m).
@@ -31,3 +30,8 @@ Measured from the code at the end of step 1 so that step 2 cannot shift them unn
   - Full hit 0.5 m ahead, power 2.5: stop shot at b = −0.0836 (no roll at impact), cue ball rests 1.59 cm past the impact point; follow b = +0.5 runs on 148 cm; draw b = −0.5 at power 3 comes back 68.6 cm.
   - Jump elev 0.6, power 6 (b = 0): max height 7.31 cm, 5 landings. Miscue (a 0.5, b 0.4) keeps 0.169 × the centre-hit speed.
   - Determinism unchanged: `OK e5d15afec856c33c` (5237 events; the bench uses `strike`, nothing gets airborne).
+- Cushion (step 2 Task 4, integrated impulse after Mathavan: 40 increments of the nose normal impulse, compression to zero approach then restitution to e²·Wc, slate normal = dP·sinθ with cloth friction muSlide, nose friction muCushion; each friction capped so it never reverses its slip). Constants retuned: `eCushion 0.75`, `muCushion 0.12 → 0.18` (ruling, Option A). Pool table, 45° approach, exit angle from the normal:
+  - rolling ball, 1 m/s normal: rebound normal speed 0.726 m/s. Stun (no spin): 42.16° at any speed (the model is speed-invariant without spin); the step-1 test bound was lowered 45° → 40° by ruling because the stun ball now sticks at the nose.
+  - English w.z = ±40 rad/s (reverse / none / running): 0.5 m/s 39.37 / 42.16 / 59.59 · 1 m/s 39.46 / 42.16 / 56.88 · 3 m/s 39.83 / 42.16 / 48.20. Snooker within 0.9° of these.
+  - With muCushion 0.12 the stun ball still slid, so reverse ≈ stun (gap 0.4–0.5°); there is no pair (e, μ) that keeps stun ≥ 45° and reverse ≥ 2° shorter with rolling rebound ≥ 0.7 (scan e 0.60–0.95, μ 0.05–0.40).
+  - Determinism: `OK bdb452731671ef77` (4793 events; was e5d15afec856c33c / 5237). flight `BREAK_REF` now compares only the events before the first cushion contact (index 32).

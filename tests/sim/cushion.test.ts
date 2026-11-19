@@ -48,7 +48,8 @@ describe('cushion', () => {
 
   it('Kugel ohne Drall unter 45°', () => {
     const a = deg(hit(-1, -1))
-    expect(a).toBeGreaterThanOrEqual(45)
+    // lower bound lowered from 45° per ruling (step 2): the integrated Mathavan model makes a stun ball stick at the nose; reverse-english shortening is the required real effect
+    expect(a).toBeGreaterThanOrEqual(40)
     expect(a).toBeLessThanOrEqual(65)
   })
 
@@ -57,6 +58,25 @@ describe('cushion', () => {
     const run = deg(hit(-1, -1, { x: 0, y: 0, z: 40 }))
     const rev = deg(hit(-1, -1, { x: 0, y: 0, z: -40 }))
     expect(run - rev).toBeGreaterThan(5)
+  })
+
+  it('Gegeneffet verkürzt den Winkel', () => {
+    // 45°, 1 m/s: reverse english (w.z = -40) must shorten the exit angle against no english
+    const stun = deg(hit(-1 / Math.SQRT2, -1 / Math.SQRT2))
+    const rev = deg(hit(-1 / Math.SQRT2, -1 / Math.SQRT2, { x: 0, y: 0, z: -40 }))
+    expect(stun - rev).toBeGreaterThanOrEqual(2)
+  })
+
+  it('Effet-Rangfolge über Tempi', () => {
+    // Review Focus 5: reverse < none < running at slow and fast approach, each at least 1° apart
+    for (const sp of [0.5, 3]) {
+      const c = sp / Math.SQRT2
+      const rev = deg(hit(-c, -c, { x: 0, y: 0, z: -40 }))
+      const none = deg(hit(-c, -c))
+      const run = deg(hit(-c, -c, { x: 0, y: 0, z: 40 }))
+      expect(none - rev, `reverse vs none at ${sp} m/s`).toBeGreaterThanOrEqual(1)
+      expect(run - none, `running vs none at ${sp} m/s`).toBeGreaterThanOrEqual(1)
+    }
   })
 
   it('Ecktreffer ohne NaN', () => {
@@ -144,18 +164,20 @@ describe('cushion', () => {
     }
   })
 
-  it('Haftfall: Schlupf danach ≈ 0', () => {
-    // small tangential slip, fast normal approach: |s| 2m/7 < muCushion * Jn, so friction sticks
+  it('Haftfall: Schlupf an der Bandennase danach ≈ 0', () => {
+    // The nose slip drifts with every increment (the tilted normal impulse and the slate friction move it,
+    // estimated about 0.38 dP/m here); the nose friction holds it at zero once muCushion * k2 exceeds that
+    // drift. At the table value 0.18 (capacity 0.46 dP/m) it catches the initial slip and sticks (0.12
+    // would slide: 0.17 m/s left). It acts last in each increment, so the slip at the nose (final
+    // horizontal velocity and spin, vertical velocity discarded = 0) ends at zero.
     const sinT = ph.noseH / R - 1
     const cosT = Math.sqrt(1 - sinT * sinT)
     const rr = { x: 0, y: -R * cosT, z: R * sinT } // contact vector for n = +y
-    // bounceCushion discards the vertical velocity (the cloth absorbs it), so the sticking condition
-    // holds for the full 3D impulse: pass the vertical velocity that impulse would have given.
-    const slipAt = (b: Ball, vz = 0) => {
+    const slipAt = (b: Ball) => {
       const wr = { x: b.w.y * rr.z - b.w.z * rr.y, y: b.w.z * rr.x - b.w.x * rr.z, z: b.w.x * rr.y - b.w.y * rr.x }
       let sx = b.v.x + wr.x
       let sy = b.v.y + wr.y
-      let sz = vz + wr.z
+      let sz = wr.z
       const sr = (sx * rr.x + sy * rr.y + sz * rr.z) / (R * R)
       sx -= sr * rr.x
       sy -= sr * rr.y
@@ -163,17 +185,15 @@ describe('cushion', () => {
       return Math.sqrt(sx * sx + sy * sy + sz * sz)
     }
     const b = mk(1.0, -hy + R - 0.0005, 0.1, -3)
-    const vn = 3
     const before = slipAt(b)
-    expect((before * 2 * m) / 7).toBeLessThan(ph.muCushion * (1 + ph.eCushion) * m * vn)
+    expect(before).toBeGreaterThan(0.5)
     const c = cushionContact(b, bottom, R)!
-    const w0 = b.w.z
     bounceCushion(b, c.n, c.depth, R, m, ph)
-    // sticking impulse: J.z/m = -(1+e) vn tanT - (2/7) s_z, where s_z is the vertical part of the slip
-    // left after removing the contact-normal component: -vn cosT sinT (v = (vx, -vn, 0), w = 0)
-    expect(w0).toBe(0)
-    const sz = -vn * cosT * sinT
-    const vzIdeal = (-(1 + ph.eCushion) * vn * sinT) / cosT - (2 / 7) * sz
-    expect(slipAt(b, vzIdeal)).toBeLessThan(1e-9)
+    expect(b.v.y).toBeGreaterThan(0)
+    expect(slipAt(b)).toBeLessThan(1e-6)
+    // control: with almost no cushion friction the nose keeps slipping (the check above can fail)
+    const b2 = mk(1.0, -hy + R - 0.0005, 0.1, -3)
+    bounceCushion(b2, c.n, c.depth, R, m, { ...ph, muCushion: 0.001 })
+    expect(slipAt(b2)).toBeGreaterThan(1e-3)
   })
 })

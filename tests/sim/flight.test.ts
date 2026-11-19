@@ -345,7 +345,13 @@ describe('Flugphase', () => {
     strike(w, { x: 1, y: 0.004 }, 9)
     const { events } = run(w)
     expect(events.some((e) => e.type === 'land' || e.type === 'offTable')).toBe(false)
-    expect(events.map((e) => [e.type, e.a, e.b ?? null, e.seg ?? null, e.t, e.speed])).toEqual(BREAK_REF)
+    // Only the events before the first cushion contact are compared: the cushion model was changed by
+    // design in step 2 Task 4 (integrated impulse with cloth friction), everything up to it is pure ground physics.
+    const firstCushion = BREAK_REF.findIndex((e) => e[0] === 'cushion')
+    expect(firstCushion).toBeGreaterThan(0)
+    const got = events.map((e) => [e.type, e.a, e.b ?? null, e.seg ?? null, e.t, e.speed])
+    expect(got[firstCushion]?.[0]).toBe('cushion')
+    expect(got.slice(0, firstCushion)).toEqual(BREAK_REF.slice(0, firstCushion))
   })
 })
 
