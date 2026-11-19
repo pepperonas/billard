@@ -6,11 +6,17 @@ import { clothWearTexture, loadSurface } from './textures.ts'
 export const CLOTH_COLOR = { pool: 0x1f6b3a, snooker: 0x1d5a2c } as const
 
 /**
+ * Strength of the fibre normal map: the bed, and the cushion faces, which are seen at steep angles under the lamp
+ * where the full strength reads as speckle.
+ */
+export const CLOTH_NORMAL = { bed: 1.5, cushion: 0.7 } as const
+
+/**
  * The cloth: a dense worsted with a short nap. Sheen gives the velvety rim light along the fibres, the normal map
  * (CC0 velvet, tiled finely) the fibre structure close up, the wear map (uv1, once over the table) the lighter
  * haze where it is played on most. Vertex colours carry the darker fold where the cloth wraps the cushion rubber.
  */
-export function clothMaterial(kind: 'pool' | 'snooker', q: Quality): THREE.MeshPhysicalMaterial {
+export function clothMaterial(kind: 'pool' | 'snooker', q: Quality, normalScale: number = CLOTH_NORMAL.bed): THREE.MeshPhysicalMaterial {
   const base = new THREE.Color(CLOTH_COLOR[kind])
   // sheen in the cloth's own hue, a little lighter: a rim glow along the fibres, not a pale haze
   const sheen = base.clone().multiplyScalar(1.35)
@@ -27,7 +33,7 @@ export function clothMaterial(kind: 'pool' | 'snooker', q: Quality): THREE.MeshP
   })
   if (normalMap) {
     m.normalMap = normalMap
-    m.normalScale.set(1.5, 1.5)
+    m.normalScale.set(normalScale, normalScale)
   }
   m.name = `cloth-${kind}`
   return m

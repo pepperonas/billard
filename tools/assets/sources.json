@@ -25,6 +25,15 @@
     "lacquered_cherry_wood_diff_1k.jpg": "781a173cfbe1b11a00d2f73a7736b7db6f908e47bbad8eaaf9d59c36490ab857",
     "velour_velvet_nor_gl_1k.jpg": "046c92c48c1cb36656d394addf21dea9582f563479b73f2c0b16f356128e872b",
     "brown_leather_nor_gl_1k.jpg": "506a0b7650c2dea285e247f26ed2d0d6ec38fc10dd584359f0d203e9c082236d",
-    "brown_leather_diff_1k.jpg": "7e9e1d6566d1fd91d4ceb4966c4820361e85d53a7a828b6bab3b2a093a876cd1"
-  }
+    "brown_leather_diff_1k.jpg": "7e9e1d6566d1fd91d4ceb4966c4820361e85d53a7a828b6bab3b2a093a876cd1",
+    "warm_bar_1k.hdr": "610f4496687a175cca1d993f01931c1a0c42e81ad8878d3ada6363b2334c5555"
+  },
+  "hdris": [
+    {
+      "name": "warm_bar",
+      "id": "warm_bar",
+      "size": "512x256",
+      "use": "Umgebung (nur Spiegelungen, geringe Stärke): nächtliche Bar"
+    }
+  ]
 }

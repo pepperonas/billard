@@ -192,3 +192,46 @@ export function brushedTexture(): THREE.CanvasTexture {
     return t
   })
 }
+
+/**
+ * Floor boards (colour map, multiplied with the floor colour): planks 0.14 m wide and 0.55–1.35 m long along u,
+ * staggered, each with its own tone and faint grain, dark seams between. One tile = 1 m × 1 m.
+ */
+export function plankTexture(q: Quality): THREE.CanvasTexture {
+  return cached(`planks-${q}`, () => {
+    const s = q === 'low' ? 256 : 512
+    const [c, g] = canvas(s, s)
+    const r = rand(41)
+    const rows = 7 // 1 m / 7 ≈ 0.14 m per board
+    const h = s / rows
+    for (let row = 0; row < rows; row++) {
+      let x = -r() * s
+      while (x < s) {
+        const len = s * (0.55 + r() * 0.8)
+        const tone = 178 + Math.floor(r() * 34)
+        const paint = (ox: number) => {
+          g.fillStyle = `rgb(${tone},${tone},${tone})`
+          g.fillRect(x + ox, row * h, len, h)
+          // grain: thin lighter/darker streaks along the board
+          for (let i = 0; i < 14; i++) {
+            const v = tone + Math.floor((r() - 0.5) * 50)
+            g.fillStyle = `rgba(${v},${v},${v},0.5)`
+            g.fillRect(x + ox, row * h + r() * h, len, 0.6 + r() * 1.2)
+          }
+          // seams: the board's end and its long edge
+          g.fillStyle = 'rgb(40,40,40)'
+          g.fillRect(x + ox, row * h, 1.5, h)
+          g.fillRect(x + ox, row * h, len, 1.2)
+        }
+        paint(0)
+        if (x + len > s) paint(-s) // wrap so the tile repeats seamlessly
+        x += len
+      }
+    }
+    const t = new THREE.CanvasTexture(c)
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = texSpec(q).anisotropy
+    return t
+  })
+}

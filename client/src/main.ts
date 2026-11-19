@@ -1,25 +1,14 @@
-import {
-  ACESFilmicToneMapping,
-  AmbientLight,
-  CircleGeometry,
-  Mesh,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  PMREMGenerator,
-  Scene,
-  SpotLight,
-  WebGLRenderer,
-  Color,
-  DefaultLoadingManager,
-} from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { ACESFilmicToneMapping, Color, DefaultLoadingManager, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
 import { baulkX, newGame, type Game, type GameKind } from '../../shared/game/index.ts'
 import { advance, type Clock } from './clock.ts'
 import { recordShot, type Playback, type Snapshot } from './playback.ts'
 import { BallSet } from './render/balls.ts'
 import { langFrom, setLang, t } from './i18n.ts'
-import type { Quality } from './render/quality.ts'
+import { rendererName, startLevel } from './render/gpu.ts'
+import { buildLighting, EXPOSURE, lampHidden, loadEnvironment } from './render/lighting.ts'
+import { QUALITY, type Quality } from './render/quality.ts'
+import { buildRoom } from './render/room.ts'
 import { buildTable, tableStats } from './render/table.ts'
 
 setLang(langFrom(navigator.language))
@@ -29,40 +18,35 @@ canvas.setAttribute('aria-label', t('page.table'))
 const loading = document.getElementById('loading')!
 loading.textContent = t('loading')
 
-// ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack&q=low|medium|high|ultra (views for the screenshot script)
+// ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack|wide&q=low|medium|high|ultra (views for the screenshot script)
 // &demo=break plays a fixed break in a loop, &demo=jump a jump shot off the table (pool); &freeze=<s> stops the playback clock at that time (screenshots)
 const params = new URLSearchParams(location.search)
 const kind = params.get('table') === 'snooker' ? 'snooker' : 'pool'
 const view = params.get('view') ?? 'angle'
-const quality = (['low', 'medium', 'high', 'ultra'].includes(params.get('q') ?? '') ? params.get('q') : 'high') as Quality
 
 const demo = (['break', 'jump'] as const).find((d) => d === params.get('demo')) ?? null
 const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
 
 const renderer = new WebGLRenderer({ canvas, antialias: true })
+// without ?q= the level is picked by the graphics chip (automatic adjustment while playing comes with the post chain)
+const asked = params.get('q')
+const quality: Quality = (['low', 'medium', 'high', 'ultra'] as const).find((q) => q === asked) ??
+  startLevel(rendererName(renderer.getContext()), /Mobi|Android|iPhone|iPad/.test(navigator.userAgent))
 renderer.toneMapping = ACESFilmicToneMapping
 const scene = new Scene()
 const table = makeTable(kind)
 const tableGroup = buildTable(table, quality)
 scene.add(tableGroup)
 
-// --- TEMPORARY lighting (replaced by render/lighting.ts + room.ts in Task 4) --------------------------------------
-scene.background = new Color(0x07090a)
-const pmrem = new PMREMGenerator(renderer)
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-scene.environmentIntensity = 0.28
-scene.add(new AmbientLight(0xffffff, 0.05))
-// a club hood: one lamp per half of the table
-for (const x of [-table.length / 4, table.length / 4]) {
-  const lamp = new SpotLight(0xfff4e6, 11, 6, 0.9, 0.65, 1.6)
-  lamp.position.set(x, 1.5, 0)
-  lamp.target.position.set(x, 0, 0)
-  scene.add(lamp, lamp.target)
-}
-const floor = new Mesh(new CircleGeometry(5, 48).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x15100d, roughness: 0.85 }))
-floor.position.y = kind === 'pool' ? -0.79 : -0.835
-scene.add(floor)
-// -------------------------------------------------------------------------------------------------------------------
+// --- the dark club: one lamp over the table, the room in half-darkness, a dim HDRI for reflections ------------------
+const settings = QUALITY[quality]
+renderer.shadowMap.enabled = settings.shadowMap > 0
+renderer.shadowMap.type = PCFShadowMap
+renderer.toneMappingExposure = EXPOSURE
+scene.background = new Color(0x050404)
+const lighting = buildLighting(table, quality)
+scene.add(lighting.group, buildRoom(table, quality))
+loadEnvironment(renderer, scene)
 
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 function place(aspect: number): void {
@@ -87,6 +71,10 @@ function place(aspect: number): void {
     const fx = kind === 'pool' ? table.length / 4 + 0.08 : table.length / 4 + 0.12
     camera.position.set(fx - 0.52, 0.2, 0.3)
     camera.lookAt(fx, 0.02, 0)
+  } else if (view === 'wide') {
+    // from behind the near-left corner, low, across the table towards the bar on the far wall
+    camera.position.set(-table.length / 2 - 0.9, 0.75, table.width / 2 + 1.5)
+    camera.lookAt(table.length * 0.25, 0.15, -table.width / 2 - 1.2)
   } else if (view === 'rail') {
     // along the near long cushion: profile, diamonds, rail
     camera.position.set(-table.length / 2 + 0.25, 0.2, table.width / 2 - 0.28)
@@ -96,12 +84,13 @@ function place(aspect: number): void {
     camera.position.set(-table.length * 0.62, d * 0.62, d * 0.78)
     camera.lookAt(0, -0.12, 0)
   }
+  lighting.lamp.visible = !lampHidden(table, camera.position)
 }
 
 function resize(): void {
   const w = window.innerWidth
   const h = window.innerHeight
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatio))
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()

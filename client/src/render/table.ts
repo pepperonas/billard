@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { D_RADIUS, baulkX, poolSpots, snookerSpots } from '../../../shared/game/index.ts'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
-import { clothMaterial } from './cloth.ts'
+import { CLOTH_NORMAL, clothMaterial } from './cloth.ts'
 import { simFrame } from './coords.ts'
 import type { Quality } from './quality.ts'
 import {
@@ -20,7 +20,8 @@ import {
   tableDims,
   tableSides,
 } from './table-geom.ts'
-import { brushedTexture, forgetTexture, loadSurface, netTexture } from './textures.ts'
+import { brushedTexture, loadSurface, netTexture } from './textures.ts'
+import { disposeTree } from './dispose.ts'
 
 const sub3 = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
 const cross = (a: P3, b: P3): P3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x })
@@ -598,6 +599,7 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
   const sides = tableSides(t)
   const geo = {
     cloth: new Geo(span),
+    cushion: new Geo(span),
     wood: new Geo(span),
     plate: new Geo(span),
     leather: new Geo(span),
@@ -606,7 +608,7 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
     chalk: new Geo(span),
   }
   geo.cloth.flat(bedOutline(t, sides, dt.arc), [], 0)
-  addCushions(geo.cloth, t, sides)
+  addCushions(geo.cushion, t, sides)
   addRailAndBody(geo.wood, t, sides, dt)
   addLegs(geo.wood, t, dt)
   for (let p = 0; p < t.pockets.length; p++) {
@@ -634,11 +636,12 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
   return simFrame(group) as THREE.Group
 }
 
-function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk', THREE.Material> {
+function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk', THREE.Material> {
   const wood = loadSurface('wood', q, 0.9)
   const leather = loadSurface('leather', q, 3)
   return {
     cloth: clothMaterial(t.kind, q),
+    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion),
     wood: new THREE.MeshPhysicalMaterial({
       name: 'wood',
       color: t.kind === 'pool' ? 0xc4826a : 0xb07454,
@@ -698,26 +701,7 @@ export function tableStats(g: THREE.Object3D): { triangles: number; drawCalls: n
   return { triangles, drawCalls }
 }
 
-/**
- * Frees everything a table holds on the GPU: geometries, materials and every texture any material slot refers to
- * (shared ones only once). Cached textures are dropped from the cache so a later build makes fresh ones.
- */
+/** Frees everything a table holds on the GPU (see `disposeTree`). */
 export function disposeTable(root: THREE.Object3D): void {
-  const geoms = new Set<THREE.BufferGeometry>()
-  const mats = new Set<THREE.Material>()
-  root.traverse((o) => {
-    const m = o as THREE.Mesh
-    if (!m.isMesh) return
-    geoms.add(m.geometry)
-    for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x)
-  })
-  const texs = new Set<THREE.Texture>()
-  for (const m of mats)
-    for (const v of Object.values(m)) if (v && (v as THREE.Texture).isTexture) texs.add(v as THREE.Texture)
-  for (const g of geoms) g.dispose()
-  for (const m of mats) m.dispose()
-  for (const t of texs) {
-    t.dispose()
-    forgetTexture(t)
-  }
+  disposeTree(root)
 }
