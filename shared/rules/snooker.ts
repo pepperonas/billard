@@ -32,8 +32,10 @@ import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from '
  * - After a foul the opponent (`turn` in phase `decision`) chooses `playOn | putBack`, plus
  *   `replace` after a miss, plus `freeBall` if he is snookered on all balls on (`snookered` on
  *   the world after the shot incl. respots) and the cue ball is not in hand.
- * - Miss: the first contact was not a ball on, unless the shooter needed snookers
- *   (`pointsRemaining(before) < deficit`) or only the black was left (that foul ends the frame).
+ * - Miss: the first contact was not a ball on, unless EITHER player needs snookers before the
+ *   stroke (`pointsRemaining(before) < |score difference|`) or as a result of it (penalty added,
+ *   points remaining on the table after the respots, with the incoming player's ball on), or
+ *   only the black was left (that foul ends the frame).
  *   A miss counts in `misses[turn]` only with a clear view of a ball on before the shot (for a
  *   colour on: of any colour). The 2nd counted miss in a row gives `threeMissWarning`, the 3rd
  *   loses the frame. A legal shot, a foul that is not a counted miss, or a decision other than
@@ -227,8 +229,15 @@ export function judgeSnooker(s: SnookerState, f: ShotFacts, shot: SnookerShot, c
   const lastBlack = s.phase === 'respottedBlack' || (objects(before).length === 1 && present(before, BLACK))
   if (lastBlack) return endFrame(s, scores, after, foul, setAt(s.misses, me, 0))
 
-  const needsSnookers = pointsRemaining(s, before) < s.scores[opp] - s.scores[me]
-  const miss = !firstLegal && !needsSnookers
+  // the table after the foul (respots applied) and the ball on for the incoming player
+  const placements = respot(after, [...potIds, ...f.offTable])
+  const w = placed(after, placements)
+  const next = nextOn(w) ?? BLACK
+
+  // WPBSA: no miss if EITHER player needs snookers before the stroke or as a result of it
+  const needsSnookers = (sc: [number, number], left: number) => left < Math.abs(sc[0] - sc[1])
+  const exempt = needsSnookers(s.scores, pointsRemaining(s, before)) || needsSnookers(scores, pointsRemaining({ ...s, on: next }, w))
+  const miss = !firstLegal && !exempt
   const view = s.on === 'colour' ? objects(before).filter(isColour) : legal
   const counted = miss && !snookered(before, view)
   const misses = setAt(s.misses, me, counted ? s.misses[me] + 1 : 0)
@@ -244,9 +253,6 @@ export function judgeSnooker(s: SnookerState, f: ShotFacts, shot: SnookerShot, c
   }
   if (counted && misses[me] === 2) notes.push('threeMissWarning')
 
-  const placements = respot(after, [...potIds, ...f.offTable])
-  const w = placed(after, placements)
-  const next = nextOn(w) ?? BLACK
   const nextIds = next === 'red' ? objects(w).filter(isRed) : next === 'colour' ? objects(w).filter(isColour) : [next]
   const options: SnookerOption[] = ['playOn', 'putBack']
   if (miss) options.push('replace')

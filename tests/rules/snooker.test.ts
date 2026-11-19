@@ -443,4 +443,23 @@ describe('Fix-Welle Schritt 3', () => {
     expect(v.state.ballInHand).toBe('d')
     expect(v.placements).toEqual([{ id: 21, p: spots[21] }])
   })
+  it('kein Miss, wenn der GEGNER vor dem Stoß Snooker braucht (Stoßender führt 60–10)', () => {
+    // one red + all colours: 8 + 27 = 35 points left; the opponent is 50 behind
+    expect(pointsRemaining(st(), world([1]))).toBe(35)
+    const v = judge(st({ scores: [60, 10] }), facts({ firstHit: null }), world([1]))
+    expect(v.foul).toBe('noBallHit')
+    expect(v.notes).not.toContain('miss')
+    expect(v.state.options).toEqual(['playOn', 'putBack'])
+    expect(v.state.misses).toEqual([0, 0])
+  })
+  it('kein Miss, wenn erst durch die Foulpunkte jemand Snooker braucht', () => {
+    // before: shooter 32 behind with 35 left (no snookers needed); after the 4-point foul 36 behind
+    const v = judge(st({ scores: [10, 42] }), facts({ firstHit: null }), world([1]))
+    expect(v.state.scores).toEqual([10, 46])
+    expect(v.notes).not.toContain('miss')
+    expect(v.state.options).not.toContain('replace')
+    // counter-check: one point less behind, still a miss
+    const w = judge(st({ scores: [10, 41] }), facts({ firstHit: null }), world([1]))
+    expect(w.notes).toContain('miss')
+  })
 })
