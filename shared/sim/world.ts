@@ -4,8 +4,8 @@ import type { Ball, Table, Vec2 } from './types.ts'
 export type World = { table: Table; balls: Ball[] }
 
 /**
- * Preliminary step-1 stroke: sets the cue ball's velocity to `speed` along `dir`, without
- * spin (step 2 replaces this by the cue stroke).
+ * Testhilfe (test and bench helper): sets the cue ball's velocity to `speed` along `dir`,
+ * without spin. Real strokes use `strikeCue` (cue.ts).
  */
 export function strike(w: World, dir: Vec2, speed: number): void {
   const cue = w.balls.find((b) => b.id === 0)

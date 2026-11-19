@@ -77,7 +77,7 @@ const corner = pool.pockets.find((p) => p.kind === 'corner' && p.c.x > 0 && p.c.
 describe('Flugphase', () => {
   it('railH = noseH + 12 mm, CUE-Konstanten', () => {
     expect(pool.railH).toBe(pool.physics.noseH + 0.012)
-    expect(CUE).toEqual({ mass: 0.54, eTip: 0.75, squirt: 0.07, miscue: 0.55, miscueKeep: 0.3, tableE: 0.5, restVz: 0.05 })
+    expect(CUE).toEqual({ mass: 0.54, eTip: 0.75, squirt: 0.07, miscue: 0.55, miscueKeep: 0.3, tableE: 0.4, restVz: 0.05 })
   })
 
   it('Racks und respot setzen z = vz = 0', () => {
