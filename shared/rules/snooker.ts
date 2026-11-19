@@ -43,7 +43,8 @@ import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from '
  *   hand he had (`replay`, an addition to the brief's state type): a miss played from the D is
  *   replayed from the D (the game layer then marks the cue ball potted so it is placed again).
  * - Frame end: the black legally potted as the last ball, or a foul with only the black left.
- *   Tie → `respottedBlack`: black on its spot, ball in hand in the D, the starter is drawn with
+ *   Tie → `respottedBlack`: black on its spot (the cue ball is in hand and never blocks the
+ *   respot), ball in hand in the D, the starter is drawn with
  *   `rng(seed)` and `seed` advances by one mulberry32 step (rng(newSeed) continues the stream).
  *   There the first pot or the first foul ends the frame. Winner = higher score.
  */
@@ -139,7 +140,9 @@ function respot(after: World, ids: number[]): Placement[] {
 function endFrame(s: SnookerState, scores: [number, number], after: World, foul: FoulCode | null, misses: [number, number]): Verdict<SnookerState> {
   if (scores[0] === scores[1]) {
     const starter: Player = rng(s.seed)() < 0.5 ? 0 : 1
-    const p = respotColour(after, BLACK, snookerSpots(after.table))
+    // the cue ball is in hand (D) from here on: it must not block the black's own spot
+    const free: World = { table: after.table, balls: after.balls.map((b) => (b.id === 0 ? { ...b, potted: true } : b)) }
+    const p = respotColour(free, BLACK, snookerSpots(after.table))
     return {
       state: {
         ...s, scores, misses: [0, 0], breakPoints: 0, on: BLACK, phase: 'respottedBlack', ballInHand: 'd', freeBall: false,

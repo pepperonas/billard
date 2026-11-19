@@ -427,3 +427,20 @@ describe('Reinheit', () => {
     expect(a).toEqual(b)
   })
 })
+
+describe('Fix-Welle Schritt 3', () => {
+  it('Re-spotted Black: Spielball liegt auf dem Schwarz-Spot → Schwarz trotzdem auf den eigenen Spot (Spielball ist in der Hand)', () => {
+    const before = world([], [21], { x: 0.5, y: 0.3 })
+    // after the shot the black is potted and the cue ball rests exactly on the black spot
+    const after: World = {
+      table: sn,
+      balls: before.balls.map((b) =>
+        b.id === 0 ? { ...b, p: { ...spots[21]! } } : b.id === 21 ? { ...b, potted: true } : b,
+      ),
+    }
+    const v = judgeSnooker(st({ on: 21, scores: [30, 37] }), facts({ firstHit: 21, potted: pot(21) }), {}, { before, after })
+    expect(v.notes).toContain('respottedBlack')
+    expect(v.state.ballInHand).toBe('d')
+    expect(v.placements).toEqual([{ id: 21, p: spots[21] }])
+  })
+})
