@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Browser billiards (8-ball + snooker). Render-free simulation core in `shared/sim`.
+Browser billiards (8-ball + snooker). Render-free simulation core in `shared/sim`, rules in `shared/rules`, game layer in `shared/game`.
 
 ## Commands
 - `npm test` (vitest run), `npm run typecheck` (tsc --noEmit)
@@ -13,6 +13,22 @@ Browser billiards (8-ball + snooker). Render-free simulation core in `shared/sim
 - `shared/` has no DOM, no Three.js, no `Math.random`, no `Date`. Only randomness: `rng()` in `shared/rng.ts`.
 - In `shared/sim` only `+ - * /`, `Math.sqrt/abs/min/max/ceil/floor/sign` are allowed: no trigonometry, no exp/pow/log.
 - Segment normals `n` are unit vectors pointing towards the playing surface / pocket-facing side of a jaw.
+- `shared/rules` and `shared/game` follow the `shared/` rules (no DOM/random/Date) and additionally no trigonometry/exp/pow (`Math.round` is allowed); enforced by `tests/sim/purity.test.ts`.
+
+## Rules (`shared/rules`)
+- Pure functions: `factsFrom(events, before)` → `ShotFacts`; `judgeEight` / `judgeSnooker(state, facts, shot, { before, after })` → `Verdict` (new state, one `FoulCode` or null, `continues`, `placements` = id → position, `NoteCode`s); `decideEight` / `decideSnooker(state, option)` → new state. Rule functions never mutate their inputs or the world; texts live in the client (codes only).
+- Ball ids: pool 0 cue, 1–7 solids, 8, 9–15 stripes; snooker 0 cue, 1–15 reds, 16 yellow … 21 black. Spots/lines in `shared/rules/spots.ts` (also used by the racks).
+- Binding interpretations are documented at the top of `eightball.ts` and `snooker.ts` (first contact ties are judged in the shooter's favour, one foul code by priority, WPA open table after every break, WPBSA respot order, miss/free ball/respotted black).
+- Snooker `replace`: `replay` stores `on`, `freeBall` and `ballInHand`, so a miss played from the D is replayed from the D.
+
+## Game layer (`shared/game`)
+- `newGame(kind, seed, first)` (pool rack jitter from `rng(seed)`), `play(g, { shot, place?, call?, nominate? }, onFrame?)`, `decide(g, option)`, `gameHash(g)`.
+- `play` is atomic: validation errors return `{ ok: false, reason }` (`gameOver`, `decisionPending`, `placementRequired`, `placementInvalid`, `callRequired`) and leave the game unchanged; it works on a copy, so a throw (bad shot values, simulation timeout) leaves it unchanged too.
+- Ball in hand (`rules.ballInHand !== 'none'`) requires `place`: zone `anywhere` / `kitchen` (`inKitchen`) / `d` (`inD`) and `placementFree`; a `place` without ball in hand is `placementInvalid`. A gone cue ball stays `potted` until the next player places it; a gone cue ball without ball in hand (game not over) throws.
+- 8-ball `call` is required once the shooter's group is cleared from the table; a given call must be an integer pocket index. Snooker `nominate`, when given, must be a colour id (16–21), else `play` throws.
+- `before` = deep copy of the world just before the stroke (cue ball already placed). `decide`: re-rack options rack anew with `rng((seed + imul(shotNo, 0x9e3779b9)) >>> 0)`; `spotEightAndShoot` makes sure the 8 is on the table; snooker `replace` restores `before`, and marks the cue ball potted when the restored ball in hand is the D (the player places it again). Other options change no balls.
+- `gameHash(g)` = `hashWorld(world) + '|' +` the rule state as canonical JSON (keys sorted). Scripted full games (`tests/game/game.test.ts`): 8-ball seed 1 → player 1 wins after 9 shots; snooker seed 2 → a 147 for player 0 (36 shots); both run twice with identical `gameHash`.
+- Deliberate simplifications: the first colour touched counts as nominated (snooker, without `nominate`); the miss rule is simplified (counted only with a clear view of a ball on, no "best possible attempt" judgement); a snooker jump shot (cue ball lands before the first contact) is always a foul; object balls that left the table stay off in 8-ball, except the 8 (spotted on the break, lost otherwise); a simulation timeout throws.
 
 ## Measured values (step 1)
 Measured from the code at the end of step 1 so that step 2 cannot shift them unnoticed. Constants: `eCushion 0.75`, `muCushion 0.12` (table.ts; `muBall 0.06`, `eBall 0.95`).

@@ -252,10 +252,17 @@ describe('Foul and a Miss', () => {
     expect(v.notes).not.toContain('miss')
   })
   it('replace: Verursacher spielt erneut, mit derselben Kugel on', () => {
-    const v = judge(st({ on: 'colour' }), facts({ firstHit: null }), world(REDS), { nominate: 21 })
+    const v = judge(st({ on: 'colour', ballInHand: 'none' }), facts({ firstHit: null }), world(REDS), { nominate: 21 })
     expect(v.state.on).toBe('red')
     const r = decideSnooker(v.state, 'replace')
     expect(r).toMatchObject({ phase: 'play', turn: 0, on: 'colour', ballInHand: 'none', misses: [1, 0], replay: null })
+  })
+  it('replace nach einem Miss aus dem D stellt Ball in Hand wieder her', () => {
+    const v = judge(st({ ballInHand: 'd' }), facts({ firstHit: null }), world(REDS))
+    expect(v.state.replay).toEqual({ on: 'red', freeBall: false, ballInHand: 'd' })
+    expect(v.state.ballInHand).toBe('none') // the opponent would play the cue ball where it lies
+    expect(decideSnooker(v.state, 'replace')).toMatchObject({ phase: 'play', turn: 0, on: 'red', ballInHand: 'd', replay: null })
+    expect(decideSnooker(v.state, 'playOn').ballInHand).toBe('none')
   })
   it('zweiter Miss in Folge: threeMissWarning', () => {
     const v = judge(st({ misses: [1, 0] }), facts({ firstHit: null }), world(REDS))

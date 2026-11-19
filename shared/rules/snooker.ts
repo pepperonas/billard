@@ -39,8 +39,9 @@ import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from '
  *   loses the frame. A legal shot, a foul that is not a counted miss, or a decision other than
  *   `replace` resets the offender's counter.
  * - `replace`: the game layer restores the world from before the shot (it holds the snapshot;
- *   rules only return state). The offender plays again with the ball on he had (`replay`,
- *   an addition to the brief's state type).
+ *   rules only return state). The offender plays again with the ball on, free ball and ball in
+ *   hand he had (`replay`, an addition to the brief's state type): a miss played from the D is
+ *   replayed from the D (the game layer then marks the cue ball potted so it is placed again).
  * - Frame end: the black legally potted as the last ball, or a foul with only the black left.
  *   Tie → `respottedBlack`: black on its spot, ball in hand in the D, the starter is drawn with
  *   `rng(seed)` and `seed` advances by one mulberry32 step (rng(newSeed) continues the stream).
@@ -62,8 +63,11 @@ export type SnookerState = {
   options: SnookerOption[]
   seed: number
   winner: Player | null
-  /** Set while a decision with `replace` is pending: what the offender plays again. */
-  replay: { on: SnookerOn; freeBall: boolean } | null
+  /**
+   * Set while a decision with `replace` is pending: what the offender plays again, including his
+   * ball in hand (a miss played from the D is replayed from the D).
+   */
+  replay: { on: SnookerOn; freeBall: boolean; ballInHand: 'none' | 'd' } | null
 }
 /** `nominate` = colour id when a colour is on, or the free ball. */
 export type SnookerShot = { nominate?: number }
@@ -250,7 +254,7 @@ export function judgeSnooker(s: SnookerState, f: ShotFacts, shot: SnookerShot, c
   return {
     state: {
       ...s, scores, misses, breakPoints: 0, on: next, phase: 'decision', turn: opp, ballInHand: f.cueGone ? 'd' : 'none',
-      freeBall: false, options, replay: miss ? { on: s.on, freeBall: s.freeBall } : null,
+      freeBall: false, options, replay: miss ? { on: s.on, freeBall: s.freeBall, ballInHand: s.ballInHand } : null,
     },
     foul, continues: false, placements, notes,
   }
@@ -271,7 +275,7 @@ export function decideSnooker(s: SnookerState, o: SnookerOption): SnookerState {
     case 'replace':
       return {
         ...base, turn: offender, misses: s.misses, on: s.replay?.on ?? s.on, freeBall: s.replay?.freeBall ?? false,
-        ballInHand: 'none',
+        ballInHand: s.replay?.ballInHand ?? 'none',
       }
   }
 }

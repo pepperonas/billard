@@ -1,0 +1,404 @@
+import { describe, expect, it } from 'vitest'
+import { decide, gameHash, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import type { EightState } from '../../shared/rules/eightball.ts'
+import { groupOf } from '../../shared/rules/eightball.ts'
+import { clearPath, inD, placementFree, respotOnAxis } from '../../shared/rules/geometry.ts'
+import { VALUE, type SnookerState } from '../../shared/rules/snooker.ts'
+import { baulkX, poolSpots, snookerSpots } from '../../shared/rules/spots.ts'
+import { hashWorld } from '../../shared/sim/hash.ts'
+import type { Shot } from '../../shared/sim/cue.ts'
+import type { Vec2 } from '../../shared/sim/types.ts'
+import type { World } from '../../shared/sim/world.ts'
+
+const unit = (v: Vec2): Vec2 => {
+  const l = Math.sqrt(v.x * v.x + v.y * v.y)
+  return { x: v.x / l, y: v.y / l }
+}
+const shot = (dir: Vec2, power = 2, b = 0): Shot => ({ dir, power, a: 0, b, elev: 0 })
+const ballOf = (w: World, id: number) => w.balls.find((x) => x.id === id)!
+const up = (w: World, id: number) => !ballOf(w, id).potted
+
+/** Test helper: puts ball `id` at rest at `p` (directly in the world). */
+function setBall(w: World, id: number, p: Vec2) {
+  const b = ballOf(w, id)
+  b.p = { ...p }
+  b.v = { x: 0, y: 0 }
+  b.w = { x: 0, y: 0, z: 0 }
+  b.z = 0
+  b.vz = 0
+  b.potted = false
+}
+
+const without = (w: World, ids: number[]): World => ({ table: w.table, balls: w.balls.filter((b) => !ids.includes(b.id)) })
+
+const DT_POCKET = 0.25
+const GAP = 0.15
+
+/**
+ * Straight lane into a corner pocket: object ball `DT_POCKET` in front of the pocket centre, cue
+ * ball behind it on the same line. Without `from` the lane is the corner diagonal and the cue
+ * ball sits 2R + GAP behind the object ball; with `from` (ball in hand in the D) the line runs
+ * from `from` to the pocket. Returns the first lane (pocket order) that is free of other balls.
+ */
+function lane(w: World, target: number, from?: (c: Vec2) => Vec2 | null): { cue: Vec2; obj: Vec2; dir: Vec2; pocket: number } | null {
+  const R = w.table.R
+  const rest = without(w, [0, target])
+  for (let k = 0; k < 4; k++) {
+    const c = w.table.pockets[k]!.c
+    let u: Vec2
+    let cue: Vec2
+    let obj: Vec2
+    if (from) {
+      const f = from(c)
+      if (!f) continue
+      u = unit({ x: c.x - f.x, y: c.y - f.y })
+      obj = { x: c.x - DT_POCKET * u.x, y: c.y - DT_POCKET * u.y }
+      cue = f
+      const d = Math.sqrt((obj.x - f.x) ** 2 + (obj.y - f.y) ** 2)
+      if (d < 2 * R + 0.05) continue
+    } else {
+      u = unit({ x: Math.sign(c.x), y: Math.sign(c.y) })
+      obj = { x: c.x - DT_POCKET * u.x, y: c.y - DT_POCKET * u.y }
+      cue = { x: obj.x - (2 * R + GAP) * u.x, y: obj.y - (2 * R + GAP) * u.y }
+    }
+    if (!placementFree(rest, target, obj) || !placementFree(rest, 0, cue)) continue
+    if (!clearPath(rest, cue, obj, []) || !clearPath(rest, obj, c, [])) continue
+    return { cue, obj, dir: u, pocket: k }
+  }
+  return null
+}
+
+const PREFER = ['acceptTable', 'spotEightAndShoot', 'playOn', 'bihKitchen', 'putBack']
+function pickOption(options: string[]): string {
+  return PREFER.find((o) => options.includes(o)) ?? options[0]!
+}
+
+/** Plays one scripted shot: sets up a lane for `target` and shoots it. */
+function shootAt(g: Game, target: number, extra: Partial<PlayInput>, from?: (c: Vec2) => Vec2 | null) {
+  const L = lane(g.world, target, from)
+  if (!L) throw new Error(`no free lane for ball ${target}`)
+  setBall(g.world, target, L.obj)
+  const bih = g.rules.ballInHand !== 'none'
+  if (!bih) setBall(g.world, 0, L.cue)
+  const input: PlayInput = { shot: shot(L.dir, 1.2, -0.4), ...extra }
+  if (bih) input.place = L.cue
+  if (extra.call !== undefined) input.call = L.pocket
+  const r = play(g, input)
+  if (!r.ok) throw new Error(`shot rejected: ${r.reason}`)
+  return r
+}
+
+function scriptedEight(seed: number) {
+  const g = newGame('8ball', seed, 0)
+  const L = g.world.table.length
+  const log: string[] = []
+  for (let n = 0; n < 200 && g.rules.phase !== 'over'; n++) {
+    const r = g.rules as EightState
+    if (r.phase === 'decision') {
+      const o = pickOption(r.options)
+      log.push(`decide ${o}`)
+      decide(g, o as never)
+      continue
+    }
+    if (r.phase === 'break') {
+      const res = play(g, { shot: shot({ x: 1, y: 0 }, 8), place: { x: -L / 4 - 0.1, y: 0 } })
+      if (!res.ok) throw new Error(res.reason)
+      log.push(`break ${res.verdict.foul ?? '-'} ${res.verdict.notes.join(',')}`)
+      continue
+    }
+    const mine = r.groups[r.turn]
+    const groupBalls = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15].filter((id) => up(g.world, id))
+    const left = mine === null ? groupBalls : groupBalls.filter((id) => groupOf(id) === mine)
+    if (r.ballInHand === 'kitchen') {
+      // safety from the kitchen: a group ball straight up the table, hard enough for a rail
+      const t = left[0]!
+      const rest = without(g.world, [0, t])
+      const y = [0, 0.2, -0.2, 0.4, -0.4].find(
+        (yy) => placementFree(rest, t, { x: 0.3, y: yy }) && placementFree(rest, 0, { x: -0.8, y: yy }) && clearPath(rest, { x: -0.8, y: yy }, { x: 0.3, y: yy }, []),
+      )
+      if (y === undefined) throw new Error('no safety lane')
+      setBall(g.world, t, { x: 0.3, y })
+      const res = play(g, { shot: shot({ x: 1, y: 0 }, 3, -0.3), place: { x: -0.8, y } })
+      if (!res.ok) throw new Error(res.reason)
+      log.push(`safety ${t} ${res.verdict.foul ?? '-'}`)
+      continue
+    }
+    const target = left.length > 0 ? left[0]! : 8
+    const res = shootAt(g, target, target === 8 ? { call: 0 } : {})
+    log.push(`p${r.turn} ${target} ${res.verdict.foul ?? '-'} ${res.verdict.notes.join(',')}`)
+  }
+  return { g, log }
+}
+
+const dPoint = (t: World['table']) => (c: Vec2): Vec2 | null => {
+  if (c.x > 0) return null
+  const p = { x: baulkX(t) - 0.1, y: Math.sign(c.y) * 0.15 }
+  return inD(t, p) ? p : null
+}
+
+function scriptedSnooker(seed: number) {
+  const g = newGame('snooker', seed, 0)
+  const log: string[] = []
+  let checked = 0
+  for (let n = 0; n < 200 && g.rules.phase !== 'over'; n++) {
+    const r = g.rules as SnookerState
+    if (r.phase === 'decision') {
+      const o = pickOption(r.options)
+      log.push(`decide ${o}`)
+      decide(g, o as never)
+      continue
+    }
+    const reds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].filter((id) => up(g.world, id))
+    const colours = [16, 17, 18, 19, 20, 21].filter((id) => up(g.world, id))
+    let target: number
+    let nominate: number | undefined
+    if (r.on === 'red') target = reds[0]!
+    else if (r.on === 'colour') target = nominate = colours[colours.length - 1]!
+    else target = r.on
+    const before = [...r.scores] as [number, number]
+    const res = shootAt(g, target, nominate === undefined ? {} : { nominate }, r.ballInHand === 'd' ? dPoint(g.world.table) : undefined)
+    const after = (res.verdict.state as SnookerState).scores
+    const potted = res.events.filter((e) => e.type === 'pocket' && e.a !== 0).map((e) => e.a)
+    // the shooter scores exactly the value of the balls he legally potted, nothing on a foul
+    const gain = after[r.turn] - before[r.turn]
+    expect(gain).toBe(res.verdict.foul === null ? potted.reduce((s, id) => s + VALUE(id), 0) : 0)
+    checked++
+    log.push(`p${r.turn} ${target} ${res.verdict.foul ?? '-'} +${gain}`)
+  }
+  return { g, log, checked }
+}
+
+describe('newGame', () => {
+  it('8-Ball: Rack aus rng(seed), Break mit Ball in Hand in der Kitchen', () => {
+    const g = newGame('8ball', 1, 0)
+    expect(g.world.balls).toHaveLength(16)
+    expect(g.rules).toMatchObject({ kind: '8ball', phase: 'break', ballInHand: 'kitchen', turn: 0 })
+    expect(g.shotNo).toBe(0)
+    expect(g.before).toBeNull()
+    expect(gameHash(newGame('8ball', 1, 0))).toBe(gameHash(g))
+    expect(gameHash(newGame('8ball', 2, 0))).not.toBe(gameHash(g))
+  })
+  it('Snooker: Rack, Ball in Hand im D', () => {
+    const g = newGame('snooker', 5, 1)
+    expect(g.world.balls).toHaveLength(22)
+    expect(g.rules).toMatchObject({ kind: 'snooker', phase: 'play', ballInHand: 'd', turn: 1 })
+  })
+})
+
+describe('play', () => {
+  it('8-Ball-Break ist legal oder bietet Optionen', () => {
+    const g = newGame('8ball', 1, 0)
+    const L = g.world.table.length
+    const frames: number[] = []
+    const r = play(g, { shot: shot({ x: 1, y: 0 }, 8), place: { x: -L / 4 - 0.1, y: 0 } }, (t) => frames.push(t))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(['open', 'decision']).toContain(g.rules.phase)
+    expect(r.verdict.state).toBe(g.rules)
+    expect(g.shotNo).toBe(1)
+    expect(g.before).not.toBeNull()
+    expect(ballOf(g.before!, 0).p).toEqual({ x: -L / 4 - 0.1, y: 0 }) // before = placed, unstruck
+    expect(frames.length).toBeGreaterThan(2)
+    expect(frames[0]).toBe(0)
+    expect(r.events.some((e) => e.type === 'ball')).toBe(true)
+  })
+
+  it('ungültige Platzierung', () => {
+    const g = newGame('8ball', 1, 0)
+    const L = g.world.table.length
+    const h0 = gameHash(g)
+    const s = shot({ x: 1, y: 0 }, 2)
+    expect(play(g, { shot: s })).toEqual({ ok: false, reason: 'placementRequired' })
+    expect(play(g, { shot: s, place: { x: 0, y: 0 } })).toEqual({ ok: false, reason: 'placementInvalid' }) // outside the kitchen
+    expect(play(g, { shot: s, place: { x: -L / 4, y: 0 } })).toEqual({ ok: false, reason: 'placementInvalid' }) // on the head string
+    expect(play(g, { shot: s, place: { x: -L / 2, y: 0 } })).toEqual({ ok: false, reason: 'placementInvalid' }) // in the cushion
+    expect(play(g, { shot: s, place: { x: Number.NaN, y: 0 } })).toEqual({ ok: false, reason: 'placementInvalid' })
+    // anywhere: on top of the apex ball
+    g.rules = { ...(g.rules as EightState), phase: 'open', ballInHand: 'anywhere' }
+    const apex = poolSpots(g.world.table).foot
+    expect(play(g, { shot: s, place: apex })).toEqual({ ok: false, reason: 'placementInvalid' })
+    // no ball in hand: a placement is refused, not ignored
+    g.rules = { ...(g.rules as EightState), ballInHand: 'none' }
+    expect(play(g, { shot: s, place: { x: -1, y: 0 } })).toEqual({ ok: false, reason: 'placementInvalid' })
+    g.rules = { ...(g.rules as EightState), phase: 'break', ballInHand: 'kitchen' }
+    expect(gameHash(g)).toBe(h0)
+    expect(g.shotNo).toBe(0)
+
+    const sn = newGame('snooker', 3, 0)
+    const t = sn.world.table
+    const ss = shot({ x: 1, y: 0 }, 1)
+    expect(play(sn, { shot: ss, place: { x: baulkX(t) + 0.05, y: 0 } })).toEqual({ ok: false, reason: 'placementInvalid' }) // outside the D
+    expect(play(sn, { shot: ss, place: { x: baulkX(t) - 0.2, y: 0.25 } })).toEqual({ ok: false, reason: 'placementInvalid' }) // behind the D arc
+    expect(play(sn, { shot: ss, place: snookerSpots(t)[18]! })).toEqual({ ok: false, reason: 'placementInvalid' }) // on the brown
+    expect(play(sn, { shot: ss, place: { x: baulkX(t) - 0.1, y: 0.1 } }).ok).toBe(true)
+  })
+
+  it('fehlende Ansage der 8', () => {
+    const g = newGame('8ball', 1, 0)
+    for (const id of [1, 2, 3, 4, 5, 6, 7]) ballOf(g.world, id).potted = true
+    g.rules = { ...(g.rules as EightState), phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }
+    const s = shot({ x: 1, y: 0 }, 2)
+    expect(play(g, { shot: s })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(play(g, { shot: s, call: 6 })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(play(g, { shot: s, call: -1 })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(play(g, { shot: s, call: 1.5 })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(g.shotNo).toBe(0)
+    // the opponent's group is still on the table: no call needed for him
+    g.rules = { ...(g.rules as EightState), turn: 1 }
+    expect(play(g, { shot: s }).ok).toBe(true)
+  })
+
+  it('nach Spielende kein Stoß, offene Entscheidung blockiert', () => {
+    const g = newGame('8ball', 1, 0)
+    const L = g.world.table.length
+    const input = { shot: shot({ x: 1, y: 0 }, 8), place: { x: -L / 4 - 0.1, y: 0 } }
+    g.rules = { ...(g.rules as EightState), phase: 'over', winner: 1 }
+    expect(play(g, input)).toEqual({ ok: false, reason: 'gameOver' })
+    g.rules = { ...(g.rules as EightState), phase: 'decision', winner: null, options: ['acceptTable'] }
+    expect(play(g, input)).toEqual({ ok: false, reason: 'decisionPending' })
+    const sn = newGame('snooker', 1, 0)
+    sn.rules = { ...(sn.rules as SnookerState), phase: 'over', winner: 0 }
+    expect(play(sn, { shot: shot({ x: 1, y: 0 }), place: { x: baulkX(sn.world.table) - 0.1, y: 0 } })).toEqual({ ok: false, reason: 'gameOver' })
+  })
+
+  it('Spielball gelocht: Gegner platziert ihn mit dem nächsten Stoß', () => {
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...(g.rules as EightState), phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }
+    // cue ball straight into the corner pocket (−x, −y), nothing in the way
+    const c = g.world.table.pockets[0]!.c
+    setBall(g.world, 0, { x: c.x + 0.3, y: c.y + 0.3 })
+    const r = play(g, { shot: shot(unit({ x: -1, y: -1 }), 1) })
+    expect(r.ok && r.verdict.foul).toBe('cueBallPotted')
+    expect(g.rules).toMatchObject({ turn: 1, ballInHand: 'anywhere' })
+    expect(ballOf(g.world, 0).potted).toBe(true)
+    expect(play(g, { shot: shot({ x: 1, y: 0 }) })).toEqual({ ok: false, reason: 'placementRequired' })
+    expect(play(g, { shot: shot({ x: 1, y: 0 }), place: { x: 0, y: 0.4 } }).ok).toBe(true)
+    expect(ballOf(g.before!, 0)).toMatchObject({ potted: false, p: { x: 0, y: 0.4 } })
+  })
+
+  it('Snooker: ungültige Nominierung ist ein Programmfehler', () => {
+    const sn = newGame('snooker', 1, 0)
+    const place = { x: baulkX(sn.world.table) - 0.1, y: 0 }
+    expect(() => play(sn, { shot: shot({ x: 1, y: 0 }), place, nominate: 5 })).toThrow()
+    expect(sn.shotNo).toBe(0)
+  })
+})
+
+/** Snooker game, cue ball in the D at (baulk − 0.1, 0.1), shot towards the baulk cushion: hits nothing (a miss with a clear view). */
+function snookerMiss(bih: 'none' | 'd') {
+  const g = newGame('snooker', 9, 0)
+  const place = { x: baulkX(g.world.table) - 0.1, y: 0.1 }
+  if (bih === 'none') {
+    setBall(g.world, 0, place)
+    g.rules = { ...(g.rules as SnookerState), ballInHand: 'none' }
+  }
+  const pre = hashWorld(g.world)
+  const r = play(g, { shot: shot({ x: -1, y: 0 }, 0.4), ...(bih === 'd' ? { place } : {}) })
+  return { g, pre, r, place }
+}
+
+describe('decide', () => {
+  it('replace stellt die Lage wieder her', () => {
+    const { g, pre, r } = snookerMiss('none')
+    expect(r.ok && r.verdict.foul).toBe('noBallHit')
+    expect(g.rules).toMatchObject({ phase: 'decision', turn: 1 })
+    expect((g.rules as SnookerState).options).toContain('replace')
+    expect(hashWorld(g.world)).not.toBe(pre)
+    decide(g, 'replace')
+    expect(hashWorld(g.world)).toBe(pre)
+    expect(g.rules).toMatchObject({ phase: 'play', turn: 0, ballInHand: 'none', on: 'red' })
+    expect(play(g, { shot: shot({ x: 1, y: 0 }, 1) }).ok).toBe(true)
+  })
+
+  it('replace nach einem Miss aus dem D: Ball in Hand im D, Spielball neu platzieren', () => {
+    const { g, r, place } = snookerMiss('d')
+    expect(r.ok).toBe(true)
+    const before = g.before!
+    decide(g, 'replace')
+    expect(g.rules).toMatchObject({ phase: 'play', turn: 0, ballInHand: 'd' })
+    expect(ballOf(g.world, 0).potted).toBe(true)
+    for (const b of g.world.balls) if (b.id !== 0) expect(b).toEqual(ballOf(before, b.id))
+    expect(play(g, { shot: shot({ x: 1, y: 0 }, 1) })).toEqual({ ok: false, reason: 'placementRequired' })
+    expect(play(g, { shot: shot({ x: 1, y: 0 }, 1), place }).ok).toBe(true)
+  })
+
+  it('playOn / putBack ändern die Welt nicht', () => {
+    for (const o of ['playOn', 'putBack'] as const) {
+      const { g } = snookerMiss('none')
+      const h = hashWorld(g.world)
+      decide(g, o)
+      expect(hashWorld(g.world)).toBe(h)
+      expect(g.rules.phase).toBe('play')
+    }
+  })
+
+  it('nicht angebotene Option wirft', () => {
+    const { g } = snookerMiss('none')
+    expect(() => decide(g, 'reRack')).toThrow() // an eight-ball option in a snooker game
+    expect(() => decide(newGame('8ball', 1, 0), 'reRack')).toThrow()
+  })
+
+  it('reRack legt deterministisch neu auf, spotEightAndShoot setzt die 8', () => {
+    const mk = () => {
+      const g = newGame('8ball', 4, 0)
+      for (const id of [3, 8, 11]) ballOf(g.world, id).potted = true
+      g.shotNo = 1
+      g.rules = { ...(g.rules as EightState), phase: 'decision', ballInHand: 'none', options: ['spotEightAndShoot', 'reRack'] }
+      return g
+    }
+    const a = mk()
+    decide(a, 'reRack')
+    expect(a.rules).toMatchObject({ phase: 'break', ballInHand: 'kitchen' })
+    expect(a.world.balls.every((b) => !b.potted)).toBe(true)
+    const b = mk()
+    decide(b, 'reRack')
+    expect(gameHash(b)).toBe(gameHash(a))
+    expect(hashWorld(a.world)).not.toBe(hashWorld(newGame('8ball', 4, 0).world)) // a fresh rng, not the opening rack
+
+    const c = mk()
+    decide(c, 'spotEightAndShoot')
+    // the apex ball sits on the foot spot: the 8 goes behind it on the long axis
+    const expected = respotOnAxis(mk().world, 8, poolSpots(c.world.table).foot)
+    expect(expected.x).toBeGreaterThan(poolSpots(c.world.table).foot.x)
+    expect(ballOf(c.world, 8)).toMatchObject({ potted: false, p: expected })
+    expect(ballOf(c.world, 3).potted).toBe(true)
+    expect(c.rules.phase).toBe('open')
+  })
+})
+
+describe('gameHash', () => {
+  it('Welt + Regelzustand, unabhängig von der Schlüsselreihenfolge', () => {
+    const g = newGame('snooker', 1, 0)
+    const h = gameHash(g)
+    expect(h.startsWith(hashWorld(g.world) + '|')).toBe(true)
+    const r = g.rules as SnookerState
+    g.rules = Object.fromEntries(Object.entries(r).reverse()) as SnookerState
+    expect(gameHash(g)).toBe(h)
+    g.rules = { ...r, scores: [1, 0] }
+    expect(gameHash(g)).not.toBe(h)
+  })
+})
+
+describe('geskriptete Partien', () => {
+  it('geskriptete Partie 8-Ball', () => {
+    const a = scriptedEight(1)
+    expect(a.g.rules.phase).toBe('over')
+    expect(a.g.rules.winner).toBe(1) // p0 breaks without a pot, p1 clears the solids and the 8
+    expect(a.log[0]).toBe('break - legalBreak')
+    expect(a.log[a.log.length - 1]).toBe('p1 8 - won')
+    const b = scriptedEight(1)
+    expect(b.log).toEqual(a.log)
+    expect(gameHash(b.g)).toBe(gameHash(a.g))
+  })
+
+  it('geskriptete Partie Snooker', () => {
+    const a = scriptedSnooker(2)
+    const r = a.g.rules as SnookerState
+    expect(r.phase).toBe('over')
+    expect(r.winner).toBe(0)
+    expect(a.checked).toBeGreaterThan(30)
+    expect(r.scores).toEqual([147, 0]) // 15 × (red + black) + 2 + 3 + 4 + 5 + 6 + 7
+    const b = scriptedSnooker(2)
+    expect(gameHash(b.g)).toBe(gameHash(a.g))
+  })
+})
