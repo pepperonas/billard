@@ -48,12 +48,24 @@ export type Game = {
   before: World | null
 }
 export type PlayInput = { shot: Shot; place?: Vec2; call?: number; nominate?: number }
-export type PlayReason = 'gameOver' | 'decisionPending' | 'placementRequired' | 'placementInvalid' | 'callRequired'
+export type PlayReason =
+  | 'gameOver'
+  | 'decisionPending'
+  | 'shotInvalid'
+  | 'placementRequired'
+  | 'placementInvalid'
+  | 'callRequired'
+  | 'callInvalid'
 export type PlayResult =
   | { ok: true; events: SimEvent[]; verdict: Verdict<EightState> | Verdict<SnookerState> }
   | { ok: false; reason: PlayReason }
 
+export type DecideReason = 'noDecision' | 'decisionInvalid'
+export type DecideResult = { ok: true } | { ok: false; reason: DecideReason }
+
 const CUE_ID = 0
+const POOL_OPTIONS: readonly string[] = ['acceptTable', 'reBreakSelf', 'reBreakOpponent', 'spotEightAndShoot', 'reRack', 'bihKitchen']
+const SNOOKER_OPTIONS: readonly string[] = ['playOn', 'putBack', 'replace', 'freeBall']
 
 /** Deep copy of a world (the table is shared: it is never mutated). */
 export function copyWorld(w: World): World {
@@ -105,29 +117,50 @@ function eightIsOn(r: EightState, w: World): boolean {
   return mine !== null && !w.balls.some((b) => !b.potted && groupOf(b.id) === mine)
 }
 
-function checkInvariant(g: Game): void {
-  const cue = g.world.balls.find((b) => b.id === CUE_ID)
-  if (g.rules.phase !== 'over' && cue?.potted && g.rules.ballInHand === 'none')
+/** Throws on an inconsistent (world, rules) pair; called BEFORE committing it to the game. */
+function checkInvariant(world: World, rules: EightState | SnookerState): void {
+  const cue = world.balls.find((b) => b.id === CUE_ID)
+  if (rules.phase !== 'over' && cue?.potted && rules.ballInHand === 'none')
     throw new Error('cue ball off the table without ball in hand')
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** Shape and values of an untrusted `PlayInput` (game-independent part). */
+function shotOk(input: unknown): input is PlayInput {
+  if (!isObj(input) || !isObj(input.shot)) return false
+  const { dir, power, a, b, elev } = input.shot
+  if (!isObj(dir) || !finite(dir.x) || !finite(dir.y)) return false
+  const l = Math.sqrt(dir.x * dir.x + dir.y * dir.y)
+  if (!(Number.isFinite(l) && l > 0)) return false
+  return [power, a, b, elev].every(finite)
 }
 
 export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) => void): PlayResult {
   const r = g.rules
   if (r.phase === 'over') return { ok: false, reason: 'gameOver' }
   if (r.phase === 'decision') return { ok: false, reason: 'decisionPending' }
+  if (!shotOk(input)) return { ok: false, reason: 'shotInvalid' }
+  if (r.kind === '8ball') {
+    if (input.nominate !== undefined) return { ok: false, reason: 'shotInvalid' }
+  } else {
+    if (input.call !== undefined) return { ok: false, reason: 'shotInvalid' }
+    const n = input.nominate
+    if (n !== undefined && !(Number.isInteger(n) && n >= 16 && n <= 21)) return { ok: false, reason: 'shotInvalid' }
+  }
   if (r.ballInHand !== 'none') {
-    if (!input.place) return { ok: false, reason: 'placementRequired' }
+    if (input.place === undefined || input.place === null) return { ok: false, reason: 'placementRequired' }
     if (!placementOk(g, input.place)) return { ok: false, reason: 'placementInvalid' }
-  } else if (input.place) return { ok: false, reason: 'placementInvalid' }
+  } else if (input.place !== undefined) return { ok: false, reason: 'placementInvalid' }
   if (r.kind === '8ball') {
     const c = input.call
     if (c !== undefined && !(Number.isInteger(c) && c >= 0 && c < g.world.table.pockets.length))
-      return { ok: false, reason: 'callRequired' }
-    if (c === undefined && eightIsOn(r, g.world)) return { ok: false, reason: 'callRequired' }
-  } else if (input.nominate !== undefined && !(Number.isInteger(input.nominate) && input.nominate >= 16 && input.nominate <= 21))
-    throw new Error(`nominate must be a colour id (16-21), got ${input.nominate}`)
+      return { ok: false, reason: 'callInvalid' }
+    if (c === undefined && needsCall(g)) return { ok: false, reason: 'callRequired' }
+  }
 
-  // work on a copy so a throw (bad shot values, timeout) leaves the game untouched
+  // work on a copy so a throw (simulation timeout, invariant) leaves the game untouched
   const w = copyWorld(g.world)
   if (input.place) putAt(w, CUE_ID, input.place)
   const before = copyWorld(w)
@@ -139,12 +172,14 @@ export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) 
   const verdict =
     r.kind === '8ball' ? judgeEight(r, facts, { call: input.call }, ctx) : judgeSnooker(r, facts, { nominate: input.nominate }, ctx)
   applyPlacements(w, verdict.placements)
+  // ball in hand: the cue ball is off the table until it is placed (it must not block a respot)
+  if (verdict.state.ballInHand !== 'none') w.balls.find((b) => b.id === CUE_ID)!.potted = true
+  checkInvariant(w, verdict.state)
 
   g.world = w
   g.rules = verdict.state
   g.before = before
   g.shotNo++
-  checkInvariant(g)
   return { ok: true, events: res.events, verdict }
 }
 
@@ -156,42 +191,50 @@ export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) 
  * again if the replay is from the D). Other options do not change the world. Throws if no
  * decision is pending or the option is not offered.
  */
-export function decide(g: Game, o: EightOption | SnookerOption): void {
+export function decide(g: Game, o: EightOption | SnookerOption): DecideResult {
   const r = g.rules
+  if (r.phase !== 'decision') return { ok: false, reason: 'noDecision' }
+  if (typeof o !== 'string' || !(r.options as string[]).includes(o)) return { ok: false, reason: 'decisionInvalid' }
+  let world = g.world
+  let rules: EightState | SnookerState
   if (r.kind === '8ball') {
-    const s = decideEight(r, o as EightOption)
+    if (!POOL_OPTIONS.includes(o)) return { ok: false, reason: 'decisionInvalid' }
+    rules = decideEight(r, o as EightOption)
     if (o === 'reRack' || o === 'reBreakSelf' || o === 'reBreakOpponent')
-      g.world = { table: g.world.table, balls: rackPool(g.world.table, rng(rackSeed(g))) }
+      world = { table: world.table, balls: rackPool(world.table, rng(rackSeed(g))) }
     else if (o === 'spotEightAndShoot') {
-      const eight = g.world.balls.find((b) => b.id === 8)
+      const eight = world.balls.find((b) => b.id === 8)
       if (eight?.potted) {
-        const w = copyWorld(g.world)
-        putAt(w, 8, respotOnAxis(w, 8, poolSpots(w.table).foot))
-        g.world = w
+        world = copyWorld(world)
+        putAt(world, 8, respotOnAxis(world, 8, poolSpots(world.table).foot))
       }
     }
-    g.rules = s
   } else {
-    const s = decideSnooker(r, o as SnookerOption)
+    if (!SNOOKER_OPTIONS.includes(o)) return { ok: false, reason: 'decisionInvalid' }
+    rules = decideSnooker(r, o as SnookerOption)
     if (o === 'replace') {
       if (!g.before) throw new Error('nothing to replace')
-      const w = copyWorld(g.before)
-      if (s.ballInHand === 'd') w.balls.find((b) => b.id === CUE_ID)!.potted = true
-      g.world = w
+      world = copyWorld(g.before)
+      if (rules.ballInHand === 'd') world.balls.find((b) => b.id === CUE_ID)!.potted = true
     }
-    g.rules = s
   }
-  checkInvariant(g)
+  checkInvariant(world, rules)
+  g.world = world
+  g.rules = rules
+  return { ok: true }
 }
 
-/** Canonical JSON: object keys sorted, recursively. */
+/** Canonical JSON: object keys sorted, recursively; keys with value `undefined` are skipped (as in JSON). */
 function canon(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`
-  if (v !== null && typeof v === 'object')
-    return `{${Object.keys(v)
+  if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
       .sort()
-      .map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`)
+      .map((k) => `${JSON.stringify(k)}:${canon(o[k])}`)
       .join(',')}}`
+  }
   return JSON.stringify(v) ?? 'null'
 }
 
@@ -200,5 +243,23 @@ function canon(v: unknown): string {
  * state as canonical JSON (keys sorted, so key order never matters).
  */
 export function gameHash(g: Game): string {
-  return `${hashWorld(g.world)}|${canon(g.rules)}`
+  return `${hashWorld(g.world)}|${canon({ rules: g.rules, seed: g.seed, shotNo: g.shotNo })}`
+}
+
+/**
+ * 8-ball: the shooter must call a pocket with his next `play` (the 8 is his ball on: his group
+ * is cleared, or the table is open and no group ball is left). False in snooker, on the break
+ * and when no shot is due.
+ */
+export function needsCall(g: Game): boolean {
+  const r = g.rules
+  return r.kind === '8ball' && (r.phase === 'open' || r.phase === 'groups') && eightIsOn(r, g.world)
+}
+
+/**
+ * Snooker: the shooter should nominate a colour (`nominate`) — a colour is on after a red, or
+ * he plays a free ball. Without nomination the first colour contacted counts as nominated.
+ */
+export function needsNomination(r: EightState | SnookerState): boolean {
+  return r.kind === 'snooker' && r.phase !== 'decision' && r.phase !== 'over' && (r.on === 'colour' || r.freeBall)
 }

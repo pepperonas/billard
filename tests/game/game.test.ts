@@ -239,9 +239,9 @@ describe('play', () => {
     g.rules = { ...(g.rules as EightState), phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }
     const s = shot({ x: 1, y: 0 }, 2)
     expect(play(g, { shot: s })).toEqual({ ok: false, reason: 'callRequired' })
-    expect(play(g, { shot: s, call: 6 })).toEqual({ ok: false, reason: 'callRequired' })
-    expect(play(g, { shot: s, call: -1 })).toEqual({ ok: false, reason: 'callRequired' })
-    expect(play(g, { shot: s, call: 1.5 })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(play(g, { shot: s, call: 6 })).toEqual({ ok: false, reason: 'callInvalid' })
+    expect(play(g, { shot: s, call: -1 })).toEqual({ ok: false, reason: 'callInvalid' })
+    expect(play(g, { shot: s, call: 1.5 })).toEqual({ ok: false, reason: 'callInvalid' })
     expect(g.shotNo).toBe(0)
     // the opponent's group is still on the table: no call needed for him
     g.rules = { ...(g.rules as EightState), turn: 1 }
@@ -276,11 +276,13 @@ describe('play', () => {
     expect(ballOf(g.before!, 0)).toMatchObject({ potted: false, p: { x: 0, y: 0.4 } })
   })
 
-  it('Snooker: ungültige Nominierung ist ein Programmfehler', () => {
+  it('Snooker: ungültige Nominierung → shotInvalid', () => {
     const sn = newGame('snooker', 1, 0)
     const place = { x: baulkX(sn.world.table) - 0.1, y: 0 }
-    expect(() => play(sn, { shot: shot({ x: 1, y: 0 }), place, nominate: 5 })).toThrow()
+    const h = gameHash(sn)
+    expect(play(sn, { shot: shot({ x: 1, y: 0 }), place, nominate: 5 })).toEqual({ ok: false, reason: 'shotInvalid' })
     expect(sn.shotNo).toBe(0)
+    expect(gameHash(sn)).toBe(h)
   })
 })
 
@@ -332,10 +334,12 @@ describe('decide', () => {
     }
   })
 
-  it('nicht angebotene Option wirft', () => {
+  it('nicht angebotene Option wird abgelehnt', () => {
     const { g } = snookerMiss('none')
-    expect(() => decide(g, 'reRack')).toThrow() // an eight-ball option in a snooker game
-    expect(() => decide(newGame('8ball', 1, 0), 'reRack')).toThrow()
+    const h = gameHash(g)
+    expect(decide(g, 'reRack')).toEqual({ ok: false, reason: 'decisionInvalid' }) // an eight-ball option in a snooker game
+    expect(gameHash(g)).toBe(h)
+    expect(decide(newGame('8ball', 1, 0), 'reRack')).toEqual({ ok: false, reason: 'noDecision' })
   })
 
   it('reRack legt deterministisch neu auf, spotEightAndShoot setzt die 8', () => {
@@ -400,5 +404,124 @@ describe('geskriptete Partien', () => {
     expect(r.scores).toEqual([147, 0]) // 15 × (red + black) + 2 + 3 + 4 + 5 + 6 + 7
     const b = scriptedSnooker(2)
     expect(gameHash(b.g)).toBe(gameHash(a.g))
+  })
+})
+
+describe('Fix-Welle Schritt 3: nicht vertrauenswürdige Eingaben', () => {
+  const snap = (g: Game) => ({ h: gameHash(g), n: g.shotNo })
+
+  it('play: ungültiger Stoß → shotInvalid, Spiel unverändert', () => {
+    const g = newGame('snooker', 5, 0)
+    const place = { x: baulkX(g.world.table) - 0.1, y: 0 }
+    const s0 = snap(g)
+    const ok = shot({ x: 1, y: 0 })
+    const bad: unknown[] = [
+      null,
+      undefined,
+      42,
+      {},
+      { place },
+      { shot: null, place },
+      { shot: { ...ok, dir: null }, place },
+      { shot: { ...ok, dir: { x: 0, y: 0 } }, place },
+      { shot: { ...ok, dir: { x: Number.NaN, y: 1 } }, place },
+      { shot: { ...ok, dir: { x: Infinity, y: 1 } }, place },
+      { shot: { ...ok, dir: { x: 1e200, y: 1e200 } }, place },
+      { shot: { ...ok, power: Infinity }, place },
+      { shot: { ...ok, power: '2' }, place },
+      { shot: { ...ok, a: Number.NaN }, place },
+      { shot: { ...ok, b: undefined }, place },
+      { shot: { ...ok, elev: -Infinity }, place },
+      { shot: ok, place, nominate: 5 },
+      { shot: ok, place, nominate: 16.5 },
+      { shot: ok, place, nominate: '21' },
+      { shot: ok, place, nominate: Number.NaN },
+      { shot: ok, place, call: 1 }, // a pocket call has no meaning in snooker
+    ]
+    for (const input of bad) {
+      expect(play(g, input as PlayInput)).toEqual({ ok: false, reason: 'shotInvalid' })
+      expect(snap(g)).toEqual(s0)
+    }
+    const e = newGame('8ball', 5, 0)
+    const e0 = snap(e)
+    const L = e.world.table.length
+    expect(play(e, { shot: ok, place: { x: -L / 4 - 0.1, y: 0 }, nominate: 21 })).toEqual({ ok: false, reason: 'shotInvalid' })
+    expect(snap(e)).toEqual(e0)
+    // a valid shot still goes through
+    expect(play(g, { shot: ok, place, nominate: 21 }).ok).toBe(true)
+  })
+
+  it('play: Ansage außerhalb des Bereichs → callInvalid, fehlende Ansage → callRequired, Spiel unverändert', () => {
+    const g = newGame('8ball', 1, 0)
+    for (const id of [1, 2, 3, 4, 5, 6, 7]) ballOf(g.world, id).potted = true
+    g.rules = { ...(g.rules as EightState), phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }
+    const s0 = snap(g)
+    const s = shot({ x: 1, y: 0 }, 2)
+    expect(play(g, { shot: s })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(snap(g)).toEqual(s0)
+    for (const call of [6, -1, 1.5, Number.NaN, Infinity, '2', null]) {
+      expect(play(g, { shot: s, call } as unknown as PlayInput)).toEqual({ ok: false, reason: 'callInvalid' })
+      expect(snap(g)).toEqual(s0)
+    }
+    // an invalid call is refused even when no call is needed
+    g.rules = { ...(g.rules as EightState), turn: 1 }
+    const s1 = snap(g)
+    expect(play(g, { shot: s, call: 9 })).toEqual({ ok: false, reason: 'callInvalid' })
+    expect(snap(g)).toEqual(s1)
+  })
+
+  it('decide: keine Entscheidung offen → noDecision, nicht angeboten / Unsinn → decisionInvalid, Spiel unverändert', () => {
+    const fresh = newGame('8ball', 1, 0)
+    const f0 = snap(fresh)
+    expect(decide(fresh, 'reRack')).toEqual({ ok: false, reason: 'noDecision' })
+    expect(snap(fresh)).toEqual(f0)
+    const { g } = snookerMiss('none')
+    const s0 = snap(g)
+    const offered = (g.rules as SnookerState).options
+    const notOffered = (['playOn', 'putBack', 'replace', 'freeBall'] as const).filter((o) => !offered.includes(o))
+    for (const o of ['reRack', ...notOffered, 'nonsense', '', null, undefined, 3, {}]) {
+      expect(decide(g, o as never)).toEqual({ ok: false, reason: 'decisionInvalid' })
+      expect(snap(g)).toEqual(s0)
+    }
+    expect(decide(g, 'playOn')).toEqual({ ok: true })
+    expect(g.rules.phase).toBe('play')
+    // 8-ball: an eight-ball option that is not offered
+    const e = newGame('8ball', 1, 0)
+    e.rules = { ...(e.rules as EightState), phase: 'decision', ballInHand: 'none', options: ['acceptTable', 'bihKitchen'] }
+    const e0 = snap(e)
+    for (const o of ['reRack', 'spotEightAndShoot', 'playOn', 'hasOwnProperty']) {
+      expect(decide(e, o as never)).toEqual({ ok: false, reason: 'decisionInvalid' })
+      expect(snap(e)).toEqual(e0)
+    }
+    expect(decide(e, 'bihKitchen')).toEqual({ ok: true })
+  })
+
+  it('decide: Invariantenverletzung wirft, bevor das Spiel verändert wird', () => {
+    const g = newGame('snooker', 1, 0)
+    ballOf(g.world, 0).potted = true
+    g.rules = { ...(g.rules as SnookerState), phase: 'decision', ballInHand: 'none', options: ['playOn'] }
+    const s0 = snap(g)
+    expect(() => decide(g, 'playOn')).toThrow()
+    expect(snap(g)).toEqual(s0)
+    expect(g.rules.phase).toBe('decision')
+  })
+})
+
+describe('Fix-Welle Schritt 3: gameHash', () => {
+  it('enthält shotNo und seed', () => {
+    const g = newGame('snooker', 1, 0)
+    const h = gameHash(g)
+    g.shotNo = 1
+    expect(gameHash(g)).not.toBe(h)
+    g.shotNo = 0
+    expect(gameHash(g)).toBe(h)
+    g.seed = 2
+    expect(gameHash(g)).not.toBe(h)
+  })
+  it('Schlüssel mit undefined zählen nicht (wie JSON)', () => {
+    const g = newGame('8ball', 1, 0)
+    const h = gameHash(g)
+    g.rules = { ...(g.rules as EightState), extra: undefined } as unknown as EightState
+    expect(gameHash(g)).toBe(h)
   })
 })
