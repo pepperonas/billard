@@ -5,6 +5,7 @@ import type { BallSnap, Snapshot } from '../playback.ts'
 import { ballTexture, type BallLook } from './balltex.ts'
 import { toThree } from './coords.ts'
 import type { Quality } from './quality.ts'
+import { detail } from './table.ts'
 import { dropHole, insidePolygon, tableDims, tableSides } from './table-geom.ts'
 
 const G = 9.81
@@ -42,7 +43,7 @@ export function integrateSpin(q: THREE.Quaternion, w: THREE.Vector3, dt: number)
 
 const POOL_COLOURS = ['#f2b705', '#1f45b0', '#c8161d', '#4e2a84', '#f26a12', '#0f6b3c', '#7b1e22']
 /** WPBSA order: 16 yellow, 17 green, 18 brown, 19 blue, 20 pink, 21 black. */
-const SNOOKER_COLOURS = ['#f3c400', '#0d6b33', '#6e3b1c', '#1a47ad', '#e8789c', '#121212']
+const SNOOKER_COLOURS = ['#f3c400', '#0d6b33', '#6e3b1c', '#1a47ad', '#e06a92', '#121212']
 const CUE_WHITE = '#f7f4ec'
 
 /** Colour, stripe and number of a ball id (pool: 1–7 solids, 8, 9–15 stripes; snooker: 1–15 reds, 16–21 colours). */
@@ -97,35 +98,56 @@ export function dropPose(p: DropPath, t: number): Pose {
   return { x, y, z: p.z0 - DROP_DEPTH * p.R * k * k, opacity: 1 - 0.55 * fade * fade, visible: true }
 }
 
-/** How long a ball that left the table stays in view (s). */
-export const FLY_TIME = 1
+/** Longest time a ball that left the table stays in view (s), and the fade at the end of its flight. */
+export const FLY_MAX = 1.5
+export const FLY_FADE = 0.3
 export type Flight = { x: number; y: number; z: number; vx: number; vy: number; vz: number }
+/** A precomputed flight: positions every FLY_STEP seconds until it ends (`end`, s after leaving the table). */
+export type FlightPath = { pts: Float64Array; end: number }
+const FLY_STEP = 1 / 240
 
 /**
- * Pose `t` seconds after a ball left the table: ballistic from its last position and velocity, bouncing (e 0.35) on
- * whatever is below (`ground(x, y)` = height of the surface under the ball's bottom: rail top, floor), fading
- * towards the end and hidden after FLY_TIME. Integrated in fixed 1/240 s steps (exact for the free flight).
+ * The flight of a ball that left the table, from its last position and velocity: ballistic (exact per step under
+ * constant gravity). `surface(x, y)` = height of whatever solid lies under the ball (cloth inside the cushion lines,
+ * rail top over the rail, −Infinity elsewhere); the ball bounces on it (e 0.35) only if it came from above it in the
+ * previous step — a low ball crossing the cushion line is not lifted onto the rail, it drops past it. The flight ends
+ * when the ball's bottom is below `floor` or after FLY_MAX.
  */
-export function flyPose(f: Flight, t: number, ground: (x: number, y: number) => number): Pose {
-  const h = 1 / 240
+export function flight(f: Flight, surface: (x: number, y: number) => number, floor: number): FlightPath {
+  const out: number[] = [f.x, f.y, f.z]
   let { x, y, z, vx, vy, vz } = f
-  const n = Math.ceil(Math.min(t, FLY_TIME) / h)
-  const dt = n > 0 ? Math.min(t, FLY_TIME) / n : 0
-  for (let i = 0; i < n; i++) {
-    x += vx * dt
-    y += vy * dt
-    z += vz * dt - 0.5 * G * dt * dt
-    vz -= G * dt
-    const gz = ground(x, y)
-    if (z < gz) {
-      z = gz
+  let t = 0
+  while (t < FLY_MAX && z >= floor) {
+    const h = FLY_STEP
+    const zPrev = z
+    const sPrev = surface(x, y)
+    x += vx * h
+    y += vy * h
+    z += vz * h - 0.5 * G * h * h
+    vz -= G * h
+    const s = surface(x, y)
+    if (z < s && zPrev >= Math.max(s, sPrev) - 1e-9) {
+      z = s
       vz = vz < -0.3 ? -vz * 0.35 : 0
       vx *= 0.85
       vy *= 0.85
     }
+    t += h
+    out.push(x, y, z)
   }
-  const k = t / FLY_TIME
-  return { x, y, z, opacity: k < 0.7 ? 1 : Math.max(0, 1 - (k - 0.7) / 0.3), visible: t <= FLY_TIME }
+  return { pts: Float64Array.from(out), end: t }
+}
+
+/** Pose on a flight `t` seconds after leaving the table: interpolated, fading over the last FLY_FADE, then hidden. */
+export function flyPose(p: FlightPath, t: number): Pose {
+  const n = p.pts.length / 3 - 1
+  const u = Math.min(Math.max(t, 0) / FLY_STEP, n)
+  const i = Math.min(Math.floor(u), Math.max(0, n - 1))
+  const k = n > 0 ? u - i : 0
+  const at = (j: number, c: number) => p.pts[3 * j + c]!
+  const lerp = (c: number) => at(i, c) + (at(Math.min(i + 1, n), c) - at(i, c)) * k
+  const left = p.end - t
+  return { x: lerp(0), y: lerp(1), z: lerp(2), opacity: Math.max(0, Math.min(1, left / FLY_FADE)), visible: t < p.end }
 }
 
 /** Strength of the contact shadow for a ball whose bottom is `z` above the cloth: 1 on it, fading as it rises. */
@@ -152,7 +174,8 @@ type State = {
   w: THREE.Vector3
   anim: number
   drop: DropPath | null
-  fly: Flight | null
+  fly: FlightPath | null
+  look: BallLook
 }
 
 const SHADOW_VERT = /* glsl */ `
@@ -176,6 +199,20 @@ void main() {
   gl_FragColor = vec4(0.0, 0.0, 0.0, a * vFade * uStrength);
 }`
 
+/**
+ * Paint one texture per idle period (or animation frame where there is no idle callback) until none is waiting.
+ * Outside a browser (tests) nothing is scheduled; call `paintNext` directly.
+ */
+function defaultSchedule(paint: () => boolean): void {
+  const g = globalThis as { requestIdleCallback?: (cb: () => void) => number; requestAnimationFrame?: (cb: () => void) => number }
+  const next = g.requestIdleCallback ? (cb: () => void) => g.requestIdleCallback!(cb) : g.requestAnimationFrame ? (cb: () => void) => g.requestAnimationFrame!(cb) : null
+  if (!next) return
+  const run = () => {
+    if (paint()) next(run)
+  }
+  next(run)
+}
+
 /** Deterministic start orientation per id, so the numbers face different ways (and the screenshots repeat). */
 function startOrientation(id: number): THREE.Quaternion {
   let s = (id * 2654435761 + 12345) >>> 0
@@ -190,7 +227,12 @@ function startOrientation(id: number): THREE.Quaternion {
  * All balls of a table: one mesh per ball (shared sphere geometry, own physically based material with clearcoat:
  * phenolic resin under lacquer), one instanced mesh of soft contact shadows on the cloth. `update` places the balls
  * from a snapshot, integrates their orientation from the interpolated spin and animates potting (rolling into the
- * pocket and sinking) and balls leaving the table (flying on, bouncing off the rail and floor).
+ * pocket and sinking) and balls leaving the table (flying on, bouncing off the rail, gone below the floor).
+ *
+ * Materials are created `transparent` from the start (never switched later: that would need a program rebuild, a
+ * flip without it is a silent no-op), so `opacity` alone drives the fades. Numbered textures are painted lazily, one
+ * per call of `paintNext` (scheduled per idle callback / animation frame in the browser): until then a ball shows its
+ * plain colour through a shared 1×1 white placeholder map, so swapping in the real map needs no shader rebuild.
  */
 export class BallSet {
   readonly group = new THREE.Group()
@@ -202,23 +244,36 @@ export class BallSet {
   private readonly holes = new Map<number, Vec2[]>()
   private lastT = -Infinity
   private readonly m = new THREE.Matrix4()
+  private readonly placeholder: THREE.DataTexture
+  private readonly pending: number[] = []
+  private readonly painted: THREE.Texture[] = []
+  private disposed = false
+  /** Main-thread time spent painting textures so far (ms), for measurements. */
+  paintMs = 0
 
   constructor(
     kind: GameKind,
     private readonly R: number,
-    q: Quality,
+    private readonly q: Quality,
     private readonly table: Table,
-    makeTexture: (look: BallLook, q: Quality) => THREE.Texture | null = ballTexture,
+    private readonly makeTexture: (look: BallLook, q: Quality) => THREE.Texture | null = ballTexture,
+    schedule: ((paint: () => boolean) => void) | null = defaultSchedule,
   ) {
+    this.placeholder = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat)
+    this.placeholder.colorSpace = THREE.SRGBColorSpace
+    this.placeholder.needsUpdate = true
     const [ws, hs] = SEGMENTS[q]
     this.geometry = new THREE.SphereGeometry(R, ws, hs)
     const n = kind === 'snooker' ? 22 : 16
     for (let id = 0; id < n; id++) {
       const look = ballLook(kind, id)
-      const map = look.number !== null ? makeTexture(look, q) : null
+      const numbered = look.number !== null
+      if (numbered) this.pending.push(id)
       const mat = new THREE.MeshPhysicalMaterial({
-        color: map ? 0xfffdf8 : look.color,
-        map,
+        color: look.color,
+        map: numbered ? this.placeholder : null,
+        transparent: true,
+        opacity: 1,
         roughness: 0.08,
         metalness: 0,
         clearcoat: 1,
@@ -234,7 +289,7 @@ export class BallSet {
       mesh.visible = false
       this.group.add(mesh)
       this.order.push(id)
-      this.states.set(id, { mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null })
+      this.states.set(id, { mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null, look })
     }
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
     this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)
@@ -255,6 +310,32 @@ export class BallSet {
     this.shadows.renderOrder = 1
     for (let i = 0; i < n; i++) this.shadows.setMatrixAt(i, this.m.makeScale(0, 0, 0))
     this.group.add(this.shadows)
+    if (schedule && this.pending.length) schedule(() => this.paintNext())
+  }
+
+  /**
+   * Paints the next waiting ball texture and puts it on the ball; returns whether more are waiting. Does nothing
+   * after `dispose`.
+   */
+  paintNext(): boolean {
+    if (this.disposed) return false
+    const id = this.pending.shift()
+    if (id === undefined) return false
+    const st = this.states.get(id)!
+    const t0 = performance.now()
+    const tex = this.makeTexture(st.look, this.q)
+    this.paintMs += performance.now() - t0
+    if (tex) {
+      this.painted.push(tex)
+      st.mat.map = tex
+      st.mat.color.set(0xfffdf8)
+    }
+    return this.pending.length > 0
+  }
+
+  /** Number of numbered balls still showing their placeholder. */
+  get unpainted(): number {
+    return this.pending.length
   }
 
   /** The mesh of ball `id` (tests and debugging). */
@@ -319,7 +400,7 @@ export class BallSet {
       st.anim = 0
       if (b.out) {
         st.phase = 'fly'
-        st.fly = { x: b.x, y: b.y, z: b.z, vx: st.vel.x, vy: st.vel.y, vz: st.vel.z }
+        st.fly = flight({ x: b.x, y: b.y, z: b.z, vx: st.vel.x, vy: st.vel.y, vz: st.vel.z }, this.surface, tableDims(this.table).floor)
       } else {
         st.phase = 'drop'
         const k = this.nearestPocket(b)
@@ -334,7 +415,7 @@ export class BallSet {
       this.show(st, pose)
       if (!pose.visible) st.phase = 'gone'
     } else if (st.phase === 'fly' && st.fly) {
-      const pose = flyPose(st.fly, st.anim, this.ground)
+      const pose = flyPose(st.fly, st.anim)
       integrateSpin(st.mesh.quaternion, st.w, dt)
       this.show(st, pose)
       if (!pose.visible) st.phase = 'gone'
@@ -345,8 +426,6 @@ export class BallSet {
     st.mesh.visible = p.visible
     if (!p.visible) return
     st.mesh.position.copy(toThree({ x: p.x, y: p.y }, p.z, this.R))
-    const transparent = p.opacity < 1
-    st.mat.transparent = transparent
     st.mat.opacity = p.opacity
   }
 
@@ -366,29 +445,29 @@ export class BallSet {
   private hole(k: number): Vec2[] {
     let h = this.holes.get(k)
     if (!h) {
-      h = dropHole(this.table, tableSides(this.table), k, 24)
+      h = dropHole(this.table, tableSides(this.table), k, detail(this.q).arc)
       this.holes.set(k, h)
     }
     return h
   }
 
-  /** Height of the surface below an off-table ball (its bottom): cloth inside the cushions, rail top, then the floor. */
-  private readonly ground = (x: number, y: number): number => {
+  /** Solid surface below an off-table ball's bottom: cloth inside the cushion lines, rail top over the rail, else none. */
+  private readonly surface = (x: number, y: number): number => {
     const hx = this.table.length / 2
     const hy = this.table.width / 2
-    const d = tableDims(this.table)
+    const rail = tableDims(this.table).rail
     if (Math.abs(x) < hx && Math.abs(y) < hy) return 0
-    if (Math.abs(x) < hx + d.rail && Math.abs(y) < hy + d.rail) return this.table.railH
-    return d.floor
+    if (Math.abs(x) < hx + rail && Math.abs(y) < hy + rail) return this.table.railH
+    return -Infinity
   }
 
   /** Frees the shared geometry, every material and texture, and the shadow mesh. */
   dispose(): void {
+    this.disposed = true
     this.geometry.dispose()
-    for (const s of this.states.values()) {
-      s.mat.map?.dispose()
-      s.mat.dispose()
-    }
+    for (const s of this.states.values()) s.mat.dispose()
+    for (const t of this.painted) t.dispose()
+    this.placeholder.dispose()
     this.shadows.geometry.dispose()
     ;(this.shadows.material as THREE.Material).dispose()
     this.shadows.dispose()

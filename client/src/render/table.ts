@@ -291,7 +291,7 @@ class Geo {
 }
 
 /** Segment counts per quality level. */
-function detail(q: Quality): { arc: number; corner: number; lathe: number } {
+export function detail(q: Quality): { arc: number; corner: number; lathe: number } {
   if (q === 'low') return { arc: 10, corner: 4, lathe: 12 }
   if (q === 'medium') return { arc: 16, corner: 6, lathe: 18 }
   return { arc: 24, corner: 8, lathe: 28 }

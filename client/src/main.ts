@@ -30,13 +30,13 @@ const loading = document.getElementById('loading')!
 loading.textContent = t('loading')
 
 // ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack&q=low|medium|high|ultra (views for the screenshot script)
-// &demo=break plays a fixed break in a loop; &freeze=<s> stops the playback clock at that time (screenshots)
+// &demo=break plays a fixed break in a loop, &demo=jump a jump shot off the table (pool); &freeze=<s> stops the playback clock at that time (screenshots)
 const params = new URLSearchParams(location.search)
 const kind = params.get('table') === 'snooker' ? 'snooker' : 'pool'
 const view = params.get('view') ?? 'angle'
 const quality = (['low', 'medium', 'high', 'ultra'].includes(params.get('q') ?? '') ? params.get('q') : 'high') as Quality
 
-const demo = params.get('demo') === 'break'
+const demo = (['break', 'jump'] as const).find((d) => d === params.get('demo')) ?? null
 const freezeAt = params.has('freeze') ? Number(params.get('freeze')) : null
 
 const renderer = new WebGLRenderer({ canvas, antialias: true })
@@ -119,14 +119,23 @@ DefaultLoadingManager.onLoad = () => {
 
 // --- balls: the opening position, or with ?demo=break a fixed break played in a loop ---------------------------------
 const gameKind: GameKind = kind === 'pool' ? '8ball' : 'snooker'
+const buildStart = performance.now()
 const balls = new BallSet(gameKind, table.R, quality, table)
+const buildMs = performance.now() - buildStart
 scene.add(balls.group)
 const rest = (g: Game): Snapshot => ({
   t: 0,
   balls: g.world.balls.map((b) => ({ id: b.id, x: b.p.x, y: b.p.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.potted, out: false })),
 })
-/** The demo break: cue ball on the head spot (pool) or in the D (snooker), centred hit at power 8 into the rack. */
-function breakShot(): Playback {
+/** The demo shot. Break: cue ball behind the head string (pool) or in the D (snooker), centred hit at power 8 into
+ * the rack. Jump (pool): elevated cue (0.6) at power 6, 45° towards the near long cushion, the cue ball leaves the table. */
+function demoShot(): Playback {
+  if (demo === 'jump') {
+    const g = newGame(gameKind, 1, 0)
+    const r = recordShot(g, { shot: { dir: { x: 1, y: -1 }, power: 6, a: 0, b: 0, elev: 0.6 }, place: { x: -table.length / 4 - 0.05, y: 0 } })
+    if (!r.playback || !r.result.ok || !r.result.events.some((e) => e.type === 'offTable')) throw new Error('demo jump: no ball left the table')
+    return r.playback
+  }
   const g = newGame(gameKind, 1, 0)
   const place = kind === 'pool' ? { x: -table.length / 4 - 0.05, y: -0.2 } : { x: baulkX(table) - 0.1, y: 0.06 }
   const apex = kind === 'pool' ? { x: table.length / 4, y: 0 } : { x: table.length / 4 + 2 * table.R, y: 0 }
@@ -136,12 +145,13 @@ function breakShot(): Playback {
   return r.playback
 }
 const PAUSE = 2.5
-let playback: Playback | null = demo ? breakShot() : null
+let playback: Playback | null = demo ? demoShot() : null
 let playT = 0
 balls.update(rest(newGame(gameKind, 1, 0)), 0)
 
-const ballHook = window as unknown as { __balls?: { t: number; frozen: boolean } }
-ballHook.__balls = { t: 0, frozen: false }
+const ballHook = window as unknown as { __balls?: { t: number; frozen: boolean; buildMs: number; paintMs: () => number; unpainted: () => number } }
+const hookInfo = { buildMs, paintMs: () => balls.paintMs, unpainted: () => balls.unpainted }
+ballHook.__balls = { t: 0, frozen: false, ...hookInfo }
 
 const clock: Clock = { last: null }
 function frame(now: number): void {
@@ -151,11 +161,11 @@ function frame(now: number): void {
     if (freezeAt !== null) step = Math.max(0, Math.min(playT + dt, freezeAt) - playT)
     playT += step
     if (playT > playback.duration + PAUSE) {
-      playback = breakShot()
+      playback = demoShot()
       playT = 0
     }
     balls.update(playback.sample(playT), step)
-    ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt }
+    ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt, ...hookInfo }
   }
   renderer.render(scene, camera)
   loading.classList.add('done') // after the first rendered frame

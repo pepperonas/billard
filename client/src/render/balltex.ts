@@ -119,10 +119,17 @@ export function numberGlyph(n: number): Glyph {
   }
 }
 
-/** The texture of a numbered ball for a quality level (256/512/1024 wide), or null for a plain ball. */
+/**
+ * Ball texture width per level (height is half). Own sizes, not the surface textures' `texSpec`: a ball covers at most
+ * a few hundred pixels on screen, and 15 maps are made at once (GPU incl. mipmaps: 256 → 0.17 MB, 512 → 0.70 MB,
+ * 1024 → 2.8 MB each).
+ */
+export const BALL_TEX: Record<Quality, 256 | 512 | 1024> = { low: 256, medium: 512, high: 512, ultra: 1024 }
+
+/** The texture of a numbered ball for a quality level, or null for a plain ball. */
 export function ballTexture(look: BallLook, q: Quality): THREE.Texture | null {
   if (look.number === null && !look.stripe) return null
-  const W = texSpec(q).size
+  const W = BALL_TEX[q]
   const H = W / 2
   const px = paintBall(look, W, H, look.number === null ? () => 0 : numberGlyph(look.number))
   const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat)

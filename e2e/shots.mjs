@@ -64,6 +64,9 @@ try {
     for (const [view, f] of BREAK[table])
       jobs.push({ table, view, name: `${table}-break-${view}-${f}`, extra: `&demo=break&freeze=${f}` })
   }
+  // a jump shot off the table (pool only; the cue ball leaves over the near long cushion at ~0.2 s)
+  for (const [view, f] of [['angle', 0.23], ['angle', 0.36], ['rail', 0.21], ['rail', 0.3]])
+    jobs.push({ table: 'pool', view, name: `pool-jump-${view}-${f}`, extra: `&demo=jump&freeze=${f}` })
   for (const { table, view, name: base, extra } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
@@ -73,6 +76,8 @@ try {
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
       await page.goto(`http://127.0.0.1:${port}/?table=${table}&view=${view}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
+      // ball textures are painted lazily, one per idle period
+      await page.waitForFunction(() => window.__balls?.unpainted() === 0, null, { timeout: 30000 })
       if (extra) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
       await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { BallSet, ballLook, dropPath, dropPose, DROP_TIME, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
-import { NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
+import { BallSet, ballLook, dropPath, dropPose, DROP_TIME, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
+import { BALL_TEX, NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
 import { dropHole, insidePolygon, tableSides } from '../../client/src/render/table-geom.ts'
 import type { Snapshot } from '../../client/src/playback.ts'
 
@@ -70,7 +70,7 @@ describe('ball look', () => {
 
   it('snooker set: WPBSA colours, no numbers', () => {
     for (let i = 1; i <= 15; i++) expect(ballLook('snooker', i)).toEqual({ color: '#b3121b', stripe: false, number: null })
-    const col = ['#f3c400', '#0d6b33', '#6e3b1c', '#1a47ad', '#e8789c', '#121212']
+    const col = ['#f3c400', '#0d6b33', '#6e3b1c', '#1a47ad', '#e06a92', '#121212']
     for (let i = 16; i <= 21; i++) expect(ballLook('snooker', i)).toEqual({ color: col[i - 16], stripe: false, number: null })
     expect(ballLook('snooker', 0).number).toBeNull()
   })
@@ -168,15 +168,40 @@ describe('pocket drop', () => {
 })
 
 describe('off-table flight', () => {
-  it('flies on ballistically, lands on the floor and is gone after a second', () => {
-    const ground = () => -0.79
-    const a = flyPose({ x: 1.3, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, 0.1, ground)
-    expect(a.x).toBeCloseTo(1.5)
+  const t = makeTable('pool')
+  const hx = t.length / 2
+  // cloth inside the cushion lines, rail top over the rail, nothing outside (as in BallSet)
+  const surface = (x: number, y: number) => (Math.abs(x) < hx && Math.abs(y) < t.width / 2 ? 0 : Math.abs(x) < hx + 0.128 && Math.abs(y) < t.width / 2 + 0.128 ? t.railH : -Infinity)
+  const floor = -0.79
+
+  it('flies on ballistically, ends below the floor, fading over the last 0.3 s', () => {
+    const f = flight({ x: hx + 0.2, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, surface, floor)
+    const a = flyPose(f, 0.1)
+    expect(a.x).toBeCloseTo(hx + 0.4)
     expect(a.z).toBeCloseTo(0.03 + 0.1 - 0.5 * 9.81 * 0.01)
-    const b = flyPose({ x: 1.3, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, 0.9, ground)
-    expect(b.z).toBeGreaterThanOrEqual(-0.79)
-    expect(b.visible).toBe(true)
-    expect(flyPose({ x: 1.3, y: 0, z: 0.03, vx: 2, vy: 0, vz: 1 }, 1.01, ground).visible).toBe(false)
+    // free fall from 0.03 m with vz 1 to −0.79 m: t = (1 + √(1 + 2·9.81·0.82)) / 9.81
+    const tFloor = (1 + Math.sqrt(1 + 2 * 9.81 * 0.82)) / 9.81
+    expect(f.end).toBeCloseTo(tFloor, 2)
+    expect(flyPose(f, f.end - FLY_FADE - 0.01).opacity).toBe(1)
+    expect(flyPose(f, f.end - FLY_FADE / 2).opacity).toBeCloseTo(0.5, 1)
+    expect(flyPose(f, f.end - 0.001).visible).toBe(true)
+    expect(flyPose(f, f.end + 0.001).visible).toBe(false)
+  })
+
+  it('a ball high above lands on the rail and bounces; it never leaves before FLY_MAX if it stays up', () => {
+    const f = flight({ x: hx + 0.05, y: 0, z: 0.1, vx: 0, vy: 0, vz: 0 }, surface, floor)
+    // stays on the rail top (no horizontal speed): never below it, flight capped at FLY_MAX
+    for (let k = 0; k <= 30; k++) expect(flyPose(f, (k / 30) * f.end).z).toBeGreaterThanOrEqual(t.railH - 1e-12)
+    expect(f.end).toBeCloseTo(FLY_MAX, 2)
+  })
+
+  it('a low ball crossing the cushion line is not lifted onto the rail: it drops past', () => {
+    const f = flight({ x: hx - 0.01, y: 0, z: 0.005, vx: 1, vy: 0, vz: 0 }, surface, floor)
+    for (let k = 0; k <= 60; k++) {
+      const p = flyPose(f, (k / 60) * f.end)
+      expect(p.z).toBeLessThanOrEqual(0.005 + 1e-12)
+    }
+    expect(f.end).toBeLessThan(FLY_MAX)
   })
 })
 
@@ -227,7 +252,8 @@ describe('BallSet', () => {
 
   it('dispose frees every geometry, material and texture exactly once', () => {
     const n = new Map<object, number>()
-    const set = new BallSet('8ball', t.R, 'low', t, () => new THREE.Texture())
+    const set = new BallSet('8ball', t.R, 'low', t, () => new THREE.Texture(), null)
+    while (set.paintNext());
     const seen = new Set<object>()
     set.group.traverse((o) => {
       const m = o as THREE.Mesh
@@ -244,5 +270,66 @@ describe('BallSet', () => {
     expect(seen.size).toBe(1 + 16 + 15 + 2)
     set.dispose()
     for (const [o, k] of n) expect(k, (o as { type?: string }).type).toBe(1)
+  })
+
+  it('paints textures lazily: plain colour through a placeholder first, one texture per paintNext', () => {
+    let made = 0
+    const set = new BallSet('8ball', t.R, 'low', t, () => (made++, new THREE.Texture()), null)
+    expect(made).toBe(0)
+    const m1 = set.mesh(1)!.material as THREE.MeshPhysicalMaterial
+    const m9 = set.mesh(9)!.material as THREE.MeshPhysicalMaterial
+    const placeholder = m1.map
+    expect(placeholder).toBeTruthy()
+    expect(m9.map).toBe(placeholder) // shared: swapping maps later needs no shader rebuild (map define already on)
+    expect('#' + m1.color.getHexString(THREE.SRGBColorSpace)).toBe(ballLook('8ball', 1).color)
+    expect((set.mesh(0)!.material as THREE.MeshPhysicalMaterial).map).toBeNull()
+    expect(set.unpainted).toBe(15)
+    let calls = 0
+    while (set.paintNext()) calls++
+    expect(calls + 1).toBe(15)
+    expect(made).toBe(15)
+    expect(m1.map).not.toBe(placeholder)
+    set.dispose()
+  })
+
+  it('stops painting after dispose', () => {
+    let made = 0
+    const set = new BallSet('8ball', t.R, 'low', t, () => (made++, new THREE.Texture()), null)
+    set.paintNext()
+    set.dispose()
+    expect(set.paintNext()).toBe(false)
+    expect(made).toBe(1)
+  })
+
+  it('materials are transparent from the start and never switched; opacity alone drives the fade', () => {
+    const set = new BallSet('8ball', t.R, 'low', t, () => null, null)
+    const mats = [...Array(16).keys()].map((id) => set.mesh(id)!.material as THREE.MeshPhysicalMaterial)
+    for (const m of mats) {
+      expect(m.transparent).toBe(true)
+      expect(m.opacity).toBe(1)
+      // any later write to `transparent` is the silent no-op bug (it would need a program rebuild)
+      Object.defineProperty(m, 'transparent', { get: () => true, set: () => { throw new Error('transparent switched') } })
+    }
+    // ball 3 flies off the long cushion (sim +y) at 2 m/s, 1 cm high
+    const hy = t.width / 2
+    const at = (tt: number, y: number, z: number, out: boolean): Snapshot => ({ t: tt, balls: [{ id: 3, x: 0, y, z, wx: 0, wy: 0, wz: 0, potted: out, out }] })
+    set.update(at(0, hy - 0.02, 0.01, false), 0)
+    set.update(at(0.01, hy + 0.0, 0.01, true), 0.01)
+    const m3 = mats[3]!
+    let tt = 0.01
+    let sawFade = false
+    while (set.mesh(3)!.visible && tt < 3) {
+      tt += 1 / 60
+      set.update(at(tt, hy, 0.01, true), 1 / 60)
+      if (set.mesh(3)!.visible && m3.opacity > 0 && m3.opacity < 0.9) sawFade = true
+    }
+    expect(sawFade).toBe(true)
+    expect(set.mesh(3)!.visible).toBe(false)
+    expect(tt).toBeLessThan(0.01 + FLY_MAX + 0.05)
+    set.dispose()
+  })
+
+  it('ball textures have their own budget per level', () => {
+    expect(BALL_TEX).toEqual({ low: 256, medium: 512, high: 512, ultra: 1024 })
   })
 })
