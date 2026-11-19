@@ -17,19 +17,27 @@ import type { Placement, Player, Verdict } from '../rules/types.ts'
  * Game layer: turns a shot into simulation → facts → rules → world updates. Deterministic (no
  * clock, no `Math.random`; re-racks draw from `rng` with a seed derived from `seed` and `shotNo`).
  *
- * - `play` is atomic: it validates first and returns `{ ok: false, reason }` without touching the
- *   game; on success it replaces `world`, `rules`, `before` and increments `shotNo`.
+ * - Untrusted input never throws: `play` returns `{ ok: false, reason }` and `decide` returns
+ *   `{ ok: false, reason }` without touching the game (`gameHash` and `shotNo` unchanged). Throws
+ *   remain only for invariant violations (a bug) and simulation timeouts; both happen before the
+ *   game is changed. The server must check that the acting player is `rules.turn`.
+ * - `play` reasons, checked in this order: `gameOver`, `decisionPending`, `shotInvalid` (input
+ *   or `shot` not an object; `dir` not finite or of zero / non-finite length; `power`, `a`, `b`,
+ *   `elev` not finite numbers; in snooker a `nominate` that is not an integer colour id 16–21 or
+ *   any `call`; in 8-ball any `nominate`), `placementRequired`, `placementInvalid`,
+ *   `callInvalid` (a given `call` that is not an integer pocket index), `callRequired` (8-ball:
+ *   no call although `needsCall`).
+ * - On success `play` replaces `world`, `rules`, `before` and increments `shotNo`.
  * - Ball in hand (`rules.ballInHand !== 'none'`) requires `place` in the zone (`anywhere`,
  *   `kitchen` = `inKitchen`, `d` = `inD`) and free (`placementFree`); a `place` without ball in
  *   hand is `placementInvalid`. The cue ball is put there at rest before the stroke.
- * - A cue ball that left the table stays `potted`; the rules give the next player ball in hand,
- *   and he places it with his next `play`. A gone cue ball without ball in hand (game not over)
- *   is an invariant violation and throws.
- * - 8-ball call: required (`callRequired`) when the shooter has a group and none of its balls is
- *   left on the table (the 8 is on). A given `call` must be a pocket index (0 ≤ call <
- *   pockets.length, integer), else `callRequired` too.
- * - Snooker `nominate` is passed through; given, it must be a colour id (16–21), else `play`
- *   throws (a client bug, not a game situation).
+ * - Whenever the rules give ball in hand after a stroke, the cue ball is marked `potted` (it is
+ *   in hand, off the table, and never blocks a respot); the next player places it with his next
+ *   `play`. A gone cue ball without ball in hand (game not over) is an invariant violation.
+ * - 8-ball call: required when `needsCall(g)` (the 8 is the ball on: own group cleared, or open
+ *   table without group balls). Snooker `nominate`: optional, `needsNomination(rules)` tells the
+ *   UI when it matters (colour on or free ball).
+ * - Game end, both games: `rules.phase === 'over'`, the winner in `rules.winner`.
  * - `before` = deep copy of the world just before the stroke (cue ball already placed); the
  *   snooker `replace` restores it. If the restored rules give ball in hand in the D (a miss
  *   played from the D), the restored cue ball is marked potted so `play` asks for a placement.
@@ -131,6 +139,15 @@ function shotOk(input: unknown): input is PlayInput {
   return [power, a, b, elev].every(finite)
 }
 
+/**
+ * Plays one stroke (see the module comment). `input` is untrusted: malformed input is rejected
+ * with a reason, never thrown. The SERVER must check that the acting player is `rules.turn`
+ * before calling `play` / `decide` — the game layer does not know who sent the input.
+ *
+ * `onFrame(t, w)` receives the LIVE simulation world (no copy, for performance): it is
+ * read-only for the callback. Mutating it changes the simulation and breaks determinism; copy
+ * (`copyWorld`) what you keep.
+ */
 export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) => void): PlayResult {
   const r = g.rules
   if (r.phase === 'over') return { ok: false, reason: 'gameOver' }
@@ -178,12 +195,14 @@ export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) 
 }
 
 /**
- * Applies a decision of the player at the table (`rules.turn`). The rules decide the state;
- * world effects here: `reRack` / `reBreakSelf` / `reBreakOpponent` rack anew (rng seeded from
- * `seed` and `shotNo`), `spotEightAndShoot` makes sure the 8 is on the table (foot spot or the
- * nearest free point on the long axis), snooker `replace` restores `before` (cue ball potted
- * again if the replay is from the D). Other options do not change the world. Throws if no
- * decision is pending or the option is not offered.
+ * Applies a decision of the player at the table (`rules.turn`; the server checks who sent it).
+ * Returns `{ ok: false, reason: 'noDecision' }` if no decision is pending and
+ * `{ ok: false, reason: 'decisionInvalid' }` for an option that is not offered (or not an option
+ * of this game at all), leaving the game unchanged. World effects: `reRack` / `reBreakSelf` /
+ * `reBreakOpponent` rack anew (rng seeded from `seed` and `shotNo`), `spotEightAndShoot` makes
+ * sure the 8 is on the table (foot spot or the nearest free point on the long axis), snooker
+ * `replace` restores `before` (cue ball potted again if the replay is from the D). Other options
+ * do not change the world. Throws only on an invariant violation (before changing the game).
  */
 export function decide(g: Game, o: EightOption | SnookerOption): DecideResult {
   const r = g.rules
@@ -233,8 +252,9 @@ function canon(v: unknown): string {
 }
 
 /**
- * Hash of the full game situation for the online check: `hashWorld(world) + '|' +` the rule
- * state as canonical JSON (keys sorted, so key order never matters).
+ * Hash of the full game situation for the online check: `hashWorld(world) + '|' +` canonical
+ * JSON of `{ rules, seed, shotNo }` (keys sorted, so key order never matters; keys whose value
+ * is `undefined` are skipped, as in JSON).
  */
 export function gameHash(g: Game): string {
   return `${hashWorld(g.world)}|${canon({ rules: g.rules, seed: g.seed, shotNo: g.shotNo })}`

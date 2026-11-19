@@ -481,4 +481,12 @@ describe('Fix-Welle Schritt 3', () => {
     expect(v.state).toMatchObject({ phase: 'over', winner: 1 })
     expect(v.notes).toContain('frameOver')
   })
+  it('letzte Rote bei einem Foul gelocht → nächste Kugel on ist Gelb', () => {
+    const v = judge(st({ scores: [20, 20] }), facts({ firstHit: 21, potted: pot(1) }), world([1]))
+    expect(v.foul).toBe('wrongBallFirst')
+    expect(v.state).toMatchObject({ phase: 'decision', turn: 1, on: 16 })
+    expect(v.placements).toEqual([])
+    expect(decideSnooker(v.state, 'playOn').on).toBe(16)
+    expect(decideSnooker(v.state, 'putBack')).toMatchObject({ turn: 0, on: 16 })
+  })
 })
