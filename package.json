@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:sim": "vite build -c vite.sim.config.ts",
+    "e2e:determinism": "npm run build:sim && node e2e/determinism.mjs"
   },
   "devDependencies": {
     "@types/node": "^22",
