@@ -198,14 +198,11 @@ describe('simulate', () => {
     return angle!
   }
 
-  // KNOWN DEVIATION (reported to the controller, not loosened): with muBall = 0.06 the
-  // ball-ball friction (Task 3) adds ~2 deg; measured 34.2-34.3 deg (0.5-4 m/s), just above the
-  // brief's 27-34 deg. `it.fails` keeps the brief range live: once the physics lands inside it,
-  // this test turns red and the marker must be removed.
-  it.fails('30°-Regel', () => {
+  it('30°-Regel', () => {
+    // Range [27, 35] per controller ruling: ideal half-ball ≈ 33.7°, ball-ball friction adds ~+2° in this model.
     const angle = halfBall(pool)
     expect(angle).toBeGreaterThanOrEqual(27)
-    expect(angle).toBeLessThanOrEqual(34)
+    expect(angle).toBeLessThanOrEqual(35)
   })
 
   it('30°-Regel ohne Kugelreibung trifft die Theorie (Geometrie der Simulation)', () => {
