@@ -56,10 +56,10 @@ export function step(w: World, dt: number, t: number, events: SimEvent[]): void 
       for (let i = 0; i < nb; i++) {
         const a = balls[i]!
         if (a.potted) continue
-        const sa = still(a) && dirty[i] === 0
         for (let j = i + 1; j < nb; j++) {
           const b = balls[j]!
-          if (b.potted || (sa && dirty[j] === 0 && still(b)) || !touching(a, b, R)) continue
+          // fresh check: a may have been hit by an earlier j in this pass
+          if (b.potted || (dirty[i] === 0 && dirty[j] === 0 && still(a) && still(b)) || !touching(a, b, R)) continue
           dirty[i] = 1
           dirty[j] = 1
           const sp = collideBalls(a, b, R, m, ph)
@@ -119,7 +119,7 @@ export function simulate(
   frameEvery = 16,
 ): { events: SimEvent[]; time: number } {
   const events: SimEvent[] = []
-  const maxSteps = Math.round(MAX_TIME / DT)
+  const maxSteps = Math.floor(MAX_TIME / DT + 0.5)
   let k = 0
   while (k < maxSteps) {
     if (w.balls.every((b) => b.potted || still(b))) break

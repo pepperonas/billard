@@ -101,6 +101,29 @@ describe('simulate', () => {
     }
   })
 
+  it('Kugeln an der Bande und aneinander bleiben ruhig', () => {
+    for (const t of [pool, snooker]) {
+      const hx = t.length / 2
+      const hy = t.width / 2
+      const R = t.R
+      const w: World = {
+        table: t,
+        balls: [
+          ball(0, 0.4, -hy + R), // on the long cushion, distance R from the cushion line
+          ball(1, 0.4, -hy + 3 * R), // touching ball 0
+          ball(2, -hx + R, 0.1), // on the short cushion
+          ball(3, -hx + 3 * R, 0.1), // touching ball 2
+          ball(4, -0.3, hy - R), // upper long cushion
+        ],
+      }
+      const h = hashWorld(w)
+      const events: SimEvent[] = []
+      for (let k = 0; k < 2000; k++) step(w, DT, k * DT, events)
+      expect(hashWorld(w)).toBe(h)
+      expect(events).toEqual([])
+    }
+  })
+
   it('Aufstellungen: Anzahl, keine Überlappung, Kugeln auf dem Tisch', () => {
     const p = rackPool(pool, rng(1))
     expect(p.map((b) => b.id)).toEqual([...Array(16).keys()])
