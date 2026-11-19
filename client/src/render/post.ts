@@ -133,6 +133,8 @@ export interface Chain {
   setSize(width: number, height: number, pixelRatio: number): void
   /** Distance (m) from the camera to what should be sharp. */
   setFocus(distance: number): void
+  /** Turns the bokeh pass on or off (no-op without one): a camera switch must not rebuild the chain. */
+  setDof(on: boolean): void
   dispose(): void
 }
 
@@ -165,6 +167,8 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
         pass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), b.strength, b.radius, b.threshold)
       } else if (name === 'bokeh') {
         bokeh = new BokehPass(scene, camera, { focus: 3, aperture: POST.bokeh.aperture, maxblur: POST.bokeh.maxblur })
+        // starts off; `setDof` turns it on (the composer skips disabled passes, no swap, no draw)
+        bokeh.enabled = false
         pass = bokeh
       } else if (name === 'smaa') pass = new SMAAPass()
       else if (name === 'vignette') pass = vignette = new ShaderPass(VignetteShader)
@@ -182,6 +186,9 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       setFocus: (d) => {
         if (bokeh) (bokeh.uniforms as Record<string, THREE.IUniform>).focus!.value = d
       },
+      setDof: (on) => {
+        if (bokeh) bokeh.enabled = on
+      },
       dispose: () => {
         for (const p of all) p.dispose()
         composer.dispose()
@@ -192,7 +199,10 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
 
 /**
  * The picture's last stage: on `low` the renderer draws directly, from `medium` on through a chain. `configure` builds
- * a new chain only when the pass list (or the level) changes, and frees the old one.
+ * a new chain only when the level (its built pass list) changes, and frees the old one. Depth of field is not part of
+ * that: a level with it (ultra) always builds the bokeh pass and `configure` only switches it on or off — the switch
+ * to and from the tv camera happens at every stroke, and rebuilding the chain there cost 33–50 ms per switch on an M1
+ * Pro (longest frame around the key press: before 33–50 ms, after 16.8 ms = no dropped frame; step-4 final fix report).
  */
 export class Post {
   private chain: Chain | null = null
@@ -207,25 +217,31 @@ export class Post {
     private readonly factory: ChainFactory = threeChain(renderer, scene, camera),
   ) {}
 
-  /** The current pass list (empty = direct draw). */
+  /** The passes that currently draw (empty = direct draw); a disabled bokeh pass is not listed. */
   passes: PassName[] = []
+  private dof = false
 
   private q: QualitySettings | null = null
   /** Debug (`?debug=1&msaa=n`): MSAA samples for every chain, to measure what they cost and buy. */
   samplesOverride: number | null = null
 
   /**
-   * Picks the chain for a level. Rebuilds only when the pass list or the level change; the old chain is freed first.
+   * Picks the chain for a level and switches depth of field on or off. Rebuilds only when the level's built pass list
+   * changes (never for depth of field alone); the old chain is freed first.
    */
   configure(q: QualitySettings, opts: PostOptions = { dof: false }): void {
     this.q = q
     this.passes = passesFor(q, opts)
+    this.dof = opts.dof
     this.rebuild()
+    this.chain?.setDof(this.dof)
   }
 
   private rebuild(): void {
-    const { q, passes } = this
+    const { q } = this
     if (!q) return
+    // the chain as built: with the bokeh pass whenever the level has depth of field (switched by setDof)
+    const passes = passesFor(q, { dof: true })
     const samples = this.samplesOverride ?? msaaSamples(passes)
     const key = passes.length ? `${q.name}:${passes.join(',')}:${samples}` : 'direct'
     if (key === this.key) return
@@ -236,6 +252,7 @@ export class Post {
     this.chain = this.factory(passes, q, samples)
     if (this.size) this.chain.setSize(...this.size)
     this.chain.setFocus(this.focus)
+    this.chain.setDof(this.dof)
   }
 
   setFocus(distance: number): void {

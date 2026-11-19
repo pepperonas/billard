@@ -200,7 +200,7 @@ reducedMotion.addEventListener('change', () => configure(levels.level))
 function setCam(m: CamMode): void {
   if (rig.mode === m) return
   rig.mode = m
-  configure(levels.level) // the chain changes only if depth of field comes or goes
+  configure(levels.level) // switches depth of field on or off; the chain itself is not rebuilt
   hud.update()
 }
 

@@ -38,6 +38,7 @@ function counting() {
     render: () => void log.renders++,
     setSize: () => {},
     setFocus: () => {},
+    setDof: () => {},
     dispose: () => void log.disposed++,
   })
   const factory = (passes: PassName[]) => {
@@ -86,21 +87,49 @@ describe('Stufenwechsel', () => {
     expect(log.disposed).toBe(3)
   })
 
-  it('switching depth of field off on ultra rebuilds without the bokeh pass', () => {
+  it('switching depth of field on and off on ultra rebuilds nothing: the bokeh pass is built in and toggled', () => {
+    const log = { builds: [] as PassName[][], disposed: 0, dof: [] as boolean[] }
+    const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), (passes) => {
+      log.builds.push(passes)
+      return { render() {}, setSize() {}, setFocus() {}, setDof: (on: boolean) => void log.dof.push(on), dispose: () => void log.disposed++ }
+    })
+    // first frame in the aim camera: no depth of field, but the chain already holds the (disabled) bokeh pass
+    post.configure(QUALITY.ultra, { dof: false })
+    expect(log.builds).toHaveLength(1)
+    expect(log.builds[0]).toContain('bokeh')
+    expect(log.dof.at(-1)).toBe(false)
+    expect(post.passes).not.toContain('bokeh')
+    // tv camera (a stroke), back to aim, reduced motion on and off: never a rebuild, never a dispose
+    for (const dof of [true, false, true, false, true]) {
+      post.configure(QUALITY.ultra, { dof })
+      expect(log.dof.at(-1)).toBe(dof)
+      expect(post.passes.includes('bokeh')).toBe(dof)
+    }
+    expect(log.builds).toHaveLength(1)
+    expect(log.disposed).toBe(0)
+  })
+
+  it('levels without depth of field build no bokeh pass at all', () => {
     const { log, factory } = counting()
     const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), factory)
+    for (const l of ['medium', 'high'] as const) {
+      post.configure(QUALITY[l], { dof: true })
+      expect(log.builds.at(-1)).not.toContain('bokeh')
+    }
+  })
+
+  it('a chain built later starts with the depth-of-field switch as last set', () => {
+    const dof: boolean[] = []
+    const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), () => ({ render() {}, setSize() {}, setFocus() {}, setDof: (on: boolean) => void dof.push(on), dispose() {} }))
+    post.configure(QUALITY.high, { dof: true })
     post.configure(QUALITY.ultra, { dof: true })
-    expect(log.builds[0]).toContain('bokeh')
-    post.configure(QUALITY.ultra, { dof: false })
-    expect(log.builds).toHaveLength(2)
-    expect(log.builds[1]).not.toContain('bokeh')
-    expect(log.disposed).toBe(1)
+    expect(dof.at(-1)).toBe(true)
   })
 
   it('passes size and focus on to the current chain, also to one built later', () => {
     const sizes: number[][] = []
     const focus: number[] = []
-    const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), () => ({ render() {}, setSize: (w, h, r) => void sizes.push([w, h, r]), setFocus: (d) => void focus.push(d), dispose() {} }))
+    const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), () => ({ render() {}, setSize: (w, h, r) => void sizes.push([w, h, r]), setFocus: (d) => void focus.push(d), setDof() {}, dispose() {} }))
     post.setSize(800, 600, 2)
     post.setFocus(3)
     post.configure(QUALITY.ultra, { dof: true })
@@ -123,7 +152,7 @@ describe('anti-aliasing per chain', () => {
     let freed = 0
     const post = new Post(direct(() => {}), new THREE.Scene(), new THREE.PerspectiveCamera(), (_p, _q, samples) => {
       built.push(samples)
-      return { render() {}, setSize() {}, setFocus() {}, dispose: () => void freed++ }
+      return { render() {}, setSize() {}, setFocus() {}, setDof() {}, dispose: () => void freed++ }
     })
     post.setSize(800, 600, 1)
     post.configure(QUALITY.medium)
