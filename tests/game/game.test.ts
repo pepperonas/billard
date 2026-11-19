@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decide, gameHash, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import { decide, gameHash, needsCall, needsNomination, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
 import type { EightState } from '../../shared/rules/eightball.ts'
 import { groupOf } from '../../shared/rules/eightball.ts'
 import { clearPath, inD, placementFree, respotOnAxis } from '../../shared/rules/geometry.ts'
@@ -523,5 +523,28 @@ describe('Fix-Welle Schritt 3: gameHash', () => {
     const h = gameHash(g)
     g.rules = { ...(g.rules as EightState), extra: undefined } as unknown as EightState
     expect(gameHash(g)).toBe(h)
+  })
+})
+
+describe('Fix-Welle Schritt 3: Helfer', () => {
+  it('needsCall: Gruppe abgeräumt oder offener Tisch ohne Gruppenkugeln; nicht beim Break / Snooker', () => {
+    const g = newGame('8ball', 1, 0)
+    expect(needsCall(g)).toBe(false) // break
+    g.rules = { ...(g.rules as EightState), phase: 'open', ballInHand: 'none' }
+    expect(needsCall(g)).toBe(false)
+    for (const id of [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15]) ballOf(g.world, id).potted = true
+    expect(needsCall(g)).toBe(true)
+    const h = gameHash(g)
+    expect(play(g, { shot: shot({ x: 1, y: 0 }, 2) })).toEqual({ ok: false, reason: 'callRequired' })
+    expect(gameHash(g)).toBe(h)
+    expect(needsCall(newGame('snooker', 1, 0))).toBe(false)
+  })
+  it('needsNomination: Farbe on oder Free Ball', () => {
+    const r = newGame('snooker', 1, 0).rules as SnookerState
+    expect(needsNomination(r)).toBe(false)
+    expect(needsNomination({ ...r, on: 'colour' })).toBe(true)
+    expect(needsNomination({ ...r, freeBall: true })).toBe(true)
+    expect(needsNomination({ ...r, on: 16 })).toBe(false)
+    expect(needsNomination(newGame('8ball', 1, 0).rules)).toBe(false)
   })
 })

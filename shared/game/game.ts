@@ -6,7 +6,7 @@ import { simulate, type SimEvent } from '../sim/simulate.ts'
 import { makeTable } from '../sim/table.ts'
 import type { Vec2 } from '../sim/types.ts'
 import type { World } from '../sim/world.ts'
-import { decideEight, groupOf, judgeEight, newEight, type EightOption, type EightState } from '../rules/eightball.ts'
+import { decideEight, eightIsOn, judgeEight, newEight, type EightOption, type EightState } from '../rules/eightball.ts'
 import { factsFrom } from '../rules/facts.ts'
 import { inD, inKitchen, placementFree, respotOnAxis } from '../rules/geometry.ts'
 import { decideSnooker, judgeSnooker, newSnooker, type SnookerOption, type SnookerState } from '../rules/snooker.ts'
@@ -109,12 +109,6 @@ function placementOk(g: Game, p: Vec2): boolean {
   if (zone === 'kitchen' && !inKitchen(t, p)) return false
   if (zone === 'd' && !inD(t, p)) return false
   return placementFree(g.world, CUE_ID, p)
-}
-
-/** 8-ball: the shooter has a group and none of its balls is left on the table. */
-function eightIsOn(r: EightState, w: World): boolean {
-  const mine = r.groups[r.turn]
-  return mine !== null && !w.balls.some((b) => !b.potted && groupOf(b.id) === mine)
 }
 
 /** Throws on an inconsistent (world, rules) pair; called BEFORE committing it to the game. */

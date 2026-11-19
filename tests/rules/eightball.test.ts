@@ -310,3 +310,33 @@ describe('Ablauf', () => {
     expect(JSON.stringify([s, before, after, f])).toBe(snap)
   })
 })
+
+describe('Fix-Welle Schritt 3', () => {
+  const brk0 = newEight(0)
+  it('Break: ohne Bande nach der Berührung, aber Kugel vom Tisch → objectBallOffTable wird nicht verdeckt', () => {
+    const v = judge(brk0, facts({ firstHit: 1, railAfterContact: false, railBallsOnBreak: 4, offTable: [3] }))
+    expect(v.foul).toBe('objectBallOffTable')
+    expect(v.state).toMatchObject({ phase: 'decision', turn: 1, options: ['acceptTable', 'bihKitchen'] })
+    // no ball hit at all, but a ball off the table (facts as given)
+    const w = judge(brk0, facts({ firstHit: null, railBallsOnBreak: 4, offTable: [3] }))
+    expect(w.foul).toBe('objectBallOffTable')
+  })
+  it('Break: Kitchen-Regel gilt nicht (erste Kugel lag in der Kitchen)', () => {
+    const before = poolWorld(ALL, { 4: { x: headX - 0.1, y: 0.2 } })
+    const v = judge(brk0, facts({ firstHit: 4, railBallsOnBreak: 4 }), ALL, undefined, before)
+    expect(v.foul).toBeNull()
+    expect(v.notes).toContain('legalBreak')
+  })
+  it('Sackgasse: offener Tisch ohne Gruppenkugeln → die 8 ist die Kugel on (Ansage nötig)', () => {
+    const only8 = [8]
+    expect(judge(open(), facts({ firstHit: 8 }), only8).foul).toBeNull()
+    const won = judge(open(), facts({ firstHit: 8, potted: [{ id: 8, pocket: 2 }] }), only8, 2)
+    expect(won.foul).toBeNull()
+    expect(won.state).toMatchObject({ phase: 'over', winner: 0 })
+    const noCall = judge(open(), facts({ firstHit: 8, potted: [{ id: 8, pocket: 2 }] }), only8)
+    expect(noCall.foul).toBe('eightWrongPocket')
+    expect(noCall.state).toMatchObject({ phase: 'over', winner: 1 })
+    // with group balls left the 8 first is still a foul on the open table
+    expect(judge(open(), facts({ firstHit: 8 }), [3, 8]).foul).toBe('wrongBallFirst')
+  })
+})

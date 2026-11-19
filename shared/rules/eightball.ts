@@ -12,12 +12,28 @@ import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from '
  * - Simultaneous first contact (`firstHitTie`): the shot is legal if ANY of the tied balls is
  *   legal for the shooter (WPBSA-style, applied to eight-ball too). The same holds for the
  *   kitchen rule: it is only violated if every tied ball lay in the kitchen.
+ * - Kitchen rule (ball in hand behind the head string) is approximated by the POSITION BEFORE THE
+ *   SHOT of the first ball hit: foul if it lay in the kitchen (`x < headX`). WPA judges whether
+ *   the cue ball crosses the head string before the first contact; a ball outside the kitchen
+ *   hit by a cue ball that curved back is not detected. The kitchen rule does not apply on the
+ *   break (a racked table has no ball in the kitchen; pinned by a test).
+ * - Groups are assigned by the FIRST POCKETED group ball (by `t`, then id) on a legal shot at the
+ *   open table, not by a called shot (WPA plays call-shot; this implementation does not ask for
+ *   calls except for the 8). Balls potted on a foul assign nothing.
+ * - Dead end: an open table with no group ball left (all lost on fouls / off the table) makes
+ *   the 8 the ball on: it may (must) be hit first, potting it with the right call wins, and the
+ *   game layer requires a call (`eightIsOn`, `needsCall`).
  * - "Own group cleared" is judged on `ctx.before`: potting the last group ball and the 8 in the
  *   same shot loses (`eightEarly`).
  * - The call (pocket index) only matters when the 8 is legally the ball on; an 8 potted without
  *   a call counts as `eightWrongPocket`.
  * - Only one foul code is reported, by priority: cue ball potted / off table, no ball hit,
- *   wrong ball first, kitchen violation, no rail after contact, object ball off table.
+ *   wrong ball first, kitchen violation, no rail after contact, object ball off table. On the
+ *   break `noBallHit` / `noRailAfterContact` are not fouls (the legal-break test covers them);
+ *   an object ball off the table is then still reported.
+ * - Legal break with a scratch (cue ball potted / off): the foul code is the cue ball's; an
+ *   object ball that also left the table stays off (not reported, not respotted unless it is the
+ *   8), the table stays open and the opponent has ball in hand in the kitchen.
  * - On the break, any foul together with the 8 pocketed gives the opponent the choice
  *   `reRack | spotEightAndShoot` with ball in hand in the kitchen (the brief names the scratch;
  *   an object ball off the table is treated the same). An illegal break with a foul keeps the
@@ -56,6 +72,16 @@ export function newEight(first: Player): EightState {
   return { kind: '8ball', turn: first, phase: 'break', groups: [null, null], ballInHand: 'kitchen', winner: null, options: [] }
 }
 
+/**
+ * The 8 is the shooter's ball on: his group is cleared from `w`, or the table is open and no
+ * group ball (solid or stripe) is left on it (dead end after balls were lost on fouls). A call
+ * is then required. Not meaningful on the break.
+ */
+export function eightIsOn(s: EightState, w: World): boolean {
+  const mine = s.groups[s.turn]
+  return !w.balls.some((b) => !b.potted && (mine === null ? groupOf(b.id) !== null : groupOf(b.id) === mine))
+}
+
 /** The 8 back on the foot spot (or the nearest free point on the long axis), in the world after the shot. */
 function spotEight(w: World): Placement {
   return { id: EIGHT, p: respotOnAxis(w, EIGHT, poolSpots(w.table).foot) }
@@ -85,7 +111,10 @@ function judgeBreak(s: EightState, f: ShotFacts, ctx: { before: World; after: Wo
   const anyObject = (id: number) => id !== 0
   // the break may hit any ball; the kitchen rule cannot apply to a racked table
   let foul = baseFoul({ ...s, ballInHand: 'none' }, f, ctx.before, anyObject)
-  if (foul === 'noBallHit' || foul === 'noRailAfterContact') foul = null // covered by the legal-break test
+  if (foul === 'noBallHit' || foul === 'noRailAfterContact') {
+    // covered by the legal-break test; a lower-priority object ball off the table must still count
+    foul = f.offTable.length > 0 ? 'objectBallOffTable' : null
+  }
   const eightPotted = f.potted.some((p) => p.id === EIGHT)
   const eightOff = f.offTable.includes(EIGHT)
   const legal = f.potted.length > 0 || f.railBallsOnBreak >= 4
@@ -134,9 +163,8 @@ export function judgeEight(s: EightState, f: ShotFacts, shot: EightShot, ctx: { 
   const me = s.turn
   const opp = other(me)
   const mine = s.groups[me]
-  const left = (g: Group) => ctx.before.balls.filter((b) => !b.potted && groupOf(b.id) === g).length
-  const cleared = mine !== null && left(mine) === 0
-  const legalFirst = (id: number) => (mine === null ? groupOf(id) !== null : cleared ? id === EIGHT : groupOf(id) === mine)
+  const cleared = eightIsOn(s, ctx.before)
+  const legalFirst = (id: number) => (cleared ? id === EIGHT : mine === null ? groupOf(id) !== null : groupOf(id) === mine)
   const foul = baseFoul(s, f, ctx.before, legalFirst)
 
   const eightPotted = f.potted.find((p) => p.id === EIGHT)
