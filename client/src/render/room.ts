@@ -1,22 +1,36 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
-import { kelvinColor } from './lighting.ts'
+import { kelvinColor, PRACTICAL_KELVIN } from './lighting.ts'
 import type { Quality } from './quality.ts'
 import { tableDims } from './table-geom.ts'
-import { loadSurface, plankTexture, type TexName } from './textures.ts'
+import { loadSurface, type TexName } from './textures.ts'
 
 /**
- * The club round the table, in half-darkness: a dark wooden floor, walls with dark panelling, and behind the far
- * long side a bar made of plain shapes — counter with a warm underglow, a back-lit bottle shelf, pendant bulbs,
- * stools. No text, no logos. Three.js space, cloth at y = 0, the floor at the table's floor height.
+ * The club round the table, in half-darkness: a dark oak floor that reads through its sheen, plaster walls with dark
+ * panelling and faint sconce washes, and behind the far long side a bar made of plain shapes — counter with a warm
+ * underglow, a back-lit bottle shelf (light lines along each shelf), pendant bulbs, stools. No text, no logos.
+ * Three.js space, cloth at y = 0, the floor at the table's floor height.
  */
 
-type Surface = (name: TexName, q: Quality, perMetre: number) => { map: THREE.Texture | null; normalMap: THREE.Texture | null }
+type Surface = (name: TexName, q: Quality, perMetre: number) => { map: THREE.Texture | null; normalMap: THREE.Texture | null; roughnessMap?: THREE.Texture | null }
+export interface RoomDeps {
+  surface: Surface
+  /** Emission map of the shelf back panel (bright line above each shelf, darker towards the next). */
+  backlight: () => THREE.Texture | null
+  /** Soft radial wash a sconce throws on the wall. */
+  wash: () => THREE.Texture | null
+  /** Soft-edged rectangle (alpha), the table's shadow on the floor. */
+  softRect?: () => THREE.Texture | null
+}
 
-/** Room size round the table: free space on each side (m) — a cue length and a step. */
+/** Room size round the table: free space on each side (m). */
 export const ROOM_GAP = { x: 2.8, z: 3.4 } as const
 const ROOM_H = 3.1
+/** The floor texture (Poly Haven wood_floor) covers 1.7 m. */
+const FLOOR_TILE = 1.7
+/** Shelf heights above the floor; the back panel spans from the lowest to the highest. */
+const SHELVES = [1.2, 1.55, 1.9, 2.2]
 
 /** Seeded so the shelf looks the same on every visit. */
 function rand(seed: number): () => number {
@@ -30,15 +44,104 @@ function rand(seed: number): () => number {
   }
 }
 
-export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, planks: (q: Quality) => THREE.Texture | null = plankTexture): THREE.Group {
+/**
+ * UVs in metres for a box-like geometry with flat faces: each vertex takes the two coordinates across its face normal,
+ * so wood grain and boards keep their scale on every part, however long (no stretch along a 6 m wall rail).
+ */
+export function metreUV(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = geo.attributes.position!
+  const n = geo.attributes.normal!
+  const uv = geo.attributes.uv!
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i))
+    const ay = Math.abs(n.getY(i))
+    const az = Math.abs(n.getZ(i))
+    if (ax >= ay && ax >= az) uv.setXY(i, p.getZ(i), p.getY(i))
+    else if (ay >= az) uv.setXY(i, p.getX(i), p.getZ(i))
+    else uv.setXY(i, p.getX(i), p.getY(i))
+  }
+  uv.needsUpdate = true
+  return geo
+}
+
+function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  return [c, c.getContext('2d')!]
+}
+
+/** The shelf back panel's emission: per shelf a bright line just above it, falling off towards the next, a few hot specks. */
+export function backlightTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(256, 256)
+  const r = rand(5)
+  const lo = SHELVES[0]!
+  const span = SHELVES[SHELVES.length - 1]! - lo
+  const yPx = (h: number) => 256 * (1 - (h - lo) / span) // canvas y runs down, v up
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, 256, 256)
+  for (let i = 0; i < SHELVES.length - 1; i++) {
+    const bottom = yPx(SHELVES[i]!)
+    const top = yPx(SHELVES[i + 1]!)
+    const grad = g.createLinearGradient(0, bottom, 0, top)
+    grad.addColorStop(0, 'rgb(255,255,255)')
+    grad.addColorStop(0.08, 'rgb(170,170,170)')
+    grad.addColorStop(0.45, 'rgb(60,60,60)')
+    grad.addColorStop(1, 'rgb(18,18,18)')
+    g.fillStyle = grad
+    g.fillRect(0, top, 256, bottom - top)
+    // a few hot specks: the small lamps of the LED line
+    for (let k = 0; k < 5; k++) {
+      const x = 12 + r() * 232
+      const s = g.createRadialGradient(x, bottom - 2, 0, x, bottom - 2, 9)
+      s.addColorStop(0, 'rgba(255,255,255,1)')
+      s.addColorStop(1, 'rgba(255,255,255,0)')
+      g.fillStyle = s
+      g.fillRect(x - 9, bottom - 11, 18, 18)
+    }
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** A soft warm cone of light on the wall above and below a sconce (white; the material tints it). */
+export function washTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(128, 128)
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  grad.addColorStop(0, 'rgba(255,255,255,1)')
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.35)')
+  grad.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, 128, 128)
+  return new THREE.CanvasTexture(c)
+}
+
+/** A rectangle with a wide soft edge (white with alpha), for the table's shadow on the floor. */
+export function softRectTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(128, 64)
+  const steps = 24
+  for (let i = 0; i < steps; i++) {
+    const k = i / steps
+    g.fillStyle = `rgba(255,255,255,${(1 / steps) * 1.6})`
+    const ix = 4 + k * 40
+    const iy = 2 + k * 20
+    g.fillRect(ix, iy, 128 - 2 * ix, 64 - 2 * iy)
+  }
+  return new THREE.CanvasTexture(c)
+}
+
+const DEFAULT_DEPS: RoomDeps = { surface: loadSurface, backlight: backlightTexture, wash: washTexture, softRect: softRectTexture }
+
+export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS): THREE.Group {
   const g = new THREE.Group()
   g.name = 'room'
   const fy = tableDims(t).floor
   const hx = t.length / 2 + ROOM_GAP.x
   const hz = t.width / 2 + ROOM_GAP.z
-  const warm = kelvinColor(2700)
+  const warm = kelvinColor(PRACTICAL_KELVIN)
   const box = (w: number, h: number, d: number, x: number, y: number, z: number) =>
-    new THREE.BoxGeometry(w, h, d).translate(x, y, z)
+    metreUV(new THREE.BoxGeometry(w, h, d).translate(x, y, z))
   const add = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow = { cast: false, receive: true }) => {
     const m = new THREE.Mesh(geo, mat)
     m.name = name
@@ -48,19 +151,37 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
     return m
   }
 
-  // --- floor: dark lacquered boards (procedural planks) ---------------------------------------------------------
-  const wood = surface('wood', q, 0.9)
+  // --- floor: dark oak boards along the table; the roughness map lets it read through its sheen ----------------
+  const floorTex = deps.surface('floor', q, 1 / FLOOR_TILE)
   const floorGeo = new THREE.PlaneGeometry(2 * hx, 2 * hz).rotateX(-Math.PI / 2)
-  // UVs in metres, the grain along x
+  // UVs in metres; the boards in the image run along v, here along x
+  const pos = floorGeo.attributes.position!
   const uv = floorGeo.attributes.uv!
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * hx, uv.getY(i) * 2 * hz)
-  add('floor', floorGeo.translate(0, fy, 0), new THREE.MeshStandardMaterial({ name: 'floor', color: 0x3c2a1f, map: planks(q), roughness: 0.6 }))
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getZ(i), pos.getX(i))
+  // the floor takes no shadow map: the key's shadow camera is fitted to the cloth, its footprint at floor depth ends
+  // in a hard rectangle (and would alias there at grazing angles). The table's shadow on the floor is a soft dark
+  // rectangle instead, the way an overhead lamp's wide source draws it anyway.
+  add(
+    'floor',
+    floorGeo.translate(0, fy, 0),
+    new THREE.MeshStandardMaterial({ name: 'floor', color: 0x6a5446, map: floorTex.map, roughnessMap: floorTex.roughnessMap ?? null, roughness: floorTex.roughnessMap ? 1.65 : 0.8 }),
+    { cast: false, receive: false },
+  )
+  const d = tableDims(t)
+  add(
+    'floor-shadow',
+    new THREE.PlaneGeometry(t.length + 2 * d.rail + 0.9, t.width + 2 * d.rail + 0.7).rotateX(-Math.PI / 2).translate(0, fy + 0.002, 0),
+    new THREE.MeshBasicMaterial({ name: 'floor-shadow', color: 0x000000, alphaMap: deps.softRect?.() ?? null, transparent: true, opacity: 0.85, depthWrite: false }),
+    { cast: false, receive: false },
+  )
 
   // --- walls and ceiling: one inward-facing box, warm dark plaster ----------------------------------------------
   const wallGeo = new THREE.BoxGeometry(2 * hx, ROOM_H, 2 * hz).translate(0, fy + ROOM_H / 2, 0)
   add('walls', wallGeo, new THREE.MeshStandardMaterial({ name: 'plaster', color: 0x2b2420, roughness: 0.95, side: THREE.BackSide }))
 
-  // dark wood panelling, 1.05 m high, with a cap rail
+  // dark wood panelling, 1.05 m high; its own copy of the wood map (not the table's: disposing the room must not
+  // free the table's texture), lacquered so the cap rail catches a line of light
+  const wood = deps.surface('wood', q, 1.1)
   const ph = 1.05
   const pd = 0.03
   const panel = mergeGeometries([
@@ -68,12 +189,15 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
     box(2 * hx, ph, pd, 0, fy + ph / 2, hz - pd / 2),
     box(pd, ph, 2 * hz, -hx + pd / 2, fy + ph / 2, 0),
     box(pd, ph, 2 * hz, hx - pd / 2, fy + ph / 2, 0),
+  ])!
+  add('panelling', panel, new THREE.MeshPhysicalMaterial({ name: 'panel', color: 0x3a2418, map: wood.map, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.3 }))
+  const cap = mergeGeometries([
     box(2 * hx, 0.04, 0.06, 0, fy + ph, -hz + 0.03),
     box(2 * hx, 0.04, 0.06, 0, fy + ph, hz - 0.03),
     box(0.06, 0.04, 2 * hz, -hx + 0.03, fy + ph, 0),
     box(0.06, 0.04, 2 * hz, hx - 0.03, fy + ph, 0),
   ])!
-  add('panelling', panel, new THREE.MeshStandardMaterial({ name: 'panel', color: 0x3a2418, map: wood.map, roughness: 0.5 }))
+  add('cap-rail', cap, new THREE.MeshPhysicalMaterial({ name: 'cap-rail', color: 0x5a3824, map: wood.map, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 }))
 
   // --- the bar along the far wall (−z: behind the table from the spectator view) ---------------------------------
   const barLen = Math.min(3.6, 2 * hx - 1.6)
@@ -86,7 +210,7 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
     box(barLen + 0.12, 0.05, 0.68, bx, fy + counterH - 0.025, cz + 0.03), // the top, overhanging towards the room
     box(barLen, 0.04, 0.04, bx, fy + 0.22, cz + 0.33), // foot rail
   ])!
-  add('bar-counter', counter, new THREE.MeshStandardMaterial({ name: 'bar-wood', color: 0x4a2c1c, map: wood.map, roughness: 0.38 }), { cast: false, receive: true })
+  add('bar-counter', counter, new THREE.MeshPhysicalMaterial({ name: 'bar-wood', color: 0x4a2c1c, map: wood.map, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.15 }))
   // a warm strip under the counter's top edge, and one along the foot
   const glow = mergeGeometries([
     box(barLen, 0.012, 0.012, bx, fy + counterH - 0.06, cz + 0.37),
@@ -94,16 +218,17 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
   ])!
   add('bar-glow', glow, new THREE.MeshStandardMaterial({ name: 'bar-glow', color: 0x000000, emissive: warm, emissiveIntensity: 3 }), { cast: false, receive: false })
 
-  // back shelf: a glowing back panel behind three shelves of bottle silhouettes
-  const shelfX = bx
-  const backZ = wallZ + 0.04
+  // back shelf: a back panel lit in lines along the shelves, the bottles dark glass against it
+  const panelH = SHELVES[SHELVES.length - 1]! - SHELVES[0]!
+  // half the saturation of a 2700 K source: the panel is a diffuse white box lit warm, not an orange slab
+  const panelGlow = kelvinColor(PRACTICAL_KELVIN).lerp(new THREE.Color(1, 1, 1), 0.45)
   add(
     'bar-backlight',
-    box(barLen - 0.2, 0.95, 0.01, shelfX, fy + 1.62, backZ),
-    new THREE.MeshStandardMaterial({ name: 'bar-backlight', color: 0x000000, emissive: kelvinColor(2100), emissiveIntensity: 0.4 }),
+    new THREE.PlaneGeometry(barLen - 0.2, panelH).translate(bx, fy + SHELVES[0]! + panelH / 2, wallZ + 0.035),
+    new THREE.MeshStandardMaterial({ name: 'bar-backlight', color: 0x000000, emissive: panelGlow, emissiveMap: deps.backlight(), emissiveIntensity: 1.1 }),
     { cast: false, receive: false },
   )
-  const shelves = mergeGeometries([1.2, 1.55, 1.9, 2.2].map((h) => box(barLen - 0.1, 0.025, 0.24, shelfX, fy + h, wallZ + 0.14)))!
+  const shelves = mergeGeometries(SHELVES.map((h) => box(barLen - 0.1, 0.025, 0.24, bx, fy + h, wallZ + 0.14)))!
   add('bar-shelves', shelves, new THREE.MeshStandardMaterial({ name: 'shelf', color: 0x24160e, roughness: 0.5 }))
   const r = rand(11)
   const perShelf = q === 'low' ? 10 : 16
@@ -112,18 +237,20 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
     [[0, 0], [1, 0], [1, 0.6], [0.8, 0.7], [0.32, 0.8], [0.3, 0.97], [0.36, 1], [0, 1]].map(([x, y]) => new THREE.Vector2(x, y)),
     q === 'low' ? 6 : 10,
   )
+  // dark glass: very smooth (the bar light and the HDRI draw lines on it), a faint warm glow of the light passing
+  // through from behind so the bottles do not go dead black against the panel
   const bottles = new THREE.InstancedMesh(
     bottleGeo,
-    new THREE.MeshStandardMaterial({ name: 'bottle', color: 0xffffff, roughness: 0.12, metalness: 0.2 }),
+    new THREE.MeshPhysicalMaterial({ name: 'bottle', color: 0xffffff, roughness: 0.06, metalness: 0, clearcoat: 1, emissive: warm, emissiveIntensity: 0.05 }),
     3 * perShelf,
   )
   bottles.name = 'bar-bottles'
   const mtx = new THREE.Matrix4()
-  const glass = [0x3d2a12, 0x1f3a22, 0x4a3820, 0x26323c, 0x5a2a18]
+  const glass = [0x3d2a12, 0x1f3a22, 0x4a3820, 0x26323c, 0x5a2a18, 0x6b4a20]
   let n = 0
-  for (const h of [1.2, 1.55, 1.9]) {
+  for (const h of SHELVES.slice(0, 3)) {
     for (let i = 0; i < perShelf; i++) {
-      const x = shelfX - (barLen - 0.35) / 2 + ((barLen - 0.35) * (i + 0.2 + r() * 0.6)) / perShelf
+      const x = bx - (barLen - 0.35) / 2 + ((barLen - 0.35) * (i + 0.2 + r() * 0.6)) / perShelf
       const tall = 0.24 + r() * 0.1
       const rad = 0.03 + r() * 0.012
       mtx.makeScale(rad, tall, rad).setPosition(x, fy + h + 0.0125, wallZ + 0.12 + r() * 0.06)
@@ -147,11 +274,14 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
   }
   add('bar-bulbs', mergeGeometries(bulbs)!, new THREE.MeshStandardMaterial({ name: 'bulb', color: 0x000000, emissive: warm, emissiveIntensity: 14 }), { cast: false, receive: false })
   add('bar-cords', mergeGeometries(cords)!, new THREE.MeshStandardMaterial({ name: 'cord', color: 0x111111, roughness: 0.8 }), { cast: false, receive: false })
-  // a weak warm light from the bulbs so the counter and the stools read as shapes
-  const barLight = new THREE.PointLight(warm, 1.6, 4.5, 2)
-  barLight.name = 'bar-light'
-  barLight.position.set(bx, fy + 2.0, cz + 0.25)
-  g.add(barLight)
+  // a weak warm light from the bulbs so the counter and the stools read as shapes; on low the emission alone
+  // carries the bar (one light less in every shader)
+  if (q !== 'low') {
+    const barLight = new THREE.PointLight(warm, 1.6, 4.5, 2)
+    barLight.name = 'bar-light'
+    barLight.position.set(bx, fy + 2.0, cz + 0.25)
+    g.add(barLight)
+  }
 
   // stools in front of the counter
   const stools: THREE.BufferGeometry[] = []
@@ -165,11 +295,25 @@ export function buildRoom(t: Table, q: Quality, surface: Surface = loadSurface, 
   }
   add('bar-stools', mergeGeometries(stools)!, new THREE.MeshStandardMaterial({ name: 'stool', color: 0x1c1410, metalness: 0.4, roughness: 0.45 }))
 
-  // two wall sconces on the side wall (+x) and one on the near-left wall, small warm points in the dark
+  // wall sconces: two on the side wall (+x), one on the left wall, each with a faint wash of light on the plaster
+  const sconceAt: [number, number, number][] = [
+    [hx - 0.02, -hz * 0.35, -1],
+    [hx - 0.02, hz * 0.35, -1],
+    [-hx + 0.02, -hz * 0.4, 1],
+  ]
   const sconces: THREE.BufferGeometry[] = []
-  for (const z of [-hz * 0.35, hz * 0.35]) sconces.push(new THREE.SphereGeometry(0.05, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(Math.PI / 2).translate(hx - 0.02, fy + 1.75, z))
-  sconces.push(new THREE.SphereGeometry(0.05, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2).translate(-hx + 0.02, fy + 1.75, -hz * 0.4))
+  const washes: THREE.BufferGeometry[] = []
+  for (const [x, z, dir] of sconceAt) {
+    sconces.push(new THREE.SphereGeometry(0.05, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ((dir * Math.PI) / 2).translate(x, fy + 1.75, z))
+    washes.push(new THREE.PlaneGeometry(1.1, 1.5).rotateY((dir * Math.PI) / 2).translate(x + dir * 0.012, fy + 1.8, z))
+  }
   add('sconces', mergeGeometries(sconces)!, new THREE.MeshStandardMaterial({ name: 'sconce', color: 0x000000, emissive: warm, emissiveIntensity: 8, side: THREE.DoubleSide }), { cast: false, receive: false })
+  add(
+    'sconce-wash',
+    mergeGeometries(washes)!,
+    new THREE.MeshBasicMaterial({ name: 'wash', color: warm.clone().multiplyScalar(0.22), map: deps.wash(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    { cast: false, receive: false },
+  )
 
   return g
 }

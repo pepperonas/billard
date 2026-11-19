@@ -28,7 +28,7 @@ export const QUALITY: Record<Quality, QualitySettings> = {
   low: { name: 'low', pixelRatio: 1, shadowMap: 0, shadowRadius: 0, areaLight: false, bloom: false, ao: false, smaa: false, dof: false },
   medium: { name: 'medium', pixelRatio: 1.5, shadowMap: 1024, shadowRadius: 1.5, areaLight: false, bloom: true, ao: false, smaa: false, dof: false },
   high: { name: 'high', pixelRatio: 2, shadowMap: 2048, shadowRadius: 5, areaLight: true, bloom: true, ao: true, smaa: true, dof: false },
-  ultra: { name: 'ultra', pixelRatio: 2, shadowMap: 4096, shadowRadius: 8, areaLight: true, bloom: true, ao: true, smaa: true, dof: true },
+  ultra: { name: 'ultra', pixelRatio: 2, shadowMap: 4096, shadowRadius: 10, areaLight: true, bloom: true, ao: true, smaa: true, dof: true },
 }
 
 const WINDOW = 2

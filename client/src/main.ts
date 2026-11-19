@@ -6,7 +6,7 @@ import { recordShot, type Playback, type Snapshot } from './playback.ts'
 import { BallSet } from './render/balls.ts'
 import { langFrom, setLang, t } from './i18n.ts'
 import { rendererName, startLevel } from './render/gpu.ts'
-import { buildLighting, EXPOSURE, lampHidden, loadEnvironment } from './render/lighting.ts'
+import { buildLighting, EXPOSURE, loadEnvironment, updateLamp } from './render/lighting.ts'
 import { QUALITY, type Quality } from './render/quality.ts'
 import { buildRoom } from './render/room.ts'
 import { buildTable, tableStats } from './render/table.ts'
@@ -18,7 +18,7 @@ canvas.setAttribute('aria-label', t('page.table'))
 const loading = document.getElementById('loading')!
 loading.textContent = t('loading')
 
-// ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack|wide&q=low|medium|high|ultra (views for the screenshot script)
+// ?table=pool|snooker&view=top|angle|pocket|middle|rail|rack|wide|film&q=low|medium|high|ultra (views for the screenshot script)
 // &demo=break plays a fixed break in a loop, &demo=jump a jump shot off the table (pool); &freeze=<s> stops the playback clock at that time (screenshots)
 const params = new URLSearchParams(location.search)
 const kind = params.get('table') === 'snooker' ? 'snooker' : 'pool'
@@ -46,7 +46,9 @@ renderer.toneMappingExposure = EXPOSURE
 scene.background = new Color(0x050404)
 const lighting = buildLighting(table, quality)
 scene.add(lighting.group, buildRoom(table, quality))
-loadEnvironment(renderer, scene)
+// the handle frees the pre-filtered HDRI (a rebuild after a level change or a context loss uses it, Task 5/6)
+const disposeEnvironment = loadEnvironment(renderer, scene)
+window.addEventListener('pagehide', disposeEnvironment)
 
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 function place(aspect: number): void {
@@ -71,6 +73,10 @@ function place(aspect: number): void {
     const fx = kind === 'pool' ? table.length / 4 + 0.08 : table.length / 4 + 0.12
     camera.position.set(fx - 0.52, 0.2, 0.3)
     camera.lookAt(fx, 0.02, 0)
+  } else if (view === 'film') {
+    // the spectator view at a lower pitch, below the lamp: its glowing underside across the top of the frame
+    camera.position.set(-table.length * 0.95, 0.62, table.width * 1.3)
+    camera.lookAt(table.length * 0.12, 0.2, -table.width * 0.25)
   } else if (view === 'wide') {
     // from behind the near-left corner, low, across the table towards the bar on the far wall
     camera.position.set(-table.length / 2 - 0.9, 0.75, table.width / 2 + 1.5)
@@ -84,7 +90,6 @@ function place(aspect: number): void {
     camera.position.set(-table.length * 0.62, d * 0.62, d * 0.78)
     camera.lookAt(0, -0.12, 0)
   }
-  lighting.lamp.visible = !lampHidden(table, camera.position)
 }
 
 function resize(): void {
@@ -156,6 +161,7 @@ function frame(now: number): void {
     balls.update(playback.sample(playT), step)
     ballHook.__balls = { t: playT, frozen: freezeAt !== null && playT >= freezeAt, ...hookInfo }
   }
+  updateLamp(lighting.lamp, table, camera.position.y, dt)
   renderer.render(scene, camera)
   loading.classList.add('done') // after the first rendered frame
   requestAnimationFrame(frame)

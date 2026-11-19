@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { buildLighting, kelvinColor, lampHidden, lampSize, SHADOW_MARGIN } from '../../client/src/render/lighting.ts'
-import { buildRoom } from '../../client/src/render/room.ts'
+import { buildLighting, kelvinColor, LAMP_FADE, LampFade, lampSize, lampTarget, SHADOW_MARGIN, updateLamp } from '../../client/src/render/lighting.ts'
+import { buildRoom, metreUV } from '../../client/src/render/room.ts'
 import { disposeTree } from '../../client/src/render/dispose.ts'
-import { LEVELS, type Quality } from '../../client/src/render/quality.ts'
+import { LEVELS, QUALITY, type Quality } from '../../client/src/render/quality.ts'
+import { contactStrength } from '../../client/src/render/balls.ts'
 
 const tables = [makeTable('pool'), makeTable('snooker')]
 
@@ -50,14 +51,80 @@ describe('lamp', () => {
     expect(kelvinColor(6500).b).toBeGreaterThan(c.b)
   })
 
-  it('is hidden for cameras above it (top and high spectator views), shown for views from below', () => {
+  it('the shells are unlit (the key light above cannot paint them), every lamp material is transparent from the start', () => {
+    const { lamp, group } = buildLighting(tables[0]!, 'high')
+    const shade = lamp.getObjectByName('lamp-shade') as THREE.Mesh
+    expect((shade.material as THREE.Material).type).toBe('MeshBasicMaterial')
+    lamp.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined
+      if (m) expect(m.transparent, m.name).toBe(true)
+    })
+    disposeTree(group)
+  })
+})
+
+describe('lamp fade', () => {
+  it('target: 1 below the shade top + start, 0 above the band, smooth and monotonic between', () => {
     for (const t of tables) {
-      expect(lampHidden(t, { x: 0, y: 4, z: 0 })).toBe(true)
-      expect(lampHidden(t, { x: -t.length * 0.62, y: 2, z: 2.5 })).toBe(true)
-      // low views across the table and close-ups see the lamp from below
-      expect(lampHidden(t, { x: -t.length / 2 - 0.9, y: 0.75, z: t.width / 2 + 1.5 })).toBe(false)
-      expect(lampHidden(t, { x: 0.5, y: 0.3, z: 0.4 })).toBe(false)
+      const top = lampSize(t).bottom + lampSize(t).depth
+      expect(lampTarget(t, 0.3)).toBe(1)
+      expect(lampTarget(t, top + LAMP_FADE.start)).toBe(1)
+      expect(lampTarget(t, top + LAMP_FADE.start + LAMP_FADE.band)).toBe(0)
+      expect(lampTarget(t, 4)).toBe(0)
+      expect(lampTarget(t, top + LAMP_FADE.start + LAMP_FADE.band / 2)).toBeCloseTo(0.5, 6)
+      let prev = 1
+      for (let y = top; y < top + 0.5; y += 0.01) {
+        const v = lampTarget(t, y)
+        expect(v).toBeLessThanOrEqual(prev + 1e-12)
+        // no jump bigger than a smoothstep over the band allows (no pop)
+        expect(prev - v).toBeLessThan(0.06)
+        prev = v
+      }
     }
+  })
+
+  it('opacity starts at the target, then eases towards it (no pop on a camera cut)', () => {
+    const f = new LampFade()
+    f.update(0, 1 / 60)
+    expect(f.opacity).toBe(0)
+    expect(f.visible).toBe(false)
+    f.update(1, 1 / 60)
+    expect(f.opacity).toBeGreaterThan(0)
+    expect(f.opacity).toBeLessThan(0.3)
+    for (let i = 0; i < 60; i++) f.update(1, 1 / 60)
+    expect(f.opacity).toBeGreaterThan(0.99)
+    expect(f.visible).toBe(true)
+  })
+
+  it('draw state has hysteresis: off below hideBelow, on again only above showAbove', () => {
+    const f = new LampFade()
+    f.update(1, 0)
+    f.opacity = LAMP_FADE.hideBelow * 0.5
+    f.update(f.opacity, 0)
+    expect(f.visible).toBe(false)
+    // between the two thresholds it stays as it was
+    f.opacity = (LAMP_FADE.hideBelow + LAMP_FADE.showAbove) / 2
+    f.update(f.opacity, 0)
+    expect(f.visible).toBe(false)
+    f.opacity = LAMP_FADE.showAbove * 1.5
+    f.update(f.opacity, 0)
+    expect(f.visible).toBe(true)
+    f.opacity = (LAMP_FADE.hideBelow + LAMP_FADE.showAbove) / 2
+    f.update(f.opacity, 0)
+    expect(f.visible).toBe(true)
+  })
+
+  it('updateLamp scales every material by its own base opacity and hides the lamp from the top view', () => {
+    const t = tables[1]!
+    const { lamp, group } = buildLighting(t, 'medium')
+    updateLamp(lamp, t, 0.8, 1 / 60)
+    expect(lamp.visible).toBe(true)
+    const diff = lamp.getObjectByName('lamp-diffuser') as THREE.Mesh
+    expect((diff.material as THREE.Material).opacity).toBe(1)
+    for (let i = 0; i < 120; i++) updateLamp(lamp, t, 4, 1 / 60)
+    expect(lamp.visible).toBe(false)
+    expect((diff.material as THREE.Material).opacity).toBeLessThan(0.01)
+    disposeTree(group)
   })
 })
 
@@ -79,6 +146,21 @@ describe('shadow light', () => {
       expect(Math.max(shadowLight.shadow!.mapSize.x, shadowLight.shadow!.mapSize.y)).toBe(want[q])
       if (q !== 'medium') expect(shadowLight.shadow!.radius).toBeGreaterThan(2)
       disposeTree(group)
+    }
+  })
+
+  it('soft in world terms: the penumbra width (radius × texel size) grows from medium to high and ultra keeps it', () => {
+    for (const t of tables) {
+      const soft = (q: Quality) => {
+        const { shadowLight, group } = buildLighting(t, q)
+        const s = shadowLight.shadow
+        disposeTree(group)
+        // the frustum is the same on every level, so texel size ∝ 1 / map size
+        return s.radius / s.mapSize.x
+      }
+      expect(soft('high')).toBeGreaterThan(soft('medium'))
+      expect(soft('ultra')).toBeGreaterThanOrEqual(soft('high'))
+      expect(QUALITY.ultra.shadowRadius).toBeGreaterThanOrEqual(10)
     }
   })
 
@@ -147,7 +229,7 @@ describe('room', () => {
   const stub = () => ({ map: null, normalMap: null })
   it('a floor below the table, a bar with emissive lights, nothing above the lamp blocking it', () => {
     for (const t of tables) {
-      const room = buildRoom(t, 'high', stub, () => null)
+      const room = buildRoom(t, 'high', { surface: stub, backlight: () => null, wash: () => null })
       const floor = room.getObjectByName('floor') as THREE.Mesh
       room.updateMatrixWorld(true)
       expect(new THREE.Box3().setFromObject(floor).max.y).toBeLessThan(-0.7)
@@ -164,6 +246,50 @@ describe('room', () => {
       expect(-b.min.z).toBeGreaterThan(t.width / 2 + 1.5)
       disposeTree(room)
     }
+  })
+})
+
+describe('room details', () => {
+  it('metre UVs: a 6 m rail spans 6 units of texture, a 3 cm face 0.03 (no stretch)', () => {
+    const g = metreUV(new THREE.BoxGeometry(6, 0.04, 0.03).translate(1, 2, 3))
+    const uv = g.attributes.uv!
+    let umin = Infinity
+    let umax = -Infinity
+    for (let i = 0; i < uv.count; i++) {
+      umin = Math.min(umin, uv.getX(i))
+      umax = Math.max(umax, uv.getX(i))
+    }
+    expect(umax - umin).toBeCloseTo(6, 6)
+  })
+
+  it('no bar point light on low (the emission carries the bar), one from medium up', () => {
+    const stub = () => ({ map: null, normalMap: null })
+    for (const q of LEVELS) {
+      const room = buildRoom(tables[0]!, q, { surface: stub, backlight: () => null, wash: () => null })
+      let lights = 0
+      room.traverse((o) => {
+        if ((o as THREE.Light).isLight) lights++
+      })
+      expect(lights, q).toBe(q === 'low' ? 0 : 1)
+      disposeTree(room)
+    }
+  })
+
+  it('the room asks for its own wood texture (another key than the table: disposing it leaves the table alone)', () => {
+    const asked: [string, number][] = []
+    const surface = (name: string, _q: Quality, per: number) => {
+      asked.push([name, per])
+      return { map: null, normalMap: null }
+    }
+    disposeTree(buildRoom(tables[0]!, 'high', { surface: surface as never, backlight: () => null, wash: () => null }))
+    expect(asked.some(([n]) => n === 'floor')).toBe(true)
+    // table.ts loads 'wood' at 0.9 per metre
+    expect(asked.filter(([n]) => n === 'wood').every(([, p]) => p !== 0.9)).toBe(true)
+  })
+
+  it('contact shadows are weaker when a shadow map lies under the balls too', () => {
+    expect(contactStrength('low')).toBeGreaterThan(contactStrength('medium'))
+    expect(contactStrength('high')).toBe(contactStrength('medium'))
   })
 })
 

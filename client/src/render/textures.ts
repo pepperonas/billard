@@ -5,10 +5,14 @@ import type { Quality } from './quality.ts'
  * Surface textures made by tools/assets/build.mjs from CC0 sources (Poly Haven). `cloth` ships only a normal map
  * (fibre and nap), the colour comes from the material.
  */
-export type TexName = 'wood' | 'cloth' | 'leather'
-const HAS_COLOR: Record<TexName, boolean> = { wood: true, cloth: false, leather: true }
+export type TexName = 'wood' | 'cloth' | 'leather' | 'floor'
+const HAS_COLOR: Record<TexName, boolean> = { wood: true, cloth: false, leather: true, floor: true }
 /** The lacquered wood's normal map is practically flat: it is not shipped (the clearcoat does the work). */
-const HAS_NORMAL: Record<TexName, boolean> = { wood: false, cloth: true, leather: true }
+const HAS_NORMAL: Record<TexName, boolean> = { wood: false, cloth: true, leather: true, floor: false }
+/** Roughness maps (the floor reads in the dark only through its sheen). */
+const HAS_ROUGH: Record<TexName, boolean> = { wood: false, cloth: false, leather: false, floor: true }
+/** Largest size shipped per surface (the floor is never seen close up). */
+const MAX_SIZE: Record<TexName, 256 | 512 | 1024> = { wood: 1024, cloth: 1024, leather: 1024, floor: 512 }
 
 /** What each level loads: the lowest takes small maps and no normal maps. */
 export function texSpec(q: Quality): { size: 256 | 512 | 1024; normals: boolean; anisotropy: number } {
@@ -18,11 +22,13 @@ export function texSpec(q: Quality): { size: 256 | 512 | 1024; normals: boolean;
 }
 
 /** Paths (relative to the page) of the files a surface needs on a level; `null` where it has none. */
-export function texFiles(name: TexName, q: Quality): { map: string | null; normal: string | null } {
+export function texFiles(name: TexName, q: Quality): { map: string | null; normal: string | null; rough: string | null } {
   const s = texSpec(q)
+  const size = Math.min(s.size, MAX_SIZE[name])
   return {
-    map: HAS_COLOR[name] ? `assets/tex/${name}-${s.size}.webp` : null,
-    normal: s.normals && HAS_NORMAL[name] ? `assets/tex/${name}-${s.size}-n.webp` : null,
+    map: HAS_COLOR[name] ? `assets/tex/${name}-${size}.webp` : null,
+    normal: s.normals && HAS_NORMAL[name] ? `assets/tex/${name}-${size}-n.webp` : null,
+    rough: q !== 'low' && HAS_ROUGH[name] ? `assets/tex/${name}-${size}-r.webp` : null,
   }
 }
 
@@ -51,7 +57,11 @@ export const cachedTextureCount = (): number => cache.size
  * A surface's colour map and (from medium up) normal map, `perMetre` tiles per metre of UV (all table geometry has
  * UVs in metres). The textures fill in when loaded; until then the material shows its plain colour.
  */
-export function loadSurface(name: TexName, q: Quality, perMetre: number): { map: THREE.Texture | null; normalMap: THREE.Texture | null } {
+export function loadSurface(
+  name: TexName,
+  q: Quality,
+  perMetre: number,
+): { map: THREE.Texture | null; normalMap: THREE.Texture | null; roughnessMap?: THREE.Texture | null } {
   const f = texFiles(name, q)
   const s = texSpec(q)
   const setup = (t: THREE.Texture, color: boolean) => {
@@ -64,6 +74,7 @@ export function loadSurface(name: TexName, q: Quality, perMetre: number): { map:
   return {
     map: f.map ? cached(`${f.map}@${perMetre}`, () => setup(loader.load(f.map!), true)) : null,
     normalMap: f.normal ? cached(`${f.normal}@${perMetre}`, () => setup(loader.load(f.normal!), false)) : null,
+    roughnessMap: f.rough ? cached(`${f.rough}@${perMetre}`, () => setup(loader.load(f.rough!), false)) : null,
   }
 }
 
@@ -193,45 +204,3 @@ export function brushedTexture(): THREE.CanvasTexture {
   })
 }
 
-/**
- * Floor boards (colour map, multiplied with the floor colour): planks 0.14 m wide and 0.55–1.35 m long along u,
- * staggered, each with its own tone and faint grain, dark seams between. One tile = 1 m × 1 m.
- */
-export function plankTexture(q: Quality): THREE.CanvasTexture {
-  return cached(`planks-${q}`, () => {
-    const s = q === 'low' ? 256 : 512
-    const [c, g] = canvas(s, s)
-    const r = rand(41)
-    const rows = 7 // 1 m / 7 ≈ 0.14 m per board
-    const h = s / rows
-    for (let row = 0; row < rows; row++) {
-      let x = -r() * s
-      while (x < s) {
-        const len = s * (0.55 + r() * 0.8)
-        const tone = 178 + Math.floor(r() * 34)
-        const paint = (ox: number) => {
-          g.fillStyle = `rgb(${tone},${tone},${tone})`
-          g.fillRect(x + ox, row * h, len, h)
-          // grain: thin lighter/darker streaks along the board
-          for (let i = 0; i < 14; i++) {
-            const v = tone + Math.floor((r() - 0.5) * 50)
-            g.fillStyle = `rgba(${v},${v},${v},0.5)`
-            g.fillRect(x + ox, row * h + r() * h, len, 0.6 + r() * 1.2)
-          }
-          // seams: the board's end and its long edge
-          g.fillStyle = 'rgb(40,40,40)'
-          g.fillRect(x + ox, row * h, 1.5, h)
-          g.fillRect(x + ox, row * h, len, 1.2)
-        }
-        paint(0)
-        if (x + len > s) paint(-s) // wrap so the tile repeats seamlessly
-        x += len
-      }
-    }
-    const t = new THREE.CanvasTexture(c)
-    t.wrapS = t.wrapT = THREE.RepeatWrapping
-    t.colorSpace = THREE.SRGBColorSpace
-    t.anisotropy = texSpec(q).anisotropy
-    return t
-  })
-}

@@ -6,7 +6,8 @@ import type { Table } from '../../../shared/sim/index.ts'
 import { QUALITY, type Quality } from './quality.ts'
 
 /**
- * The dark club: one rectangular billiard lamp over the table, warm white (~3200 K). Three.js space, cloth at y = 0
+ * The dark club: one rectangular billiard lamp over the table. The key light is a neutral warm white (3800 K) so the
+ * cloth keeps its tournament green; the warmth of the room comes from the practicals (diffuser, bar, sconces: 2700 K). Three.js space, cloth at y = 0
  * (see coords.ts). The light that does the work is a SpotLight high above the lamp (a single source, so ball shadows
  * fall slightly outwards from the centre and stay short even at the snooker table's ends); its shadow camera is
  * fitted tightly round the table. From `high` a RectAreaLight the size of the lamp's diffuser adds the broad soft
@@ -15,8 +16,10 @@ import { QUALITY, type Quality } from './quality.ts'
 
 /** How far the shadow camera reaches beyond the cloth on every side (m). */
 export const SHADOW_MARGIN = 0.1
-/** Colour temperature of the lamp. */
-export const LAMP_KELVIN = 3200
+/** Colour temperature of the key light on the table. */
+export const LAMP_KELVIN = 3800
+/** Colour temperature of everything that glows visibly: the lamp's diffuser, bar lights, sconces. */
+export const PRACTICAL_KELVIN = 2700
 /** Room HDRI (Poly Haven "Warm Bar", CC0), only for reflections and a faint fill. */
 export const ENV_FILE = 'assets/env/warm_bar-512.hdr'
 export const ENV_INTENSITY = 0.16
@@ -51,13 +54,45 @@ export function spotHeight(t: Table): number {
 }
 
 /**
- * A camera above the lamp (the top view, the high spectator view) would see only the shade's roof, a large dark box
- * across the picture, or look straight through it: the lamp is hidden then. From below and beside it (low views
- * across the table) it stays, glowing underside and all.
+ * Fading the lamp out for cameras above it (the top view, the high spectator view): seen from above it is only a
+ * dark roof across the picture. Fully there up to `start` above the shade's top, gone `band` higher, smooth between.
  */
-export function lampHidden(t: Table, pos: { x: number; y: number; z: number }): boolean {
+export const LAMP_FADE = { start: 0.05, band: 0.3, tau: 0.12, hideBelow: 0.01, showAbove: 0.03 } as const
+
+/** Target opacity of the lamp for a camera at height `y` (three.js, cloth at 0). */
+export function lampTarget(t: Table, y: number): number {
   const l = lampSize(t)
-  return pos.y > l.bottom + l.depth
+  const k = (y - (l.bottom + l.depth + LAMP_FADE.start)) / LAMP_FADE.band
+  if (k <= 0) return 1
+  if (k >= 1) return 0
+  return 1 - k * k * (3 - 2 * k)
+}
+
+/**
+ * The lamp's opacity over time: follows the target with a short time constant (a camera cut does not pop the lamp,
+ * a smooth move fades it), starts at the target on the first frame, and switches the lamp off (not drawn) only below
+ * `hideBelow`, back on above `showAbove` (hysteresis: no flicker of the draw state at the edge).
+ */
+export class LampFade {
+  opacity = -1
+  visible = true
+  update(target: number, dt: number): void {
+    if (this.opacity < 0) this.opacity = target
+    else this.opacity += (target - this.opacity) * (1 - Math.exp(-Math.max(0, dt) / LAMP_FADE.tau))
+    if (this.visible && this.opacity < LAMP_FADE.hideBelow) this.visible = false
+    else if (!this.visible && this.opacity > LAMP_FADE.showAbove) this.visible = true
+  }
+}
+
+/** Per frame: fade the lamp for the camera height. Every lamp material is transparent from the start (no recompile). */
+export function updateLamp(lamp: THREE.Object3D, t: Table, cameraY: number, dt: number): void {
+  const f = (lamp.userData.fade ??= new LampFade()) as LampFade
+  f.update(lampTarget(t, cameraY), dt)
+  lamp.visible = f.visible
+  lamp.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined
+    if (m) m.opacity = (m.userData.base ?? 1) * f.opacity
+  })
 }
 
 let areaLib = false
@@ -81,7 +116,7 @@ export function buildLighting(t: Table, q: Quality): { group: THREE.Group; shado
   spot.angle = corner * 1.1
   spot.penumbra = Math.min(0.5, Math.max(0.12, 1 - (half(t.length / 2, 0) * 1.06) / spot.angle))
   // illuminance on the cloth's centre ≈ intensity / H² (physical units, candela)
-  spot.intensity = 8 * H * H
+  spot.intensity = 7 * H * H
   group.add(spot, spot.target)
 
   spot.castShadow = s.shadowMap > 0
@@ -101,7 +136,6 @@ export function buildLighting(t: Table, q: Quality): { group: THREE.Group; shado
     sh.camera.near = 0.5
     sh.camera.far = H + 1.2
     sh.radius = s.shadowRadius
-    sh.blurSamples = 12
     sh.bias = -0.00015
     sh.normalBias = 0.004
   }
@@ -120,61 +154,126 @@ export function buildLighting(t: Table, q: Quality): { group: THREE.Group; shado
     group.add(area)
   }
 
-  const lamp = buildLamp(t, warm)
+  const lamp = buildLamp(t)
   group.add(lamp)
   return { group, shadowLight: spot, lamp }
 }
 
-/** The shade: an open sheet-metal box (deep green enamel, brass trim) with a recessed glowing diffuser and two rods. */
-function buildLamp(t: Table, warm: THREE.Color): THREE.Group {
+/**
+ * Rounded-rectangle ring (corner radius r, k segments per corner), counter-clockwise seen from above (+y).
+ */
+function ring(w: number, d: number, r: number, k: number): [number, number][] {
+  const pts: [number, number][] = []
+  const c: [number, number, number][] = [
+    [w / 2 - r, -d / 2 + r, -Math.PI / 2],
+    [w / 2 - r, d / 2 - r, 0],
+    [-w / 2 + r, d / 2 - r, Math.PI / 2],
+    [-w / 2 + r, -d / 2 + r, Math.PI],
+  ]
+  for (const [cx, cz, a0] of c)
+    for (let i = 0; i <= k; i++) {
+      const a = a0 + (i / k) * (Math.PI / 2)
+      pts.push([cx + r * Math.cos(a), cz + r * Math.sin(a)])
+    }
+  return pts
+}
+
+/**
+ * One hood: a rounded-rectangle shell open at the bottom, flaring outwards towards the lower edge, with a flat roof.
+ * The vertex colour carries a height gradient (1 at the rim, low at the roof): outside it darkens the enamel towards
+ * the top, inside it is the light from the diffuser fading up the hood.
+ */
+function hood(w: number, d: number, h: number, x: number, y0: number): THREE.BufferGeometry {
+  const levels: [number, number, number][] = [
+    // [height fraction, scale of the ring, gradient]
+    [0, 1, 1],
+    [0.12, 0.985, 0.8],
+    [0.55, 0.86, 0.45],
+    [1, 0.66, 0.25],
+  ]
+  const r = Math.min(0.05, d * 0.15)
+  const base = ring(w, d, r, 4)
+  const m = base.length
+  const pos: number[] = []
+  const col: number[] = []
+  const idx: number[] = []
+  for (const [fy, sc, gr] of levels)
+    for (const [px, pz] of base) {
+      // the long sides taper more than the ends (a hood, not a cone)
+      pos.push(x + px * (1 - (1 - sc) * 0.35), y0 + fy * h, pz * sc)
+      col.push(gr, gr, gr)
+    }
+  for (let l = 0; l < levels.length - 1; l++)
+    for (let i = 0; i < m; i++) {
+      const a = l * m + i
+      const b = l * m + ((i + 1) % m)
+      const c = a + m
+      const e = b + m
+      idx.push(a, e, b, a, c, e)
+    }
+  // roof: a fan to the centre
+  const top = (levels.length - 1) * m
+  const centre = pos.length / 3
+  pos.push(x, y0 + h, 0)
+  col.push(0.2, 0.2, 0.2)
+  for (let i = 0; i < m; i++) idx.push(top + ((i + 1) % m), top + i, centre)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setIndex(idx)
+  return g
+}
+
+/** Material helper: transparent from the start (the lamp fades), its own opacity kept as the base. */
+function fading<T extends THREE.Material>(m: T): T {
+  m.transparent = true
+  m.userData.base = m.opacity
+  return m
+}
+
+/**
+ * The lamp: three hoods side by side under a bridge bar, each flaring towards its lower edge with rounded corners,
+ * a glowing diffuser recessed inside. The shells are unlit (MeshBasic): the key light sits above them and would
+ * otherwise paint their roofs; outside they are near-black green enamel catching a little light at the rim, inside
+ * warm and brightest near the diffuser. The light comes from inside the lamp.
+ */
+function buildLamp(t: Table): THREE.Group {
   const l = lampSize(t)
   const g = new THREE.Group()
   g.name = 'lamp'
-  const th = 0.012
-  const y0 = l.bottom
-  const yTop = l.bottom + l.depth
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number) =>
-    new THREE.BoxGeometry(w, h, d).translate(x, y, z)
-  const ym = (y0 + yTop) / 2
-  const shadeGeo = mergeGeometries([
-    box(l.length, th, l.width, 0, yTop - th / 2, 0), // top
-    box(l.length, l.depth, th, 0, ym, l.width / 2 - th / 2), // long sides
-    box(l.length, l.depth, th, 0, ym, -l.width / 2 + th / 2),
-    box(th, l.depth, l.width, l.length / 2 - th / 2, ym, 0), // ends
-    box(th, l.depth, l.width, -l.length / 2 + th / 2, ym, 0),
-    // the tapered roof: a lower, narrower box on top
-    box(l.length * 0.94, 0.05, l.width * 0.7, 0, yTop + 0.025, 0),
-  ])!
-  const shade = new THREE.Mesh(
-    shadeGeo,
-    new THREE.MeshPhysicalMaterial({ name: 'lamp-enamel', color: 0x0b2216, metalness: 0.3, roughness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.3 }),
+  const hoods = 3
+  const gap = 0.05
+  const hw = (l.length - (hoods - 1) * gap) / hoods
+  const geos: THREE.BufferGeometry[] = []
+  const diffs: THREE.BufferGeometry[] = []
+  for (let i = 0; i < hoods; i++) {
+    const x = -l.length / 2 + hw / 2 + i * (hw + gap)
+    geos.push(hood(hw, l.width, l.depth, x, l.bottom))
+    diffs.push(new THREE.PlaneGeometry(hw - 0.05, l.width - 0.05).rotateX(Math.PI / 2).translate(x, l.bottom + 0.035, 0))
+  }
+  const shell = mergeGeometries(geos)!
+  const outer = new THREE.Mesh(shell, fading(new THREE.MeshBasicMaterial({ name: 'lamp-enamel', color: 0x1e3b2b, vertexColors: true, side: THREE.FrontSide })))
+  outer.name = 'lamp-shade'
+  const inner = new THREE.Mesh(
+    shell,
+    fading(new THREE.MeshBasicMaterial({ name: 'lamp-inside', color: kelvinColor(PRACTICAL_KELVIN).multiplyScalar(0.9), vertexColors: true, side: THREE.BackSide })),
   )
-  shade.name = 'lamp-shade'
-
-  const tr = 0.016
-  const trimGeo = mergeGeometries([
-    box(l.length + 0.008, tr, 0.008, 0, y0 + tr / 2, l.width / 2 + 0.002),
-    box(l.length + 0.008, tr, 0.008, 0, y0 + tr / 2, -l.width / 2 - 0.002),
-    box(0.008, tr, l.width + 0.012, l.length / 2 + 0.002, y0 + tr / 2, 0),
-    box(0.008, tr, l.width + 0.012, -l.length / 2 - 0.002, y0 + tr / 2, 0),
-  ])!
-  const trim = new THREE.Mesh(trimGeo, new THREE.MeshStandardMaterial({ name: 'lamp-brass', color: 0xc9953f, metalness: 1, roughness: 0.3 }))
-  trim.name = 'lamp-trim'
-
-  // the diffuser, recessed so the bright panel is hidden from low side views
+  inner.name = 'lamp-inside'
   const diffuser = new THREE.Mesh(
-    new THREE.PlaneGeometry(l.length - 2 * th, l.width - 2 * th).rotateX(Math.PI / 2).translate(0, y0 + 0.02, 0),
-    new THREE.MeshStandardMaterial({ name: 'lamp-diffuser', color: 0x000000, emissive: warm, emissiveIntensity: 6, side: THREE.DoubleSide }),
+    mergeGeometries(diffs)!,
+    fading(new THREE.MeshStandardMaterial({ name: 'lamp-diffuser', color: 0x000000, emissive: kelvinColor(PRACTICAL_KELVIN), emissiveIntensity: 6, side: THREE.DoubleSide })),
   )
   diffuser.name = 'lamp-diffuser'
-
-  const rodGeo = mergeGeometries(
-    [-1, 1].map((sx) => new THREE.CylinderGeometry(0.006, 0.006, 3, 8).translate((sx * l.length) / 3, yTop + 1.5, 0)),
-  )!
-  const rods = new THREE.Mesh(rodGeo, new THREE.MeshStandardMaterial({ name: 'lamp-rod', color: 0x1a1a1a, metalness: 0.8, roughness: 0.4 }))
+  const top = l.bottom + l.depth
+  const rods = new THREE.Mesh(
+    mergeGeometries([
+      new THREE.BoxGeometry(l.length * 0.92, 0.025, 0.05).translate(0, top + 0.0125, 0),
+      ...[-1, 1].map((sx) => new THREE.CylinderGeometry(0.006, 0.006, 3, 8).translate((sx * l.length) / 3, top + 1.5, 0)),
+    ].map((x) => x.toNonIndexed()))!,
+    fading(new THREE.MeshBasicMaterial({ name: 'lamp-rod', color: 0x0c0c0c })),
+  )
   rods.name = 'lamp-rods'
-
-  for (const m of [shade, trim, diffuser, rods]) {
+  for (const m of [outer, inner, diffuser, rods]) {
     // the key light sits above the shade: the lamp must not throw its own shadow on the table
     m.castShadow = false
     m.receiveShadow = false

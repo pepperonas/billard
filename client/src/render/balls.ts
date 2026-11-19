@@ -150,6 +150,14 @@ export function flyPose(p: FlightPath, t: number): Pose {
   return { x: lerp(0), y: lerp(1), z: lerp(2), opacity: Math.max(0, Math.min(1, left / FLY_FADE)), visible: t < p.end }
 }
 
+/**
+ * Opacity of the soft contact shadow under a resting ball. Alone (low: no shadow map) it carries the grounding; with
+ * a shadow map the key light's own shadow lies under the ball too and the quad only adds the occlusion at the contact.
+ */
+export function contactStrength(q: Quality): number {
+  return q === 'low' ? 0.85 : 0.5
+}
+
 /** Strength of the contact shadow for a ball whose bottom is `z` above the cloth: 1 on it, fading as it rises. */
 export function shadowFade(z: number, R: number): number {
   if (z < -1e-6) return 0
@@ -297,7 +305,7 @@ export class BallSet {
     const smat = new THREE.ShaderMaterial({
       vertexShader: SHADOW_VERT,
       fragmentShader: SHADOW_FRAG,
-      uniforms: { uStrength: { value: 0.85 } },
+      uniforms: { uStrength: { value: contactStrength(q) } },
       transparent: true,
       depthWrite: false,
       polygonOffset: true,

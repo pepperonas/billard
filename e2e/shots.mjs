@@ -60,7 +60,7 @@ try {
   }
   const jobs = []
   for (const table of ['pool', 'snooker']) {
-    for (const view of ['top', 'angle', 'pocket', 'middle', 'rail', 'rack', 'wide']) jobs.push({ table, view, name: `${table}-${view}`, extra: '' })
+    for (const view of ['top', 'angle', 'pocket', 'middle', 'rail', 'rack', 'wide', 'film']) jobs.push({ table, view, name: `${table}-${view}`, extra: '' })
     for (const [view, f] of BREAK[table])
       jobs.push({ table, view, name: `${table}-break-${view}-${f}`, extra: `&demo=break&freeze=${f}` })
   }

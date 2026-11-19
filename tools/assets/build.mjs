@@ -1,6 +1,7 @@
 // Fetches the CC0 sources listed in sources.json (Poly Haven), checks them against pinned SHA-256 sums and turns
 // them into what the game loads, per quality level: client/public/assets/tex/<name>-<size>.webp (colour maps) and
-// <name>-<size>-n.webp (normal maps, 512 and 1024 only; `low` does without), and the room HDRI
+// <name>-<size>-n.webp (normal maps, 512 and 1024 only; `low` does without), <name>-<size>-r.webp (roughness, where
+// listed; `max` caps the sizes), and the room HDRI
 // client/public/assets/env/<name>-512.hdr (Radiance, downscaled from the 1k file). Needs ImageMagick with HDRI.
 // Usage: node tools/assets/build.mjs [--pin]. Every source must have a pinned sum in sources.json; an unpinned or
 // changed file stops the build. `--pin` writes the sums of new sources into sources.json (review them first).
@@ -38,9 +39,12 @@ for (const t of cfg.textures) {
   const files = await api(t.id)
   const nor = t.normals === false ? null : await fetchFile(files.nor_gl['1k'].jpg.url, join(SRC, `${t.id}_nor_gl_1k.jpg`))
   const diff = t.detail === 'normal' ? null : await fetchFile(files.Diffuse['1k'].jpg.url, join(SRC, `${t.id}_diff_1k.jpg`))
-  for (const size of [256, 512, 1024]) {
+  const rough = t.rough ? await fetchFile(files.Rough['1k'].jpg.url, join(SRC, `${t.id}_rough_1k.jpg`)) : null
+  for (const size of [256, 512, 1024].filter((s) => s <= (t.max ?? 1024))) {
     if (diff) magick(diff, '-resize', `${size}x${size}`, '-quality', '82', join(OUT, 'tex', `${t.name}-${size}.webp`))
     if (size >= 512 && nor) magick(nor, '-resize', `${size}x${size}`, '-quality', size === 1024 ? '85' : '76', join(OUT, 'tex', `${t.name}-${size}-n.webp`))
+    // roughness maps (512 up, single channel kept as grey)
+    if (size >= 512 && rough) magick(rough, '-resize', `${size}x${size}`, '-colorspace', 'Gray', '-quality', '80', join(OUT, 'tex', `${t.name}-${size}-r.webp`))
   }
 }
 for (const h of cfg.hdris ?? []) {

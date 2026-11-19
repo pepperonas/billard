@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import type { Quality } from './quality.ts'
 import { clothWearTexture, loadSurface } from './textures.ts'
 
-/** Tournament green (pool) and the slightly darker, bluer snooker green. */
-export const CLOTH_COLOR = { pool: 0x1f6b3a, snooker: 0x1d5a2c } as const
+/** Tournament green (pool) and the slightly darker snooker green, both towards blue-green: the 3800 K key pulls them warm. */
+export const CLOTH_COLOR = { pool: 0x145a48, snooker: 0x124e3a } as const
 
 /**
  * Strength of the fibre normal map: the bed, and the cushion faces, which are seen at steep angles under the lamp

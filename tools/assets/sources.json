@@ -19,6 +19,15 @@
       "id": "brown_leather",
       "detail": "color",
       "use": "Taschen: Lederauskleidung"
+    },
+    {
+      "name": "floor",
+      "id": "wood_floor",
+      "detail": "color",
+      "use": "Raumboden: Eichendielen (Farbe dunkel getönt, Rauheit für den Glanz)",
+      "normals": false,
+      "rough": true,
+      "max": 512
     }
   ],
   "sha256": {
@@ -26,7 +35,9 @@
     "velour_velvet_nor_gl_1k.jpg": "046c92c48c1cb36656d394addf21dea9582f563479b73f2c0b16f356128e872b",
     "brown_leather_nor_gl_1k.jpg": "506a0b7650c2dea285e247f26ed2d0d6ec38fc10dd584359f0d203e9c082236d",
     "brown_leather_diff_1k.jpg": "7e9e1d6566d1fd91d4ceb4966c4820361e85d53a7a828b6bab3b2a093a876cd1",
-    "warm_bar_1k.hdr": "610f4496687a175cca1d993f01931c1a0c42e81ad8878d3ada6363b2334c5555"
+    "warm_bar_1k.hdr": "610f4496687a175cca1d993f01931c1a0c42e81ad8878d3ada6363b2334c5555",
+    "wood_floor_diff_1k.jpg": "2a1c07687b6dbb214c4b9213739c6d92d425f1f0fc8ab3ac157f105d78240789",
+    "wood_floor_rough_1k.jpg": "061f1e1293251b2d28c76e3fac1ea9452b0e8648bb8f9b3728e09db386166e5c"
   },
   "hdris": [
     {
