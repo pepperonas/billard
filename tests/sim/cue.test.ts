@@ -144,24 +144,21 @@ describe('Queue-Stoß', () => {
     expect(bd.w.z).toBeGreaterThan(0)
   })
 
-  /** Massé stroke (a 0.4, elev 0.7, power 3) from x0 along +x; right of the aim line = -y. */
+  /** Massé stroke (a 0.4, elev 0.7, power 3) from x0 along +x; `offsetAt` = distance right of the aim line (−y) after 1.5 m. */
   const masse = () => {
     const x0 = -1.1
     const w = lone(x0, 0)
     strikeCue(w, shot({ a: 0.4, elev: 0.7, power: 3 }))
-    const v0y = w.balls[0]!.v.y
-    let maxLeft = 0
     let offsetAt = Number.NaN
     simulate(
       w,
       (_t, ww) => {
         const c = ww.balls[0]!
-        if (c.p.x - x0 < 0.5) maxLeft = Math.max(maxLeft, c.p.y)
         if (Number.isNaN(offsetAt) && c.p.x - x0 >= 1.5) offsetAt = -c.p.y
       },
       1,
     )
-    return { v0y, maxLeft, offsetAt }
+    return { offsetAt }
   }
 
   it('Kurvenlauf (Massé): nach 1,5 m Lauf > 5 cm rechts der Ziellinie', () => {
@@ -193,8 +190,9 @@ describe('Queue-Stoß', () => {
       1,
     )
     expect(h1).toBeLessThan(h0) // heading turned to the right
-    // by a real swerve, not rounding: without the english's w.x the heading stays at h0 to
-    // within float noise (measured 2.005° → 2.005°); with it 1.87° → -0.50°
+    // a real swerve, not rounding: at elev 0 the same stroke has no w.x (spin axis vertical) and
+    // the heading stays at the squirt angle, 2.005° → 2.005°; at elev 0.087 the stroke tilts the
+    // spin axis (w.x ≈ 6.4 rad/s) and the heading goes 1.87° → -0.50°
     expect(h0 - h1).toBeGreaterThan(1)
   })
 
