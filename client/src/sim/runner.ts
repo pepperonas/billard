@@ -41,19 +41,21 @@ export class WorkerRunner implements ShotRunner {
     private readonly timeoutMs = WORKER_TIMEOUT_MS,
   ) {}
 
+  /** Not reentrant (one request at a time; the controller's `busy` guard guarantees it). */
   async run(game: Game, input: PlayInput): Promise<{ result: PlayResult; snaps: Snapshot[]; game: Game }> {
     const w = this.ensure()
     if (!w) return this.fallback(game, input, false)
-    let reply: FromWorker | null
+    let reply: FromWorker
     try {
       reply = await this.ask(w, game, input)
     } catch {
-      reply = null
-    }
-    if (!reply || 'error' in reply) {
+      // infrastructure failure (timeout, crash, postMessage failed): the worker is replaced, the stroke runs here
       this.drop(w)
       return this.fallback(game, input, true)
     }
+    // a game-level error (what `play` threw in the worker, e.g. a simulation timeout) would throw here too: reject
+    // like SyncRunner would, no second simulation, no note
+    if ('error' in reply) throw new Error(reply.error)
     const t0 = performance.now()
     const snaps = unpackSnaps(reply.snaps)
     this.stats.receiveMs = performance.now() - t0
@@ -68,7 +70,15 @@ export class WorkerRunner implements ShotRunner {
     } catch {
       this.worker = null
     }
-    return this.worker
+    const w = this.worker
+    if (w) {
+      // permanent: a crash while idle drops the worker now, so the next stroke does not wait for the timeout
+      w.onerror = () => {
+        this.drop(w)
+        this.fail?.(new Error('worker error'))
+      }
+    }
+    return w
   }
 
   private drop(w: WorkerLike): void {
@@ -92,14 +102,17 @@ export class WorkerRunner implements ShotRunner {
     return this.sync.run(game, input)
   }
 
-  /** Sends one request; resolves with the matching answer, rejects on an error event or the timeout. */
+  /** Rejects the request in flight (the worker crashed). */
+  private fail: ((e: Error) => void) | null = null
+
+  /** Sends one request; resolves with the matching answer, rejects on a crash, a failed send or the timeout. */
   private ask(w: WorkerLike, game: Game, input: PlayInput): Promise<FromWorker> {
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       const done = () => {
         clearTimeout(timer)
         w.onmessage = null
-        w.onerror = null
+        this.fail = null
       }
       const timer = setTimeout(() => {
         done()
@@ -110,9 +123,9 @@ export class WorkerRunner implements ShotRunner {
         done()
         resolve(e.data)
       }
-      w.onerror = (e) => {
+      this.fail = (e) => {
         done()
-        reject(e instanceof Error ? e : new Error('worker error'))
+        reject(e)
       }
       const t0 = performance.now()
       try {

@@ -115,6 +115,8 @@ describe('WorkerRunner', () => {
     const g = newGame('8ball', 1, 0)
     const input = sandboxInput(g, shot, freeSpot(g))
     const p = wr.run(g, input)
+    const lateHandler = silent.onmessage // the real reference, taken while the request is in flight
+    expect(lateHandler).not.toBeNull()
     await vi.advanceTimersByTimeAsync(4999)
     expect(notes).toEqual([])
     await vi.advanceTimersByTimeAsync(2)
@@ -124,8 +126,8 @@ describe('WorkerRunner', () => {
     expect(silent.terminated).toBe(true)
     expect(out.game).toBe(g) // the sync path advanced the game in place
     expect(g.shotNo).toBe(1)
-    // a late answer of the dead worker changes nothing; the next stroke goes to a fresh worker
-    silent.onmessage?.({ data: { id: 1, error: 'late' } })
+    // a late answer of the dead worker (through the handler it was given) changes nothing
+    lateHandler?.({ data: { id: 1, error: 'late' } })
     const g2 = newGame('8ball', 1, 0)
     const out2 = await wr.run(g2, sandboxInput(g2, shot, freeSpot(g2)))
     expect(creates).toBe(2)
@@ -135,21 +137,44 @@ describe('WorkerRunner', () => {
     expect(notes.length).toBe(1)
   })
 
-  it('an error answer gives the synchronous result', async () => {
+  it('an error answer (the game threw in the worker) rejects like SyncRunner: no note, no second simulation', async () => {
     const notes: RunnerNote[] = []
+    let posts = 0
     const bad: WorkerLike = {
       onmessage: null,
       onerror: null,
       terminate() {},
       postMessage(m) {
-        queueMicrotask(() => bad.onmessage?.({ data: { id: m.id, error: 'boom' } }))
+        posts++
+        queueMicrotask(() => bad.onmessage?.({ data: { id: m.id, error: 'simulation timed out' } }))
       },
     }
     const g = newGame('8ball', 1, 0)
-    const out = await new WorkerRunner(() => bad, (n) => notes.push(n)).run(g, sandboxInput(g, shot, freeSpot(g)))
+    const before = gameHash(g)
+    await expect(new WorkerRunner(() => bad, (n) => notes.push(n)).run(g, sandboxInput(g, shot, freeSpot(g)))).rejects.toThrow('simulation timed out')
+    expect(notes).toEqual([])
+    expect(posts).toBe(1)
+    expect(gameHash(g)).toBe(before)
+  })
+
+  it('an idle crash drops the worker at once: the next stroke gets a fresh one, no timeout wait', async () => {
+    const notes: RunnerNote[] = []
+    const made: (WorkerLike & { terminated?: boolean })[] = []
+    const wr = new WorkerRunner(() => {
+      const w = loopback() as WorkerLike & { terminated?: boolean }
+      w.terminate = () => { w.terminated = true }
+      made.push(w)
+      return w
+    }, (n) => notes.push(n))
+    const g = newGame('8ball', 1, 0)
+    await wr.run(g, sandboxInput(g, shot, freeSpot(g)))
+    made[0]!.onerror?.(new Error('idle crash'))
+    expect(made[0]!.terminated).toBe(true)
+    const g2 = newGame('8ball', 1, 0)
+    const out = await wr.run(g2, sandboxInput(g2, shot, freeSpot(g2)))
     expect(out.result.ok).toBe(true)
-    expect(out.snaps.length).toBeGreaterThan(10)
-    expect(notes).toEqual(['workerFallback'])
+    expect(made.length).toBe(2)
+    expect(notes).toEqual([])
   })
 
   it('an error event (worker crashed) falls back too', async () => {
