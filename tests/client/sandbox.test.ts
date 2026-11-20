@@ -125,3 +125,26 @@ describe('aim direction', () => {
     expect(d.x).toBeGreaterThan(0.95)
   })
 })
+
+describe('prepare (the sandbox on the shot controller)', () => {
+  it('places the cue ball in hand, takes a pending decision, replaces a finished game', async () => {
+    const { ShotController, SyncRunner } = await import('../../client/src/game/controller.ts')
+    const { prepare } = await import('../../client/src/sandbox.ts')
+    const c = new ShotController('8ball', 1, new SyncRunner())
+    expect(c.phase).toBe('place')
+    prepare(c)
+    expect(c.phase).toBe('aim')
+    expect(c.placement).toEqual(freeSpot(c.game))
+    const r = await c.strike(sandboxInput(c.game, { dir: { x: 1, y: 0 }, power: 8, a: 0, b: 0, elev: 0.087 }, c.placement))
+    expect(r.ok).toBe(true)
+    c.finish()
+    c.game.rules = { ...c.game.rules, phase: 'decision', options: ['acceptTable', 'reRack'] } as Game['rules']
+    prepare(c)
+    expect(c.phase).not.toBe('decide')
+    c.game.rules = { ...c.game.rules, phase: 'over', winner: 0 } as Game['rules']
+    prepare(c)
+    expect(c.game.seed).toBe(2)
+    expect(c.game.shotNo).toBe(0)
+    expect(c.phase).toBe('aim')
+  })
+})

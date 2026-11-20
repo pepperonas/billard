@@ -146,9 +146,10 @@ function shotOk(input: unknown): input is PlayInput {
  *
  * `onFrame(t, w)` receives the LIVE simulation world (no copy, for performance): it is
  * read-only for the callback. Mutating it changes the simulation and breaks determinism; copy
- * (`copyWorld`) what you keep.
+ * (`copyWorld`) what you keep. `frameEvery` = simulation steps between `onFrame` calls (default 16, about 60 Hz; 1 =
+ * every 1 ms step, used by the client to record a snapshot at every event time). It never changes the simulation.
  */
-export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) => void): PlayResult {
+export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) => void, frameEvery = 16): PlayResult {
   const r = g.rules
   if (r.phase === 'over') return { ok: false, reason: 'gameOver' }
   if (r.phase === 'decision') return { ok: false, reason: 'decisionPending' }
@@ -176,7 +177,7 @@ export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) 
   if (input.place) putAt(w, CUE_ID, input.place)
   const before = copyWorld(w)
   strikeCue(w, input.shot)
-  const res = simulate(w, onFrame)
+  const res = simulate(w, onFrame, frameEvery)
   if (res.timedOut) throw new Error('simulation timed out')
   const facts = factsFrom(res.events, before)
   const ctx = { before, after: w }

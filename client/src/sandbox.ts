@@ -1,5 +1,6 @@
 import { baulkX, decide, inD, inKitchen, needsCall, needsNomination, newGame, placementFree, poolSpots, type Game, type PlayInput } from '../../shared/game/index.ts'
 import type { Shot, Vec2 } from '../../shared/sim/index.ts'
+import type { ShotController } from './game/controller.ts'
 
 /**
  * The temporary sandbox stroke (replaced by the real cue controls in step 5): drag away from the cue ball, release to
@@ -97,6 +98,21 @@ export function ready(g: Game): Game {
     if (first !== undefined) decide(g, first)
   }
   return g
+}
+
+/**
+ * `ready` on the controller, before a stroke and after one: a pending decision takes its first option, a finished
+ * game is replaced by a new one (next seed), and a cue ball in hand is placed on its free spot.
+ */
+export function prepare(c: ShotController): void {
+  const g = c.game
+  if (g.rules.phase === 'over') c.reset((g.seed + 1) >>> 0)
+  else if (g.rules.phase === 'decision') {
+    const first = g.rules.options[0]
+    if (first !== undefined) c.decide(first)
+  }
+  const spot = freeSpot(c.game)
+  if (spot) c.placeCue(spot)
 }
 
 /**
