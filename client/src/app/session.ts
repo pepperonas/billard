@@ -1,7 +1,7 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import type { GameKind } from '../../../shared/game/index.ts'
-import { ShotController, SyncRunner } from '../game/controller.ts'
+import { ShotController, type ShotRunner } from '../game/controller.ts'
 import type { Demo } from '../params.ts'
 import type { Playback, Snapshot } from '../playback.ts'
 import type { CameraRig, CamMode } from '../render/camera.ts'
@@ -19,6 +19,8 @@ export interface SessionDeps {
   rig: CameraRig
   table: Table
   kind: GameKind
+  /** Simulates the strokes (a worker, or the main thread). */
+  runner: ShotRunner
   demo: Demo | null
   /** `&freeze=`: the playback clock stops there. */
   freezeAt: number | null
@@ -46,7 +48,7 @@ export function createSession(d: SessionDeps) {
     }
   }
   const sandbox = demoPlayback === null
-  const shots = new ShotController(d.kind, 1, new SyncRunner())
+  const shots = new ShotController(d.kind, 1, d.runner)
   if (sandbox) prepare(shots)
   let snap: Snapshot = shots.snapshot(0)
   let playT = 0

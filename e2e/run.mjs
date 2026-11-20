@@ -161,6 +161,46 @@ for (const table of ['pool', 'snooker'])
     assert(moved.length >= 2, `only ${moved.length} balls moved`)
   })
 
+// --- 2b. the stroke does not block the page ------------------------------------------------------------------------
+// The simulation of a break (~6 s of 1 ms steps) runs in a worker; on the main thread it would be one long task.
+// Broken: `&sync=1` (debug only) simulates on the main thread, and the check must see the long task.
+const GAP_MAX = 30
+for (const table of ['pool'])
+  await check(`${table}: a break does not block the page (no long task > 50 ms, no gap > 30 ms)`, 'long task', async (ctx) => {
+    const { page } = await open(ctx, `table=${table}&cam=top${COUNTER ? '&sync=1' : ""}`)
+    await page.waitForFunction(() => window.__billard.state().settled)
+    const before = await state(page)
+    const { x, y } = before.cue
+    // observe from here on: the build and the first frames are over, only the stroke and its playback follow
+    await page.evaluate(() => {
+      window.__long = []
+      new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__long.push(Math.round(e.duration)))).observe({ type: 'longtask', buffered: false })
+      // a canary timer: the longest time the page's thread was away between two ticks (sees blocks below the 50 ms long-task bar)
+      window.__gap = 0
+      let last = performance.now()
+      setInterval(() => {
+        const n = performance.now()
+        window.__gap = Math.max(window.__gap, n - last)
+        last = n
+      }, 4)
+    })
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x - 30 * i, y)
+    await page.mouse.up()
+    await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+    await page.waitForTimeout(1500)
+    const after = await state(page)
+    const moved = after.balls.filter((b) => { const o = before.balls.find((q) => q.id === b.id); return Math.hypot(b.x - o.x, b.y - o.y) > 0.005 }).length
+    assert(moved >= 8, `the break did not scatter the rack (${moved} balls moved): the check would measure nothing`)
+    const long = await page.evaluate(() => window.__long)
+    const gap = Math.round(await page.evaluate(() => window.__gap))
+    const sim = (await state(page)).sim
+    console.log(`  long tasks during the break: ${JSON.stringify(long)}, longest gap ${gap} ms; simulation hand-off ${JSON.stringify(sim)}`)
+    assert(long.every((d) => d <= 50) && gap <= GAP_MAX, `long task: ${JSON.stringify(long)} ms, longest gap ${gap} ms`)
+    assert(sim.mode === 'worker' || COUNTER, `the stroke was not simulated in the worker: ${JSON.stringify(sim)}`)
+  })
+
 // --- 3. window size, aspect ratio, phone held upright ------------------------------------------------------------
 for (const [w, h] of [[1280, 800], [390, 844]])
   for (const table of ['pool', 'snooker']) {

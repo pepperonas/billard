@@ -34,6 +34,8 @@ export interface DebugDeps {
   settled: () => boolean
   cue: () => { x: number; y: number; r: number } | null
   snap: () => Snapshot
+  /** Main-thread cost of the last stroke's simulation hand-off (ms) and how it ran; null without a worker runner. */
+  sim: () => unknown
   mode: () => CamMode | null
   rig: CameraRig
   /** No rig in a fixed screenshot view. */
@@ -113,6 +115,7 @@ export function installDebug(d: DebugDeps): Debug {
         settledMode: d.rigActive ? d.rig.settledMode : null,
         ready: w.__table?.ready === true && d.stage().balls.unpainted === 0,
         cue: d.cue(),
+        sim: d.sim(),
         balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),
       }),
       cornersOnScreen: () => {

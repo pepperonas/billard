@@ -14,6 +14,8 @@ import { bindCameraKey, createHud } from './app/hud.ts'
 import { loadingScreen } from './app/loading.ts'
 import { createRenderer } from './app/renderer.ts'
 import { createSession } from './app/session.ts'
+import { SyncRunner } from './game/controller.ts'
+import { browserWorker, WorkerRunner } from './sim/runner.ts'
 import { createLevels, type Stage } from './app/stage.ts'
 import { placeView } from './app/views.ts'
 
@@ -80,7 +82,17 @@ function resize(): void {
 }
 
 // --- what is on the table, the buttons, the debug hooks ------------------------------------------------------------
-const session = createSession({ canvas, camera, rig, table, kind: gameKind, demo, freezeAt, lost: () => context.lost, setCam, chosenCam: () => chosenCam })
+// strokes are simulated in a worker; `?debug=1&sync=1` forces the main thread (the e2e counter run proves the check sees a blocking stroke)
+const noteEl = document.getElementById('note')!
+let noteTimer = 0
+const workerRunner = new WorkerRunner(browserWorker, () => {
+  noteEl.textContent = t('note.workerFallback')
+  noteEl.hidden = false
+  clearTimeout(noteTimer)
+  noteTimer = window.setTimeout(() => (noteEl.hidden = true), 8000)
+})
+const runner = params.get('debug') === '1' && params.get('sync') === '1' ? new SyncRunner() : workerRunner
+const session = createSession({ canvas, camera, rig, table, kind: gameKind, runner, demo, freezeAt, lost: () => context.lost, setCam, chosenCam: () => chosenCam })
 stage.balls.update(session.snap, 0)
 function cycleCam(): void {
   if (view !== null) return
@@ -95,6 +107,7 @@ const debug = installDebug({
   params, scene, renderer, camera, canvas, table, kind: gameKind, post, levels,
   stage: () => stage, shots: () => session.strikes, playing: session.playing, frames: () => frames,
   lost: () => context.lost, settled: () => view !== null || rig.settled,
+  sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
   cue: () => (session.sandbox ? session.cueOnScreen() : null), snap: () => session.snap,
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
 })
