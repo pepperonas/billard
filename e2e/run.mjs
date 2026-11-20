@@ -108,11 +108,14 @@ async function clothInCentre(page) {
   assert(n >= 3, `centre is not cloth-coloured: ${JSON.stringify(px)}`)
 }
 
-/** Switches the camera with key C until `mode` is on, then waits until it has settled. */
+/**
+ * Switches the camera with key C until `mode` is on, then waits until the camera rests at THAT mode's pose
+ * (`settledMode`: reset at once on a mode change, so it cannot report the previous mode's rest).
+ */
 async function camera(page, mode) {
   for (let i = 0; i < 3 && (await page.evaluate(() => window.__billard.mode())) !== mode; i++) await page.keyboard.press('c')
   assert((await page.evaluate(() => window.__billard.mode())) === mode, `key C never reached the ${mode} camera`)
-  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  await page.waitForFunction((m) => window.__billard.state().settledMode === m, mode, { timeout: 10_000 })
 }
 
 // --- 1. it loads and draws ---------------------------------------------------------------------------------------
@@ -198,6 +201,18 @@ for (const [w, h] of [[1280, 800], [390, 844]])
       }
     }, { width: w, height: h })
   }
+
+// the corner check above is broken by a CSS transform, which crops the picture at any camera pose; this one breaks
+// only the tv pose itself (debug `&camshift=tv:<m>` moves its target sideways), so a pass proves the check measures
+// the settled tv pose and not a pose on its way or another mode's
+await check('pool 1280×800: the settled tv pose frames the whole table', 'tv pose: corner off screen', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&camshift=tv:1.6' : ''}`)
+  await camera(page, 'top')
+  await camera(page, 'tv')
+  const c = await page.evaluate(() => window.__billard.cornersOnScreen())
+  for (const p of c.corners)
+    assert(p.x >= 0.01 * c.width && p.x <= 0.99 * c.width && p.y >= 0.01 * c.height && p.y <= 0.99 * c.height, `tv pose: corner off screen ${JSON.stringify(p)} in ${c.width}×${c.height}`)
+})
 
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------
 await check('context loss: after WEBGL_lose_context and restore the scene draws again', 'never came back', async (ctx) => {

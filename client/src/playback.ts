@@ -107,8 +107,8 @@ const PER_BALL = 7
  * `KEEP_EVERY` ms, the first and the last, copied exactly from the world) plus one at exactly the time of every
  * simulation event, so playback, slow motion and replay pass through each contact instead of cutting its corner.
  *
- * The simulation reports its world after every 1 ms step (`frameEvery` 1); those states go into a flat Float64
- * buffer, because the event times are only known once the simulation is done (a pool break of ~6 s holds ~6 MB for a
+ * The simulation reports its world after every 1 ms step (`frameEvery` 1); those states go into Float64 blocks of
+ * `BLOCK_ROWS` rows, because the event times are only known once the simulation is done (a pool break of ~6 s holds ~6 MB for a
  * moment; recording costs ~1.1–1.2× the bare simulation). An event at t lies in a step (k ms, k+1 ms] (event times are
  * substep ends); its snapshot interpolates the two step states linearly, its `potted` flags are the
  * later state's (the event has happened). `out` comes from the `offTable` events. A rejected input yields no
@@ -118,8 +118,11 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
   const kept: Snapshot[] = []
   let ids: number[] = []
   let stride = 0
-  /** One row per 1 ms step: t, then PER_BALL values per ball (full precision; the final row becomes the last snapshot). */
-  let buf = new Float64Array(0)
+  /**
+   * One row per 1 ms step: t, then PER_BALL values per ball (full precision; the final row becomes the last
+   * snapshot), in fixed blocks of BLOCK_ROWS rows: growing never copies, so the peak is the data plus one block.
+   */
+  const blocks: Float64Array[] = []
   let frame = 0
   const result = play(
     g,
@@ -128,15 +131,11 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
       if (frame === 0) {
         ids = w.balls.map((b) => b.id)
         stride = 1 + ids.length * PER_BALL
-        buf = new Float64Array(stride * 2048)
       }
-      let o = frame * stride
-      if (o + stride > buf.length) {
-        const more = new Float64Array(buf.length * 2)
-        more.set(buf)
-        buf = more
-      }
-      const row = o
+      const r = frame % BLOCK_ROWS
+      if (r === 0) blocks.push(new Float64Array(stride * BLOCK_ROWS))
+      const buf = blocks[blocks.length - 1]!
+      let o = r * stride
       buf[o++] = t
       const balls = w.balls
       for (let n = 0; n < balls.length; n++) {
@@ -149,16 +148,23 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
         buf[o++] = b.w.z
         buf[o++] = b.potted ? 1 : 0
       }
-      if (frame % KEEP_EVERY === 0) kept.push(fromRow(buf, row, ids, 0, 0))
+      if (frame % KEEP_EVERY === 0) kept.push(fromRows(rowAt(frame), rowAt(frame), ids, 0))
       frame++
     },
     1,
   )
+  /** Step `i` as (block, offset of its row). */
+  function rowAt(i: number): Row {
+    return [blocks[Math.floor(i / BLOCK_ROWS)]!, (i % BLOCK_ROWS) * stride]
+  }
   if (!result.ok) return { result, snaps: [] }
-  const T = (i: number) => buf[i * stride]!
+  const T = (i: number) => {
+    const [buf, o] = rowAt(i)
+    return buf[o]!
+  }
   const lastRow = frame - 1
   // the final state is always kept (the simulation's last call, between two regular ones)
-  if (kept[kept.length - 1]!.t < T(lastRow)) kept.push(fromRow(buf, lastRow * stride, ids, 0, 0))
+  if (kept[kept.length - 1]!.t < T(lastRow)) kept.push(fromRows(rowAt(lastRow), rowAt(lastRow), ids, 0))
   const fromBuffer = (t: number): Snapshot => {
     // largest step index with T(i) <= t
     let lo = 0
@@ -170,7 +176,7 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
     }
     const j = Math.min(lo + 1, lastRow)
     const k = j === lo ? 0 : (t - T(lo)) / (T(j) - T(lo))
-    const s = fromRow(buf, lo * stride, ids, (j - lo) * stride, k)
+    const s = fromRows(rowAt(lo), rowAt(j), ids, k)
     s.t = t
     return s
   }
@@ -187,18 +193,24 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
   markOut(snaps, result.events)
   return { result, snaps }
 }
+
+/** Rows per block of the 1 ms step buffer (~0.9 MB per block for a pool table). */
+const BLOCK_ROWS = 1024
+type Row = readonly [Float64Array, number]
+
 /**
- * A snapshot from the step buffer: the row at `row`, blended by `k` towards the row `next` values further on (0: that
- * row exactly). The `potted` flags are the later row's once `k > 0` (the event between them has happened).
+ * A snapshot from the step buffer: row `a` blended by `k` towards row `b` (0: row `a` exactly). The `potted` flags
+ * are row `b`'s once `k > 0` (the event between them has happened).
  */
-function fromRow(buf: Float64Array, row: number, ids: number[], next: number, k: number): Snapshot {
-  const flagsAt = k > 0 ? row + next : row
+function fromRows([ab, ao]: Row, [bb, bo]: Row, ids: number[], k: number): Snapshot {
+  const [fb, fo] = k > 0 ? [bb, bo] : [ab, ao]
   return {
-    t: buf[row]!,
+    t: ab[ao]!,
     balls: ids.map((id, n) => {
-      const o = row + 1 + n * PER_BALL
-      const lerp = (q: number) => (k === 0 ? buf[o + q]! : buf[o + q]! + (buf[o + next + q]! - buf[o + q]!) * k)
-      return { id, x: lerp(0), y: lerp(1), z: lerp(2), wx: lerp(3), wy: lerp(4), wz: lerp(5), potted: buf[flagsAt + 1 + n * PER_BALL + 6] === 1, out: false }
+      const pa = ao + 1 + n * PER_BALL
+      const pb = bo + 1 + n * PER_BALL
+      const lerp = (q: number) => (k === 0 ? ab[pa + q]! : ab[pa + q]! + (bb[pb + q]! - ab[pa + q]!) * k)
+      return { id, x: lerp(0), y: lerp(1), z: lerp(2), wx: lerp(3), wy: lerp(4), wz: lerp(5), potted: fb[fo + 1 + n * PER_BALL + 6] === 1, out: false }
     }),
   }
 }

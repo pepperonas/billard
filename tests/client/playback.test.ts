@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newGame } from '../../shared/game/index.ts'
+import { newGame, play } from '../../shared/game/index.ts'
 import { markOut, Playback, recordShot, type Snapshot } from '../../client/src/playback.ts'
 import { advance, MAX_DT } from '../../client/src/clock.ts'
 
@@ -187,5 +187,28 @@ describe('recordShot: a snapshot at every event time', () => {
     // at the first contact the cue ball touches ball 1 (the apex): centre distance ≈ 2R within a millimetre
     const other = s[i]!.balls.find((b) => b.id === first.b)!
     expect(Math.abs(Math.hypot(cue(i).x - other.x, cue(i).y - other.y) - 2 * g.world.table.R)).toBeLessThan(1e-3)
+  })
+})
+
+describe('recordShot: the regular snapshots are the old ones', () => {
+  it('at every 16-step point (and the end) value-identical to a plain play(…, onFrame) recording', () => {
+    for (const kind of ['8ball', 'snooker'] as const) {
+      const mk = () => newGame(kind, 1, 0)
+      const g0 = mk()
+      const L = g0.world.table.length
+      const place = kind === '8ball' ? { x: -L / 4 - 0.05, y: -0.2 } : { x: -L / 2 + 0.6, y: 0.06 }
+      const input = { shot: { dir: { x: L / 4 - place.x, y: -place.y }, power: 8, a: 0.2, b: -0.1, elev: 0.087 }, place }
+      const old: Snapshot[] = []
+      const r = play(g0, input, (t, w) => {
+        old.push({ t, balls: w.balls.map((b) => ({ id: b.id, x: b.p.x, y: b.p.y, z: b.z, wx: b.w.x, wy: b.w.y, wz: b.w.z, potted: b.potted, out: false })) })
+      })
+      if (!r.ok) throw new Error('rejected')
+      markOut(old, r.events)
+      const { playback } = recordShot(mk(), input)
+      const byT = new Map(playback!.snapshots.map((s) => [s.t, s]))
+      expect(old.length).toBeGreaterThan(100)
+      for (const o of old) expect(byT.get(o.t), `${kind} t=${o.t}`).toEqual(o)
+      expect(playback!.duration).toBe(old[old.length - 1]!.t)
+    }
   })
 })

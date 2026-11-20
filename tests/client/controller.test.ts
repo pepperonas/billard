@@ -115,3 +115,55 @@ describe('ShotController phases', () => {
     expect(phases.length).toBeLessThan(6)
   })
 })
+
+describe('ShotController hardening', () => {
+  const placed = (runner: ShotRunner) => {
+    const c = new ShotController('8ball', 1, runner)
+    c.placeCue({ x: poolSpots(c.game.world.table).headX - 0.1, y: 0 })
+    return c
+  }
+  it('a runner answer without snapshots: an error result, the controller back at rest, the game not adopted', async () => {
+    const other = newGame('8ball', 9, 0)
+    const c = placed({ run: async () => ({ result: { ok: true, events: [], verdict: {} as never }, snaps: [], game: other }) })
+    const errors: unknown[] = []
+    const orig = console.error
+    console.error = (...a: unknown[]) => errors.push(a)
+    try {
+      expect(await c.strike({ shot, place: c.placement! })).toEqual({ ok: false, reason: 'failed' })
+    } finally {
+      console.error = orig
+    }
+    expect(errors).toHaveLength(1)
+    expect(c.phase).toBe('aim')
+    expect(c.playback).toBeNull()
+    expect(c.game).not.toBe(other)
+  })
+  it('a listener that throws does not leave the controller running', async () => {
+    const c = placed(new SyncRunner())
+    c.onChange(() => {
+      throw new Error('listener')
+    })
+    const orig = console.error
+    console.error = () => {}
+    try {
+      expect((await c.strike({ shot, place: c.placement! })).ok).toBe(true)
+      c.finish()
+    } finally {
+      console.error = orig
+    }
+    expect(c.phase).not.toBe('running')
+    expect(c.game.shotNo).toBe(1)
+  })
+  it('decide while a stroke runs is refused as busy', async () => {
+    const c = placed(new SyncRunner())
+    await c.strike({ shot, place: c.placement! })
+    expect(c.decide('acceptTable')).toEqual({ ok: false, reason: 'busy' })
+  })
+  it('the rest snapshot is shared and frozen', () => {
+    const c = placed(new SyncRunner())
+    const a = c.snapshot(0)
+    const b = c.snapshot(1)
+    expect(b.balls).toBe(a.balls)
+    expect(Object.isFrozen(a.balls) && Object.isFrozen(a.balls[0])).toBe(true)
+  })
+})

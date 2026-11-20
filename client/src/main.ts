@@ -96,13 +96,12 @@ const debug = installDebug({
   stage: () => stage, shots: () => session.strikes, playing: session.playing, frames: () => frames,
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   cue: () => (session.sandbox ? session.cueOnScreen() : null), snap: () => session.snap,
-  mode: () => (view === null ? rig.mode : null),
+  mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
 })
 reducedMotion.addEventListener('change', () => configure(levels.level))
 window.addEventListener('resize', resize)
 resize()
 configure(levels.level)
-session.aimAtCue()
 
 // --- stage swaps: a new quality level, or a lost WebGL context rebuilt -----------------------------------------------
 /** Frames not counted by automatic quality after a level change (the new level's shaders compile on its first frames). */

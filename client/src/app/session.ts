@@ -57,6 +57,7 @@ export function createSession(d: SessionDeps) {
     snap = shots.snapshot(t)
   }
   const cueOnScreen = () => ballOnScreen(canvas, camera, table.R, cuePos())
+  if (sandbox) aimRig()
 
   function strike(pointer: Vec2): void {
     const shot = dragToShot(cuePos(), pointer)
@@ -146,11 +147,6 @@ export function createSession(d: SessionDeps) {
     playing: () => demoPlayback !== null || shots.playback !== null,
     cueOnScreen,
     action,
-    /**
-     * Points the aim camera at the cue ball (sandbox). Called once after the first resize, as before the split: the
-     * rig starts at its default pose and swings to the cue ball (the e2e camera checks rely on that start).
-     */
-    aimAtCue: () => sandbox && aimRig(),
     /**
      * Moves the playback on by `dt` (capped frame step). Returns the step the balls moved by (0 while frozen) and
      * whether a playback ran this frame (the sandbox at rest: `played` false).

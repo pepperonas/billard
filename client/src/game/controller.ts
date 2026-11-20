@@ -27,10 +27,15 @@ import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
 export type ShotPhase = 'aim' | 'place' | 'call' | 'nominate' | 'decide' | 'running' | 'over'
 
 /**
- * The client's own rejection on top of the game layer's reasons: a stroke while one is running (a double click, a
- * key held during the playback). Client-only — it never comes from `shared`, a server never sees it.
+ * The client's own rejections on top of the game layer's reasons. Client-only — they never come from `shared`, a
+ * server never sees them:
+ * - `busy`: a stroke (or decision) while one is running (a double click, a key held during the playback);
+ * - `failed`: the runner answered, but its answer could not be played back (no snapshots); the controller is back at
+ *   rest. A runner that throws instead rejects the promise.
  */
-export type StrikeResult = PlayResult | { ok: false; reason: 'busy' }
+export type ClientReason = 'busy' | 'failed'
+export type StrikeResult = PlayResult | { ok: false; reason: ClientReason }
+export type ControllerDecideResult = DecideResult | { ok: false; reason: 'busy' }
 
 /** Simulates one stroke. `game` is the controller's; the runner may return the same object or a new one. */
 export interface ShotRunner {
@@ -94,7 +99,10 @@ export class ShotController {
     return this.placed ? { ...this.placed } : null
   }
 
-  /** The balls at time t of the stroke's playback; at rest the game's position (the placed cue ball shown). */
+  /**
+   * The balls at time t of the stroke's playback; at rest the game's position (the placed cue ball shown). At rest
+   * the ball list is shared between calls (cached until the game or the placement changes) and frozen: read-only.
+   */
   snapshot(t: number): Snapshot {
     if (this.pb) return this.pb.sample(t)
     this.rest ??= this.restSnapshot()
@@ -114,21 +122,35 @@ export class ShotController {
     try {
       out = await this.runner.run(this.game, input)
     } catch (e) {
-      this.running = false
-      this.emit()
+      this.toRest()
       throw e
     }
     if (!out.result.ok) {
-      this.running = false
-      this.emit()
+      this.toRest()
       return out.result
+    }
+    // build everything first, commit after: a bad answer must not leave a half-adopted stroke or `running` stuck.
+    // (The SyncRunner advances the game in place, so for it the game has already moved on; a worker runner's
+    // game is only adopted here.)
+    let pb: Playback
+    try {
+      pb = new Playback(out.snaps, out.result.events)
+    } catch (e) {
+      console.error('stroke could not be played back', e)
+      this.toRest()
+      return { ok: false, reason: 'failed' }
     }
     this.game = out.game
     this.placed = null
     this.rest = null
-    this.pb = new Playback(out.snaps, out.result.events)
+    this.pb = pb
     this.emit()
     return out.result
+  }
+
+  private toRest(): void {
+    this.running = false
+    this.emit()
   }
 
   /** The playback is over: back to the rules' phase, the balls at rest. */
@@ -140,8 +162,9 @@ export class ShotController {
     this.emit()
   }
 
-  decide(o: EightOption | SnookerOption): DecideResult {
-    if (this.running) return { ok: false, reason: 'noDecision' }
+  /** Applies a decision; refused as `busy` (client reason) while a stroke runs. */
+  decide(o: EightOption | SnookerOption): ControllerDecideResult {
+    if (this.running) return { ok: false, reason: 'busy' }
     const r = decide(this.game, o)
     if (r.ok) {
       this.placed = null
@@ -183,18 +206,22 @@ export class ShotController {
     return () => this.listeners.delete(cb)
   }
 
+  /** A listener that throws is reported and skipped: the controller's state is already committed, the others still run. */
   private emit(): void {
-    for (const cb of [...this.listeners]) cb()
+    for (const cb of [...this.listeners])
+      try {
+        cb()
+      } catch (e) {
+        console.error('ShotController listener failed', e)
+      }
   }
 
   private restSnapshot(): Snapshot {
     const p = this.game.rules.ballInHand !== 'none' ? this.placed : null
-    return {
-      t: 0,
-      balls: this.game.world.balls.map((b) => {
-        const at = b.id === CUE && p ? p : b.p
-        return { id: b.id, x: at.x, y: at.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.id === CUE && p ? false : b.potted, out: false }
-      }),
-    }
+    const balls = this.game.world.balls.map((b) => {
+      const at = b.id === CUE && p ? p : b.p
+      return Object.freeze({ id: b.id, x: at.x, y: at.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.id === CUE && p ? false : b.potted, out: false })
+    })
+    return { t: 0, balls: Object.freeze(balls) as Snapshot['balls'] }
   }
 }

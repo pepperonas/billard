@@ -131,20 +131,39 @@ const N = 10 // pos 3, look 3, up 3, fov 1
 const flat = (p: Pose): number[] => [p.pos.x, p.pos.y, p.pos.z, p.look.x, p.look.y, p.look.z, p.up.x, p.up.y, p.up.z, p.fov]
 
 export class CameraRig {
-  mode: CamMode = 'aim'
+  private current: CamMode = 'aim'
   private table: Table | null = null
   private aspect = 16 / 9
   private ctx: PoseCtx = {}
   private x: number[] | null = null
   private v = new Array<number>(N).fill(0)
   private goal: Pose | null = null
-  /** True when the camera is at rest at its target pose. */
+  /** True when the camera is at rest at its target pose (as of the last `update`). */
   settled = false
+  /**
+   * The mode whose target pose the camera has reached and rests at, else null. Reset at once when the mode changes
+   * (`settled` would still describe the old mode until the next `update`), recomputed every `update` against the
+   * current goal (a tv camera leaning towards moving balls is not settled while its goal moves).
+   */
+  settledMode: CamMode | null = null
+  /** Debug only (`&camshift=`): changes a mode's target pose, so the browser checks can prove they see a wrong pose. */
+  poseHook: ((mode: CamMode, pose: Pose) => Pose) | null = null
 
   constructor(
     readonly camera: THREE.PerspectiveCamera,
     private readonly reducedMotion: () => boolean,
   ) {}
+
+  get mode(): CamMode {
+    return this.current
+  }
+
+  set mode(m: CamMode) {
+    if (m === this.current) return
+    this.current = m
+    this.settled = false
+    this.settledMode = null
+  }
 
   fit(t: Table, aspect: number): void {
     this.table = t
@@ -171,7 +190,8 @@ export class CameraRig {
     if (!this.table) return
     const still = this.reducedMotion()
     // reduced motion: poses jump, so a tv camera leaning towards the moving balls would jerk every frame — it stays put
-    this.goal = poseFor(this.mode, this.table, this.aspect, still ? { ...this.ctx, follow: undefined } : this.ctx)
+    const pose = poseFor(this.mode, this.table, this.aspect, still ? { ...this.ctx, follow: undefined } : this.ctx)
+    this.goal = this.poseHook ? this.poseHook(this.mode, pose) : pose
     const g = flat(this.goal)
     if (!this.x || still) {
       this.x = g
@@ -182,6 +202,7 @@ export class CameraRig {
     }
     const x = this.x
     this.settled = x.every((xi, i) => Math.abs(xi - g[i]!) < 1e-4 && Math.abs(this.v[i]!) < 1e-3)
+    this.settledMode = this.settled ? this.mode : null
     const up = new THREE.Vector3(x[6], x[7], x[8])
     if (up.lengthSq() < 1e-8) up.set(0, 1, 0)
     place(this.camera, { pos: new THREE.Vector3(x[0], x[1], x[2]), look: new THREE.Vector3(x[3], x[4], x[5]), up: up.normalize(), fov: x[9]! }, this.aspect)

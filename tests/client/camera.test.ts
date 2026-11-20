@@ -179,3 +179,49 @@ describe('CameraRig', () => {
     for (const p of ndc) expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThanOrEqual(0.96)
   })
 })
+
+describe('CameraRig.settledMode', () => {
+  const t = makeTable('pool')
+  const rig = () => {
+    const r = new CameraRig(new THREE.PerspectiveCamera(40, 16 / 9, 0.02, 50), () => false)
+    r.fit(t, 16 / 9)
+    return r
+  }
+  it('is set only once the pose has converged, and resets at once on a mode change', () => {
+    const r = rig()
+    r.mode = 'top'
+    r.update(0) // the first update jumps to the goal
+    expect(r.settledMode).toBe('top')
+    r.mode = 'tv'
+    // before any update: not the old mode's value any more
+    expect(r.settledMode).toBeNull()
+    expect(r.settled).toBe(false)
+    r.update(1 / 60)
+    expect(r.settledMode).toBeNull() // still on its way
+    let n = 0
+    while (r.settledMode === null && n++ < 2000) r.update(1 / 60)
+    expect(r.settledMode).toBe('tv')
+    expect(r.settled).toBe(true)
+    // the same mode again changes nothing
+    r.mode = 'tv'
+    expect(r.settledMode).toBe('tv')
+  })
+  it('a moving goal (tv leaning towards the balls) unsettles it', () => {
+    const r = rig()
+    r.mode = 'tv'
+    r.update(0)
+    expect(r.settledMode).toBe('tv')
+    r.follow(new THREE.Vector3(0.8, 0, 0.3))
+    r.update(1 / 60)
+    expect(r.settledMode).toBeNull()
+  })
+  it('the debug pose hook changes the goal', () => {
+    const r = rig()
+    r.mode = 'tv'
+    r.update(0)
+    const x0 = r.camera.position.x
+    r.poseHook = (m, p) => (m === 'tv' ? { ...p, pos: p.pos.clone().add(new THREE.Vector3(2, 0, 0)) } : p)
+    for (let i = 0; i < 600; i++) r.update(1 / 60)
+    expect(r.camera.position.x).toBeCloseTo(x0 + 2, 3)
+  })
+})

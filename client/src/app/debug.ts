@@ -1,7 +1,7 @@
-import { DefaultLoadingManager, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
+import { DefaultLoadingManager, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Snapshot } from '../playback.ts'
-import { tableCorners, type CamMode } from '../render/camera.ts'
+import { tableCorners, type CameraRig, type CamMode } from '../render/camera.ts'
 import type { LevelSwap } from '../render/levels.ts'
 import type { Post } from '../render/post.ts'
 import type { Quality } from '../render/quality.ts'
@@ -12,7 +12,9 @@ import type { Stage } from './stage.ts'
  * The debug hooks for the screenshot, perf and e2e scripts, only with `?debug=1` (every script passes it):
  * `__scene` (+ `&hide=name,name` hides objects by name, `&msaa=` overrides the sample count), `__table` (textures
  * loaded, table statistics), `__balls` (playback time, frozen, ball build/paint), `__quality` (level, passes,
- * swaps, memory) and `__billard` (game state, table corners on screen, camera mode).
+ * swaps, memory) and `__billard` (game state incl. `settledMode`, table corners on screen, camera mode).
+ * `&camshift=<mode>:<metres>` moves that mode's target pose sideways (camera and look point along the table's long
+ * axis), so the e2e counter run can prove the corner check sees a wrong pose.
  */
 export interface DebugDeps {
   params: URLSearchParams
@@ -33,6 +35,9 @@ export interface DebugDeps {
   cue: () => { x: number; y: number; r: number } | null
   snap: () => Snapshot
   mode: () => CamMode | null
+  rig: CameraRig
+  /** No rig in a fixed screenshot view. */
+  rigActive: boolean
 }
 
 type QualityHook = {
@@ -75,6 +80,12 @@ export function installDebug(d: DebugDeps): Debug {
     w.__scene = d.scene
     applyHide()
     if (d.params.has('msaa')) d.post.samplesOverride = Number(d.params.get('msaa'))
+    const shift = /^(aim|top|tv):(-?\d+(\.\d+)?)$/.exec(d.params.get('camshift') ?? '')
+    if (shift) {
+      const m = shift[1] as CamMode
+      const dx = Number(shift[2])
+      d.rig.poseHook = (mode, p) => (mode === m ? { ...p, pos: p.pos.clone().add(new Vector3(dx, 0, 0)), look: p.look.clone().add(new Vector3(dx, 0, 0)) } : p)
+    }
     w.__table = { ready: false, stats: tableStats(d.stage().table) }
     DefaultLoadingManager.onLoad = () => {
       if (w.__table) w.__table.ready = true
@@ -99,6 +110,7 @@ export function installDebug(d: DebugDeps): Debug {
         frames: d.frames(),
         contextLost: d.lost(),
         settled: d.settled(),
+        settledMode: d.rigActive ? d.rig.settledMode : null,
         ready: w.__table?.ready === true && d.stage().balls.unpainted === 0,
         cue: d.cue(),
         balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),
