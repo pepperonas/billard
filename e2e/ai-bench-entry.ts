@@ -39,7 +39,39 @@ export function runBench(kind: GameKind, levels: AiLevel[], count: number): Row[
   )
 }
 
-declare const self: { onmessage: ((e: { data: { kind: GameKind; levels: AiLevel[]; count: number } }) => void) | null; postMessage(v: unknown): void }
+/** FNV-1a (32 bit) over a string, as 8 hex digits. */
+function fnv(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+
+/**
+ * Determinism check (Node vs browser): the move `aiMove` gives on the first `count` bench positions of `kind`, per
+ * level, as `kind/i/level/hash` lines; the hash covers the whole move (`JSON.stringify`, every float in full).
+ * `skew` (the counter variant) adds 1 to the seed of the first position's level-0 search.
+ */
+export function moveHashes(kind: GameKind, levels: AiLevel[], count: number, skew = false): string[] {
+  const out: string[] = []
+  let n = 0
+  for (let i = 0; n < count && i < 10 * count; i++) {
+    const g = benchPosition(kind, i)
+    if (!g) continue
+    for (const level of levels) {
+      const seed = 7 + i + (skew && n === 0 && level === levels[0] ? 1 : 0)
+      out.push(`${kind}/${i}/${level}/${fnv(JSON.stringify(aiMove(structuredClone(g), level, seed)))}`)
+    }
+    n++
+  }
+  return out
+}
+
+type Request = { kind: GameKind; levels: AiLevel[]; count: number; hashes?: boolean; skew?: boolean }
+declare const self: { onmessage: ((e: { data: Request }) => void) | null; postMessage(v: unknown): void }
 if (typeof self !== 'undefined' && typeof (self as { importScripts?: unknown }).importScripts === 'function') {
-  self.onmessage = (e) => self.postMessage(runBench(e.data.kind, e.data.levels, e.data.count))
+  self.onmessage = (e) =>
+    self.postMessage(e.data.hashes ? moveHashes(e.data.kind, e.data.levels, e.data.count, e.data.skew) : runBench(e.data.kind, e.data.levels, e.data.count))
 }

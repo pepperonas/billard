@@ -18,7 +18,8 @@
     "e2e": "node e2e/run.mjs",
     "audio": "node e2e/audio.mjs",
     "build:ai": "vite build -c vite.ai.config.ts",
-    "ai:bench": "npm run build:ai && node e2e/ai-bench.mjs"
+    "ai:bench": "npm run build:ai && node e2e/ai-bench.mjs",
+    "ai:determinism": "npm run build:ai && node e2e/ai-determinism.mjs"
   },
   "devDependencies": {
     "@types/node": "^22",
