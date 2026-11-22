@@ -83,11 +83,11 @@ try {
   jobs.push({ table: 'pool', view: null, name: 'pool-cue-rail-tv', extra: '&cam=tv&hud=0', size: W, setup: { ...RAIL, pull: 0.15 } })
   jobs.push({ table: 'snooker', view: null, name: 'snooker-cue-rest', extra: '&cam=aim&hud=0', size: W, setup: { pull: 0.1 } })
   jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui', extra: '&cam=aim', size: W, setup: { ...RAIL, a: 0.3, b: -0.25 } })
-  jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui-portrait', extra: '&cam=aim', size: { width: 390, height: 844 }, dpr: 2, setup: { a: -0.2, b: 0.35 } })
-  for (const { table, view, name: base, extra, size, setup, dpr } of jobs) {
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui-portrait', extra: '&cam=aim', size: { width: 390, height: 844 }, dpr: 2, touch: true, setup: { a: -0.2, b: 0.35 } })
+  for (const { table, view, name: base, extra, size, setup, dpr, touch } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
-      const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1) })
+      const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1), ...(touch ? { hasTouch: true, isMobile: true } : {}) })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))

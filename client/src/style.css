@@ -10,7 +10,12 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #hud button:hover { background: rgba(48, 38, 28, .85); }
 #hud button:focus-visible { outline: 2px solid #f0c27a; outline-offset: 2px; }
 #note { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); margin: 0; max-width: calc(100vw - 32px); text-align: center; font: 13px/1.3 system-ui, sans-serif; color: #f1ece2; background: rgba(13, 26, 20, .86); padding: 8px 14px; border-radius: 10px; pointer-events: none; }
-#hint { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; max-width: min(520px, calc(100vw - 200px)); text-align: left; font: 13px/1.3 system-ui, sans-serif; color: rgba(241, 236, 226, .78); pointer-events: none; }
+#hint { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; max-width: min(520px, calc(100vw - 200px)); text-align: left; font: 13px/1.35 system-ui, sans-serif; color: #f1ece2; background: rgba(13, 26, 20, .9); padding: 8px 12px; border-radius: 10px; pointer-events: none; }
+/* narrow or touch screens: the hint goes up under the buttons, away from the cue (it runs down the middle) and the spin panel */
+@media (max-width: 700px), (pointer: coarse) {
+  #hint { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 52px); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); max-width: none; text-align: center; }
+  #note { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 140px); }
+}
 
 /* spin disc + elevation slider, bottom right */
 #spin-ui { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; padding: 10px; border-radius: 18px; background: rgba(20, 16, 12, .62); border: 1px solid rgba(241, 236, 226, .22); backdrop-filter: blur(6px); }

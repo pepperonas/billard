@@ -8,6 +8,10 @@ import {
   clampSpin,
   cueClears,
   DEFAULT_ELEV,
+  ELEV_MAX,
+  ELEV_MAX_DEG,
+  TAP_PX,
+  tapGuard,
   FINE,
   minElevation,
   power,
@@ -141,6 +145,52 @@ describe('Queue-Kollision (minElevation)', () => {
     const w = lone({ x: 0.3, y: w0().table.width / 2 - w0().table.R - 0.0005 })
     const dir = { x: 0, y: -1 }
     expect(minElevation(w, 0, dir, undefined, { a: 0, b: -0.5 })).toBeGreaterThan(minElevation(w, 0, dir))
+  })
+})
+
+describe('fix round 1', () => {
+  it('elevation cap: 71° (the simulation clamps the sine at 0.95), shared by the shot and the search', () => {
+    expect(ELEV_MAX_DEG).toBe(71)
+    expect(ELEV_MAX).toBeCloseTo(Math.sin((71 * Math.PI) / 180), 12)
+    expect(ELEV_MAX).toBeLessThan(0.95)
+    expect(aimToShot({ ...base, elev: 0.99, pull: 0.1 }).elev).toBe(ELEV_MAX)
+  })
+  it('a direction no elevation up to the cap clears is blocked (Infinity), Aim shows the cap and blocks', () => {
+    const R = w0().table.R
+    // a ball touching the cue ball from behind and a low tip (draw): even 71° does not clear it (centre tip: ~41°)
+    const w = lone({ x: 0, y: 0 }, [{ id: 5, x: -2 * R - 0.0005, y: 0 }])
+    expect(minElevation(w, 0, { x: 1, y: 0 }, undefined, { a: 0, b: -0.6 })).toBe(Infinity)
+    expect(minElevation(w, 0, { x: 1, y: 0 })).toBeLessThan(ELEV_MAX)
+    const a = new Aim({ x: 1, y: 0 })
+    a.setMin(Infinity)
+    expect(a.blocked).toBe(true)
+    expect(a.state.elev).toBe(ELEV_MAX)
+    a.setMin(0.2)
+    expect(a.blocked).toBe(false)
+  })
+  it('the rail is checked under the whole cross-section: frozen on a rail, aimed along it with side spin towards it', () => {
+    const t = w0().table
+    // far from the end rail behind (the cue cannot reach it), against the long rail at +y, aimed along +x
+    const w = lone({ x: 0.9, y: t.width / 2 - t.R - 0.0005 })
+    const dir = { x: 1, y: 0 }
+    expect(minElevation(w, 0, dir)).toBe(0)
+    // a < 0 = left of the aim = towards +y: the tip moves 0.5 R towards the rail, the cue's side then overlaps the rubber
+    expect(minElevation(w, 0, dir, undefined, { a: -0.5, b: 0 })).toBeGreaterThan(0)
+  })
+  it('tap guard: a pointer pull must exceed max(1 cm, 10 px on screen), also for the cancel check', () => {
+    expect(TAP_PX).toBe(10)
+    expect(tapGuard(2000)).toBe(0.01) // 10 px = 5 mm: the 1 cm rule
+    expect(tapGuard(250)).toBeCloseTo(0.04, 12) // 10 px = 4 cm on a small screen
+    const tap = new PullGesture(tapGuard(250))
+    tap.move(3 / 250) // 3 px of drift
+    expect(tap.release()).toBeNull()
+    const back = new PullGesture(tapGuard(250))
+    back.move(0.2)
+    back.move(0.03) // pushed back under the guard
+    expect(back.release()).toBeNull()
+    const ok = new PullGesture(tapGuard(250))
+    ok.move(0.05)
+    expect(ok.release()).toBe(0.05)
   })
 })
 

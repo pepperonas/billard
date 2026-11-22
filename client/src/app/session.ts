@@ -3,7 +3,7 @@ import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import type { GameKind } from '../../../shared/game/index.ts'
 import { aimable, autoInput, prepare } from '../game/autoplay.ts'
 import { ShotController, type ShotRunner } from '../game/controller.ts'
-import { Aim, aimToShot, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX } from '../input/aim.ts'
+import { Aim, aimToShot, CANCEL_PULL, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepad } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
 import { KeyInput } from '../input/keys.ts'
@@ -45,6 +45,8 @@ export interface SessionDeps {
   setCam: (m: CamMode) => void
   /** The camera the player picked (the aim camera hands over to tv during a shot). */
   chosenCam: () => CamMode
+  /** A short note to the player (no cue path in this direction). */
+  note: (text: 'cueBlocked') => void
 }
 
 /**
@@ -81,6 +83,9 @@ export function createSession(d: SessionDeps) {
   /** The pull being drawn (pointer or key). */
   let gesture: PullGesture | null = null
   let keyPulling = false
+  /** Space / A still held from before (a stroke, the playback): a new pull needs a fresh press. */
+  let needFresh = false
+  let pointer: { active(): boolean } | null = null
 
   function changed(): void {
     for (const cb of listeners) cb()
@@ -92,7 +97,9 @@ export function createSession(d: SessionDeps) {
     const w = shots.game.world
     const p = cuePos()
     const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
+    const wasBlocked = aim.blocked
     aim.setMin(minElevation({ ...w, balls }, 0, s.dir, undefined, { a: s.a, b: s.b }))
+    if (aim.blocked && !wasBlocked) d.note('cueBlocked')
     rig.aim(p, s.dir, s.elev)
     changed()
   }
@@ -139,8 +146,8 @@ export function createSession(d: SessionDeps) {
     )
   }
   const pull = {
-    begin(): void {
-      gesture = new PullGesture()
+    begin(min = CANCEL_PULL): void {
+      gesture = new PullGesture(min)
     },
     move(m: number): void {
       if (!gesture) gesture = new PullGesture()
@@ -153,6 +160,12 @@ export function createSession(d: SessionDeps) {
       const p = g?.release() ?? null
       if (p === null || !canAim()) {
         aim.setPull(0)
+        return
+      }
+      if (aim.blocked) {
+        // no elevation up to the cap clears the rails / balls in this direction: no stroke
+        aim.setPull(0)
+        d.note('cueBlocked')
         return
       }
       fire(p, g!.now)
@@ -202,9 +215,11 @@ export function createSession(d: SessionDeps) {
 
   let keys: KeyInput | null = null
   if (interactive) {
-    bindPointer({
+    pointer = bindPointer({
       canvas,
       canAim,
+      keysBusy: () => keyPulling,
+      beginPull: (pxPerM) => pull.begin(tapGuard(pxPerM)),
       aimCam: () => rig.mode === 'aim',
       cueBall: cueOnScreen,
       cueOnScreen: () => {
@@ -231,10 +246,14 @@ export function createSession(d: SessionDeps) {
   function controls(dt: number): void {
     if (!keys) return
     const it: Intents = mergeIntents(keys.intents(), pollGamepad())
-    if (!canAim()) {
+    if (!canAim() || pointer?.active()) {
+      // held through a stroke or a pointer drag: the next pull needs a fresh press
+      if (it.pull) needFresh = true
+      if (keyPulling) pull.cancel()
       keyPulling = false
       return
     }
+    if (!it.pull) needFresh = false
     const s = aim.state
     let moved = false
     if (it.turn) {
@@ -250,7 +269,7 @@ export function createSession(d: SessionDeps) {
       moved = true
     }
     if (moved) aimChanged()
-    if (it.pull) {
+    if (it.pull && !needFresh) {
       if (!keyPulling) {
         keyPulling = true
         pull.begin()

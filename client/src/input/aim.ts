@@ -18,8 +18,12 @@ export const POWER_EXP = 1.4
 export const SPIN_MAX = 0.6
 /** Default elevation (sine, ≈ 5°). */
 export const DEFAULT_ELEV = 0.087
-/** Highest elevation the controls offer (degrees; the simulation clamps the sine to 0.95 ≈ 72°). */
-export const ELEV_MAX_DEG = 80
+/**
+ * Highest elevation the controls offer (degrees). Deviation from the brief's 80° (ruling, fix round 1): the simulation
+ * clamps the sine at 0.95 ≈ 71.8°, so anything above would show an angle that is not the one struck. One constant for
+ * the slider, `aimToShot` and the `minElevation` search.
+ */
+export const ELEV_MAX_DEG = 71
 export const CUE_LENGTH = 1.45
 /** Diameter of the tip and of the butt (m): the cue is a cone between them. */
 export const TIP_D = 0.013
@@ -57,7 +61,7 @@ export function clampSpin(a: number, b: number): { a: number; b: number } {
 export function aimToShot(s: AimState, _pullSpeed?: number): Shot {
   const l = Math.hypot(s.dir.x, s.dir.y) || 1
   const { a, b } = clampSpin(s.a, s.b)
-  return { dir: { x: s.dir.x / l, y: s.dir.y / l }, power: power(s.pull), a, b, elev: s.elev }
+  return { dir: { x: s.dir.x / l, y: s.dir.y / l }, power: power(s.pull), a, b, elev: clamp(s.elev, 0, ELEV_MAX) }
 }
 
 /** `dir` turned by `angle` (rad, counter-clockwise in sim space); fine aim turns a tenth of it. */
@@ -77,18 +81,30 @@ export function pullOf(delta: Vec2, back: Vec2, perMetre: number): number {
   return clamp((delta.x * back.x + delta.y * back.y) / perMetre, 0, PULL_MAX)
 }
 
-/** One pull-back: follows the pull (`now`, the cue shows it), remembers the largest; the release strikes with that. */
+/**
+ * One pull-back: follows the pull (`now`, the cue shows it), remembers the largest; the release strikes with that.
+ * `min` = the smallest pull that counts (and the cancel threshold): CANCEL_PULL, and for a pointer at least 10 px of
+ * screen movement (`tapGuard`), so the drift of a tap on a phone is no soft stroke.
+ */
 export class PullGesture {
   now = 0
   max = 0
+  constructor(readonly min = CANCEL_PULL) {}
   move(pull: number): void {
     this.now = clamp(pull, 0, PULL_MAX)
     this.max = Math.max(this.max, this.now)
   }
-  /** The pull to strike with, or null (pushed back under 1 cm before the release, or never pulled further). */
+  /** The pull to strike with, or null (pushed back under `min` before the release, or never pulled further). */
   release(): number | null {
-    return this.now < CANCEL_PULL || this.max < CANCEL_PULL ? null : this.max
+    return this.now < this.min || this.max < this.min ? null : this.max
   }
+}
+
+/** Screen movement a pointer pull must exceed to count (px): a tap drifts a few pixels. */
+export const TAP_PX = 10
+/** The smallest pull of a pointer gesture: max(1 cm, TAP_PX on screen at `pxPerM` pixels per metre). */
+export function tapGuard(pxPerM: number): number {
+  return Math.max(CANCEL_PULL, pxPerM > 0 ? TAP_PX / pxPerM : CANCEL_PULL)
 }
 
 /** Height of the cushion rubber reaching the rail top, measured outward from the nose line (cushionProfile). */
@@ -142,8 +158,10 @@ export function cueClears(world: World, cueId: number, dir: Vec2, elev: number, 
   for (let s = 0; s <= sMax; s += 0.002) {
     const x = Q.x - s * c.x
     const y = Q.y - s * c.y
-    const u = Math.max(Math.abs(x) - hx, Math.abs(y) - hy)
-    if (u <= 0 || u > rail) continue
+    // the whole cross-section, not only the centre line: its outermost edge reaches `radius` further (conservatively
+    // at the bottom's height)
+    const u = Math.max(Math.abs(x) - hx, Math.abs(y) - hy) + radius(s)
+    if (u <= 0 || u - radius(s) > rail) continue
     const h = u < NOSE_RAMP ? hn + ((t.railH - hn) * u) / NOSE_RAMP : t.railH
     const bottom = Q.z - s * c.z - radius(s) / cosE
     if (bottom < h + CLEARANCE) return false
@@ -153,12 +171,13 @@ export function cueClears(world: World, cueId: number, dir: Vec2, elev: number, 
 
 /**
  * The smallest elevation (sine) at which the cue clears rails and balls (`cueClears`): 0 when a level cue already
- * does, ELEV_MAX when not even that does. The player cannot set the elevation below it. Bisection on the sine
+ * does, Infinity when not even ELEV_MAX does (no stroke is possible in that direction: `Aim.blocked`). The player
+ * cannot set the elevation below it. Bisection on the sine
  * (raising the butt only ever lifts the cue away from what lies behind the ball).
  */
 export function minElevation(world: World, cueId: number, dir: Vec2, cueLength = CUE_LENGTH, tip?: { a: number; b: number }): number {
   if (cueClears(world, cueId, dir, 0, cueLength, tip)) return 0
-  if (!cueClears(world, cueId, dir, ELEV_MAX, cueLength, tip)) return ELEV_MAX
+  if (!cueClears(world, cueId, dir, ELEV_MAX, cueLength, tip)) return Infinity
   let lo = 0
   let hi = ELEV_MAX
   for (let i = 0; i < 30; i++) {
@@ -198,6 +217,8 @@ export class Aim {
   readonly state: AimState
   /** The lowest elevation the cue may have now (sine). */
   min = 0
+  /** No elevation up to ELEV_MAX clears the rails and balls in this direction: no stroke (the minimum shows ELEV_MAX). */
+  blocked = false
   private wish = DEFAULT_ELEV
 
   constructor(dir: Vec2) {
@@ -221,7 +242,9 @@ export class Aim {
     this.wish = clamp(e, 0, ELEV_MAX)
     this.state.elev = Math.max(this.wish, this.min)
   }
+  /** The minimum from `minElevation` (Infinity = blocked). */
   setMin(m: number): void {
+    this.blocked = !(m <= ELEV_MAX)
     this.min = clamp(m, 0, ELEV_MAX)
     this.state.elev = Math.max(this.wish, this.min)
   }

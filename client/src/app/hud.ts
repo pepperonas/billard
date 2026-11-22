@@ -21,7 +21,8 @@ export function createHud(o: HudOptions): { update(): void } {
   const hint = document.getElementById('hint')!
   box.hidden = o.hidden
   hint.hidden = !o.hint || box.hidden
-  hint.textContent = t('hint.aim')
+  // touch screens have no Shift key: their own text
+  hint.textContent = t(matchMedia('(pointer: coarse)').matches ? 'hint.aimTouch' : 'hint.aim')
   tableBtn.textContent = t(o.kind === 'pool' ? 'hud.toSnooker' : 'hud.toPool')
   tableBtn.title = t('hud.tableKey')
   tableBtn.addEventListener('click', () => {

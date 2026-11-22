@@ -4,7 +4,7 @@ import { ELEV_MAX_DEG } from '../input/aim.ts'
 /**
  * The spin disc and the elevation slider (bottom right). The disc is the cue ball seen from behind: a tap or a drag
  * sets the tip position (a right, b up), clamped onto the dashed ring of radius 0.6; with focus the arrow keys move
- * it and Enter centres it. The slider sets the cue elevation in degrees (0–80°); it cannot go below the current
+ * it and Enter centres it. The slider sets the cue elevation in degrees (0–71°, ELEV_MAX_DEG); it cannot go below the current
  * minimum (the cue has to clear a rail or a ball), and when that minimum lifts the cue the slider shows it.
  */
 export interface SpinDeps {
@@ -112,6 +112,7 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
     disc.setAttribute('aria-label', `${text}. ${t('spin.help')}`)
     if (document.activeElement !== range || Number(range.value) < min) range.value = String(e)
     range.style.setProperty('--min', `${(min / ELEV_MAX_DEG) * 100}%`)
+    range.setAttribute('aria-valuemin', String(min)) // the live minimum: below it the slider snaps back
     range.setAttribute('aria-valuetext', `${e}°${raised ? `, ${t('elev.raised')}` : ''}`)
     out.textContent = `${e}°`
     elevBox.classList.toggle('raised', raised)

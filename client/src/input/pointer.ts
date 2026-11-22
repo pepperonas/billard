@@ -51,7 +51,11 @@ export interface PointerDeps {
   pullAxis(): { back: Px; pxPerM: number }
   cloth(e: { clientX: number; clientY: number }): Vec2 | null
   cueSim(): Vec2
+  /** The keyboard / gamepad is drawing the cue: presses are ignored. */
+  keysBusy(): boolean
   turn(angle: number, fine: boolean): void
+  /** A pull starts; `pxPerM` sets its tap guard (10 px on screen). */
+  beginPull(pxPerM: number): void
   pull(metres: number): void
   release(): void
   cancel(): void
@@ -81,12 +85,14 @@ export function bindPointer(d: PointerDeps): { active(): boolean } {
 
   canvas.addEventListener('pointerdown', (e) => {
     const p = { x: e.clientX, y: e.clientY }
-    pts.set(e.pointerId, p)
-    if (!d.canAim()) return
+    // only accepted pointers are tracked: not while aiming is off, the keys draw the cue, or a non-primary button
+    if (!d.canAim() || d.keysBusy()) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (drag && !(drag.kind === 'turn' && pts.size === 1)) return // a third finger, or a finger during a pull
+    pts.set(e.pointerId, p)
     canvas.setPointerCapture?.(e.pointerId)
     e.preventDefault()
-    if (drag?.kind === 'turn' && pts.size === 2) {
+    if (drag?.kind === 'turn') {
       // a second finger: a two-finger gesture (fine turn, or a pinch left to the zoom)
       const ids = [...pts.keys()] as [number, number]
       const [a, b] = [pts.get(ids[0])!, pts.get(ids[1])!]
@@ -94,13 +100,13 @@ export function bindPointer(d: PointerDeps): { active(): boolean } {
       drag = { kind: 'two', ids, d0: Math.hypot(a.x - b.x, a.y - b.y), mid, lastCloth: d.cloth({ clientX: mid.x, clientY: mid.y }), pinch: false }
       return
     }
-    if (drag) return
     const c = d.cueBall()
     const cue = d.cueOnScreen()
     const onCue = cue && segmentDistance(p, cue.a, cue.b) <= Math.max(MIN_TARGET_PX, cue.r)
     if (grabsBall(Math.hypot(p.x - c.x, p.y - c.y), c.r) || onCue) {
       const ax = d.pullAxis()
       drag = { kind: 'pull', id: e.pointerId, start: p, back: ax.back, pxPerM: ax.pxPerM }
+      d.beginPull(ax.pxPerM)
     } else drag = { kind: 'turn', id: e.pointerId, last: p, lastCloth: d.cloth(e) }
   })
 

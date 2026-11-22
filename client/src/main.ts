@@ -86,14 +86,15 @@ function resize(): void {
 // strokes are simulated in a worker; `?debug=1&sync=1` forces the main thread (the e2e counter run proves the check sees a blocking stroke)
 const noteEl = document.getElementById('note')!
 let noteTimer = 0
-const workerRunner = new WorkerRunner(browserWorker, () => {
-  noteEl.textContent = t('note.workerFallback')
+function note(k: 'workerFallback' | 'cueBlocked', ms = 8000): void {
+  noteEl.textContent = t(`note.${k}`)
   noteEl.hidden = false
   clearTimeout(noteTimer)
-  noteTimer = window.setTimeout(() => (noteEl.hidden = true), 8000)
-})
+  noteTimer = window.setTimeout(() => (noteEl.hidden = true), ms)
+}
+const workerRunner = new WorkerRunner(browserWorker, () => note('workerFallback'))
 const runner = params.get('debug') === '1' && params.get('sync') === '1' ? new SyncRunner() : workerRunner
-const session = createSession({ canvas, camera, rig, table, kind: gameKind, runner, demo, freezeAt, lost: () => context.lost, setCam, chosenCam: () => chosenCam })
+const session = createSession({ canvas, camera, rig, table, kind: gameKind, runner, demo, freezeAt, lost: () => context.lost, setCam, chosenCam: () => chosenCam, note: (k) => note(k, 3500) })
 stage.balls.update(session.snap, 0)
 function cycleCam(): void {
   if (view !== null) return
