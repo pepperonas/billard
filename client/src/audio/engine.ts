@@ -8,7 +8,7 @@ import type { Playback } from '../playback.ts'
  * voices.ts. `Synth` works on any `BaseAudioContext` — the live one (`createAudio`) and an `OfflineAudioContext`
  * (`renderShot`, the break render of the e2e audio script) run the same code.
  *
- * Live rules: the `AudioContext` is made on the first user gesture (pointerdown / keydown), never before; it is
+ * Live rules: the `AudioContext` is made at Play or at the first quiet moment after a gesture, never before; it is
  * suspended while the tab is hidden; the noise buffers are made once at that unlock, so nothing is generated when a
  * stroke is released. The session feeds the sink: the events of each playback window (scheduled within the frame they
  * fall in — slow motion stretches their timing, the pitch stays), the cue tip when the cue reaches the ball, the
@@ -261,11 +261,25 @@ export class Synth {
 }
 
 /** The live sound's settings: the table (for the pocket voice), the volume and on/off. */
-export type AudioDeps = { table: () => TableKind; volume: number; on: boolean; win?: Window & typeof globalThis }
+export type AudioDeps = {
+  table: () => TableKind
+  volume: number
+  on: boolean
+  win?: Window & typeof globalThis
+  /** True when the (~280 ms) context construction may run now: no stroke, no playback, no pointer down. Default: always. */
+  quiet?: () => boolean
+  /** Milliseconds clock (default `performance.now`). */
+  now?: () => number
+}
+
+/** A gesture's deferred unlock is given up after this long without a quiet moment (the next gesture tries again). */
+export const UNLOCK_WINDOW_MS = 4000
 
 /**
- * The live engine. Nothing is created until the first pointerdown or keydown anywhere on the page (`unlock`); before
- * that the sink does nothing. Hidden tab = suspended context.
+ * The live engine. Nothing is created before a gesture: `unlockNow()` (called inside a user gesture, e.g. the menu's
+ * Play) makes the context at once; otherwise a pointerdown/keydown anywhere only records its time and `tick()` makes the
+ * context at the first quiet moment within `UNLOCK_WINDOW_MS` of it (the construction is one ~280 ms task, so never in
+ * the middle of a pull or a playback). Before that the sink does nothing. Hidden tab = suspended context.
  */
 export function createAudio(o: AudioDeps) {
   const win = o.win ?? window
@@ -283,11 +297,14 @@ export function createAudio(o: AudioDeps) {
     }, 6000 + 14000 * Math.random())
   }
 
-  function unlock(): void {
-    win.removeEventListener('pointerdown', unlock, true)
-    win.removeEventListener('keydown', unlock, true)
+  const quiet = o.quiet ?? (() => true)
+  const now = o.now ?? (() => performance.now())
+  let gestureAt: number | null = null
+
+  function create(): void {
+    if (ctx) return
     const Ctor = win.AudioContext ?? (win as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor || ctx) return
+    if (!Ctor) return
     try {
       ctx = new Ctor({ latencyHint: 'interactive' })
     } catch (e) {
@@ -303,8 +320,16 @@ export function createAudio(o: AudioDeps) {
     if (win.document.hidden) void ctx.suspend()
     scheduleClink()
   }
-  win.addEventListener('pointerdown', unlock, true)
-  win.addEventListener('keydown', unlock, true)
+  /** A gesture: remember when (the context is made at the next quiet frame); a suspended context is resumed. */
+  function gesture(): void {
+    if (ctx) {
+      if (ctx.state === 'suspended' && !win.document.hidden) void ctx.resume()
+      return
+    }
+    gestureAt = now()
+  }
+  win.addEventListener('pointerdown', gesture, true)
+  win.addEventListener('keydown', gesture, true)
   const onVisibility = () => {
     if (!ctx) return
     if (win.document.hidden) void ctx.suspend()
@@ -334,8 +359,20 @@ export function createAudio(o: AudioDeps) {
     sink,
     /** Once a frame after the session: applies the rolling level told this frame (none told = 0). */
     tick(): void {
+      if (!ctx && gestureAt !== null) {
+        if (now() - gestureAt > UNLOCK_WINDOW_MS) gestureAt = null
+        else if (quiet()) {
+          gestureAt = null
+          create()
+        }
+      }
       if (ctx && synth && ctx.state === 'running') synth.setRoll(pendingRoll, ctx.currentTime)
       pendingRoll = 0
+    },
+    /** Makes the context now (idempotent). Only inside a user gesture, or the browser keeps it suspended. */
+    unlockNow(): void {
+      gestureAt = null
+      create()
     },
     setLevel(v: number, enabled: boolean): void {
       volume = v
@@ -349,8 +386,8 @@ export function createAudio(o: AudioDeps) {
     /** For the debug hook and the e2e check. */
     state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0 }),
     dispose(): void {
-      win.removeEventListener('pointerdown', unlock, true)
-      win.removeEventListener('keydown', unlock, true)
+      win.removeEventListener('pointerdown', gesture, true)
+      win.removeEventListener('keydown', gesture, true)
       win.document.removeEventListener('visibilitychange', onVisibility)
       if (clinkTimer) clearTimeout(clinkTimer)
       synth?.dispose()

@@ -43,8 +43,18 @@ const scene = new Scene()
 scene.background = new Color(0x050404)
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 let guideLevel: GuideLevel = guidesGiven ? guidesParam : settings.guides
-// the sound: made on the first pointerdown/keydown, never before (audio/engine.ts)
-const audio = createAudio({ table: () => (host.ts.kind === 'snooker' ? 'snooker' : 'pool'), volume: settings.volume, on: settings.sound })
+// the sound: made at the menu's Play, or at the first quiet moment after a gesture (no stroke, no playback, no pointer down)
+let pointersDown = 0
+window.addEventListener('pointerdown', () => pointersDown++, true)
+const pointerUp = () => { pointersDown = Math.max(0, pointersDown - 1) }
+window.addEventListener('pointerup', pointerUp, true)
+window.addEventListener('pointercancel', pointerUp, true)
+const audio = createAudio({
+  table: () => (host.ts.kind === 'snooker' ? 'snooker' : 'pool'),
+  volume: settings.volume,
+  on: settings.sound,
+  quiet: () => pointersDown === 0 && !host.session.striking && !host.session.playing(),
+})
 
 // --- camera, post-processing, the in-game camera rig (none for a fixed screenshot view) ---------------------------
 const vw = createView({ renderer, scene, camera, params, view, ts: () => host.ts, camChanged: () => {} })
@@ -82,9 +92,9 @@ const host = createGameHost({
 })
 // every shader program and texture that can appear in play, made ready before it is first seen (app/warm.ts)
 const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio })
-/** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */
 /** Debug `&hudnow=1`: HUD texts are rewritten at once, even mid-stroke (the browser check's broken variant). */
 const hudDefer = !(params.get('debug') === '1' && params.get('hudnow') === '1')
+/** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */
 const noWarm = params.get('debug') === '1' && params.get('warm') === '0'
 const stage = (): Stage => host.ts.levels.current
 stage().balls.update(host.session.snap, 0)
@@ -112,6 +122,7 @@ const flow = createFlow({
   settings,
   start(c) {
     menuUp = false
+    audio.unlockNow()
     host.setGame(c.kind, c.mode)
   },
   preview(kind) {

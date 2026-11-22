@@ -806,6 +806,9 @@ await check('sound: no AudioContext before the first gesture; after it the strok
   assert(!(await audio()).unlocked, 'sound: an AudioContext exists before any gesture')
   await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
   await page.waitForFunction(() => window.__billard.state().settled)
+  // the context is made at the first quiet frame after a gesture (never mid-pull or mid-stroke); a key press is quiet
+  await page.keyboard.press('Shift')
+  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 5000 }).catch(() => {})
   await pullStroke(page, 0.3)
   const a = await audio()
   assert(a.unlocked && a.context === 'running', `no audio after the first gesture: ${JSON.stringify(a)}`)
