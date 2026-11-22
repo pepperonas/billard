@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { gameHash, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
 import type { ServerMsg } from '../../shared/net/index.ts'
-import { OnlineGame } from '../../client/src/net/online.ts'
+import { OnlineGame, SERVER_WAIT_MS } from '../../client/src/net/online.ts'
 import { ShotController, SyncRunner, type ShotRunner } from '../../client/src/game/controller.ts'
 import { freeSpot } from '../../client/src/game/placement.ts'
 import { AiTurn } from '../../client/src/game/ai-turn.ts'
-import { fakeConnection, type FakeSocket } from '../helpers/net-fakes.ts'
+import { fakeConnection, memoryStorage, type FakeSocket } from '../helpers/net-fakes.ts'
+import { ROOM_KEY } from '../../client/src/net/connection.ts'
+import { AdoptQueue, shouldAdopt } from '../../client/src/net/adopt.ts'
 
 const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve()
@@ -29,7 +31,7 @@ function serverShot(g: Game, input: PlayInput, seat: 0 | 1): { msg: ServerMsg; a
 function seated(seat: 0 | 1, g = newGame('8ball', 7, 0), runner: ShotRunner = new SyncRunner()) {
   const f = fakeConnection()
   const warn = vi.fn()
-  const online = new OnlineGame(f.conn, { runner, warn })
+  const online = new OnlineGame(f.conn, { runner, warn, setTimeout: f.timers.setTimeout, clearTimeout: f.timers.clearTimeout })
   f.last().open()
   f.last().deliver({ t: 'room', code: 'ABCDEF', seat, token: 'aa11', kind: g.kind })
   f.last().deliver({ t: 'start', game: wire(g), names: ['Ann', ''], seat, clock: { seat: 0, kind: 'shot', leftMs: 60000 } })
@@ -83,14 +85,181 @@ describe('OnlineGame', () => {
     expect(sock().msgs().filter((m) => m.t === 'shot')).toHaveLength(1)
   })
 
-  it('an `error notYourTurn` gives { ok: false, reason } and asks for the state', async () => {
+  it('an `error notYourTurn` asks for the state; the same position back gives { ok: false, reason }, the state handed on', async () => {
     const { online, g, sock } = seated(0)
+    const states: number[] = []
+    online.on((e) => void (e.t === 'state' && states.push(e.game.shotNo)))
     const p = online.run(online.game!, breakInput(g))
     sock().deliver({ t: 'error', reason: 'notYourTurn' })
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    sock().deliver({ t: 'state', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     expect(out.result).toEqual({ ok: false, reason: 'notYourTurn' })
-    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    expect(states).toEqual([0])
   })
+
+  it('an unrelated `noDecision` during an own stroke still ends on the server hash (answer first, or state first)', async () => {
+    for (const order of ['shot', 'state'] as const) {
+      const { online, g, sock } = seated(0)
+      const input = breakInput(g)
+      const p = online.run(online.game!, input)
+      sock().deliver({ t: 'error', reason: 'noDecision' })
+      expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+      const { msg, after } = serverShot(g, input, 0)
+      if (order === 'shot') sock().deliver(msg)
+      sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+      if (order === 'state') sock().deliver(msg)
+      const out = await p
+      expect(out.result.ok, order).toBe(true)
+      expect(gameHash(out.game), order).toBe(gameHash(after))
+      expect(sock().msgs().filter((m) => m.t === 'shot'), order).toHaveLength(1)
+    }
+  })
+
+  it('an own-seat auto shot arriving at rest: `sync`, and the server state is handed on to be adopted', async () => {
+    const { online, g, sock } = seated(0)
+    const states: Game[] = []
+    online.on((e) => void (e.t === 'state' && states.push(e.game)))
+    const { msg, after } = serverShot(g, breakInput(g), 0)
+    sock().deliver({ ...msg, auto: true } as ServerMsg)
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    expect(states.map(gameHash)).toEqual([gameHash(after)])
+    // through the queue the session uses: the controller ends on the server's hash
+    const c = new ShotController('8ball', 1, online)
+    c.adopt(wire(g))
+    const q = new AdoptQueue()
+    q.offer(states[0]!)
+    expect(c.adopt(q.take(c.game)!)).toBe(true)
+    expect(gameHash(c.game)).toBe(gameHash(after))
+  })
+
+  it('the wait for the state after a mismatch sends `sync` again every 10 s and ends as `lost` after 3 timeouts', async () => {
+    const { online, g, sock, timers } = seated(0)
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    sock().deliver({ ...serverShot(g, input, 0).msg, hash: 'x' } as ServerMsg)
+    await flush()
+    const syncs = () => sock().msgs().filter((m) => m.t === 'sync').length
+    expect(syncs()).toBe(1)
+    expect(timers.delays()).toEqual([SERVER_WAIT_MS])
+    expect(SERVER_WAIT_MS).toBe(10_000)
+    timers.fire()
+    expect(syncs()).toBe(2)
+    timers.fire()
+    expect(syncs()).toBe(3)
+    timers.fire()
+    expect((await p).result).toEqual({ ok: false, reason: 'lost' })
+    expect(timers.delays()).toEqual([])
+  })
+
+  it('an own stroke nobody answers: `sync` after 10 s, and a state with the stroke in it ends it', async () => {
+    const { online, g, sock, timers } = seated(0)
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    timers.fire()
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    const { after } = serverShot(g, input, 0)
+    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    const out = await p
+    expect(out.result.ok).toBe(true)
+    expect(gameHash(out.game)).toBe(gameHash(after))
+  })
+
+  it('a room error ends every wait as `lost`, marks the room gone and forgets it', async () => {
+    const { online, g, sock, conn } = seated(0)
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    sock().deliver({ ...serverShot(g, input, 0).msg, hash: 'x' } as ServerMsg)
+    await flush()
+    const gone = vi.fn()
+    online.on((e) => void (e.t === 'gone' && gone()))
+    sock().deliver({ t: 'error', reason: 'noRoom' })
+    expect((await p).result).toEqual({ ok: false, reason: 'lost' })
+    expect(online.gone).toBe(true)
+    expect(gone).toHaveBeenCalledTimes(1)
+    expect(conn.room).toBeNull()
+    expect((await online.run(online.game!, input)).result).toEqual({ ok: false, reason: 'lost' })
+  })
+
+  it('an own decision is not sent (false) while the socket is down', () => {
+    const { online, sock } = seated(0)
+    sock().drop()
+    expect(online.decide(0, 'playOn')).toBe(false)
+  })
+
+  it('an own-seat auto decision that differs from the local one is adopted quietly (no mismatch, no warning)', () => {
+    const { online, sock, warn } = seated(0)
+    online.verifyDecision(0, 'local-hash')
+    sock().deliver({ t: 'decided', shotNo: 0, seat: 0, option: 'putBack', hash: 'server-hash', auto: true, clock: null })
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    expect(warn).not.toHaveBeenCalled()
+    expect(online.mismatches).toBe(0)
+  })
+
+  it('a join for another room than the stored one does not resume the stored one', () => {
+    const f = fakeConnection(memoryStorage({ [ROOM_KEY]: JSON.stringify({ code: 'AAAAAA', token: 't1' }) }))
+    const online = new OnlineGame(f.conn, { runner: new SyncRunner() })
+    online.begin({ t: 'join', code: 'BBBBBB', name: '' })
+    f.last().open()
+    expect(f.last().msgs()).toEqual([{ t: 'join', code: 'BBBBBB', name: '' }])
+  })
+
+  it('a rematch `start` resets the positions: the new frame\'s first move is taken', async () => {
+    const { online, g, sock } = seated(1)
+    const input = breakInput(g)
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver(msg)
+    await online.opponent.think(online.game!, 0, 0)
+    await online.run(online.game!, input)
+    const old = wire(after)
+    old.shotNo = 4
+    void online.opponent.think(old, 0, 0) // the position moves on to 4
+    sock().deliver({ t: 'shot', shotNo: 2, seat: 0, input, hash: 'h', auto: false, clock: null }) // past: ignored
+    expect(online.buffered).toBe(0)
+    const fresh = newGame('8ball', 8, 0)
+    sock().deliver({ t: 'start', game: wire(fresh), names: ['Ann', ''], seat: 1, clock: null })
+    sock().deliver(serverShot(fresh, breakInput(fresh), 0).msg)
+    expect(await online.opponent.think(online.game!, 0, 0)).toEqual({ kind: 'shot', input: breakInput(fresh), sims: 0 })
+  })
+
+  it('a remote stroke whose local simulation is refused: the server state adopted at rest, then the next opponent move plays', async () => {
+    let refuse = true
+    const inner = new SyncRunner()
+    const local: ShotRunner = { run: (gm, i) => (refuse ? Promise.resolve({ result: { ok: false, reason: 'shotInvalid' }, snaps: [], game: gm }) : inner.run(gm, i)) }
+    const { online, g, sock, warn } = seated(1, newGame('8ball', 7, 0), local)
+    const q = new AdoptQueue()
+    online.on((e) => void (e.t === 'state' && q.offer(e.game)))
+    const c = new ShotController('8ball', 1, online)
+    c.adopt(wire(g))
+    const input = breakInput(g)
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver(msg)
+    const p = c.strike(input)
+    await flush()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 1, clock: null })
+    const r = await p
+    expect(r.ok).toBe(false)
+    expect(c.phase).not.toBe('running')
+    // the session's failed(): the parked state is applied at rest
+    const parked = q.take(c.game)
+    expect(parked).not.toBeNull()
+    expect(c.adopt(parked!)).toBe(true)
+    expect(gameHash(c.game)).toBe(gameHash(after))
+    // the next opponent move (the turn stayed with seat 0 or not: force it for the check) plays
+    refuse = false
+    c.game.rules = { ...c.game.rules, turn: 0 } as Game['rules']
+    const next = { shot: { dir: { x: -1, y: 0.05 }, power: 3, a: 0, b: 0, elev: 0.087 } } as PlayInput
+    const second = serverShot(c.game, next, 0)
+    sock().deliver(second.msg)
+    expect(await online.opponent.think(c.game, 0, 0)).toEqual({ kind: 'shot', input: next, sims: 0 })
+    const r2 = await c.strike(next)
+    expect(r2.ok).toBe(true)
+    expect(gameHash(c.game)).toBe(gameHash(second.after))
+  })
+
 
   it("the server's `shot` of the other seat resolves the opponent's move with its input", async () => {
     const { online, g, sock } = seated(1)
@@ -209,6 +378,39 @@ describe('OnlineGame', () => {
     expect(sock().msgs().at(-1)).toEqual({ t: 'rematch' })
     online.leave()
     expect(sock().msgs().at(-1)).toEqual({ t: 'leave' })
+  })
+})
+
+describe('shouldAdopt (R5)', () => {
+  it('skips an older position and an equal identical one; takes an equal one that differs and a newer one', () => {
+    const local = newGame('snooker', 3, 0)
+    local.shotNo = 4
+    const older = wire(local)
+    older.shotNo = 3
+    const same = wire(local)
+    const changed = wire(local)
+    changed.rules = { ...changed.rules, turn: 1 } as Game['rules']
+    const newer = wire(local)
+    newer.shotNo = 5
+    expect(shouldAdopt(local, older)).toBe(false)
+    expect(shouldAdopt(local, same)).toBe(false)
+    expect(shouldAdopt(local, changed)).toBe(true)
+    expect(shouldAdopt(local, newer)).toBe(true)
+  })
+})
+
+describe('AdoptQueue', () => {
+  it('keeps the newest parked state: an older one offered later does not replace it', () => {
+    const local = newGame('8ball', 2, 0)
+    const a = wire(local)
+    a.shotNo = 3
+    const b = wire(local)
+    b.shotNo = 2
+    const q = new AdoptQueue()
+    q.offer(a)
+    q.offer(b)
+    expect(q.take(local)?.shotNo).toBe(3)
+    expect(q.pending).toBe(false)
   })
 })
 

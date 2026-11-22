@@ -2,6 +2,7 @@ import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import { gameHash, needsCall, needsNomination, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
 import type { OnlineGame } from '../net/online.ts'
+import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
@@ -128,8 +129,8 @@ export function createSession(d: SessionDeps) {
   const online = d.mode === 'online' ? (d.online ?? null) : null
   // online: the game is the server's (as started or resumed)
   if (online?.game && shots instanceof ShotController) shots.adopt(structuredClone(online.game))
-  /** A server state that came while a stroke ran: adopted once it is over. */
-  let pendingAdopt: Game | null = null
+  /** A server state waiting for the next moment of rest (ruling R5): after a playback, a failed or a refused stroke. */
+  const adoptQueue = new AdoptQueue()
   let snap: Snapshot = shots.snapshot(0)
   let playT = 0
   let strikes = 0
@@ -186,7 +187,7 @@ export function createSession(d: SessionDeps) {
   /** The computer is on turn now: the person's input on the table is locked. */
   const aiOn = (): boolean => aiTurn !== null && aiTurn.owns({ game: shots.game, phase: phase() })
   /** The person's input is locked while the computer is on turn (debug `&ailock=0`: not locked — the e2e counter variant). */
-  const locked = (): boolean => d.aiLock !== false && aiOn()
+  const locked = (): boolean => (d.aiLock !== false && aiOn()) || (online?.gone ?? false)
 
   let guide: GuideData | null = null
   function changed(): void {
@@ -257,6 +258,7 @@ export function createSession(d: SessionDeps) {
       strike = null
       atRest(snap.t)
       aimChanged()
+      adoptQueued()
     }
     shots.strike(input).then(
       (r) => {
@@ -265,6 +267,7 @@ export function createSession(d: SessionDeps) {
           if (r.reason === 'busy') {
             strike = null // a stroke is already on its way: this one is ignored
             aiTurn?.reset()
+            adoptQueued()
             return
           }
           console.warn('stroke rejected', r)
@@ -285,6 +288,7 @@ export function createSession(d: SessionDeps) {
         strike = null
         suggest()
         newAim()
+        adoptQueued()
       },
     )
   }
@@ -322,9 +326,8 @@ export function createSession(d: SessionDeps) {
   /** After a shot: the balls rest, the result is told, the camera goes back to the player's choice. */
   function shotDone(): void {
     shots.finish()
-    const later = pendingAdopt
-    pendingAdopt = null
-    if (later && shots instanceof ShotController && later.shotNo >= shots.game.shotNo) shots.adopt(later)
+    const later = shots instanceof ShotController ? adoptQueue.take(shots.game) : null
+    if (later && shots instanceof ShotController && shots.adopt(later)) aiTurn?.reset()
     playClock = null
     rig.stroke(null)
     atRest(playT)
@@ -491,11 +494,10 @@ export function createSession(d: SessionDeps) {
     if (!(shots instanceof ShotController)) return { ok: false as const, reason: 'noDecision' as const }
     const shotNo = shots.game.shotNo
     const turn = shots.game.rules.turn
+    // online an own decision is sent first; with the socket down it is not applied (the dialog stays, the resume state follows)
+    if (online && turn === online.seat && phase() === 'decide' && !online.decide(shotNo, o)) return { ok: false as const, reason: 'lost' as const }
     const r = shots.decide(o)
-    if (r.ok && online) {
-      if (turn === online.seat) online.decide(shotNo, o)
-      online.verifyDecision(shotNo, gameHash(shots.game))
-    }
+    if (r.ok && online) online.verifyDecision(shotNo, gameHash(shots.game))
     if (r.ok) {
       atRest(snap.t)
       suggest()
@@ -730,14 +732,17 @@ export function createSession(d: SessionDeps) {
     return n ? c.divideScalar(n) : null
   }
 
-  /** Online: the server's state replaces the game (at rest at once, else after the running stroke). */
+  /** Online: the server's state is parked and adopted at the next moment of rest (now, if the table rests). */
   function adoptServer(g: Game): void {
-    if (!(shots instanceof ShotController)) return
-    if (strike || shots.phase === 'running') {
-      pendingAdopt = g
-      return
-    }
-    if (!shots.adopt(g)) return
+    adoptQueue.offer(g)
+    adoptQueued()
+  }
+  /** Adopts a parked server state if the table rests (no stroke on its way or playing) and it should replace the game. */
+  function adoptQueued(): void {
+    if (!(shots instanceof ShotController) || !adoptQueue.pending) return
+    if (strike || shots.phase === 'running') return
+    const g = adoptQueue.take(shots.game)
+    if (!g || !shots.adopt(g)) return
     aiTurn?.reset()
     preview = null
     refused = null

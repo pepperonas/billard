@@ -21,18 +21,25 @@ export type OnlineEvent =
   | { t: 'rematch'; seat: Player }
   | { t: 'error'; reason: NetError }
   | { t: 'status'; status: ConnStatus }
+  /** The room is gone (`noRoom` / `badToken` after the frame began): every wait ended, the room forgotten. */
+  | { t: 'gone' }
 
 /** A move as the server sent it: a stroke (with its input) or a decision, with the hash after it. */
 type ServerMove =
   | { kind: 'shot'; shotNo: number; seat: Player; input: PlayInput; hash: string; auto: boolean }
   | { kind: 'decide'; shotNo: number; seat: Player; option: Option; hash: string; auto: boolean }
 
-type Answer = { t: 'shot'; move: ServerMove & { kind: 'shot' } } | { t: 'error'; reason: NetError } | { t: 'state'; game: Game }
+/** What an own stroke in flight ends on: the server's `shot`, a `state`, or nothing (the room gone, or no answer at all). */
+type Answer = { t: 'shot'; move: ServerMove & { kind: 'shot' } } | { t: 'state'; game: Game } | { t: 'lost' }
 
-/** Errors that mean the client's position is not the server's: it asks for the state. */
-const RESYNC: ReadonlySet<string> = new Set(['staleShot', 'notYourTurn', 'over'])
-/** Errors about the room, not about a move. */
+/** A wait for the server (an own stroke's answer, the state after a mismatch) sends `sync` again after this long … */
+export const SERVER_WAIT_MS = 10_000
+/** … and after this many timeouts ends as `lost` (the stroke is not shown; the next `state` is adopted at rest). */
+export const SERVER_WAIT_TRIES = 3
+/** Errors about the room, not about a move: no `sync` for them. */
 const ROOM_ERRORS: ReadonlySet<string> = new Set(['noRoom', 'roomFull', 'badToken', 'tooMany', 'badMessage'])
+/** Errors that mean the room is gone (after the frame began): every wait ends, the room is forgotten. */
+const GONE: ReadonlySet<string> = new Set(['noRoom', 'badToken'])
 
 /** A position: the stroke number and whether a decision or a stroke is due. */
 const posKey = (shotNo: number, kind: 'shot' | 'decide') => `${shotNo}|${kind === 'decide' ? 'd' : 's'}`
@@ -46,6 +53,11 @@ const keyOfGame = (g: Game) => posKey(g.shotNo, g.rules.phase === 'decision' ? '
  * input the server sent and checked the same way. On a mismatch nothing more is sent; the client asks for the state
  * (`sync`), plays its own picture of the stroke and ends on the server's game. `opponent` is the move source for the
  * computer-turn machinery: it answers with the other seat's move once the server sends it.
+ *
+ * Ruling R5, „when in doubt, sync“: whatever the client cannot apply to its game — an error (errors are not tied to a
+ * request), an own-seat move it did not send (the server's auto move after the clock ran out), a mismatch — makes it
+ * send `sync`; the `state` that follows is adopted at the next moment of rest (the session's AdoptQueue). Every wait
+ * for the server times out (SERVER_WAIT_MS, `sync` again, `lost` after SERVER_WAIT_TRIES), so a stroke never hangs.
  */
 export class OnlineGame implements ShotRunner {
   seat: Player | null = null
@@ -62,6 +74,8 @@ export class OnlineGame implements ShotRunner {
   started = false
   /** Hash mismatches so far (debug). */
   mismatches = 0
+  /** The room is gone (refused resume after the frame began): the table is locked, nothing more is sent. */
+  gone = false
   readonly opponent: AiThinker
 
   /** The server's moves by position; positions below `floor` are past and dropped (a late duplicate is ignored). */
@@ -70,9 +84,9 @@ export class OnlineGame implements ShotRunner {
   /** Who waits for a move of a position (the opponent source, a remote run). */
   private moveWaiters = new Map<string, Set<{ resolve: (m: ServerMove | null) => void; think: boolean }>>()
   /** The own stroke sent and not answered yet. */
-  private ownAnswer: { shotNo: number; resolve: (a: Answer) => void } | null = null
-  /** Runs waiting for the server's state after a mismatch. */
-  private stateWaiters: ((g: Game) => void)[] = []
+  private ownAnswer: { shotNo: number; resolve: (a: Answer) => void; errored: NetError | null } | null = null
+  /** Runs waiting for the server's state after a mismatch (null: given up, the room gone). */
+  private stateWaiters = new Set<(g: Game | null) => void>()
   /** Own or replayed decisions waiting for the server's hash: position → the local hash after it. */
   private decided = new Map<string, string>()
   private intent: Intent | null = null
@@ -80,13 +94,22 @@ export class OnlineGame implements ShotRunner {
   private readonly offs: (() => void)[] = []
   private readonly runner: ShotRunner
   private readonly warn: (...a: unknown[]) => void
+  private readonly setT: (fn: () => void, ms: number) => unknown
+  private readonly clearT: (h: unknown) => void
 
   constructor(
     readonly conn: Connection,
-    o: { runner: ShotRunner; warn?: (...a: unknown[]) => void },
+    o: {
+      runner: ShotRunner
+      warn?: (...a: unknown[]) => void
+      setTimeout?: (fn: () => void, ms: number) => unknown
+      clearTimeout?: (h: unknown) => void
+    },
   ) {
     this.runner = o.runner
     this.warn = o.warn ?? ((...a) => console.warn(...a))
+    this.setT = o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms))
+    this.clearT = o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>))
     this.offs.push(conn.on((m) => this.message(m)))
     this.offs.push(
       conn.onStatus((s) => {
@@ -105,6 +128,11 @@ export class OnlineGame implements ShotRunner {
     }
   }
 
+  /** Server moves kept for positions not reached yet (debug, tests). */
+  get buffered(): number {
+    return this.moves.size
+  }
+
   get status(): ConnStatus {
     return this.conn.status
   }
@@ -112,6 +140,9 @@ export class OnlineGame implements ShotRunner {
   /** Create or join (sent once the socket is open; a stored room is resumed instead, and a refused resume falls back to it). */
   begin(intent: Intent): void {
     this.intent = intent
+    // another room than the one this tab holds: that one is not resumed
+    const held = this.conn.room
+    if (intent.t === 'join' && held && held.code !== intent.code) this.conn.forget()
     if (this.conn.status === 'open' && !this.conn.room) this.conn.send(intent)
   }
 
@@ -143,9 +174,10 @@ export class OnlineGame implements ShotRunner {
     this.conn.send({ t: 'sync' })
   }
 
-  /** Sends an own decision (the local game already applied it). */
-  decide(shotNo: number, option: Option): void {
-    this.conn.send({ t: 'decide', shotNo, option })
+  /** Sends an own decision; false when the socket is down (then it must not be applied locally: the resume state follows). */
+  decide(shotNo: number, option: Option): boolean {
+    if (this.gone) return false
+    return this.conn.send({ t: 'decide', shotNo, option })
   }
 
   /** The local game after a decision at `shotNo` has hash `local`: compared with the server's when both are there. */
@@ -159,26 +191,39 @@ export class OnlineGame implements ShotRunner {
   /** `ShotRunner`: an own stroke goes through the server, an opponent's is replayed from the server's input. */
   run(game: Game, input: PlayInput): Promise<RunOut> {
     if (this.seat === null) return Promise.reject(new Error('not seated'))
+    if (this.gone) return Promise.resolve({ result: { ok: false, reason: 'lost' }, snaps: [], game })
     return game.rules.turn === this.seat ? this.shoot(input, game) : this.replay(game)
   }
 
-  /** An own stroke: `shot` to the server, simulated here meanwhile, hash compared. Never sent twice. */
+  /**
+   * An own stroke: `shot` to the server, simulated here meanwhile, hash compared. Never sent twice. An error while it
+   * is out may be about something else (errors carry no request): it asks for the state and keeps waiting — the
+   * stroke's own answer or the state decides.
+   */
   async shoot(input: PlayInput, game: Game = this.game!): Promise<RunOut> {
     const shotNo = game.shotNo
-    if (this.ownAnswer) return { result: { ok: false, reason: 'busy' }, snaps: [], game }
+    const lost = (): RunOut => ({ result: { ok: false, reason: 'lost' }, snaps: [], game })
+    if (this.ownAnswer || this.gone) return { result: { ok: false, reason: this.gone ? 'lost' : 'busy' }, snaps: [], game }
     let local = this.simulate(game, input)
-    if (!this.conn.send({ t: 'shot', shotNo, input })) return { result: { ok: false, reason: 'lost' }, snaps: [], game }
-    const a = await new Promise<Answer>((resolve) => (this.ownAnswer = { shotNo, resolve }))
-    this.ownAnswer = null
-    if (a.t === 'error') {
-      if (RESYNC.has(a.reason)) this.conn.send({ t: 'sync' })
-      return { result: { ok: false, reason: a.reason }, snaps: [], game }
-    }
+    if (!this.conn.send({ t: 'shot', shotNo, input })) return lost()
+    let errored: NetError | null = null
+    const a = await this.wait<Answer>(
+      (done) => {
+        const own = { shotNo, errored: null as NetError | null, resolve: (x: Answer) => ((errored = own.errored), done(x)) }
+        this.ownAnswer = own
+        return () => {
+          errored = own.errored
+          if (this.ownAnswer === own) this.ownAnswer = null
+        }
+      },
+      () => ({ t: 'lost' }),
+    )
+    if (a.t === 'lost') return lost()
     if (a.t === 'state') {
-      // the connection dropped with the stroke out: the resumed state is the truth (the stroke in it, or not)
+      // the connection dropped with the stroke out, or the server answered an error: the state is the truth
       if (a.game.shotNo === shotNo) {
         this.emit({ t: 'state', game: a.game })
-        return { result: { ok: false, reason: 'lost' }, snaps: [], game }
+        return { result: { ok: false, reason: errored ?? 'lost' }, snaps: [], game }
       }
       return this.endOn(await local, a.game)
     }
@@ -187,10 +232,51 @@ export class OnlineGame implements ShotRunner {
     return this.check(await local, a.move)
   }
 
+  /**
+   * Waits for the server: `arm` registers the waiter (returns its removal). Every SERVER_WAIT_MS without an answer
+   * sends `sync`; after SERVER_WAIT_TRIES timeouts it ends with `giveUp()`.
+   */
+  private wait<T>(arm: (done: (v: T) => void) => () => void, giveUp: () => T): Promise<T> {
+    return new Promise<T>((resolve) => {
+      let finished = false
+      let timer: unknown = null
+      let tries = 0
+      let disarm: () => void = () => {}
+      const done = (v: T) => {
+        if (finished) return
+        finished = true
+        if (timer !== null) this.clearT(timer)
+        disarm()
+        resolve(v)
+      }
+      const tick = () => {
+        timer = null
+        if (finished) return
+        if (++tries >= SERVER_WAIT_TRIES) return done(giveUp())
+        this.conn.send({ t: 'sync' })
+        timer = this.setT(tick, SERVER_WAIT_MS)
+      }
+      disarm = arm(done)
+      if (!finished) timer = this.setT(tick, SERVER_WAIT_MS)
+    })
+  }
+
+  /** The server's state (after a mismatch), or null once the wait gave up or the room is gone. */
+  private waitState(): Promise<Game | null> {
+    return this.wait<Game | null>(
+      (done) => {
+        this.stateWaiters.add(done)
+        return () => this.stateWaiters.delete(done)
+      },
+      () => null,
+    )
+  }
+
   /** An opponent's stroke: from the server's input (the one passed in is the cue as shown), nothing sent. */
   private async replay(game: Game): Promise<RunOut> {
     const m = await this.moveFor(posKey(game.shotNo, 'shot'), game.shotNo)
-    if (!m || m.kind !== 'shot') throw new Error(`no server stroke for ${game.shotNo}`)
+    // only `close` or the room gone end this wait without a move
+    if (!m || m.kind !== 'shot') return { result: { ok: false, reason: 'lost' }, snaps: [], game }
     return this.check(await this.simulate(game, m.input), m)
   }
 
@@ -204,7 +290,8 @@ export class OnlineGame implements ShotRunner {
       }
       this.mismatch(h, m.hash, m.shotNo)
     } else this.mismatch('error' in local ? `(local stroke failed: ${String(local.error)})` : `(local stroke refused: ${local.result.ok ? '' : local.result.reason})`, m.hash, m.shotNo)
-    const server = await new Promise<Game>((resolve) => this.stateWaiters.push(resolve))
+    const server = await this.waitState()
+    if (!server) return { result: { ok: false, reason: 'lost' }, snaps: [], game: 'error' in local ? this.game! : local.game }
     return this.endOn(local, server)
   }
 
@@ -227,7 +314,21 @@ export class OnlineGame implements ShotRunner {
 
   private compareDecision(m: ServerMove, local: string): void {
     this.decided.delete(posKey(m.shotNo, 'decide'))
-    if (local !== m.hash) this.mismatch(local, m.hash, m.shotNo)
+    if (local === m.hash) return
+    // the server decided for this seat itself (the clock ran out) and chose otherwise: not a divergence, just adopt it
+    if (m.auto && m.seat === this.seat) this.conn.send({ t: 'sync' })
+    else this.mismatch(local, m.hash, m.shotNo)
+  }
+
+  /** The room is gone: every wait ends (strokes as `lost`), the room is forgotten, the page told. */
+  private roomGone(): void {
+    if (this.gone) return
+    this.gone = true
+    this.conn.forget()
+    this.ownAnswer?.resolve({ t: 'lost' })
+    for (const w of [...this.stateWaiters]) w(null)
+    this.cancelWaiters(true)
+    this.emit({ t: 'gone' })
   }
 
   /** The stroke simulated on a copy (a main-thread fallback must not move the controller's game); errors as a value. */
@@ -284,10 +385,19 @@ export class OnlineGame implements ShotRunner {
   }
 
   private take(m: ServerMove): void {
+    // a late one of a position already past (on one socket messages keep their order, so a new frame's `start`, which
+    // resets the floor, is never overtaken by a move of the old frame)
+    if (m.shotNo < this.floor) return
     const key = posKey(m.shotNo, m.kind)
-    // a duplicate of a position (the first one counts); a late one of a position already past waits for nobody
+    // a duplicate of a position: the first one counts
     if (this.moves.has(key)) return
     this.moves.set(key, m)
+    if (m.seat === this.seat && !(m.kind === 'decide' && this.decided.has(key))) {
+      // an own-seat move this page did not send (the server's auto move after the clock ran out, or an answer to a
+      // stroke no longer waited on): the server's position is fetched and adopted at rest
+      this.conn.send({ t: 'sync' })
+      return
+    }
     const waiters = this.moveWaiters.get(key)
     if (waiters) {
       this.moveWaiters.delete(key)
@@ -316,8 +426,10 @@ export class OnlineGame implements ShotRunner {
         this.emit({ t: 'room' })
         return
       case 'start': {
+        // a new frame (also a rematch): the old frame's positions mean nothing any more
         this.moves.clear()
         this.decided.clear()
+        this.cancelWaiters()
         this.floor = 0
         this.over = null
         this.rematchAsked = false
@@ -332,10 +444,8 @@ export class OnlineGame implements ShotRunner {
         this.kind = m.game.kind
         this.adoptState(m.game, m.names, m.seat, m.clock)
         if (this.ownAnswer) return this.ownAnswer.resolve({ t: 'state', game: m.game })
-        if (this.stateWaiters.length) {
-          const w = this.stateWaiters
-          this.stateWaiters = []
-          for (const r of w) r(m.game)
+        if (this.stateWaiters.size) {
+          for (const r of [...this.stateWaiters]) r(m.game)
           return
         }
         this.passed(m.game.shotNo)
@@ -372,12 +482,16 @@ export class OnlineGame implements ShotRunner {
         this.emit({ t: 'rematch', seat: m.seat })
         return
       case 'error':
-        // the answer to the own stroke (shoot asks for the state where the position was not the server's)
-        if (this.ownAnswer) this.ownAnswer.resolve({ t: 'error', reason: m.reason })
-        // a refused resume: the room is gone, the page's own wish (create / join) goes out instead
-        else if ((m.reason === 'noRoom' || m.reason === 'badToken') && this.intent && !this.started) this.conn.send(this.intent)
-        // a refused decision (or anything about a move): the server's position is fetched
-        else if (!ROOM_ERRORS.has(m.reason)) this.conn.send({ t: 'sync' })
+        if (GONE.has(m.reason)) {
+          // a refused resume before the frame began: the page's own wish (create / join) goes out instead; after it, the room is gone
+          if (!this.started && this.intent) this.conn.send(this.intent)
+          else if (this.started) this.roomGone()
+        } else if (!ROOM_ERRORS.has(m.reason)) {
+          // about some move (maybe the stroke in flight, maybe not — errors carry no request): the server's position is
+          // fetched; a stroke in flight keeps waiting for its answer or the state, and reports this reason if refused
+          if (this.ownAnswer) this.ownAnswer.errored ??= m.reason
+          this.conn.send({ t: 'sync' })
+        }
         this.emit({ t: 'error', reason: m.reason })
         return
     }
