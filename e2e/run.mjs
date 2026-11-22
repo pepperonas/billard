@@ -1129,7 +1129,7 @@ await check('menu → against the computer (pro), 8-ball: the person breaks, the
   await page.waitForFunction(() => { const s = window.__billard.state(); return !s.playing && !s.aim?.striking && window.__answers.length > 0 }, null, { timeout: 30_000 })
   await page.waitForTimeout(100)
   const { hud, ans } = await page.evaluate(() => ({ hud: window.__billard.game().hud, ans: window.__answers.at(-1) }))
-  assert(!ans || hud.over || activePlayer({ hud }) === ans.turn, `wrong player at the table: the scoreboard shows ${activePlayer({ hud })}, the rules say ${ans?.turn}`)
+  assert(hud.over || activePlayer({ hud }) === ans.turn, `wrong player at the table: the scoreboard shows ${activePlayer({ hud })}, the rules say ${ans.turn}`)
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 

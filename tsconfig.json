@@ -22,6 +22,7 @@
     "shared",
     "tests",
     "client",
+    "e2e/*.ts",
     "vitest.config.ts",
     "vite.config.ts"
   ]

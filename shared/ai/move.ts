@@ -10,7 +10,7 @@ export type AiMove =
   | { kind: 'decide'; option: EightOption | SnookerOption; sims: number }
 
 type Option = EightOption | SnookerOption
-const RERACK: string[] = ['reRack', 'reBreakSelf', 'reBreakOpponent']
+const RERACK: readonly Option[] = ['reRack', 'reBreakSelf', 'reBreakOpponent']
 /** A decision option gets a quarter of the level's budget per search. */
 const DECISION_SHARE = 4
 
