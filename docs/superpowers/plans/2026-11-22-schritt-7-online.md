@@ -145,6 +145,7 @@
     - `resume`: re-binds the seat, closes the old connection, sends `state` to the resumer and `back` to the other.
     - `shot`/`decide`: checked against the turn and `shotNo`, then `play`/`decide` on the room's game. On `ok`, the input or option goes to both seats with the new hash, and the clock restarts for whoever is on turn next. On rejection, only the sender gets `error`.
     - The clock expires → the auto move from the rulings, broadcast with `auto: true`.
+    - `sync`: answers the sender with `state` (the server's game, names, seat, clock); never changes the room.
     - `rematch`: once both have sent it, a new game starts with the break swapped.
     - `leave`: forfeit if the game is running.
     - A wrong code or token counts towards `MAX_FAILED`. Past the limit, the connection is closed.
