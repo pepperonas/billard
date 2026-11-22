@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { awayText, clockView, roomLink } from '../../client/src/ui/online.ts'
+import { awayText, clockView, roomLine, roomLink } from '../../client/src/ui/online.ts'
 import { setLang } from '../../client/src/i18n.ts'
 
 describe('online UI texts', () => {
@@ -27,5 +27,16 @@ describe('online UI texts', () => {
   it('the link to the room: the page address with ?room=CODE (no other parameters)', () => {
     expect(roomLink('https://billard.celox.io/', 'ABC234')).toBe('https://billard.celox.io/?room=ABC234')
     expect(roomLink('http://127.0.0.1:4279/index.html', 'ABC234')).toBe('http://127.0.0.1:4279/index.html?room=ABC234')
+  })
+
+  it('the room line: „left“ only while the frame runs (after it the end dialog says it once); lost first', () => {
+    const r = { status: 'open', opponentLeft: true, opponentAway: null, over: null, started: true, code: 'ABC234', seat: 1 }
+    expect(roomLine(r)).toBe('left')
+    expect(roomLine({ ...r, over: { winner: 1, forfeit: true } })).toBe('')
+    expect(roomLine({ ...r, status: 'lost', over: { winner: 1, forfeit: true } })).toBe('lost')
+    expect(roomLine({ ...r, opponentLeft: false, opponentAway: { until: 1 } })).toBe('away')
+    expect(roomLine({ ...r, opponentLeft: false, opponentAway: { until: 1 }, over: { winner: 0, forfeit: false } })).toBe('')
+    expect(roomLine({ ...r, opponentLeft: false, started: false })).toBe('connecting')
+    expect(roomLine({ ...r, opponentLeft: false, started: false, seat: 0 })).toBe('')
   })
 })

@@ -36,7 +36,8 @@
 - **Names:** trimmed, at most 20 characters, control characters removed. An empty name becomes the default name, as offline.
 - **Shot clock:** 60 s per stroke, 30 s per decision, with a warning from 10 s left. When it runs out, the server plays a level-0 computer move for that player (`aiMove(g, 0, seed)`). That is deterministic, needs no new rule, and keeps the frame going. After 3 expired clocks in a row by the same player, that player forfeits.
 - **Away:** a seat whose connection drops waits 60 s. After that the player forfeits, and the room ends with the other player as winner (`forfeit: true`). The shot clock pauses while the player on turn is away.
-- **Room lifetimes:** a waiting room (one seat) lives 15 min; a finished room 5 min; an idle room (both connected, no message for 10 min) closes.
+- **Room lifetimes:** a waiting room (one seat, nobody joined) lives 5 min (final review: was 15 min); a finished room 5 min; an idle room (both connected, no message for 10 min) closes.
+- **R6 (final review): stroke pacing.** A room accepts a player's stroke at least `MIN_SHOT_GAP_MS` = 1000 ms after its previous accepted one; earlier → `error tooFast`, nothing changes; decisions are not paced. `MAX_EXPIRIES_PER_TICK = 1`.
 - **Rematch:** both players press "Nochmal". A new frame starts in the same room with the break swapped.
 - **Limits:**
 
@@ -45,7 +46,7 @@
   | Message size | 4096 bytes |
   | Messages per connection | 60/s |
   | Connections per address | 32 |
-  | Rooms per address | 16 |
+  | Rooms per address (IPv6: per /48; connections per /64) | 16 |
   | Rooms in total | 5000 |
   | Wrong codes/tokens per address | 20/min |
 
@@ -138,7 +139,7 @@
     - `get size(): number`
     - `room(code: string): Room | undefined` (for tests)
   - `class Room`, which holds the game, two seats `{ conn, token, name, awaySince, missed }`, the clock and the state flags.
-  - Constants: `SHOT_MS = 60_000`, `DECIDE_MS = 30_000`, `AWAY_MS = 60_000`, `WAIT_MS = 15*60_000`, `OVER_MS = 5*60_000`, `IDLE_MS = 10*60_000`, `MAX_MISSED = 3`, `MAX_ROOMS = 5000`, `MAX_ROOMS_PER_ADDRESS = 16`, `MAX_FAILED = 20` per 60 s.
+  - Constants: `SHOT_MS = 60_000`, `DECIDE_MS = 30_000`, `AWAY_MS = 60_000`, `WAIT_MS = 5*60_000` (final review; was 15 min), `OVER_MS = 5*60_000`, `IDLE_MS = 10*60_000`, `MAX_MISSED = 3`, `MAX_ROOMS = 5000`, `MAX_ROOMS_PER_ADDRESS = 16`, `MAX_FAILED = 20` per 60 s.
   - Behaviour of each message:
     - `create`: makes the room, answers `room`.
     - `join`: fills seat 1, answers `room`, then sends `start` to both. Player 0 breaks the first frame.
@@ -160,7 +161,7 @@
   - Decision clock: 30 s → the auto decision is one of `rules.options`.
   - Away: `closed(conn)` → the other seat gets `away`. While away, the clock does not run out on the away player's turn. After 60 s → `over` forfeit. A `resume` with the token within 60 s → `state` equal to the server game, plus `back`.
   - A resume with a wrong token counts as a failure; 21 failures close the connection.
-  - Lifetimes: a waiting room is gone after 15 min, a finished room after 5 min, an idle one after 10 min. The limits per address and in total refuse with `tooMany`.
+  - Lifetimes: a waiting room is gone after 5 min (final review; was 15 min), a finished room after 5 min, an idle one after 10 min. The limits per address and in total refuse with `tooMany`.
   - Rematch: needs both players, and the second frame's break is player 1's.
   - A full fuzz: two fake players driven by `aiMove` level 0 through the room to `over` on 8-ball seed 1. Every broadcast hash equals the hash from replaying the inputs on a local game.
 - [ ] **Step 2:** Run the tests and see them FAIL. **Step 3:** Implement. **Step 4:** Run them and see them PASS.

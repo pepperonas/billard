@@ -67,11 +67,12 @@ export function start(o: StartOptions): Promise<Running> {
     desync: o.desync,
   })
   const root = resolve(o.root)
+  /** The player's address as it is (rooms count it per /48, wrong guesses and connections per /64). */
   const ipOf = (remote: string | undefined, header: string | string[] | undefined) =>
-    addressKey(clientAddress(remote ?? '?', typeof header === 'string' ? header : undefined, !!o.trustProxy))
+    clientAddress(remote ?? '?', typeof header === 'string' ? header : undefined, !!o.trustProxy)
 
   const http = createServer((req, res) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405, { allow: 'GET, HEAD' }).end()
     let path: string
     try {
       path = decodeURIComponent((req.url ?? '/').split('?')[0]!)
@@ -104,11 +105,16 @@ export function start(o: StartOptions): Promise<Running> {
   let listenFailed: ((e: unknown) => void) | null = null
   http.once('error', (e) => listenFailed?.(e))
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MESSAGE })
-  wss.on('error', () => {})
+  // runtime errors after the listen (the websocket server's own, and the http server's, which it re-emits): logged, the
+  // process goes on; a listen error goes to `start`'s promise instead
+  wss.on('error', (err) => {
+    if (!listenFailed) console.error('server error', err)
+  })
   const alive = new WeakMap<WebSocket, boolean>()
   const perIp = new Map<string, number>()
   wss.on('connection', (ws, req) => {
-    const ip = ipOf(req.socket.remoteAddress, req.headers['x-real-ip'])
+    const raw = ipOf(req.socket.remoteAddress, req.headers['x-real-ip'])
+    const ip = addressKey(raw)
     const open = (perIp.get(ip) ?? 0) + 1
     perIp.set(ip, open)
     ws.on('close', () => {
@@ -118,7 +124,7 @@ export function start(o: StartOptions): Promise<Running> {
     })
     ws.on('error', () => ws.terminate())
     if (open > MAX_PER_ADDRESS) return ws.close(1008, 'too many')
-    const conn: Conn = { ip, send: makeSend(ws), close: (code) => ws.close(code ?? 1000) }
+    const conn: Conn = { ip: raw, send: makeSend(ws), close: (code) => ws.close(code ?? 1000) }
     alive.set(ws, true)
     ws.on('pong', () => alive.set(ws, true))
     let windowStart = Date.now()
@@ -154,13 +160,17 @@ export function start(o: StartOptions): Promise<Running> {
   const run = () => {
     // Connections that stopped answering are terminated, which counts as a drop for their seat.
     heartbeat = setInterval(() => {
-      for (const ws of wss.clients) {
-        if (!alive.get(ws)) {
-          ws.terminate()
-          continue
+      try {
+        for (const ws of wss.clients) {
+          if (!alive.get(ws)) {
+            ws.terminate()
+            continue
+          }
+          alive.set(ws, false)
+          ws.ping()
         }
-        alive.set(ws, false)
-        ws.ping()
+      } catch (err) {
+        console.error('heartbeat failed', err)
       }
     }, o.heartbeatMs ?? HEARTBEAT_MS)
     ticker = setInterval(() => {

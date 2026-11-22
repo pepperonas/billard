@@ -1,7 +1,7 @@
 import { aiMove } from '../shared/ai/index.ts'
 import { decide, gameHash, newGame, play, type Game, type GameKind, type PlayInput, type Player } from '../shared/game/index.ts'
 import { makeCode, type ClientMsg, type Clock, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
-import { addressKey } from './address.ts'
+import { addressKey, roomKey } from './address.ts'
 
 /** Time for one stroke. */
 export const SHOT_MS = 60_000
@@ -9,8 +9,8 @@ export const SHOT_MS = 60_000
 export const DECIDE_MS = 30_000
 /** How long a seat waits for a dropped player before the player forfeits. */
 export const AWAY_MS = 60_000
-/** A room waiting for its second player: time enough to send the link to a friend. */
-export const WAIT_MS = 15 * 60_000
+/** A room nobody ever joined: time enough to send the link to a friend, short enough that a script's empty rooms go soon. */
+export const WAIT_MS = 5 * 60_000
 /** A finished frame stays readable (and open for a rematch) for a while, then goes. */
 export const OVER_MS = 5 * 60_000
 /** Both players connected and nobody sends anything for this long: the room closes. */
@@ -26,8 +26,18 @@ export const MAX_FAILED = 20
 const FAILED_WINDOW = 60_000
 /** Close code for a connection that was replaced by a resume on a new one. */
 export const REPLACED = 4000
-/** Automatic moves (expired clocks) one tick may play; the rest of the due rooms follow on the next tick. */
-export const MAX_EXPIRIES_PER_TICK = 4
+/**
+ * Automatic moves (expired clocks) one tick may play; the rest of the due rooms follow on the next tick. One: an auto
+ * move is a search plus a simulation on the event loop, and a tick must not hold it up for several of them.
+ */
+export const MAX_EXPIRIES_PER_TICK = 1
+/**
+ * Least time between two strokes a room accepts from its players (measured from the previous accepted one). `play` runs
+ * synchronously on the event loop; without a gap a client could send valid strokes back to back and tie the server up.
+ * A person never comes near: the page plays the previous stroke before the next can be made. Auto moves are paced by
+ * the clock and MAX_EXPIRIES_PER_TICK and do not count.
+ */
+export const MIN_SHOT_GAP_MS = 1000
 /** The computer level that plays a move for a player whose clock ran out. */
 const AUTO_LEVEL = 0
 
@@ -69,6 +79,10 @@ export class Room {
   first: Player = 0
   /** Rematch votes of the current finished frame. */
   votes: [boolean, boolean] = [false, false]
+  /** How the frame ended (kept for a player who resumes after it: a forfeit leaves the rules running). */
+  result: { winner: Player; forfeit: boolean } | null = null
+  /** When the room last accepted a stroke a player sent (MIN_SHOT_GAP_MS); null before the first. */
+  lastShotAt: number | null = null
   /** Last message from a seated player (or start/resume). */
   lastActive: number
   readonly created: number
@@ -188,7 +202,7 @@ export class Rooms {
   }
 
   private create(conn: Conn, kind: GameKind, name: string): void {
-    const owner = addressKey(conn.ip)
+    const owner = roomKey(conn.ip)
     // the limits first, so a refused create costs nothing (the room the connection sits in stays as it is); a waiting
     // room of its own that the create replaces frees its place
     const old = this.where.get(conn)?.room
@@ -234,6 +248,8 @@ export class Rooms {
     room.first = first
     room.game = newGame(room.kind, this.opts.seed(), first)
     room.overAt = null
+    room.result = null
+    room.lastShotAt = null
     room.votes = [false, false]
     for (const s of room.seats) if (s) s.missed = 0
     room.lastActive = now
@@ -288,6 +304,11 @@ export class Rooms {
     const o = room.seats[other(seat)]
     o?.conn?.send({ t: 'back', seat })
     if (o && !o.conn && o.awaySince !== null) conn.send({ t: 'away', seat: other(seat), until: o.awaySince + AWAY_MS })
+    if (room.game && room.over && o) {
+      // after the frame: the other player's pending rematch request, or that player gone for good
+      if (!o.conn && o.awaySince === null) conn.send({ t: 'left', seat: other(seat) })
+      else if (room.votes[other(seat)]) conn.send({ t: 'rematch', seat: other(seat) })
+    }
   }
 
   private sendState(room: Room, seat: Player): void {
@@ -295,6 +316,13 @@ export class Rooms {
     if (!conn) return
     if (!room.game) return this.sendRoom(room, seat)
     conn.send({ t: 'state', game: room.game, names: room.names(), seat, clock: room.clockMsg(this.now()) })
+    // a finished frame: its end follows the state (a forfeit leaves the rules running, the state alone would not say it)
+    if (room.over) conn.send({ t: 'over', ...this.result(room) })
+  }
+
+  /** How the frame ended: the stored result, else (the rules ended it, not yet stored) the rules' winner. */
+  private result(room: Room): { winner: Player; forfeit: boolean } {
+    return room.result ?? { winner: room.game?.rules.winner ?? 0, forfeit: false }
   }
 
   /** The common checks of a stroke or decision; an error reason, or null if the seat may move now. */
@@ -324,8 +352,11 @@ export class Rooms {
     if (this.expiredNow(room, seat)) return conn.send({ t: 'error', reason: this.refuse(room, seat, shotNo) ?? 'staleShot' })
     const why = this.refuse(room, seat, shotNo)
     if (why) return conn.send({ t: 'error', reason: why })
+    const now = this.now()
+    if (room.lastShotAt !== null && now - room.lastShotAt < MIN_SHOT_GAP_MS) return conn.send({ t: 'error', reason: 'tooFast' })
     const res = this.tryPlay(room, input)
     if (res !== true) return conn.send({ t: 'error', reason: res })
+    room.lastShotAt = now
     room.seats[seat]!.missed = 0
     // debug: a game the clients cannot reproduce (see RoomsOptions.desync)
     if (this.opts.desync && room.game!.rules.phase !== 'over') room.game!.seed = (room.game!.seed + 1) >>> 0
@@ -371,17 +402,21 @@ export class Rooms {
   ): void {
     const g = room.game!
     const ended = g.rules.phase === 'over'
-    if (ended) room.overAt = this.now()
+    if (ended) {
+      room.overAt = this.now()
+      room.result = { winner: g.rules.winner ?? 0, forfeit: false }
+    }
     this.restartClock(room)
     room.broadcast({ ...m, hash: gameHash(g), clock: room.clockMsg(this.now()) })
-    if (ended) room.broadcast({ t: 'over', winner: g.rules.winner ?? 0, forfeit: false })
+    if (ended) room.broadcast({ t: 'over', ...room.result! })
   }
 
   /** Ends a running frame as a forfeit. */
   private forfeit(room: Room, loser: Player): void {
     room.overAt = this.now()
     room.clock = null
-    room.broadcast({ t: 'over', winner: other(loser), forfeit: true })
+    room.result = { winner: other(loser), forfeit: true }
+    room.broadcast({ t: 'over', ...room.result })
   }
 
   /** The clock of `seat` ran out: a level-0 computer move for it, or a forfeit after MAX_MISSED in a row. */

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { aiMove } from '../../shared/ai/index.ts'
-import { gameHash } from '../../shared/game/index.ts'
+import { gameHash, play } from '../../shared/game/index.ts'
 import type { ClientMsg, ServerMsg } from '../../shared/net/index.ts'
 import { MAX_PER_ADDRESS, main, runEntry, start, type Running } from '../../server/index.ts'
 
@@ -79,7 +79,23 @@ class Client {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+function post(port: number, path: string): Promise<{ status: number; allow: string | undefined }> {
+  return new Promise((ok, fail) => {
+    const req = request({ host: '127.0.0.1', port, path, method: 'POST' }, (res) => {
+      res.resume()
+      res.on('end', () => ok({ status: res.statusCode ?? 0, allow: res.headers.allow }))
+    })
+    req.on('error', fail)
+    req.end()
+  })
+}
+
 describe('server: static files', () => {
+  it('another method than GET or HEAD gets 405 with Allow: GET, HEAD', async () => {
+    const s = await boot()
+    expect(await post(s.port, '/')).toEqual({ status: 405, allow: 'GET, HEAD' })
+  })
+
   it('index.html is no-cache, hashed assets are immutable, media and notes are revalidated', async () => {
     srv = await boot()
     const i = await get(srv.port, '/')
@@ -238,7 +254,19 @@ describe('server: websocket', () => {
     await Promise.all([a.opened(), b.opened()])
     a.send({ t: 'create', kind: '8ball', name: 'A' })
     b.send({ t: 'join', code: (await a.until('room')).code, name: 'B' })
-    expect((await b.until('shot')).auto).toBe(true)
+    // desync: A breaks at once (well inside the 300 ms clock); the broadcast hash is not the hash of a local replay
+    const start0 = await a.until('start')
+    const mv = aiMove(structuredClone(start0.game), 0, 1)
+    if (mv.kind !== 'shot') throw new Error('no break')
+    a.send({ t: 'shot', shotNo: 0, input: mv.input })
+    const shot = await b.until('shot')
+    expect(shot.auto).toBe(false)
+    const local = structuredClone(start0.game)
+    expect(play(local, mv.input).ok).toBe(true)
+    expect(shot.hash).not.toBe(gameHash(local))
+    // the 300 ms clock: the next stroke is the server's own move
+    for (let i = 0; i < 200 && !b.msgs.some((m) => m.t === 'shot' && m.auto); i++) await sleep(10)
+    expect(b.msgs.some((m) => m.t === 'shot' && m.auto)).toBe(true)
     await expect(main(['node', 'index.js'], { PORT: String(s.port), ROOT: join(dir, 'site') })).rejects.toBeTruthy()
   })
 })

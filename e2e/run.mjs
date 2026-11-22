@@ -74,6 +74,10 @@ const assert = (ok, msg) => {
  * set of arguments, started when first needed on a free port and killed by its PID at the end.
  */
 const gameServers = new Map()
+/** Kills every game server this run started (by its child handle, i.e. its PID); safe to call twice. */
+function killGameServers() {
+  for (const { child } of gameServers.values()) if (child.exitCode === null && !child.killed) child.kill()
+}
 function gameServer(args = []) {
   const key = args.join(' ')
   if (!gameServers.has(key)) {
@@ -86,8 +90,10 @@ function gameServer(args = []) {
         if (m) ok(Number(m[1]))
       })
       child.once('exit', (c) => fail(new Error(`game server exited (${c})`)))
-      setTimeout(() => fail(new Error('game server did not start within 15 s')), 15_000)
+      setTimeout(() => fail(new Error('game server did not start within 15 s')), 15_000).unref()
     })
+    // a check that throws, or the runner itself, must never leave the server running: killed on exit as well
+    if (gameServers.size === 0) process.once('exit', killGameServers)
     gameServers.set(key, { child, base: port.then((p) => `http://127.0.0.1:${p}/`) })
   }
   return gameServers.get(key).base
@@ -1377,6 +1383,9 @@ await check('online: B reloads mid-game and resumes its seat; A sees the away li
 
 // the page not on turn takes no input: B (the opponent places the break) puts the cue ball down by the debug hook, pulls
 // on it and holds Space — no `shot` leaves B's socket and B starts no stroke. Broken (--counter): `&ailock=0`.
+// The socket half (no `shot` sent) only guards against a regression in OnlineGame.run, which never sends for the seat
+// not on turn (it replays the opponent's move instead) — with the lock off the page still sends nothing; the counter
+// variant is caught by the other half, `struck` (B's own stroke animation starts).
 await check('online: input out of turn — no shot leaves the socket, no stroke starts', 'out of turn', async (ctx) => {
   const base = await gameServer()
   const ctxB = await browser.newContext(ONLINE_CTX)
@@ -1433,7 +1442,7 @@ await check('online: the shot clock runs out, the server moves for the player, b
 
 await browser.close()
 server.close()
-for (const { child } of gameServers.values()) child.kill()
+killGameServers()
 let wrong = 0
 for (const [name, ok, msg, ms, caught] of results) {
   const good = COUNTER ? !ok && msg.includes(caught) : ok

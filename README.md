@@ -50,6 +50,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Verbindung weg: der Raum wartet 60 Sekunden („<Name> ist weg – wartet noch 45 s“), die Uhr des Weggegangenen steht so lange. Neu laden im selben Tab bringt einen auf den eigenen Platz zurück. Nach 60 Sekunden hat der Weggebliebene aufgegeben.
 - Am Ende: „Nochmal“ fragt den Gegner nach einem weiteren Spiel (es beginnt, wenn beide wollen, mit gewechseltem Anstoß); „Menü“ verlässt den Raum. Während eines laufenden Spiels heißt das Verlassen Aufgeben.
 - Der Server rechnet jeden Stoß nach; weicht das Bild im Browser ab, übernimmt der Browser den Stand des Servers.
+- Ein Raum, dem niemand beitritt, verfällt nach 5 Minuten; ein beendetes Spiel nach 5 Minuten, ein Raum ohne Bewegung nach 10.
 
 **Zielen und Stoßen**
 - Zielen: übers Tuch ziehen (Maus) oder wischen (Touch). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.

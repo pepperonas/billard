@@ -20,6 +20,8 @@ export type NetError =
   | 'staleShot'
   | 'tooMany'
   | 'over'
+  /** A stroke less than a second after the room's previous one (server/rooms.ts MIN_SHOT_GAP_MS); nothing changed. */
+  | 'tooFast'
   | PlayReason
   | DecideReason
 

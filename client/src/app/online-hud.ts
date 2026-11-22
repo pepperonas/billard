@@ -1,6 +1,6 @@
 import { onLang, t, tf } from '../i18n.ts'
 import type { OnlineGame } from '../net/online.ts'
-import { awayText, clockView } from '../ui/online.ts'
+import { awayText, clockView, roomLine } from '../ui/online.ts'
 
 /**
  * The online parts of the HUD: the shot clock under the scoreboard (text and bar, the warning from 10 s) and the line
@@ -65,19 +65,11 @@ export function createOnlineHud(o: {
       let line = ''
       if (room && !room.gone && !room.refused) {
         const other = room.seat === null ? 1 : room.seat === 0 ? 1 : 0
-        if (room.status === 'lost') {
-          key = 'lost'
-          line = t('online.lost')
-        } else if (room.opponentLeft) {
-          key = 'left'
-          line = tf('online.left', { name: names[other] })
-        } else if (room.opponentAway && !room.over) {
-          key = 'away'
-          line = awayText(names[other], room.awayLeft() ?? 0)
-        } else if (!room.started && !(room.code && room.seat === 0)) {
-          key = 'connecting'
-          line = t('online.connecting')
-        }
+        key = roomLine(room)
+        if (key === 'lost') line = t('online.lost')
+        else if (key === 'left') line = tf('online.left', { name: names[other] })
+        else if (key === 'away') line = awayText(names[other], room.awayLeft() ?? 0)
+        else if (key === 'connecting') line = t('online.connecting')
         const away = room.opponentAway !== null
         if (wasAway && !away && room.started && !room.opponentLeft && !room.over) o.news(tf('online.back', { name: names[other] }))
         wasAway = away

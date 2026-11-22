@@ -192,6 +192,7 @@ try {
         let out = ''
         game.stdout.on('data', (d) => { out += d; const m = /http:\/\/[\d.]+:(\d+)/.exec(out); if (m) ok(m[1]) })
         game.once('exit', (c) => fail(new Error(`game server exited (${c})`)))
+        setTimeout(() => fail(new Error('game server did not start within 15 s')), 15_000).unref()
       })
       const named = (name) => `localStorage.setItem('billard-settings', JSON.stringify({ names: [${JSON.stringify(name)}, ''], lang: 'de' }))`
       for (const [name, size, touch] of online) {

@@ -361,7 +361,11 @@ export class OnlineGame implements ShotRunner {
     return this.endOn(local, server)
   }
 
-  /** The local picture of the stroke, ending on the server's game. */
+  /**
+   * The local picture of the stroke, ending on the server's game. When the two games differ, the local verdict is not
+   * the server's (its foul or notes would describe another stroke): the result is neutral — the picture's events, no
+   * foul, no notes — and the scoreboard follows the server's game the controller adopts with it.
+   */
   private endOn(local: RunOut | { error: unknown }, server: Game): RunOut {
     this.passed(server.shotNo)
     if ('error' in local || !local.result.ok) {
@@ -369,7 +373,9 @@ export class OnlineGame implements ShotRunner {
       this.emit({ t: 'state', game: server })
       return { result: { ok: false, reason: 'failed' }, snaps: [], game: server }
     }
-    return { ...local, game: server }
+    if (gameHash(local.game) === gameHash(server)) return { ...local, game: server }
+    const r = local.result
+    return { ...local, result: { ...r, verdict: { ...r.verdict, foul: null, notes: [] } }, game: server }
   }
 
   private mismatch(local: string, server: string, shotNo: number): void {
@@ -494,10 +500,14 @@ export class OnlineGame implements ShotRunner {
         this.emit({ t: 'room' })
         return
       case 'start': {
-        // a new frame (also a rematch): the old frame's positions mean nothing any more
+        // a new frame (also a rematch): the old frame's positions mean nothing any more, and every wait of the old
+        // frame ends — a stroke replay, the own stroke's answer, a state after a mismatch (a leftover state waiter
+        // would swallow the next state)
         this.moves.clear()
         this.decided.clear()
-        this.cancelWaiters()
+        this.cancelWaiters(true)
+        this.ownAnswer?.resolve({ t: 'lost' })
+        for (const w of [...this.stateWaiters]) w(null)
         this.floor = 0
         this.over = null
         this.rematchAsked = false
@@ -565,6 +575,8 @@ export class OnlineGame implements ShotRunner {
       case 'over':
         this.over = { winner: m.winner, forfeit: m.forfeit }
         this.clock = null
+        // no move of this frame comes any more (a forfeit ends it between strokes): the opponent source stops waiting
+        this.cancelWaiters(true)
         this.emit({ t: 'over' })
         return
       case 'rematch':

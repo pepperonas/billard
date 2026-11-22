@@ -20,3 +20,18 @@ export function roomLink(page: string, code: string): string {
   const u = new URL(page)
   return `${u.origin}${u.pathname}?room=${code}`
 }
+
+/** What the room's line under the clock is about now ('' = no line). */
+export type RoomLine = 'lost' | 'left' | 'away' | 'connecting' | ''
+
+/**
+ * The room's line: the connection lost first, then the opponent gone (only while the frame runs — after it the end
+ * dialog says so, and the line would repeat it), away (not after the frame), still connecting.
+ */
+export function roomLine(r: { status: string; opponentLeft: boolean; opponentAway: unknown; over: unknown; started: boolean; code: string | null; seat: number | null }): RoomLine {
+  if (r.status === 'lost') return 'lost'
+  if (r.opponentLeft) return r.over ? '' : 'left'
+  if (r.opponentAway && !r.over) return 'away'
+  if (!r.started && !(r.code && r.seat === 0)) return 'connecting'
+  return ''
+}

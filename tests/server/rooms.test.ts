@@ -3,7 +3,7 @@ import { aiMove } from '../../shared/ai/index.ts'
 import { decide, gameHash, newGame, play, rng, type Game, type Player } from '../../shared/game/index.ts'
 import { makeCode, type ClientMsg, type ServerMsg } from '../../shared/net/index.ts'
 import {
-  AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, MAX_EXPIRIES_PER_TICK, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
+  AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MIN_SHOT_GAP_MS, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, MAX_EXPIRIES_PER_TICK, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
 } from '../../server/rooms.ts'
 
 /** A connection that records what it gets, as the wire would carry it (JSON round trip). */
@@ -238,6 +238,7 @@ describe('rooms: clocks', () => {
       if (g.rules.phase === 'over') break
       const c = g.rules.turn === 0 ? a : (room.seats[1]!.conn as FakeConn)
       const mv = aiMove(structuredClone(g), 0, 7 + i)
+      advance(r, MIN_SHOT_GAP_MS)
       r.message(c, mv.kind === 'shot' ? { t: 'shot', shotNo: g.shotNo, input: mv.input } : { t: 'decide', shotNo: g.shotNo, option: mv.option })
     }
     expect(room.seats[0].missed).toBe(0)
@@ -360,7 +361,8 @@ describe('rooms: away and resume', () => {
 })
 
 describe('rooms: lifetimes and limits', () => {
-  it('a waiting room is gone after 15 min', () => {
+  it('a waiting room nobody joined is gone after 5 min', () => {
+    expect(WAIT_MS).toBe(5 * 60_000)
     const r = rooms()
     const a = new FakeConn()
     r.message(a, { t: 'create', kind: '8ball', name: '' })
@@ -498,6 +500,8 @@ describe('rooms: full game driven by two level-0 computer players', () => {
       expect(gameHash(mine)).toBe(gameHash(room.game!))
       const c = mine.rules.turn === 0 ? a : b
       const mv = aiMove(mine, 0, (mine.seed + mine.shotNo) >>> 0)
+      // the room takes strokes at most once a second (a person never comes near; the page plays the last one first)
+      advance(r, MIN_SHOT_GAP_MS)
       r.message(c, mv.kind === 'shot' ? { t: 'shot', shotNo: mine.shotNo, input: mv.input } : { t: 'decide', shotNo: mine.shotNo, option: mv.option })
     }
     const over = a.last('over')!
@@ -527,10 +531,11 @@ describe('rooms: tick budget', () => {
     })
     t += 1500
     const autos = () => pairs.filter((a) => a.of('shot').some((s) => s.auto)).length
-    r.tick()
-    expect(autos()).toBe(MAX_EXPIRIES_PER_TICK)
-    r.tick()
-    expect(autos()).toBe(MAX_EXPIRIES_PER_TICK + 3)
+    expect(MAX_EXPIRIES_PER_TICK).toBe(1)
+    for (let i = 1; i <= pairs.length; i++) {
+      r.tick()
+      expect(autos()).toBe(i)
+    }
   })
 })
 
@@ -633,5 +638,108 @@ describe('rooms: task 5 fixes', () => {
     expect(m.hash).toBe(gameHash(room.game!))
     r.message(b, { t: 'sync' })
     expect(gameHash(b.last('state')!.game)).toBe(m.hash)
+  })
+})
+
+describe('rooms: final fixes', () => {
+  it('a player who resumes after a forfeit gets the state and then the end (the rules alone still run)', () => {
+    const { r, a, b, code, room } = pair()
+    const token = b.last('room')!.token
+    r.closed(b)
+    advance(r, AWAY_MS)
+    expect(a.last('over')).toEqual({ t: 'over', winner: 0, forfeit: true })
+    expect(room.game!.rules.phase).not.toBe('over')
+    const b2 = new FakeConn('198.51.100.2')
+    r.message(b2, { t: 'resume', code, token })
+    const i = b2.msgs.findIndex((m) => m.t === 'state')
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(b2.msgs[i + 1]).toEqual({ t: 'over', winner: 0, forfeit: true })
+    expect(b2.last('state')!.clock).toBeNull()
+    // a sync after the end gets the end again
+    r.message(b2, { t: 'sync' })
+    expect(b2.msgs.at(-1)).toEqual({ t: 'over', winner: 0, forfeit: true })
+    expect(b2.msgs.at(-2)!.t).toBe('state')
+    // and a running frame's state comes alone
+    const p = pair()
+    p.r.message(p.b, { t: 'sync' })
+    expect(p.b.msgs.at(-1)!.t).toBe('state')
+  })
+
+  it('a frame ended by its last stroke: a sync gets the state and the end with the rules\' winner', () => {
+    const { r, a, b, room } = pair()
+    room.game!.rules = { ...room.game!.rules, phase: 'over', winner: 1 } as Game['rules']
+    r.message(a, { t: 'sync' })
+    expect(a.msgs.at(-1)).toEqual({ t: 'over', winner: 1, forfeit: false })
+    void b
+  })
+
+  it('a stroke less than MIN_SHOT_GAP_MS after the previous accepted one gets tooFast and changes nothing', () => {
+    const { r, a, b, room } = pair(rooms(), 'snooker')
+    expect(MIN_SHOT_GAP_MS).toBe(1000)
+    r.message(a, { t: 'shot', shotNo: 0, input: breakInput('snooker') })
+    expect(room.game!.rules.turn).toBe(1)
+    const g = room.game!
+    const mv = aiMove(structuredClone(g), 0, 3)
+    if (mv.kind !== 'shot') throw new Error('expected a shot')
+    advance(r, 200)
+    const before = gameHash(room.game!)
+    const shots = a.of('shot').length
+    r.message(b, { t: 'shot', shotNo: g.shotNo, input: mv.input })
+    expect(b.errors()).toEqual(['tooFast'])
+    expect(gameHash(room.game!)).toBe(before)
+    expect(a.of('shot').length).toBe(shots)
+    // a second later the same stroke is taken
+    advance(r, MIN_SHOT_GAP_MS - 200)
+    r.message(b, { t: 'shot', shotNo: g.shotNo, input: mv.input })
+    expect(b.errors()).toEqual(['tooFast'])
+    expect(a.of('shot').length).toBe(shots + 1)
+  })
+
+  it('a refused stroke does not start the gap; decisions are not paced', () => {
+    const { r, a, room } = pair()
+    const { place: _p, ...noPlace } = breakInput()
+    r.message(a, { t: 'shot', shotNo: 0, input: noPlace })
+    expect(a.errors()).toEqual(['placementRequired'])
+    // a foul break (hits nothing): the opponent decides at once, within the gap
+    r.message(a, { t: 'shot', shotNo: 0, input: { shot: { dir: { x: -1, y: 0 }, power: 0.4, a: 0, b: 0, elev: 0.087 }, place: breakInput().place } })
+    expect(a.errors()).toEqual(['placementRequired'])
+    expect(room.game!.rules.phase).toBe('decision')
+    const opt = room.game!.rules.options[0]!
+    r.message(room.seats[1]!.conn as FakeConn, { t: 'decide', shotNo: room.game!.shotNo, option: opt as never })
+    expect((room.seats[1]!.conn as FakeConn).errors()).toEqual([])
+    expect(room.game!.rules.phase).not.toBe('decision')
+  })
+
+  it('a resume after the frame resends the other seat\'s rematch request, or that the other seat left', () => {
+    const { r, a, b, code, room } = pair()
+    room.game!.rules = { ...room.game!.rules, phase: 'over', winner: 0 } as Game['rules']
+    const token = b.last('room')!.token
+    r.closed(b)
+    r.message(a, { t: 'rematch' })
+    const b2 = new FakeConn('198.51.100.2')
+    r.message(b2, { t: 'resume', code, token })
+    const s = b2.msgs.findIndex((m) => m.t === 'state')
+    expect(b2.msgs.slice(s).map((m) => m.t)).toEqual(['state', 'over', 'rematch'])
+    expect(b2.last('rematch')).toEqual({ t: 'rematch', seat: 0 })
+    // the other way: A leaves after the frame; B's resume on a new connection (a reload, the old socket not closed yet)
+    // says so again
+    r.message(a, { t: 'leave' })
+    expect(b2.last('left')).toEqual({ t: 'left', seat: 0 })
+    const b3 = new FakeConn('198.51.100.2')
+    r.message(b3, { t: 'resume', code, token })
+    expect(b3.msgs.map((m) => m.t)).toContain('left')
+    expect(b3.last('left')).toEqual({ t: 'left', seat: 0 })
+    expect(b3.of('rematch')).toEqual([])
+  })
+
+  it('rooms per IPv6 address count per /48 (65536 /64 networks of one customer share the limit)', () => {
+    const r = rooms()
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS; i++) r.message(new FakeConn(`2001:db8:7:${i.toString(16)}::1`), { t: 'create', kind: '8ball', name: '' })
+    const c = new FakeConn('2001:db8:7:ffff::9')
+    r.message(c, { t: 'create', kind: '8ball', name: '' })
+    expect(c.errors()).toEqual(['tooMany'])
+    const d = new FakeConn('2001:db8:8::1')
+    r.message(d, { t: 'create', kind: '8ball', name: '' })
+    expect(d.errors()).toEqual([])
   })
 })

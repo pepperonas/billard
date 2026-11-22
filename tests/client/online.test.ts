@@ -616,3 +616,93 @@ describe('OnlineGame.hasMoveFor', () => {
     expect(online.hasMoveFor(after)).toBe(true)
   })
 })
+
+describe('OnlineGame: final fixes', () => {
+  it('a `state` then `over` (a resume after a forfeit, the rules still running): over kept, no clock, the opponent wait ended', async () => {
+    const { online, g, sock } = seated(1)
+    const events: string[] = []
+    online.on((e) => void events.push(e.t))
+    // seat 1 waits for seat 0's stroke (the computer-turn machinery asks the opponent source)
+    const waiting = online.opponent.think(online.game!, 0, 0)
+    sock().deliver({ t: 'state', game: wire(g), names: ['Ann', 'Bo'], seat: 1, clock: { seat: 0, kind: 'shot', leftMs: 30000 } })
+    sock().deliver({ t: 'over', winner: 1, forfeit: true })
+    expect(await waiting).toBeNull()
+    expect(online.over).toEqual({ winner: 1, forfeit: true })
+    expect(online.clock).toBeNull()
+    expect(online.clockLeft()).toBeNull()
+    expect(events).toEqual(['state', 'over'])
+    expect(online.game!.rules.phase).not.toBe('over')
+  })
+
+  it('a new frame ends every wait of the old one: the own stroke, a state wait, so the next state is handed on', async () => {
+    // the own stroke in flight
+    {
+      const { online, g, sock } = seated(0)
+      const p = online.run(online.game!, breakInput(g))
+      sock().deliver({ t: 'start', game: wire(newGame('8ball', 8, 1)), names: ['Ann', ''], seat: 0, clock: null })
+      expect((await p).result).toEqual({ ok: false, reason: 'lost' })
+    }
+    // a run waiting for the state after a mismatch
+    {
+      const { online, g, sock } = seated(0)
+      const input = breakInput(g)
+      const p = online.run(online.game!, input)
+      sock().deliver({ ...serverShot(g, input, 0).msg, hash: 'x' } as ServerMsg)
+      await flush()
+      const fresh = newGame('8ball', 8, 1)
+      sock().deliver({ t: 'start', game: wire(fresh), names: ['Ann', ''], seat: 0, clock: null })
+      expect((await p).result).toEqual({ ok: false, reason: 'lost' })
+      const states: Game[] = []
+      online.on((e) => void (e.t === 'state' && states.push(e.game)))
+      sock().deliver({ t: 'state', game: wire(fresh), names: ['Ann', ''], seat: 0, clock: null })
+      expect(states.map(gameHash)).toEqual([gameHash(fresh)])
+    }
+    // an opponent stroke's replay waiting for its input
+    {
+      const { online, g, sock } = seated(1)
+      const p = online.run(online.game!, breakInput(g))
+      sock().deliver({ t: 'start', game: wire(newGame('8ball', 8, 1)), names: ['Ann', ''], seat: 1, clock: null })
+      expect((await p).result).toEqual({ ok: false, reason: 'lost' })
+    }
+  })
+
+  it('a mismatch: the picture ends on the server game with a neutral result (no foul, no notes of the local stroke)', async () => {
+    const { online, g, sock } = seated(0)
+    // a break that hits nothing: locally an illegal break (a note the banner would show)
+    const input: PlayInput = { place: freeSpot(g.world, 'kitchen')!, shot: { dir: { x: -1, y: 0 }, power: 0.4, a: 0, b: 0, elev: 0.087 } }
+    const p = online.run(online.game!, input)
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver({ ...msg, hash: 'x' } as ServerMsg)
+    await flush()
+    const server = wire(after)
+    server.seed = 99
+    sock().deliver({ t: 'state', game: server, names: ['Ann', ''], seat: 0, clock: null })
+    const out = await p
+    if (!out.result.ok) throw new Error('expected the picture')
+    expect(out.snaps.length).toBeGreaterThan(1)
+    expect(out.result.verdict.foul).toBeNull()
+    expect(out.result.verdict.notes).toEqual([])
+    expect(play(wire(g), input)).toMatchObject({ ok: true, verdict: { notes: ['illegalBreak'] } })
+    expect(out.game.seed).toBe(99)
+  })
+
+  it('a state equal to the local game after a stroke keeps the local verdict (a drop with the stroke out)', async () => {
+    const { online, g, sock } = seated(0)
+    const input: PlayInput = { place: freeSpot(g.world, 'kitchen')!, shot: { dir: { x: -1, y: 0 }, power: 0.4, a: 0, b: 0, elev: 0.087 } }
+    const p = online.run(online.game!, input)
+    const { after } = serverShot(g, input, 0)
+    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    const out = await p
+    if (!out.result.ok) throw new Error('expected the picture')
+    expect(out.result.verdict.notes).toEqual(['illegalBreak'])
+  })
+
+  it('`tooFast` during an own stroke asks for the state and reports the refusal', async () => {
+    const { online, g, sock } = seated(0)
+    const p = online.run(online.game!, breakInput(g))
+    sock().deliver({ t: 'error', reason: 'tooFast' })
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    sock().deliver({ t: 'state', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
+    expect((await p).result).toEqual({ ok: false, reason: 'tooFast' })
+  })
+})
