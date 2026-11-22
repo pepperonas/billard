@@ -21,7 +21,7 @@ describe('settings', () => {
   })
   it('round-trips what was saved', () => {
     const s = store()
-    const v: Settings = { quality: 'ultra', guides: 'line', volume: 0.35, sound: false, lang: 'en' }
+    const v: Settings = { quality: 'ultra', guides: 'line', volume: 0.35, sound: false, lang: 'en', names: ['Ada', ''] }
     saveSettings(v, s)
     expect(JSON.parse(s.map.get(SETTINGS_KEY)!)).toEqual(v)
     expect(loadSettings(s, 'de')).toEqual(v)
@@ -47,6 +47,15 @@ describe('settings', () => {
     expect(loadSettings(throwing, 'de')).toEqual(defaults('de'))
     expect(() => saveSettings(DEFAULT_SETTINGS, throwing)).not.toThrow()
     expect(loadSettings(null, 'de')).toEqual(defaults('de'))
+  })
+  it('names: trimmed, whitespace collapsed, capped at 16; anything else falls back to empty names', () => {
+    const v = (names: unknown) => validSettings({ names }, 'de').names
+    expect(v(['  Ada   Lovelace ', 'Bo'])).toEqual(['Ada Lovelace', 'Bo'])
+    expect(v(['x'.repeat(40), ''])).toEqual(['x'.repeat(16), ''])
+    expect(v([1, 'Bo'])).toEqual(['', 'Bo'])
+    expect(v(['Ada'])).toEqual(['', ''])
+    expect(v('Ada')).toEqual(['', ''])
+    expect(v(null)).toEqual(['', ''])
   })
   it('validSettings repairs an object (unknown keys dropped)', () => {
     expect(validSettings({ quality: 'low', extra: 1 }, 'de')).toEqual({ ...defaults('de'), quality: 'low' })

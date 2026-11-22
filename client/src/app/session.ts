@@ -81,6 +81,8 @@ export function createSession(d: SessionDeps) {
   const { canvas, camera, rig, table } = d
   const abort = new AbortController()
   const signal = abort.signal
+  /** Set by `dispose`: a stroke still in flight must not touch the rig, the camera or the UI of the next game. */
+  let disposed = false
   let demoPlayback: Playback | null = null
   if (d.demo) {
     try {
@@ -173,6 +175,7 @@ export function createSession(d: SessionDeps) {
     }
     shots.strike(input).then(
       (r) => {
+        if (disposed) return
         if (!r.ok) {
           if (r.reason === 'busy') {
             strike = null // a stroke is already on its way: this one is ignored
@@ -185,6 +188,7 @@ export function createSession(d: SessionDeps) {
         if (strike) strike.ready = true
       },
       (e) => {
+        if (disposed) return
         console.warn('stroke failed', e) // a simulation timeout: start afresh rather than stop the page
         if (shots instanceof ShotController) shots.reset((shots.game.seed + 1) >>> 0)
         else shots.undo()
@@ -537,7 +541,17 @@ export function createSession(d: SessionDeps) {
       suggest()
       newAim()
     },
-    canReplace: () => interactive && strike === null && shots.placement !== null && (phase() === 'aim' || phase() === 'nominate' || phase() === 'call'),
+    canReplace: () => interactive && strike === null && shots.placement !== null && (phase() === 'aim' || phase() === 'nominate'),
+    /** The 8-ball call is open (the camera shows the top view, the pockets carry hotspots). */
+    calling: () => interactive && strike === null && phase() === 'call' && !d.lost() && !d.blocked(),
+    /** A call was made and can be taken back ("call again"). */
+    canRecall: () => interactive && strike === null && shots instanceof ShotController && shots.call !== null && needsCall(shots.game) && !d.blocked(),
+    recall(): void {
+      if (strike || !(shots instanceof ShotController) || !shots.setCall(null)) return
+      changed()
+    },
+    /** The called pocket's centre (for the marker on the table), or null. */
+    calledPocket: (): Vec2 | null => (shots instanceof ShotController && shots.call !== null && needsCall(shots.game) ? table.pockets[shots.call]!.c : null),
     /** A rule decision taken (match). */
     decide(o: Parameters<ShotController['decide']>[0]) {
       if (!(shots instanceof ShotController)) return { ok: false as const, reason: 'noDecision' as const }
@@ -646,6 +660,7 @@ export function createSession(d: SessionDeps) {
     },
     /** Unbinds every input listener of this session (a new game, another table). */
     dispose(): void {
+      disposed = true
       abort.abort()
       listeners.clear()
     },

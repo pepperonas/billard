@@ -8,8 +8,8 @@ import { toScreen } from '../render/picking.ts'
 import { createAnnouncer, createBanner } from '../ui/announce.ts'
 import { closeAll, decisionDialog, gameOverDialog, modalOpen, openModal, type Modal } from '../ui/dialogs.ts'
 import { ballIcon, createScoreboard, hudModel, turnChange, type HudModel } from '../ui/hud.ts'
-import { pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
-import { saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
+import { displayName, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
+import { cleanName, saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
 import { createTableUi, promptFor } from '../ui/table-ui.ts'
 import type { Session } from './session.ts'
 
@@ -42,9 +42,9 @@ export interface FlowDeps {
 export function createFlow(d: FlowDeps) {
   const coarse = matchMedia('(pointer: coarse)').matches
   let settings = d.settings
-  let names: [string, string] = [tf('menu.player', { n: 1 }), tf('menu.player', { n: 2 })]
-  let namesCustom = false
-  let choice: MenuChoice = { kind: '8ball', mode: 'match', names }
+  /** The names shown (typed names from the settings, else the default in the current language). */
+  const shownNames = (): [string, string] => [displayName(settings.names[0], 0), displayName(settings.names[1], 1)]
+  let choice: MenuChoice = { kind: '8ball', mode: 'match', names: [...settings.names] }
   const announcer = createAnnouncer(document.getElementById('live')!)
   const banner = createBanner(document.getElementById('banner')!, announcer.say)
   const board = createScoreboard(document.getElementById('scoreboard')!)
@@ -56,46 +56,40 @@ export function createFlow(d: FlowDeps) {
   let lastSession: Session | null = null
   let dialog: Modal | null = null
   let dialogFor: 'decide' | 'over' | null = null
-  let start: Modal | null = null
   let lastBanner = ''
+  let promptShown = false
 
+  /** Applies new settings (live), saving them unless `persist` is false (the volume while it is dragged). */
+  function setSettings(s: Settings, persist = true): void {
+    const prev = settings
+    settings = s
+    if (persist) saveSettings(s)
+    d.apply(s, prev)
+    panel?.sync()
+  }
+  let panel: ReturnType<typeof settingsPanel> | null = null
   function openSettings(): void {
-    const panel = settingsPanel(
-      () => settings,
-      (s) => {
-        const prev = settings
-        settings = s
-        saveSettings(s)
-        d.apply(s, prev)
-        if (s.lang !== prev.lang) relang()
-      },
-    )
+    const p = settingsPanel(() => settings, setSettings)
+    panel = p
     let m: Modal | null = null
-    m = openModal({ title: t('settings.title'), className: 'settings-dialog', body: panel.el, dismissible: true, buttons: [{ label: t('settings.done'), primary: true, id: 'settings-done', onClick: () => m?.close() }] })
+    m = openModal({
+      title: () => t('settings.title'),
+      className: 'settings-dialog',
+      body: p.el,
+      dismissible: true,
+      onDismiss: () => (panel = null),
+      buttons: [{ label: () => t('settings.done'), primary: true, id: 'settings-done', onClick: () => (m?.close(), (panel = null)) }],
+    })
   }
-
-  /** Everything with text again (a language change): dialogs are rebuilt in the new language. */
-  function relang(): void {
-    board.refresh()
-    tableUi.refresh()
-    if (!namesCustom) names = [tf('menu.player', { n: 1 }), tf('menu.player', { n: 2 })]
-    const wasStart = start?.open
-    const wasPause = pauseModal?.open
-    closeAll()
-    dialog = null
-    dialogFor = null
-    if (wasStart) openStart(choice.kind)
-    if (wasPause) pause()
-    openSettings()
-  }
+  // a language change re-texts the open dialogs in place (retext.ts); the scoreboard and the prompt are rebuilt
   onLang(() => {
     board.refresh()
     tableUi.refresh()
   })
 
   function openStart(kind: GameKind): void {
-    choice = { ...choice, kind, names }
-    start = startMenu({
+    choice = { ...choice, kind, names: [...settings.names] }
+    startMenu({
       choice,
       kind: (k) => {
         choice = { ...choice, kind: k }
@@ -103,9 +97,7 @@ export function createFlow(d: FlowDeps) {
       },
       play: (c) => {
         choice = c
-        namesCustom = c.names[0] !== tf('menu.player', { n: 1 }) || c.names[1] !== tf('menu.player', { n: 2 })
-        names = c.names
-        start = null
+        setSettings({ ...settings, names: c.names })
         lastModel = null
         d.start(c)
       },
@@ -113,10 +105,9 @@ export function createFlow(d: FlowDeps) {
     })
   }
 
-  let pauseModal: Modal | null = null
   function pause(): void {
     if (d.hidden || d.menuOpen() || modalOpen()) return
-    pauseModal = pauseMenu({
+    pauseMenu({
       resume: () => {},
       settings: openSettings,
       newGame: () => {
@@ -172,8 +163,19 @@ export function createFlow(d: FlowDeps) {
     openStart,
     pause,
     result,
-    names: () => names,
-    frame(): void {
+    names: shownNames,
+    /** Whether a prompt line or the nomination bar is shown (the aiming hint gives way to it). */
+    promptShown: () => promptShown,
+    /** Key G: the guide level, saved with the settings. */
+    setGuides(g: Settings['guides']): void {
+      setSettings({ ...settings, guides: g })
+    },
+    /**
+     * Once per frame. While a stroke starts and runs (`busy`) nothing on the page changes: the controller already
+     * holds the game after the stroke (the scoreboard would give the result away), and any layout change in those
+     * frames cost a 70–110 ms frame (see the task-5 fix report).
+     */
+    frame(busy: boolean): void {
       const s = d.session()
       if (s !== lastSession) {
         lastSession = s
@@ -186,17 +188,16 @@ export function createFlow(d: FlowDeps) {
         }
       }
       if (d.hidden || !s.interactive) {
-        document.body.classList.remove('has-prompt')
+        promptShown = false
         board.render(null)
         tableUi.render(null)
         return
       }
+      if (busy) return
+      const names = shownNames()
       const g = s.shots.game
       const menu = d.menuOpen()
-      // during a stroke the controller already holds the game after it: the scoreboard keeps the position before it
-      // until the balls stop (no spoiler, and no DOM work while the stroke starts)
-      const running = s.striking || s.playing()
-      const model = menu ? null : running && lastModel ? lastModel : hudModel({ mode: s.mode, game: g, names })
+      const model = menu ? null : hudModel({ mode: s.mode, game: g, names })
       board.render(model)
       // announcements: who comes to the table, the game's end
       if (model) {
@@ -213,7 +214,7 @@ export function createFlow(d: FlowDeps) {
         dialog = null
         dialogFor = null
       }
-      if (!menu && !s.playing() && !s.striking && s.mode === 'match' && s.shots instanceof ShotController) {
+      if (!menu && s.mode === 'match' && s.shots instanceof ShotController) {
         if (phase === 'decide' && dialogFor !== 'decide' && !modalOpen()) {
           const r = g.rules
           const who = names[r.turn]
@@ -244,17 +245,21 @@ export function createFlow(d: FlowDeps) {
       // the hotspots stay below the scoreboard (on a phone held upright the far corners lie under it)
       const sb = document.getElementById('scoreboard')!
       const top = Math.max(rect.top, sb.hidden ? 0 : sb.getBoundingClientRect().bottom) + 30
-      const call = rules?.callDue && !menu
+      // hotspots only while the call is open (the camera shows the top view then); a pocket behind the camera or
+      // outside the picture gets none (it would mirror or be clamped onto other controls)
+      const call = phase === 'call' && !menu
         ? {
-            chosen: rules.call,
-            spots: s.callOrder.map((pocket, i) => {
-              const c = table.pockets[pocket]!.c
-              const p = toScreen(d.canvas, d.camera, toThree(c, -table.R, table.R))
-              return { n: i + 1, pocket, x: Math.min(rect.right - 26, Math.max(rect.left + 26, p.x)), y: Math.min(rect.bottom - 26, Math.max(top, p.y)) }
+            chosen: rules?.call ?? null,
+            spots: s.callOrder.flatMap((pocket, i) => {
+              const c = toThree(table.pockets[pocket]!.c, -table.R, table.R)
+              const q = c.clone().project(d.camera)
+              if (q.z > 1 || q.z < -1 || Math.abs(q.x) > 1 || Math.abs(q.y) > 1) return []
+              const p = toScreen(d.canvas, d.camera, c)
+              return [{ n: i + 1, pocket, x: Math.min(rect.right - 26, Math.max(rect.left + 26, p.x)), y: Math.min(rect.bottom - 26, Math.max(top, p.y)) }]
             }),
           }
         : null
-      const prompt = menu || s.striking || s.playing() ? null : promptFor({
+      const prompt = menu ? null : promptFor({
         phase: phase ?? 'aim',
         zone: s.mode === 'training' ? 'anywhere' : (rules?.zone ?? null),
         call: rules?.call ?? null,
@@ -264,15 +269,10 @@ export function createFlow(d: FlowDeps) {
         coarse,
         callOrder: s.callOrder,
       })
-      const nomOn = !!(rules?.nominateDue && !menu && !s.striking && !s.playing())
+      const nominate = rules?.nominateDue && !menu ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null
+      promptShown = !!prompt || !!nominate
       // while calling, the prompt goes to the bottom: the hotspots of the far pockets sit where it would be
-      document.getElementById('prompt')!.classList.toggle('at-bottom', !!call)
-      document.body.classList.toggle('has-prompt', !!prompt || nomOn)
-      tableUi.render({
-        prompt,
-        call,
-        nominate: rules?.nominateDue && !menu && !s.striking && !s.playing() ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null,
-      })
+      tableUi.render({ prompt, call, nominate, bottom: !!call })
     },
     /** Debug hooks (`?debug=1`). */
     debugState: () => {
@@ -285,7 +285,7 @@ export function createFlow(d: FlowDeps) {
         modals: [...document.querySelectorAll('#modal-root [role=dialog]')].map((e) => e.getAttribute('aria-labelledby') && document.getElementById(e.getAttribute('aria-labelledby')!)?.textContent),
         banner: lastBanner,
         live: announcer.last(),
-        names,
+        names: shownNames(),
         hud: lastModel,
         call: s.rules()?.call ?? null,
         nomination: s.rules()?.nomination ?? null,
@@ -296,10 +296,9 @@ export function createFlow(d: FlowDeps) {
       /** Starts a game directly (as the start menu's "Play" would). */
       start(kind: GameKind, mode: Mode, n?: [string, string]): void {
         closeAll()
-        start = null
-        if (n) names = n
+        if (n) setSettings({ ...settings, names: [cleanName(n[0]), cleanName(n[1])] }, false)
         lastModel = null
-        d.start({ kind, mode, names })
+        d.start({ kind, mode, names: settings.names })
       },
       /** Puts the game into a pending decision with these options (the dialog opens on the next frame). */
       decision(options: (EightOption | SnookerOption)[]): boolean {
@@ -331,6 +330,12 @@ export function createFlow(d: FlowDeps) {
         return true
       },
       banner: (text: string) => banner.show(text, 'foul'),
+      /** Calls pocket number n (1–6, as on the hotspots). */
+      call: (n: number) => {
+        const s = d.session()
+        const pocket = s.callOrder[n - 1]
+        if (pocket !== undefined) s.call(pocket)
+      },
       place: (x: number, y: number, stage: 'down' | 'move' | 'up' = 'up') => d.session().debugPlace({ x, y }, stage),
       settings: openSettings,
       pause,

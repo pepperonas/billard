@@ -1,4 +1,5 @@
 import { optionHelp, optionText, t, tf } from '../i18n.ts'
+import { txt } from './retext.ts'
 import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
 
 /**
@@ -6,13 +7,15 @@ import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
  * the keys, and Escape closes it only if it is dismissible — a rule decision is not (a decision is required). Closing
  * gives the focus back to where it was.
  */
-export type Button = { label: string; primary?: boolean; id?: string; onClick: () => void }
+/** Texts are functions: they are written again in place after a language change (`retext.ts`). */
+type Text = () => string
+export type Button = { label: Text; primary?: boolean; id?: string; onClick: () => void }
 export interface ModalOptions {
-  title: string
+  title: Text
   /** Extra class on the panel (layout per dialog). */
   className?: string
   /** Text under the title, or a whole element. */
-  body?: string | HTMLElement
+  body?: Text | HTMLElement
   buttons?: Button[]
   /** Escape closes it (and calls `onDismiss`). */
   dismissible: boolean
@@ -45,13 +48,13 @@ export function openModal(o: ModalOptions): Modal {
   panel.setAttribute('aria-modal', 'true')
   const h = document.createElement('h2')
   h.id = `modal-title-${Math.random().toString(36).slice(2)}`
-  h.textContent = o.title
+  txt(h, o.title)
   panel.setAttribute('aria-labelledby', h.id)
   panel.append(h)
-  if (typeof o.body === 'string') {
+  if (typeof o.body === 'function') {
     const p = document.createElement('p')
     p.className = 'modal-text'
-    p.textContent = o.body
+    txt(p, o.body)
     panel.append(p)
   } else if (o.body) panel.append(o.body)
   const btns: HTMLButtonElement[] = []
@@ -63,7 +66,7 @@ export function openModal(o: ModalOptions): Modal {
       el.type = 'button'
       el.className = b.primary ? 'btn primary' : 'btn'
       if (b.id) el.id = b.id
-      el.textContent = b.label
+      txt(el, b.label)
       el.addEventListener('click', b.onClick)
       row.append(el)
       btns.push(el)
@@ -141,10 +144,10 @@ export function decisionDialog(name: string, options: readonly (EightOption | Sn
     b.dataset.option = o
     const title = document.createElement('span')
     title.className = 'option-title'
-    title.textContent = optionText(o)
+    txt(title, () => optionText(o))
     const help = document.createElement('span')
     help.className = 'option-help'
-    help.textContent = optionHelp(o)
+    txt(help, () => optionHelp(o))
     b.append(title, help)
     b.addEventListener('click', () => {
       m?.close()
@@ -153,15 +156,15 @@ export function decisionDialog(name: string, options: readonly (EightOption | Sn
     list.append(b)
     buttons.push(b)
   }
-  m = openModal({ title: t('decide.title'), className: 'decide', body: wrap(tf('decide.prompt', { name }), list), dismissible: false, focus: () => buttons[0] ?? null })
+  m = openModal({ title: () => t('decide.title'), className: 'decide', body: wrap(() => tf('decide.prompt', { name }), list), dismissible: false, focus: () => buttons[0] ?? null })
   return m
 }
 
-function wrap(text: string, el: HTMLElement): HTMLElement {
+function wrap(text: Text, el: HTMLElement): HTMLElement {
   const d = document.createElement('div')
   const p = document.createElement('p')
   p.className = 'modal-text'
-  p.textContent = text
+  txt(p, text)
   d.append(p, el)
   return d
 }
@@ -172,18 +175,18 @@ export function gameOverDialog(winner: string, result: HTMLElement | null, again
   body.className = 'over-body'
   const w = document.createElement('p')
   w.className = 'over-winner'
-  w.textContent = tf('over.winner', { name: winner })
+  txt(w, () => tf('over.winner', { name: winner }))
   body.append(w)
   if (result) body.append(result)
   let m: Modal | null = null
   m = openModal({
-    title: t('over.title'),
+    title: () => t('over.title'),
     className: 'over',
     body,
     dismissible: false,
     buttons: [
-      { label: t('over.again'), primary: true, id: 'over-again', onClick: () => (m?.close(), again()) },
-      { label: t('over.menu'), id: 'over-menu', onClick: () => (m?.close(), menu()) },
+      { label: () => t('over.again'), primary: true, id: 'over-again', onClick: () => (m?.close(), again()) },
+      { label: () => t('over.menu'), id: 'over-menu', onClick: () => (m?.close(), menu()) },
     ],
   })
   return m

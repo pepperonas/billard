@@ -106,17 +106,38 @@ export class WorkerRunner implements ShotRunner, TrainRunner {
     }
     const w = this.worker
     if (w) {
-      // permanent: a crash while idle drops the worker now, so the next stroke does not wait for the timeout
-      w.onerror = () => {
-        this.drop(w)
-        this.fail?.(new Error('worker error'))
+      // one handler per worker, dispatching answers by request id: a late answer, or an old request's timeout, never
+      // touches a newer request
+      w.onmessage = (e) => {
+        const p = this.pending.get(e.data.id)
+        if (!p || p.worker !== w) return // a late answer of a request that already timed out
+        this.settle(e.data.id)
+        p.resolve(e.data)
       }
+      // permanent: a crash while idle drops the worker now, so the next stroke does not wait for the timeout
+      w.onerror = () => this.drop(w, new Error('worker error'))
     }
     return w
   }
 
-  private drop(w: WorkerLike): void {
+  /** Requests in flight: id → their worker, resolve, reject and timer. */
+  private readonly pending = new Map<number, { worker: WorkerLike; resolve: (r: FromWorker) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+
+  private settle(id: number): void {
+    const p = this.pending.get(id)
+    if (!p) return
+    clearTimeout(p.timer)
+    this.pending.delete(id)
+  }
+
+  /** Terminates a worker; every request still waiting on it is rejected (each then falls back on its own). */
+  private drop(w: WorkerLike, why: Error = new Error('worker dropped')): void {
     if (this.worker === w) this.worker = null
+    for (const [id, p] of [...this.pending]) {
+      if (p.worker !== w) continue
+      this.settle(id)
+      p.reject(why)
+    }
     try {
       w.onmessage = null
       w.onerror = null
@@ -136,44 +157,27 @@ export class WorkerRunner implements ShotRunner, TrainRunner {
     return this.sync.run(game, input)
   }
 
-  /** Rejects the request in flight (the worker crashed). */
-  private fail: ((e: Error) => void) | null = null
-
-  /** Sends one request; resolves with the matching answer, rejects on a crash, a failed send or the timeout. */
+  /** Sends one request; resolves with the matching answer, rejects on a crash, a failed send or its own timeout. */
   private ask(w: WorkerLike, msg: ToWorker): Promise<FromWorker> {
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      const done = () => {
-        clearTimeout(timer)
-        w.onmessage = null
-        this.fail = null
-      }
       const timer = setTimeout(() => {
-        done()
+        this.settle(id)
         reject(new Error('worker timeout'))
       }, this.timeoutMs)
-      w.onmessage = (e) => {
-        if (e.data.id !== id) return // a late answer of an earlier request
-        done()
-        resolve(e.data)
-      }
-      this.fail = (e) => {
-        done()
-        reject(e)
-      }
+      this.pending.set(id, { worker: w, resolve, reject, timer })
       const t0 = performance.now()
       try {
         w.postMessage({ ...msg, id })
       } catch (e) {
-        done()
-        reject(e)
+        this.settle(id)
+        reject(e instanceof Error ? e : new Error(String(e)))
         return
       }
       this.stats.sendMs = performance.now() - t0
     })
   }
 }
-
 /** A real module worker; null where there is no `Worker`. */
 export function browserWorker(): WorkerLike | null {
   if (typeof Worker === 'undefined') return null

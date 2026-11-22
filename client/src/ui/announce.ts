@@ -27,16 +27,16 @@ export function createAnnouncer(live: HTMLElement): { say(text: string): void; l
 
 export function createBanner(el: HTMLElement, say: (text: string) => void): { show(text: string, kind?: 'foul' | 'note'): void; hide(): void } {
   let timer = 0
+  // shown with `visibility` (class `show`), never `display`: no layout change while the table renders
+  el.hidden = false
   const hide = () => {
     clearTimeout(timer)
     el.classList.remove('show')
-    el.hidden = true
   }
   return {
     show(text, kind = 'note') {
       el.textContent = text
       el.dataset.kind = kind
-      el.hidden = false
       // restart the entrance animation
       el.classList.remove('show')
       void el.offsetWidth

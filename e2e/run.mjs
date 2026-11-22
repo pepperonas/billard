@@ -223,10 +223,19 @@ await check('pool: the power follows the pull (long pull moves the cue ball fart
 // bar, so a fixed gap limit would depend on the machine). Measured RELATIVELY in the same run: the longest gap of a
 // 4 ms canary timer during a break, median of 3 breaks, worker vs the synchronous runner (`&sync=1`, debug only).
 // Broken (--counter): both variants run synchronously, the ratio collapses to ~1 and the check must see it.
-/** One break on a fresh page (cam=top: the stroke does not switch the camera, so no shader compile pollutes it). */
-async function breakGap(ctx, sync) {
-  const { page } = await open(ctx, `table=pool&cam=top${sync ? '&sync=1' : ''}`)
+/**
+ * One stroke on a fresh page (cam=top: the stroke does not switch the camera, so no shader compile pollutes it), the
+ * longest gap of a 4 ms canary timer while it starts. `setup` puts the game into a position first (debug flow hooks):
+ * the break by default, or a snooker colour with the nomination bar up, or an 8-ball stroke with a called pocket.
+ */
+async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
+  const { page } = await open(ctx, `table=${setup?.table ?? 'pool'}&cam=top${sync ? '&sync=1' : ''}`)
   try {
+    if (setup) {
+      for (const expr of setup.steps) await page.evaluate(expr)
+      await page.waitForTimeout(300)
+      if (setup.visible) await page.waitForFunction((sel) => { const e = document.querySelector(sel); return e && getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0 }, setup.visible, { timeout: 5000 })
+    }
     await page.waitForFunction(() => window.__billard.state().settled)
     const before = await state(page)
     await page.evaluate(() => {
@@ -241,7 +250,7 @@ async function breakGap(ctx, sync) {
         last = n
       }, 4)
     })
-    await pullStroke(page, 0.35)
+    await pullStroke(page, setup?.pull ?? 0.35)
     await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
     await page.waitForTimeout(1500)
     const after = await state(page)
@@ -249,12 +258,13 @@ async function breakGap(ctx, sync) {
       const o = before.balls.find((q) => q.id === b.id)
       return Math.hypot(b.x - o.x, b.y - o.y) > 0.005
     }).length
-    assert(moved >= 8, `the break did not scatter the rack (${moved} balls moved): the check would measure nothing`)
+    assert(moved >= minMoved, `the stroke moved only ${moved} balls: the check would measure nothing`)
     return { gap: await page.evaluate(() => window.__gap), long: await page.evaluate(() => window.__long), sim: after.sim }
   } finally {
     await page.close()
   }
 }
+const breakGap = (ctx, sync) => strokeGap(ctx, sync)
 const median = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)]
 await check('pool: a break does not block the page (gap at least 1.5x shorter than synchronous)', 'stutter', async (ctx) => {
   const worker = []
@@ -272,6 +282,24 @@ await check('pool: a break does not block the page (gap at least 1.5x shorter th
   assert(worker.every((r) => r.sim.mode === 'worker'), `stutter: the stroke was not simulated in the worker: ${JSON.stringify(worker.map((r) => r.sim))}`)
   assert(worker.every((r) => r.sim.sendMs <= 4), `stutter: hand-off to the worker blocks ${JSON.stringify(sends)} ms (limit 4)`)
 })
+
+const F = 'window.__billard.flow'
+const NOMINATE = { table: 'snooker', visible: '#prompt .nominate', pull: 0.2, steps: [`${F}.rules({ on: 'colour', ballInHand: 'none' })`, `window.__billard.aim({ dir: { x: 1, y: 0 } })`] }
+const CALLED = { table: 'pool', visible: '#prompt', pull: 0.35, steps: [`${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7])`, `${F}.call(3)`] }
+for (const [name, setup] of [['snooker stroke with the nomination bar up', NOMINATE], ['8-ball stroke with a called pocket', CALLED]])
+  await check(`${name}: does not block the page (gap at least 1.5x shorter than synchronous)`, 'stutter', async (ctx) => {
+    const worker = []
+    const sync = []
+    for (let i = 0; i < 3; i++) {
+      worker.push(await strokeGap(ctx, COUNTER, setup, 1)) // broken: the "worker" run is synchronous too
+      sync.push(await strokeGap(ctx, true, setup, 1))
+    }
+    const gw = median(worker.map((r) => r.gap))
+    const gs = median(sync.map((r) => r.gap))
+    console.log(`  ${name}: longest gap worker ${gw.toFixed(0)} ms ${JSON.stringify(worker.map((r) => Math.round(r.gap)))}, sync ${gs.toFixed(0)} ms ${JSON.stringify(sync.map((r) => Math.round(r.gap)))}; long tasks worker ${JSON.stringify(worker.map((r) => r.long))}`)
+    assert(gs >= 1.5 * gw, `stutter: the synchronous gap ${gs.toFixed(0)} ms is not 1.5x the worker's ${gw.toFixed(0)} ms`)
+    assert(worker.every((r) => r.long.every((d) => d <= 50)), `stutter: long task in the worker run ${JSON.stringify(worker.map((r) => r.long))}`)
+  })
 
 // --- 3. window size, aspect ratio, phone held upright ------------------------------------------------------------
 for (const [w, h] of [[1280, 800], [390, 844]])
@@ -514,6 +542,31 @@ await check('game over: "Play again" starts afresh — no balls, playback or res
   const g = await game(page)
   assert(s.shots === 0 && !s.playing && g.phase === 'place' && g.hud && !g.hud.over && g.modals.length === 0, `restart left remnants: ${JSON.stringify({ shots: s.shots, playing: s.playing, phase: g.phase, over: g.hud?.over, modals: g.modals })}`)
   assert(s.balls.filter((b) => b.potted && b.id !== 0).length === 0, `restart left remnants: potted balls ${JSON.stringify(s.balls.filter((b) => b.potted))}`)
+})
+
+await check('8-ball call from the aim camera: top view, six hotspots inside the window, a tap calls, back to aim', 'hotspot off screen', async (ctx) => {
+  const { page } = await open(ctx, 'table=pool')
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
+  await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7]))
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'top', null, { timeout: 10_000 }).catch(() => {
+    throw new Error('the call did not switch to the top view')
+  })
+  // broken: the hotspots are pushed out of the window
+  if (COUNTER) await page.addStyleTag({ content: '#pocket-spots{transform:translateX(3000px)}' })
+  await page.waitForTimeout(200)
+  const spots = await page.evaluate(() => [...document.querySelectorAll('.pocket-spot')].map((b) => { const r = b.getBoundingClientRect(); return { n: b.textContent, x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width } }))
+  const vw = await page.evaluate(() => [innerWidth, innerHeight])
+  assert(spots.length === 6, `${spots.length} hotspots instead of 6`)
+  for (const p of spots) assert(p.x >= 0 && p.r <= vw[0] && p.y >= 0 && p.b <= vw[1] && p.w >= 44, `hotspot off screen ${JSON.stringify(p)} in ${vw}`)
+  const three = spots.find((p) => p.n === '3')
+  await page.mouse.click((three.x + three.r) / 2, (three.y + three.b) / 2)
+  await page.waitForTimeout(200)
+  const g = await game(page)
+  assert(g.call !== null && g.phase !== 'call', `the tap did not call: ${JSON.stringify(g)}`)
+  assert(await page.evaluate(() => document.getElementById('pocket-spots').classList.contains('off')), 'hotspots still up after the call')
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 }).catch(() => {
+    throw new Error('the camera did not go back to aim after the call')
+  })
 })
 
 await browser.close()

@@ -77,7 +77,11 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 /* foul / note banner */
 #banner { position: fixed; z-index: 8; left: 24px; right: 24px; margin-inline: auto; width: fit-content; top: 38%; transform: translateY(-50%); max-width: 720px; box-sizing: border-box; padding: 14px 24px; border-radius: 16px; background: rgba(16, 12, 9, .92); border: 1px solid var(--line-gold); color: #f6e7c1; font: 700 21px/1.25 var(--serif); text-align: center; pointer-events: none; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
 #banner[data-kind='foul'] { border-color: rgba(255, 120, 105, .7); color: var(--foul); }
-#banner.show { animation: banner 2.5s ease both; }
+#banner { visibility: hidden; }
+#banner.show { visibility: visible; animation: banner 2.5s ease both; }
+#prompt.off, #pocket-spots.off { visibility: hidden; }
+#prompt.off * { visibility: hidden; }
+.gone { display: none !important; }
 @keyframes banner { 0% { opacity: 0; transform: translateY(-40%) scale(.96); } 8%, 85% { opacity: 1; transform: translateY(-50%) scale(1); } 100% { opacity: 0; transform: translateY(-50%); } }
 
 /* training / ball-in-hand buttons, bottom left */
@@ -86,7 +90,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #note { position: fixed; z-index: 25; left: 16px; right: 16px; margin: 0 auto; width: fit-content; top: calc(var(--safe-t) + 150px); max-width: 640px; text-align: center; font: 13px/1.3 system-ui, sans-serif; color: var(--ink); background: rgba(13, 26, 20, .92); padding: 8px 14px; border-radius: 10px; pointer-events: none; }
 #hint { position: fixed; z-index: 4; left: var(--safe-l); bottom: var(--safe-b); margin: 0; max-width: min(520px, calc(100vw - 200px)); text-align: left; font: 13px/1.35 system-ui, sans-serif; color: var(--ink); background: rgba(13, 26, 20, .9); padding: 8px 12px; border-radius: 10px; pointer-events: none; }
 #hint.lifted { bottom: calc(var(--safe-b) + 56px); }
-#hint.off, #actions.off { visibility: hidden; pointer-events: none; }
+#hint.off, #actions.off, #hud.off, #note.off { visibility: hidden; pointer-events: none; }
 
 /* narrow or touch screens: the scoreboard gets its own row, the menu button shows only its icon, the hint and the
    prompt go up under the scoreboard (the cue runs down the middle), the spin panel keeps the bottom right */
@@ -99,7 +103,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
   .sb-name { max-width: 100%; font-size: 14px; }
   .sb-score { font-size: 24px; }
   .sb-mid { min-width: 0; padding: 3px 8px; flex: none; }
-  .sb-rem { display: none; }
+  .sb-rem { font-size: 10px; }
   .sb-group, .p1 .sb-group { flex-direction: column; align-items: inherit; gap: 4px; }
   .sb-player.p1 .sb-balls { justify-content: flex-end; }
   .ball-icon { width: 12px; height: 12px; }
@@ -109,7 +113,6 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 @media (max-width: 700px), (pointer: coarse) {
   #hint { bottom: auto; top: calc(var(--safe-t) + 128px); left: var(--safe-l); right: var(--safe-r); max-width: none; text-align: center; }
   #hint.lifted { bottom: auto; }
-  body.has-prompt #hint { display: none; }
   #actions { max-width: calc(100vw - 190px); }
 }
 
@@ -136,7 +139,6 @@ legend { padding: 0; margin-bottom: 7px; font: 650 12px/1 system-ui, sans-serif;
 .seg label { position: relative; display: block; }
 .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .seg span { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 10px; border-radius: 10px; font: 600 14px/1.1 system-ui, sans-serif; color: var(--ink-soft); text-align: center; transition: background .15s, color .15s; }
-.seg span::first-letter { text-transform: uppercase; }
 .seg.big span { min-height: 48px; font-size: 15px; }
 .seg label:hover span { color: var(--ink); background: rgba(255, 255, 255, .05); }
 .seg input:checked + span { background: var(--gold); color: var(--on-gold); box-shadow: 0 2px 10px rgba(227, 173, 92, .3); }

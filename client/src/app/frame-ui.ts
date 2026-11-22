@@ -1,0 +1,52 @@
+import type { PerspectiveCamera } from 'three'
+import type { GuideLevel } from '../params.ts'
+import type { CamMode } from '../render/camera.ts'
+import type { createFlow } from './flow.ts'
+import type { createHud } from './hud.ts'
+import type { Session } from './session.ts'
+import type { TableScene } from './table-scene.ts'
+
+export interface FrameUiDeps {
+  camera: PerspectiveCamera
+  /** A fixed screenshot view: no guides, no markers. */
+  fixedView: boolean
+  hudHidden: boolean
+  reduced: () => boolean
+  guideLevel: () => GuideLevel
+  menuUp: () => boolean
+  chosenCam: () => CamMode
+  setCam: (m: CamMode) => void
+  hud: ReturnType<typeof createHud>
+  flow: ReturnType<typeof createFlow>
+  spin: { update(visible: boolean): void }
+}
+
+/**
+ * Everything on the table and round it that follows the session once per frame: the cue guides, the place marker and
+ * the called pocket, the spin panel, the flow (scoreboard, prompt, dialogs) and the HUD buttons. The camera shows the
+ * top view while the cue ball is placed or the 8 is called from the aim camera (the player's camera again after).
+ * While a stroke starts and runs (`busy`) the page's DOM stays as it is (flow and HUD hold their state).
+ */
+export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number): void {
+  const busy = s.striking || s.playing()
+  ts.guides.set(d.fixedView ? null : s.guide(), d.guideLevel())
+  ts.guides.update(d.camera)
+  const mk = d.fixedView ? null : s.marker()
+  ts.marker.show(mk?.p ?? null, mk?.state)
+  ts.marker.setZone(mk?.zone ?? null)
+  ts.marker.showPocket(d.fixedView || busy ? null : s.calledPocket())
+  ts.marker.update(time, d.reduced())
+  d.spin.update(!d.hudHidden && s.canAim())
+  d.flow.frame(busy)
+  const menu = d.menuUp()
+  d.hud.frame({
+    hint: s.canAim() && !d.flow.promptShown() && !menu,
+    training: s.mode === 'training' && !menu,
+    undo: s.undoable() > 0,
+    replace: s.canReplace() && !menu,
+    recall: s.canRecall() && !menu,
+    menu,
+    busy,
+  })
+  if (!d.fixedView && !busy && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() ? 'top' : 'aim')
+}

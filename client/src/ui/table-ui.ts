@@ -7,7 +7,9 @@ import { ballIcon, ballName } from './hud.ts'
  * - call hotspots: one round button per pocket over the pocket on screen (≥ 44 px, numbered 1–6 like the keys),
  *   the called one filled;
  * - the nomination bar: the colours the rules accept, the chosen one marked.
- * Everything is fed each frame from the session; DOM changes only when something changed.
+ * Everything is fed each frame from the session; DOM changes only when something changed, and showing / hiding
+ * goes through `visibility` (class `off`), never `display` / `[hidden]`: a layout change while the table renders
+ * cost a 70–110 ms frame (fix report of task 5).
  */
 export type CallSpot = { n: number; pocket: number; x: number; y: number }
 export interface TableUiState {
@@ -16,6 +18,8 @@ export interface TableUiState {
   call: { spots: CallSpot[]; chosen: number | null } | null
   /** The nomination bar while one is due, else null. */
   nominate: { ids: number[]; chosen: number | null; free: boolean } | null
+  /** The prompt sits at the bottom (while calling: the far pockets' hotspots are where it would be). */
+  bottom?: boolean
 }
 
 export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement }, actions: { call(pocket: number): void; nominate(id: number): void }) {
@@ -29,6 +33,13 @@ export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement },
   bar.className = 'nominate'
   bar.setAttribute('role', 'group')
   root.prompt.append(promptText, bar)
+  root.prompt.hidden = false
+  root.spots.hidden = false
+  const show = (el: HTMLElement, on: boolean) => {
+    if (el.classList.contains('off') === on) el.classList.toggle('off', !on)
+  }
+  show(root.prompt, false)
+  show(root.spots, false)
 
   function renderCall(c: TableUiState['call']): void {
     const key = c ? `${c.chosen}|${c.spots.map((s) => s.pocket).join(',')}` : ''
@@ -36,7 +47,7 @@ export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement },
       lastCall = key
       root.spots.replaceChildren()
       spotEls.clear()
-      root.spots.hidden = !c
+      show(root.spots, !!c)
       for (const s of c?.spots ?? []) {
         const b = document.createElement('button')
         b.type = 'button'
@@ -61,7 +72,7 @@ export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement },
     if (key === lastNom) return
     lastNom = key
     bar.replaceChildren()
-    bar.hidden = !n
+    bar.classList.toggle('gone', !n)
     if (!n) return
     bar.setAttribute('aria-label', t(n.free ? 'nominate.free' : 'nominate.prompt'))
     for (const id of n.ids) {
@@ -86,12 +97,13 @@ export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement },
       if (p !== lastPrompt) {
         lastPrompt = p
         promptText.textContent = p
-        if (promptText.hidden !== !p) promptText.hidden = !p
+        promptText.classList.toggle('gone', !p)
       }
       renderCall(s?.call ?? null)
       renderNominate(s?.nominate ?? null)
-      const hide = !p && !s?.nominate
-      if (root.prompt.hidden !== hide) root.prompt.hidden = hide
+      show(root.prompt, !!p || !!s?.nominate)
+      const bottom = !!s?.bottom
+      if (root.prompt.classList.contains('at-bottom') !== bottom) root.prompt.classList.toggle('at-bottom', bottom)
     },
     /** After a language change: everything is written anew. */
     refresh(): void {

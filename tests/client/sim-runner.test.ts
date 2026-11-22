@@ -111,6 +111,36 @@ describe('WorkerRunner', () => {
     expect(out.snaps).toEqual([])
   })
 
+  it("an old request's timeout never leaves a newer request hanging; answers go to the request with their id", async () => {
+    vi.useFakeTimers()
+    // a worker that never answers the first request and answers the second one late
+    const sent: ToWorker[] = []
+    const w: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      terminate() {},
+      postMessage(msg) {
+        sent.push(structuredClone(msg))
+        if (sent.length === 2) setTimeout(() => w.onmessage?.({ data: structuredClone(handle(structuredClone(msg))) }), 30)
+      },
+    }
+    const wr = new WorkerRunner(() => w, () => {}, 100)
+    const a = newGame('8ball', 1, 0)
+    const b = newGame('8ball', 1, 0)
+    let doneA = false
+    let doneB = false
+    const pa = wr.run(a, withPlace(a, shot)).then((r) => ((doneA = true), r))
+    await vi.advanceTimersByTimeAsync(80)
+    const pb = wr.run(b, withPlace(b, shot)).then((r) => ((doneB = true), r))
+    // b is answered (t = 110) before a's timeout would matter for it; a times out at 100 and falls back
+    await vi.advanceTimersByTimeAsync(40)
+    expect(doneA).toBe(true)
+    expect(doneB).toBe(true)
+    const [ra, rb] = await Promise.all([pa, pb])
+    expect(ra.result.ok && rb.result.ok).toBe(true)
+    expect(gameHash(ra.game)).toBe(gameHash(rb.game))
+  })
+
   it('falls back after 5 s without an answer, says so, and tries the worker again next time', async () => {
     vi.useFakeTimers()
     const notes: RunnerNote[] = []

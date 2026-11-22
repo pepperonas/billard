@@ -102,7 +102,9 @@ try {
     ['hud-8ball', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 1 }, [1, 2, 9, 12, 13])`]],
     ['hud-snooker', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.rules({ scores: [34, 12], breakPoints: 9, on: 'colour', ballInHand: 'none', turn: 0 }, [1, 2, 3, 4])`]],
     ['place-invalid', 'pool', '&cam=top', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.place(0.3, 0.1, 'move')`]],
-    ['call', 'pool', '&cam=top', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }, [1, 2, 3, 4, 5, 6, 7])`]],
+    ['call', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }, [1, 2, 3, 4, 5, 6, 7])`]],
+    ['call-chosen', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }, [1, 2, 3, 4, 5, 6, 7])`, `${F}.call(3)`]],
+    ['settings-de', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.settings()`, `document.querySelector('label:has(input[value=de]) input').click()`]],
     ['nominate', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.rules({ scores: [20, 41], on: 'red', freeBall: true, ballInHand: 'none', turn: 1 }, [1, 2, 3])`]],
     ['decision', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.decision(['playOn', 'putBack', 'replace', 'freeBall'])`]],
     ['over', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.rules({ scores: [72, 45] })`, `${F}.over(0)`]],
@@ -135,7 +137,11 @@ try {
         await page.evaluate(expr)
         await page.waitForTimeout(150)
       }
-      if (ui) await page.waitForTimeout(700)
+      if (ui) {
+        await page.waitForTimeout(300)
+        await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30000 })
+        await page.waitForTimeout(500)
+      }
       if (extra.includes('freeze')) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
       await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)

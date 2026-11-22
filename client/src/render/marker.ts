@@ -19,6 +19,8 @@ export class PlaceMarker {
   private readonly ringMat: MeshBasicMaterial
   private readonly zoneLine: Line
   private readonly zoneMat: LineBasicMaterial
+  private readonly pocket: Mesh
+  private readonly pocketMat: MeshBasicMaterial
   private zone: Zone | null = null
   private state: MarkState = 'hint'
 
@@ -35,7 +37,19 @@ export class PlaceMarker {
     this.zoneLine.renderOrder = 3
     this.zoneLine.visible = false
     this.zoneLine.frustumCulled = false
-    this.group.add(this.ring, this.zoneLine)
+    // the called pocket (8-ball): a gold ring round its mouth, on the cloth
+    this.pocketMat = new MeshBasicMaterial({ color: 0xffd48a, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide })
+    this.pocket = new Mesh(new RingGeometry(R * 1.75, R * 2.5, 48), this.pocketMat)
+    this.pocket.rotation.x = -Math.PI / 2
+    this.pocket.renderOrder = 5
+    this.pocket.visible = false
+    this.group.add(this.ring, this.zoneLine, this.pocket)
+  }
+
+  /** The marker of the called pocket at its centre `c` (null hides it). */
+  showPocket(c: Vec2 | null): void {
+    this.pocket.visible = c !== null
+    if (c) this.pocket.position.set(c.x, LIFT * 2, -c.y)
   }
 
   /** The ring at `p` in `state` (null hides it). */
@@ -78,6 +92,7 @@ export class PlaceMarker {
 
   /** Once per frame: the hint ring breathes (not with reduced motion). */
   update(time: number, reduced: boolean): void {
+    if (this.pocket.visible) this.pocketMat.opacity = reduced ? 1 : 0.8 + 0.2 * Math.sin(time * 3)
     if (!this.ring.visible) return
     const k = this.state === 'hint' && !reduced ? 0.6 + 0.35 * Math.sin(time * 4) : 0.92
     this.ringMat.opacity = k
@@ -87,6 +102,8 @@ export class PlaceMarker {
     this.group.removeFromParent()
     this.ring.geometry.dispose()
     this.ringMat.dispose()
+    this.pocket.geometry.dispose()
+    this.pocketMat.dispose()
     this.zoneLine.geometry.dispose()
     this.zoneMat.dispose()
   }

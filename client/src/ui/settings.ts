@@ -1,4 +1,5 @@
 import { langFrom, LANGS, t, type Key, type Lang } from '../i18n.ts'
+import { txt } from './retext.ts'
 import { GUIDE_LEVELS, type GuideLevel } from '../params.ts'
 import { LEVELS, type Quality } from '../render/quality.ts'
 
@@ -9,13 +10,18 @@ import { LEVELS, type Quality } from '../render/quality.ts'
  * throws or takes the others with it.
  */
 export type QualitySetting = 'auto' | Quality
-export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang }
+/** `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters. */
+export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang; names: [string, string] }
+export const NAME_MAX = 16
 export const SETTINGS_KEY = 'billard-settings'
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...LEVELS]
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de' }
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de', names: ['', ''] }
+
+/** A typed name, cleaned: whitespace collapsed, trimmed, at most NAME_MAX characters ("" stays ""). */
+export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
 
 /** The defaults, the language from the browser. */
-export const defaults = (nav: string | undefined): Settings => ({ ...DEFAULT_SETTINGS, lang: langFrom(nav) })
+export const defaults = (nav: string | undefined): Settings => ({ ...DEFAULT_SETTINGS, names: ['', ''], lang: langFrom(nav) })
 
 /** A complete, valid settings object from anything (unknown keys dropped, bad values replaced by the defaults). */
 export function validSettings(raw: unknown, nav: string | undefined): Settings {
@@ -29,6 +35,7 @@ export function validSettings(raw: unknown, nav: string | undefined): Settings {
     volume: typeof o.volume === 'number' && Number.isFinite(o.volume) && o.volume >= 0 && o.volume <= 1 ? o.volume : d.volume,
     sound: typeof o.sound === 'boolean' ? o.sound : d.sound,
     lang: pick(o.lang, LANGS, d.lang),
+    names: Array.isArray(o.names) && o.names.length === 2 ? [cleanName(o.names[0]), cleanName(o.names[1])] : d.names,
   }
 }
 
@@ -59,23 +66,24 @@ export function saveSettings(s: Settings, store: Store | null = local()): void {
 }
 
 const QUALITY_KEY: Record<QualitySetting, Key> = { auto: 'quality.auto', low: 'quality.low', medium: 'quality.medium', high: 'quality.high', ultra: 'quality.ultra' }
-const GUIDE_KEY: Record<GuideLevel, Key> = { off: 'guides.off', line: 'guides.line', ghost: 'guides.ghost' }
+const GUIDE_KEY: Record<GuideLevel, Key> = { off: 'settings.guidesOff', line: 'settings.guidesLine', ghost: 'settings.guidesGhost' }
 
 /**
  * The settings panel (inside a dialog): one row per setting, segmented choices as radio buttons (keyboard: arrows
- * within a group, Tab between groups), the volume as a slider. `change` gets the complete new settings at once on
- * every change (they apply live); `render` writes the texts anew (language change).
+ * within a group, Tab between groups), the volume as a slider. `change(s, persist)` gets the complete new settings on
+ * every change (they apply live); the volume slider reports while dragging with `persist` false and once more on
+ * release with `persist` true. Texts follow the language in place (`retext.ts`); `sync` sets the controls from the
+ * current settings (a change from outside, key G).
  */
-export function settingsPanel(get: () => Settings, change: (s: Settings) => void): { el: HTMLElement; render(): void } {
+export function settingsPanel(get: () => Settings, change: (s: Settings, persist: boolean) => void): { el: HTMLElement; sync(): void } {
   const el = document.createElement('div')
   el.className = 'settings'
   let uid = 0
-  let volume: HTMLInputElement | null = null
+  const radios: { input: HTMLInputElement; read: () => string; v: string }[] = []
   function segment<T extends string>(label: Key, values: readonly T[], text: (v: T) => string, read: () => T, write: (v: T) => void): HTMLElement {
     const row = document.createElement('fieldset')
     row.className = 'seg-row'
-    const lg = document.createElement('legend')
-    lg.textContent = t(label)
+    const lg = txt(document.createElement('legend'), () => t(label))
     const seg = document.createElement('div')
     seg.className = 'seg'
     const name = `set-${label}-${uid++}`
@@ -87,50 +95,44 @@ export function settingsPanel(get: () => Settings, change: (s: Settings) => void
       input.value = v
       input.checked = read() === v
       input.addEventListener('change', () => input.checked && write(v))
-      const span = document.createElement('span')
-      span.textContent = text(v)
-      lab.append(input, span)
+      radios.push({ input, read, v })
+      lab.append(input, txt(document.createElement('span'), () => text(v)))
       seg.append(lab)
     }
     row.append(lg, seg)
     return row
   }
-  function render(): void {
-    const s = get()
-    const vol = volumeRow(s)
-    el.replaceChildren(
-      segment('settings.quality', QUALITY_SETTINGS, (v) => t(QUALITY_KEY[v]), () => get().quality, (quality) => change({ ...get(), quality })),
-      segment('settings.guides', GUIDE_LEVELS, (v) => t(GUIDE_KEY[v]), () => get().guides, (guides) => change({ ...get(), guides })),
-      segment('settings.sound', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().sound ? 'on' : 'off'), (v) => {
-        change({ ...get(), sound: v === 'on' })
-        if (volume) volume.disabled = v !== 'on'
-      }),
-      vol,
-      segment('settings.lang', LANGS, (v) => t(v === 'de' ? 'lang.de' : 'lang.en'), () => get().lang, (lang) => change({ ...get(), lang })),
-    )
-  }
-  function volumeRow(s: Settings): HTMLElement {
-    const row = document.createElement('label')
-    row.className = 'vol-row'
-    const span = document.createElement('span')
-    span.textContent = t('settings.volume')
-    const range = document.createElement('input')
-    range.type = 'range'
-    range.min = '0'
-    range.max = '100'
-    range.step = '5'
-    range.value = String(Math.round(s.volume * 100))
-    range.disabled = !s.sound
-    volume = range
-    const out = document.createElement('output')
+  const vol = document.createElement('label')
+  vol.className = 'vol-row'
+  const range = document.createElement('input')
+  range.type = 'range'
+  range.min = '0'
+  range.max = '100'
+  range.step = '5'
+  const out = document.createElement('output')
+  range.addEventListener('input', () => {
     out.textContent = `${range.value} %`
-    range.addEventListener('input', () => {
-      out.textContent = `${range.value} %`
-      change({ ...get(), volume: Number(range.value) / 100 })
-    })
-    row.append(span, range, out)
-    return row
+    change({ ...get(), volume: Number(range.value) / 100 }, false)
+  })
+  range.addEventListener('change', () => change({ ...get(), volume: Number(range.value) / 100 }, true))
+  vol.append(txt(document.createElement('span'), () => t('settings.volume')), range, out)
+  el.append(
+    segment('settings.quality', QUALITY_SETTINGS, (v) => t(QUALITY_KEY[v]), () => get().quality, (quality) => change({ ...get(), quality }, true)),
+    segment('settings.guides', GUIDE_LEVELS, (v) => t(GUIDE_KEY[v]), () => get().guides, (guides) => change({ ...get(), guides }, true)),
+    segment('settings.sound', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().sound ? 'on' : 'off'), (v) => {
+      change({ ...get(), sound: v === 'on' }, true)
+      sync()
+    }),
+    vol,
+    segment('settings.lang', LANGS, (v) => t(v === 'de' ? 'lang.de' : 'lang.en'), () => get().lang, (lang) => change({ ...get(), lang }, true)),
+  )
+  function sync(): void {
+    const s = get()
+    for (const r of radios) r.input.checked = r.read() === r.v
+    if (document.activeElement !== range) range.value = String(Math.round(s.volume * 100))
+    out.textContent = `${range.value} %`
+    range.disabled = !s.sound
   }
-  render()
-  return { el, render }
+  sync()
+  return { el, sync }
 }

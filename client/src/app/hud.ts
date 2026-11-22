@@ -15,6 +15,8 @@ export interface HudOptions {
   undo: () => void
   rerack: () => void
   replace: () => void
+  /** Take the 8-ball call back (call again). */
+  recall: () => void
 }
 
 /**
@@ -30,6 +32,7 @@ export function createHud(o: HudOptions) {
   const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement
   const rerackBtn = document.getElementById('rerack-btn') as HTMLButtonElement
   const replaceBtn = document.getElementById('replace-btn') as HTMLButtonElement
+  const recallBtn = document.getElementById('recall-btn') as HTMLButtonElement
   const hint = document.getElementById('hint')!
   box.hidden = o.hidden
   const coarse = matchMedia('(pointer: coarse)').matches
@@ -38,6 +41,7 @@ export function createHud(o: HudOptions) {
   undoBtn.addEventListener('click', o.undo)
   rerackBtn.addEventListener('click', o.rerack)
   replaceBtn.addEventListener('click', o.replace)
+  recallBtn.addEventListener('click', o.recall)
   let hintOn = false
   const update = () => {
     const label = `${t('hud.camera')}: ${t(CAM_KEY[o.chosenCam()])}`
@@ -52,6 +56,7 @@ export function createHud(o: HudOptions) {
     rerackBtn.textContent = t('hud.rerack')
     rerackBtn.title = t('hud.rerackHelp')
     replaceBtn.textContent = t('hud.replace')
+    recallBtn.textContent = t('call.change')
     const aimHint = t(coarse ? 'hint.aimTouch' : 'hint.aim')
     hint.textContent = `${aimHint} ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])}${coarse ? '' : ' (G)'}`
   }
@@ -59,24 +64,31 @@ export function createHud(o: HudOptions) {
   onLang(update)
   return {
     update,
-    /** Per frame: the hint while aiming (and nothing else is asked), training buttons, "move the cue ball". */
-    frame(s: { hint: boolean; training: boolean; undo: boolean; replace: boolean; menu: boolean; busy: boolean }): void {
-      if (o.hidden) return
-      if (box.hidden !== s.menu) box.hidden = s.menu
+    /**
+     * Per frame: the hint while aiming (and nothing else is asked), training buttons, "move the cue ball", "call
+     * again". Nothing changes while a stroke starts and runs (`busy`): any layout change in those frames cost a
+     * 70–110 ms frame; showing and hiding goes through `visibility` (class `off`), never `display`.
+     */
+    frame(s: { hint: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; menu: boolean; busy: boolean }): void {
+      if (o.hidden || s.busy) return
+      if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
       if (s.hint !== hintOn) {
         hintOn = s.hint
         hint.hidden = false
         hint.classList.toggle('off', !s.hint)
       }
-      // the buttons bottom left keep their state while a stroke starts and runs: hiding them in the frame of the release
-      // made that frame render ~80–100 ms (measured with long-animation-frame, M1 Pro); they change after the playback
-      if (s.busy) return
-      const show = s.training || s.replace
+      const show = s.training || s.replace || s.recall
       actions.hidden = false
       if (actions.classList.contains('off') === show) actions.classList.toggle('off', !show)
-      if (undoBtn.hidden === s.training) undoBtn.hidden = rerackBtn.hidden = !s.training
+      const vis = (b: HTMLButtonElement, on: boolean) => {
+        b.hidden = false
+        if (b.classList.contains('gone') === on) b.classList.toggle('gone', !on)
+      }
+      vis(undoBtn, s.training)
+      vis(rerackBtn, s.training)
+      vis(replaceBtn, s.replace)
+      vis(recallBtn, s.recall)
       if (undoBtn.disabled === s.undo) undoBtn.disabled = !s.undo
-      if (replaceBtn.hidden === s.replace) replaceBtn.hidden = !s.replace
       if (hint.classList.contains('lifted') !== show) hint.classList.toggle('lifted', show)
     },
   }
