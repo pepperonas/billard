@@ -72,6 +72,8 @@ export interface SessionDeps {
   reducedMotion?: () => boolean
   /** Debug only (`&keepstroke=1`): dispose leaves the stroke pose on the rig, so the e2e check can see it fail. */
   keepStroke?: boolean
+  /** Debug only (`&replaypreview=1`): the ball-in-hand preview also shows during a replay (the e2e check's broken variant). */
+  replayPreview?: boolean
   /** The sound: playback events (once per pass — live, and again in a replay), the cue tip (not in a replay), rolling. */
   sound?: SoundSink
 }
@@ -578,7 +580,8 @@ export function createSession(d: SessionDeps) {
 
   /** The picture now: the playback or the rest, with a ball being put by hand shown where it would go. */
   function shown(): Snapshot {
-    if (!preview?.ok) return snap
+    // a replay shows the stroke as it was: a ball-in-hand suggestion would freeze the cue ball over its scratch
+    if (!preview?.ok || (replay && !d.replayPreview)) return snap
     const p = preview
     return { t: snap.t, balls: snap.balls.map((b) => (b.id === p.id ? { ...b, x: p.p.x, y: p.p.y, z: 0, potted: false, out: false } : b)) }
   }

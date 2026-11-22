@@ -347,7 +347,7 @@ export function createAudio(o: AudioDeps) {
       if (ctx && synth) synth.hush(ctx.currentTime)
     },
     /** For the debug hook and the e2e check. */
-    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: synth?.mix.pool.size ?? 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0 }),
+    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0 }),
     dispose(): void {
       win.removeEventListener('pointerdown', unlock, true)
       win.removeEventListener('keydown', unlock, true)

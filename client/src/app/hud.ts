@@ -19,6 +19,8 @@ export interface HudOptions {
   recall: () => void
   /** Replay the last stroke (or skip the replay running). */
   replay: () => void
+  /** A stroke starts or runs: `update` then waits for the first quiet frame (no DOM change mid-stroke). */
+  busy?: () => boolean
 }
 
 /**
@@ -55,7 +57,15 @@ export function createHud(o: HudOptions) {
   const attr = (el: HTMLElement, k: string, v: string) => {
     if (el.getAttribute(k) !== v) el.setAttribute(k, v)
   }
+  // a camera or guide change during a stroke (keys C / G) only marks the texts dirty; `frame` writes them once the stroke
+  // is over (a text rewrite mid-stroke was exactly the 70–110 ms stutter of task 6)
+  let dirty = false
   const update = () => {
+    if (o.busy?.()) {
+      dirty = true
+      return
+    }
+    dirty = false
     const label = `${t('hud.camera')}: ${t(CAM_KEY[o.chosenCam()])}`
     text(camBtn.querySelector('.label')!, label)
     attr(camBtn, 'aria-label', label)
@@ -86,6 +96,7 @@ export function createHud(o: HudOptions) {
      */
     frame(s: { hint: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
+      if (dirty) update()
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
       // the replay button keeps its place in the bar (visibility only, never display)
       if (replayBtn.classList.contains('off') === s.replay) replayBtn.classList.toggle('off', !s.replay)

@@ -129,6 +129,12 @@ export class VoicePool {
     return this.live.map((v) => v.gain)
   }
 
+  /** The ids of the voices running at `now` (the mixer keeps stop handles for exactly these). */
+  ids(now: number): number[] {
+    this.prune(now)
+    return this.live.map((v) => v.id)
+  }
+
   admit(gain: number, now: number, dur: number): { id: number; evict: number | null } | null {
     this.prune(now)
     const v = { id: this.next++, gain, end: now + dur }

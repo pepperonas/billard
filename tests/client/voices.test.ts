@@ -190,4 +190,31 @@ describe('Mixer', () => {
     expect(stopped.length).toBe(1 + MAX_VOICES)
     expect(m.pool.size).toBe(0)
   })
+  it('a hard break: a long voice stays stoppable after 100 short ones; stopAll then leaves nothing sounding', async () => {
+    const { Mixer } = await import('../../client/src/audio/mixer.ts')
+    const m = new Mixer(fakeCtx())
+    // sounding = started, not stopped, not yet ended
+    const sounding = new Map<string, number>()
+    const voice = (name: string, gain: number, when: number, dur: number) => {
+      if (m.admit(gain, when, dur, () => sounding.delete(name))) sounding.set(name, when + dur)
+    }
+    voice('pocket', 0.3, 0, 0.75)
+    for (let i = 1; i <= 100; i++) voice(`click${i}`, 0.5, 0.004 * i, 0.003)
+    const now = 0.004 * 100 + 0.001
+    const live = () => [...sounding].filter(([, end]) => end > now).map(([n]) => n)
+    expect(live()).toContain('pocket')
+    m.stopAll(now)
+    expect(live()).toEqual([])
+  })
+  it('a long voice stays evictable after many short ones (the 24-voice cap holds)', async () => {
+    const { Mixer } = await import('../../client/src/audio/mixer.ts')
+    const m = new Mixer(fakeCtx())
+    let pocketStopped = false
+    m.admit(0.01, 0, 2, () => (pocketStopped = true))
+    for (let i = 1; i <= 100; i++) m.admit(0.5, 0.004 * i, 0.003, () => {})
+    // fill the pool at t = 1 with louder long voices: the quiet pocket must be the one evicted (and stopped)
+    for (let i = 0; i < MAX_VOICES; i++) m.admit(0.6, 1, 1, () => {})
+    expect(pocketStopped).toBe(true)
+    expect(m.pool.ids(1).length).toBe(MAX_VOICES)
+  })
 })

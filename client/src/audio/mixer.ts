@@ -80,8 +80,12 @@ export class Mixer {
       this.stops.delete(r.evict)
     }
     this.stops.set(r.id, stop)
-    // forget stop functions of voices that ended long ago (the map stays as small as the pool)
-    if (this.stops.size > 4 * MAX_VOICES) for (const id of [...this.stops.keys()].slice(0, this.stops.size - MAX_VOICES)) this.stops.delete(id)
+    // forget the stop functions of voices that have ended, never of one still running: a long voice (the pocket) must
+    // stay evictable and stoppable however many short ones came after it (insertion order is no measure of that)
+    if (this.stops.size > 2 * MAX_VOICES) {
+      const live = new Set(this.pool.ids(when))
+      for (const id of this.stops.keys()) if (!live.has(id)) this.stops.delete(id)
+    }
     return true
   }
 

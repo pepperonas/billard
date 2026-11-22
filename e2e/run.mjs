@@ -706,6 +706,62 @@ await check('replay: key R replays the last stroke from the tv camera, any key s
   }
 })
 
+await check('replay after a scratch: the replayed cue ball moves (not frozen at the ball-in-hand suggestion)', 'scratch hidden', async (ctx) => {
+  // broken: the ball-in-hand preview is also applied during the replay (debug &replaypreview=1)
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&replaypreview=1' : ''}`, null, false)
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
+  // the cue ball 60 cm (along the diagonal) off the far-left corner, struck straight into it: a scratch
+  const ok = await page.evaluate(() => window.__billard.aim({ place: { x: -1.27 + 0.6, y: -0.635 + 0.6 }, dir: { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }, a: 0, b: 0 }))
+  assert(ok, 'could not place the cue ball for the scratch')
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  assert(await page.evaluate(() => window.__billard.shoot(0.1)), 'the scratch stroke was refused')
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForTimeout(300)
+  const rest = await state(page)
+  assert(rest.phase === 'place', `the stroke was no scratch (phase ${rest.phase})`)
+  await page.keyboard.press('r')
+  const xs = []
+  for (let i = 0; i < 12; i++) {
+    const s = await state(page)
+    if (!s.replaying && i > 0) break
+    const b0 = s.balls.find((b) => b.id === 0)
+    xs.push(b0.potted ? 'potted' : `${b0.x.toFixed(4)},${b0.y.toFixed(4)}`)
+    await page.waitForTimeout(80)
+  }
+  assert(new Set(xs).size >= 3, `scratch hidden: the replayed cue ball does not move (${JSON.stringify(xs)})`)
+})
+
+await check('keys C and G during a stroke change no DOM; the HUD texts follow once the stroke is over', 'DOM changed mid-stroke', async (ctx) => {
+  // broken: the HUD rewrites its texts at once, even mid-stroke (debug &hudnow=1)
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&hudnow=1' : ''}`)
+  await page.waitForFunction(() => window.__billard.state().settled)
+  const label = () => page.evaluate(() => document.querySelector('#cam-btn .label').textContent)
+  const hint = () => page.evaluate(() => document.getElementById('hint').textContent)
+  const label0 = await label()
+  const hint0 = await hint()
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && window.__billard.state().playing, null, { timeout: 20_000 })
+  await page.evaluate(() => {
+    window.__mut = []
+    window.__obs = new MutationObserver((list) => {
+      for (const m of list) window.__mut.push(`${m.type} ${m.target.id || m.target.parentElement?.id || m.target.nodeName} ${m.attributeName ?? ''}`)
+    })
+    window.__obs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  await page.keyboard.press('c')
+  await page.keyboard.press('g')
+  await page.waitForTimeout(400)
+  const s = await page.evaluate(() => ({ playing: window.__billard.state().playing, mut: window.__mut.slice(0, 8) }))
+  assert(s.playing, 'the stroke was over before the keys were checked (cannot judge)')
+  assert(s.mut.length === 0, `DOM changed mid-stroke after C / G: ${JSON.stringify(s.mut)}`)
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForTimeout(300)
+  assert((await label()) !== label0, 'the camera label never followed key C after the stroke')
+  assert((await hint()) !== hint0, 'the hint never followed key G after the stroke')
+})
+
 await check('a new game mid-stroke leaves no stroke pose on the camera', 'stroke pose kept', async (ctx) => {
   // broken: the session's dispose keeps the stroke pose (debug &keepstroke=1)
   const { page } = await open(ctx, `table=pool${COUNTER ? '&keepstroke=1' : ''}`)

@@ -67,6 +67,7 @@ const host = createGameHost({
     lost: () => context.lost, blocked: () => menuUp || modalOpen(), setCam, chosenCam: () => vw.chosen,
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
+    replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     sound: audio.sink,
   }),
   started(changed) {
@@ -82,6 +83,8 @@ const host = createGameHost({
 // every shader program and texture that can appear in play, made ready before it is first seen (app/warm.ts)
 const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio })
 /** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */
+/** Debug `&hudnow=1`: HUD texts are rewritten at once, even mid-stroke (the browser check's broken variant). */
+const hudDefer = !(params.get('debug') === '1' && params.get('hudnow') === '1')
 const noWarm = params.get('debug') === '1' && params.get('warm') === '0'
 const stage = (): Stage => host.ts.levels.current
 stage().balls.update(host.session.snap, 0)
@@ -98,6 +101,7 @@ const hud = createHud({
   hidden: hudHidden, chosenCam: () => vw.chosen, cycleCam, guideLevel: () => guideLevel,
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
   recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
+  busy: () => hudDefer && (host.session.striking || host.session.playing()),
 })
 const flow = createFlow({
   session: () => host.session,
