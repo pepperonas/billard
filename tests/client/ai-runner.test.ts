@@ -68,4 +68,36 @@ describe('AiRunner', () => {
     expect(await p).toEqual((want as { move: AiMove }).move)
     expect(w.terminated).toBe(1)
   })
+  it('a worker that failed is not made again; the player is told once', async () => {
+    const g = newGame('8ball', 3, 0)
+    const w = stub()
+    let made = 0
+    const notes: string[] = []
+    const r = new AiRunner(() => (made++, w), (n) => notes.push(n))
+    const p = r.think(structuredClone(g), 0, g.seed)
+    w.onerror!(new Error('module did not load'))
+    expect((await p)?.kind).toBe('shot')
+    expect(r.fallen).toBe(true)
+    expect(await r.think(structuredClone(g), 0, g.seed)).not.toBeNull()
+    expect(made).toBe(1)
+    expect(notes).toEqual(['aiFallback'])
+    // a worker that cannot even be made counts the same
+    let tries = 0
+    const notes2: string[] = []
+    const r2 = new AiRunner(() => {
+      tries++
+      throw new Error('no worker')
+    }, (n) => notes2.push(n))
+    expect(await r2.think(structuredClone(g), 0, g.seed)).not.toBeNull()
+    expect(await r2.think(structuredClone(g), 0, g.seed)).not.toBeNull()
+    expect(tries).toBe(1)
+    expect(notes2).toEqual(['aiFallback'])
+  })
+  it('a cancelled main-thread search answers null and does not run', async () => {
+    const r = new AiRunner(() => null)
+    const p = r.think(newGame('8ball', 1, 0), 0, 1)
+    r.cancel()
+    expect(await p).toBeNull()
+    expect(r.busy).toBe(0)
+  })
 })

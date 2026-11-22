@@ -17,14 +17,26 @@ type Pending = { msg: ToAi; resolve: (m: AiMove | null) => void; reject: (e: Err
  * The computer's search in a worker of its own (the stroke worker stays free). One worker, one handler dispatching
  * answers by request id. `cancel()` resolves every pending request to `null` (dropped) and terminates the worker, so
  * a search nobody waits for stops at once; the next request makes a new one. Without a worker, or when it crashes,
- * the search runs on the main thread (the same code, the same move), after the current frame.
+ * the search runs on the main thread (the same code, the same move), after the current frame. A worker that failed
+ * (it could not be made, or it raised an error — e.g. its module did not load) is not made again: every later search
+ * runs on the main thread, and `onNote('aiFallback')` tells the player once.
  */
 export class AiRunner {
   private worker: AiWorkerLike | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
+  /** The worker failed once: no new one, the main thread from now on. */
+  private broken = false
 
-  constructor(private readonly create: () => AiWorkerLike | null) {}
+  constructor(
+    private readonly create: () => AiWorkerLike | null,
+    private readonly onNote: (n: 'aiFallback') => void = () => {},
+  ) {}
+
+  /** Searches run on the main thread now (a worker failed). */
+  get fallen(): boolean {
+    return this.broken
+  }
 
   think(game: Game, level: AiLevel, seed: number): Promise<AiMove | null> {
     const msg: ToAi = { id: this.nextId++, game, level, seed }
@@ -60,10 +72,12 @@ export class AiRunner {
 
   private ensure(): AiWorkerLike | null {
     if (this.worker) return this.worker
+    if (this.broken) return null
     try {
       this.worker = this.create()
     } catch {
       this.worker = null
+      this.breaks()
     }
     const w = this.worker
     if (w) {
@@ -79,10 +93,17 @@ export class AiRunner {
       w.onerror = () => {
         if (w !== this.worker) return
         this.kill(w)
+        this.breaks()
         for (const id of [...this.pending.keys()]) this.here(id)
       }
     }
     return w
+  }
+
+  /** Called only while not yet broken (a failed `create`, or an error of the live worker): the note comes once. */
+  private breaks(): void {
+    this.broken = true
+    this.onNote('aiFallback')
   }
 
   private kill(w: AiWorkerLike): void {

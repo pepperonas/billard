@@ -78,6 +78,8 @@ export interface SessionDeps {
   replayPreview?: boolean
   /** The computer plays `player` at `level` (match only); its search runs in `runner` (a worker of its own). */
   ai?: { player: Player; level: AiLevel; runner: AiThinker } | null
+  /** Debug only (`&ailock=0`): the person's input is not locked during the computer's turn (the e2e counter variant). */
+  aiLock?: boolean
   /** The sound: playback events (once per pass — live, and again in a replay), the cue tip (not in a replay), rolling. */
   sound?: SoundSink
 }
@@ -161,6 +163,8 @@ export function createSession(d: SessionDeps) {
   const aiTurn = interactive && !training && d.ai ? new AiTurn({ player: d.ai.player, level: d.ai.level, runner: d.ai.runner, minThink: MIN_THINK }) : null
   /** The computer is on turn now: the person's input on the table is locked. */
   const aiOn = (): boolean => aiTurn !== null && aiTurn.owns({ game: shots.game, phase: phase() })
+  /** The person's input is locked while the computer is on turn (debug `&ailock=0`: not locked — the e2e counter variant). */
+  const locked = (): boolean => d.aiLock !== false && aiOn()
 
   let guide: GuideData | null = null
   function changed(): void {
@@ -191,8 +195,8 @@ export function createSession(d: SessionDeps) {
   /** The cue is up (aim phase, or a nomination still open), no stroke on its way, nothing over the table: drawn for either player. */
   const cueUp = () => interactive && strike === null && replay === null && (phase() === 'aim' || phase() === 'nominate') && !d.lost() && !d.blocked()
   /** The person can aim the cue: it is up and the computer is not on turn. */
-  const canAim = () => cueUp() && !aiOn()
-  const placing = () => interactive && strike === null && replay === null && phase() === 'place' && !d.lost() && !d.blocked() && !aiOn()
+  const canAim = () => cueUp() && !locked()
+  const placing = () => interactive && strike === null && replay === null && phase() === 'place' && !d.lost() && !d.blocked() && !locked()
 
   /** The zone of the cue ball in hand. */
   const zone = (): Zone | null => shots.zone
@@ -200,6 +204,11 @@ export function createSession(d: SessionDeps) {
   function suggest(): void {
     const z = zone()
     if (phase() !== 'place' || !z) return
+    // the computer's ball in hand: no suggestion for the person, the cue ball appears where the computer places it
+    if (aiOn()) {
+      preview = null
+      return
+    }
     const w = shots.game.world
     const p = freeSpot(w, z)
     preview = p ? { id: 0, p, ok: true, from: 'place' } : null
@@ -214,14 +223,15 @@ export function createSession(d: SessionDeps) {
     launch(shots.inputFor(shot), shownPull)
   }
   /** Strikes `input` (the person's aim, or the computer's move as it chose it); the cue is drawn from `shownPull`. */
-  function launch(input: PlayInput, shownPull: number): void {
+  function launch(input: PlayInput, shownPull: number, byAi = false): void {
     const shot = input.shot
     strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power }
     lastPower = shot.power
     strokeAim = { from: cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
     const failed = () => {
-      aiTurn?.reset()
+      // the table refused the computer's stroke: a failure of this position (R9: another seed, the fallback, release)
+      if (byAi) aiTurn?.refused()
       strike = null
       atRest(snap.t)
       aimChanged()
@@ -438,14 +448,14 @@ export function createSession(d: SessionDeps) {
   // --- 8-ball call and snooker nomination ---------------------------------------------------------------------------
   const order = pocketOrder(shots.game.world)
   function call(pocket: number): void {
-    if (aiOn()) return
+    if (locked()) return
     if (shots instanceof ShotController && strike === null && shots.setCall(pocket)) {
       changed()
       aimChanged()
     }
   }
   function nominate(id: number): void {
-    if (aiOn()) return
+    if (locked()) return
     if (shots instanceof ShotController && strike === null && shots.setNomination(shots.nomination === id ? null : id)) changed()
   }
 
@@ -473,6 +483,8 @@ export function createSession(d: SessionDeps) {
       aim: { dir: s.dir, a: s.a, b: s.b, elev: s.elev },
     })
     if (act) applyAi(act, shots)
+    // a position the computer gave up (R9) is the person's: the ball-in-hand suggestion comes back
+    if (!aiOn() && phase() === 'place' && preview === null && strike === null && replay === null) suggest()
   }
   function applyAi(act: AiAction, c: ShotController): void {
     switch (act.kind) {
@@ -484,7 +496,7 @@ export function createSession(d: SessionDeps) {
           newAim()
         } else {
           console.warn('the computer placed on a refused spot', act.at)
-          aiTurn!.reset()
+          aiTurn!.refused()
         }
         return
       case 'call':
@@ -503,14 +515,18 @@ export function createSession(d: SessionDeps) {
         aimChanged()
         aim.setPull(act.pull)
         return
-      case 'strike':
-        launch(act.input, aim.state.pull)
+      case 'strike': {
+        // the stroke is the cue as shown: its elevation is never below the lowest one that clears the rails and balls
+        // (a lower one would be blocked for a person too), its spin clamped onto the disc like a person's
+        const s = aim.state
+        launch({ ...act.input, shot: { ...act.input.shot, a: s.a, b: s.b, elev: s.elev } }, s.pull, true)
         return
+      }
       case 'decide': {
         const r = decideNow(act.option)
         if (!r.ok) {
           console.warn('the computer\'s decision was refused', r)
-          aiTurn!.reset()
+          aiTurn!.refused()
         }
         return
       }
@@ -756,18 +772,18 @@ export function createSession(d: SessionDeps) {
     },
     /** Takes a placed cue ball back into the hand (to place it anew). */
     replace(): void {
-      if (strike || aiOn() || !shots.unplace()) return
+      if (strike || locked() || !shots.unplace()) return
       atRest(snap.t)
       suggest()
       newAim()
     },
-    canReplace: () => interactive && !aiOn() && strike === null && shots.placement !== null && (phase() === 'aim' || phase() === 'nominate'),
+    canReplace: () => interactive && !locked() && strike === null && shots.placement !== null && (phase() === 'aim' || phase() === 'nominate'),
     /** The 8-ball call is open (the camera shows the top view, the pockets carry hotspots). */
-    calling: () => interactive && strike === null && phase() === 'call' && !d.lost() && !d.blocked() && !aiOn(),
+    calling: () => interactive && strike === null && phase() === 'call' && !d.lost() && !d.blocked() && !locked(),
     /** A call was made and can be taken back ("call again"). */
-    canRecall: () => interactive && !aiOn() && strike === null && shots instanceof ShotController && shots.call !== null && needsCall(shots.game) && !d.blocked(),
+    canRecall: () => interactive && !locked() && strike === null && shots instanceof ShotController && shots.call !== null && needsCall(shots.game) && !d.blocked(),
     recall(): void {
-      if (strike || aiOn() || !(shots instanceof ShotController) || !shots.setCall(null)) return
+      if (strike || locked() || !(shots instanceof ShotController) || !shots.setCall(null)) return
       changed()
     },
     /** The called pocket's centre (for the marker on the table), or null. */
@@ -801,12 +817,12 @@ export function createSession(d: SessionDeps) {
     pullAxis,
     action,
     setSpin(a: number, b: number): void {
-      if (!interactive || aiOn()) return
+      if (!interactive || locked()) return
       aim.setSpin(a, b)
       aimChanged()
     },
     setElev(e: number): void {
-      if (!interactive || aiOn()) return
+      if (!interactive || locked()) return
       aim.setElev(e)
       aimChanged()
     },

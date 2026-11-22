@@ -70,7 +70,7 @@ const workerRunner = new WorkerRunner(browserWorker, () => note('workerFallback'
 const syncRunner = Object.assign(new SyncRunner(), { train: (w: Parameters<SyncTrainer['train']>[0], i: Parameters<SyncTrainer['train']>[1]) => new SyncTrainer().train(w, i) })
 const runner = params.get('debug') === '1' && params.get('sync') === '1' ? syncRunner : workerRunner
 /** The computer's search: a worker of its own (the stroke worker stays free for the strokes). */
-const aiRunner = new AiRunner(browserAiWorker)
+const aiRunner = new AiRunner(browserAiWorker, () => note('aiFallback'))
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
@@ -87,6 +87,7 @@ const host = createGameHost({
     sound: audio.sink,
     // `&ai=<level>`: player 1 is the computer in a match (the start menu offers it from step 6 task 7)
     ai: mode === 'match' && aiParam !== null ? { player: 1, level: aiParam, runner: aiRunner } : null,
+    aiLock: !(params.get('debug') === '1' && params.get('ailock') === '0'),
   }),
   started(changed) {
     if (changed) debug.swapped()

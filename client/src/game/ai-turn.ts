@@ -4,6 +4,7 @@ import type { AiLevel, AiMove } from '../../../shared/ai/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { pullFor } from '../input/aim.ts'
 import type { ShotPhase } from './controller.ts'
+import { fallbackMove } from './ai-fallback.ts'
 
 /** Seconds the cue eases from where it points to the computer's aim. */
 export const AIM_TIME = 0.7
@@ -36,6 +37,9 @@ type State =
   | { s: 'acting'; key: string; queue: AiAction[]; aiming: Aiming | null }
   | { s: 'done'; key: string }
 
+/** A position: the stroke number, decision or stroke, the player on turn. */
+const keyOf = (ctx: { game: Game; phase: ShotPhase }) => `${ctx.game.shotNo}|${ctx.phase === 'decide' ? 'd' : 's'}|${ctx.game.rules.turn}`
+
 const smooth = (k: number) => k * k * (3 - 2 * k)
 
 /**
@@ -45,6 +49,12 @@ const smooth = (k: number) => k * k * (3 - 2 * k)
  * (or one decide). While `blocked` (a dialog, the pause menu, a replay) every timer stands still. A position that is
  * no longer the computer's (another phase, another stroke number, the other player) or a `reset` drops a pending
  * answer: each request carries a generation, a late answer of an older one is ignored.
+ *
+ * Failures are counted per position (ruling R9): a null or rejected answer from the runner, or an action the table
+ * refused (`refused()`, told by the session). The first failure asks again with another seed (`game.seed + 1`), the
+ * second plays the deterministic fallback (`fallbackMove`: first decision option, the suggested free spot, a
+ * medium-power centre hit at the nearest ball on), the third releases the position: `owns` is false there, so the
+ * person can act (one console warning). The next position starts from zero.
  */
 export class AiTurn {
   private state: State = { s: 'idle' }
@@ -53,12 +63,25 @@ export class AiTurn {
   readonly level: AiLevel
   private readonly runner: AiThinker
   private readonly minThink: number
+  private readonly fallback: (g: Game) => AiMove
+  /** Failures in the position `key` (R9). */
+  private fails = { key: '', n: 0 }
+  /** The position given up on (the person may act there), or null. */
+  private released: string | null = null
+  /** The session reported a refused action; counted at the next update (it has the position). */
+  private refusal = false
 
-  constructor(o: { player: Player; level: AiLevel; runner: AiThinker; minThink: number }) {
+  constructor(o: { player: Player; level: AiLevel; runner: AiThinker; minThink: number; fallback?: (g: Game) => AiMove }) {
     this.player = o.player
     this.level = o.level
     this.runner = o.runner
     this.minThink = o.minThink
+    this.fallback = o.fallback ?? fallbackMove
+  }
+
+  /** The table refused the last action (placement, decision or stroke): counted as a failure of this position. */
+  refused(): void {
+    this.refusal = true
   }
 
   /** „Computer denkt …“: a request is out, or its answer waits for the minimum think time. */
@@ -68,11 +91,12 @@ export class AiTurn {
 
   /** The computer is on turn in this position (the person's input on the table is locked). */
   owns(ctx: { game: Game; phase: ShotPhase }): boolean {
-    return ACTING.has(ctx.phase) && ctx.game.rules.phase !== 'over' && ctx.game.rules.turn === this.player
+    return ACTING.has(ctx.phase) && ctx.game.rules.phase !== 'over' && ctx.game.rules.turn === this.player && keyOf(ctx) !== this.released
   }
 
   /** Forgets the turn: a pending answer is dropped, the next update starts afresh. */
   reset(): void {
+    this.refusal = false
     this.drop()
   }
 
@@ -87,31 +111,64 @@ export class AiTurn {
       if (this.state.s !== 'idle') this.drop()
       return null
     }
-    const key = `${ctx.game.shotNo}|${ctx.phase === 'decide' ? 'd' : 's'}|${ctx.game.rules.turn}`
+    const key = keyOf(ctx)
+    if (this.fails.key !== key) this.fails = { key, n: 0 }
     if (this.state.s !== 'idle' && this.state.key !== key) this.drop()
-    if (this.state.s === 'idle') this.ask(ctx.game, key)
+    if (this.refusal) {
+      this.refusal = false
+      if (this.fail(ctx.game, key, 0)) return null
+    }
+    if (this.state.s === 'idle') this.ask(ctx.game, key, ctx.game.seed)
     if (ctx.blocked) return null
     const st = this.state
     if (st.s === 'thinking') {
       st.t += dt
-      if (st.move === undefined || st.t < this.minThink - 1e-9) return null
-      if (st.move === null) {
-        this.state = { s: 'done', key } // dropped (cancelled): nothing until the position changes
-        return null
-      }
-      this.state = { s: 'acting', key, ...plan(st.move) }
+      // no move from the runner (null or an error; a drop never lands here): another seed, then the fallback
+      if (st.move === null && this.fail(ctx.game, key, st.t)) return null
+      const now = this.state
+      if (now.s !== 'thinking' || now.move == null || now.t < this.minThink - 1e-9) return null
+      this.state = { s: 'acting', key, ...plan(now.move) }
       return this.act(ctx, 0)
     }
     if (st.s === 'acting') return this.act(ctx, dt)
     return null
   }
 
-  private ask(game: Game, key: string): void {
+  /**
+   * One more failure in position `key` (R9). Returns true when the position is given up (released). `t`: the thinking
+   * time already shown (it carries over, the minimum is not shown twice).
+   */
+  private fail(game: Game, key: string, t: number): boolean {
+    this.gen++
+    const n = ++this.fails.n
+    if (n === 1) {
+      this.ask(game, key, (game.seed + 1) >>> 0, t)
+      return false
+    }
+    if (n === 2) {
+      let move: AiMove | null = null
+      try {
+        move = this.fallback(game)
+      } catch (e) {
+        console.warn('the computer has no fallback move', e)
+      }
+      if (move) {
+        this.state = { s: 'thinking', key, gen: this.gen, t, move }
+        return false
+      }
+    }
+    console.warn('the computer gives this position up: the player at the table may act', key)
+    this.released = key
+    this.state = { s: 'idle' }
+    return true
+  }
+
+  private ask(game: Game, key: string, seed: number, t = 0): void {
     const gen = ++this.gen
-    this.state = { s: 'thinking', key, gen, t: 0, move: undefined }
+    this.state = { s: 'thinking', key, gen, t, move: undefined }
     let p: Promise<AiMove | null>
     try {
-      p = this.runner.think(game, this.level, game.seed)
+      p = this.runner.think(game, this.level, seed)
     } catch (e) {
       p = Promise.reject(e)
     }

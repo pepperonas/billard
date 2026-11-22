@@ -994,6 +994,41 @@ await check('keyboard alone: from the start menu to a stroke without a mouse', '
   assert((await page.evaluate(() => window.__pointer)) === 0, 'keyboard only: a pointer event was needed')
 })
 
+// the computer's turn locks the person's input: a pull on the cue ball and a held Space strike nothing. The computer's
+// worker never answers here (it thinks for ever and stays on turn), so any stroke in this check is a person's.
+// Broken (--counter): `&ailock=0` lifts the lock.
+await check("computer's turn: a pull on the cue ball and a held Space make no stroke of the person", "the person struck during the computer's turn: pull, space", async (ctx) => {
+  const silence = () => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      if (msg && typeof msg === 'object' && 'level' in msg && 'seed' in msg) return // the computer's search: no answer
+      return post.call(this, msg, ...rest)
+    }
+  }
+  /** A fresh page with the computer on turn (thinking for ever); `act` tries a person's stroke; true if one started. */
+  const tryStroke = async (act) => {
+    const { page } = await open(ctx, `table=pool&ai=3${COUNTER ? '&ailock=0' : ''}`, silence)
+    await page.evaluate(() => window.__billard.flow.rules({ turn: 1 }))
+    await page.waitForFunction(() => window.__billard.state().ai?.active && window.__billard.state().ai.thinking && window.__billard.state().phase === 'aim', null, { timeout: 5000 })
+    await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+    await act(page)
+    await page.waitForTimeout(300)
+    const st = await state(page)
+    const struck = !!st.aim?.striking || st.shots > 0
+    if (!struck) assert(st.ai?.active && st.ai.thinking, `the computer is no longer on turn (${JSON.stringify(st.ai)})`)
+    await page.close()
+    return struck
+  }
+  const failed = []
+  if (await tryStroke((page) => pullStroke(page, 0.3))) failed.push('pull')
+  if (await tryStroke(async (page) => {
+    await page.keyboard.down('Space')
+    await page.waitForTimeout(900)
+    await page.keyboard.up('Space')
+  })) failed.push('space')
+  assert(failed.length === 0, `the person struck during the computer's turn: ${failed.join(', ')}`)
+})
+
 await browser.close()
 server.close()
 let wrong = 0

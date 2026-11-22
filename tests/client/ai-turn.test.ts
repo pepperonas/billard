@@ -205,15 +205,117 @@ describe('AiTurn', () => {
     expect(runner.think).toHaveBeenCalledTimes(2)
   })
 
-  it('a dropped answer (null, cancelled) produces no action', async () => {
-    const g = game(1)
-    const runner = onDemand()
-    const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK })
-    await run(ai, 0.2, () => ({ game: g, phase: 'aim', blocked: false }))
-    runner.answer(0, null)
-    const frames = await run(ai, 3, () => ({ game: g, phase: 'aim', blocked: false }))
-    expect(frames).toEqual([])
-    expect(runner.think).toHaveBeenCalledTimes(1) // no endless re-asking for the same position
+  describe('failures (ruling R9)', () => {
+    const fbInput: PlayInput = { shot: { dir: { x: -1, y: 0 }, power: 4, a: 0, b: 0, elev: 0.087 } }
+    const fbMove: AiMove = { kind: 'shot', input: fbInput, sims: 0 }
+    const strikesOf = (fs: Frame[]) => fs.filter((f) => f.a.kind === 'strike').map((f) => (f.a as { input: PlayInput }).input)
+
+    it('a null answer: the next request has another seed; a second null plays the fallback move', async () => {
+      const g = game(1)
+      const runner = { think: vi.fn((_g: Game, _l: number, _s: number) => Promise.resolve<AiMove | null>(null)), cancel: vi.fn() }
+      const fallback = vi.fn(() => fbMove)
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK, fallback })
+      const frames = await run(ai, 4, () => ({ game: g, phase: 'aim', blocked: false }))
+      expect(runner.think.mock.calls.map((c) => c[2])).toEqual([g.seed, g.seed + 1])
+      expect(fallback).toHaveBeenCalledTimes(1)
+      expect(strikesOf(frames)).toEqual([fbInput])
+      // the minimum think time is not shown again for the retry / fallback
+      expect(frames[0]!.t).toBeLessThan(MIN_THINK + 3 * DT)
+    })
+
+    it('a late null answer: the retry does not show the minimum think time again', async () => {
+      const g = game(1)
+      const runner = onDemand()
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK })
+      const ctx = () => ({ game: g, phase: 'aim' as ShotPhase, blocked: false })
+      await run(ai, 0.6, ctx)
+      runner.answer(0, null) // no move after 0.6 s
+      await flush()
+      const before = await run(ai, 2 * DT, ctx)
+      expect(runner.think).toHaveBeenCalledTimes(2)
+      runner.answer(1, shotMove)
+      const frames = await run(ai, 1, ctx, 0.6 + 2 * DT)
+      expect(before).toEqual([])
+      // the first action comes once the total thinking time reaches the minimum (0.8 s), not 0.8 s after the retry
+      expect(frames[0]!.t).toBeLessThan(MIN_THINK + 3 * DT)
+    })
+
+    it('a rejected answer counts the same way', async () => {
+      const g = game(1)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const runner = { think: vi.fn((_g: Game, _l: number, _s: number) => Promise.reject<AiMove | null>(new Error('boom'))), cancel: vi.fn() }
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK, fallback: () => fbMove })
+      const frames = await run(ai, 4, () => ({ game: g, phase: 'aim', blocked: false }))
+      warn.mockRestore()
+      expect(runner.think).toHaveBeenCalledTimes(2)
+      expect(strikesOf(frames)).toEqual([fbInput])
+    })
+
+    it('refused actions: another seed, then the fallback, then the position is released (one warning)', async () => {
+      const g = game(1)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const runner = instant(shotMove)
+      const fallback = vi.fn(() => fbMove)
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK, fallback })
+      const ctx = () => ({ game: g, phase: 'aim' as ShotPhase, blocked: false })
+      const f1 = await run(ai, 3, ctx)
+      expect(strikesOf(f1)).toEqual([input])
+      ai.refused()
+      const f2 = await run(ai, 3, ctx)
+      expect(runner.think.mock.calls.map((c) => c[2])).toEqual([g.seed, g.seed + 1])
+      expect(strikesOf(f2)).toEqual([input]) // the fake gives the same move for the other seed
+      ai.refused()
+      const f3 = await run(ai, 3, ctx)
+      expect(fallback).toHaveBeenCalledTimes(1)
+      expect(strikesOf(f3)).toEqual([fbInput])
+      expect(warn).not.toHaveBeenCalled()
+      ai.refused()
+      const f4 = await run(ai, 3, ctx)
+      expect(f4).toEqual([])
+      expect(ai.owns(ctx())).toBe(false) // the person may act in this position
+      expect(ai.thinking).toBe(false)
+      expect(runner.think).toHaveBeenCalledTimes(2)
+      expect(warn).toHaveBeenCalledTimes(1)
+      // the next position is the computer's again, with its failures from zero
+      const g2 = structuredClone(g)
+      g2.shotNo = 1
+      expect(ai.owns({ game: g2, phase: 'aim' })).toBe(true)
+      const f5 = await run(ai, 3, () => ({ game: g2, phase: 'aim', blocked: false }))
+      expect(strikesOf(f5)).toEqual([input])
+      expect(runner.think.mock.calls[2]![2]).toBe(g2.seed)
+      // and a failure there asks again with another seed (the count started from zero, no release)
+      ai.refused()
+      const f6 = await run(ai, 3, () => ({ game: g2, phase: 'aim', blocked: false }))
+      expect(runner.think.mock.calls[3]![2]).toBe(g2.seed + 1)
+      expect(strikesOf(f6)).toEqual([input])
+      expect(warn).toHaveBeenCalledTimes(1)
+      warn.mockRestore()
+    })
+
+    it('a refused decision follows the same path', async () => {
+      const g = game(1)
+      g.rules = { ...g.rules, phase: 'decision', options: ['acceptTable', 'bihKitchen'] } as Game['rules']
+      const runner = instant({ kind: 'decide', option: 'bihKitchen', sims: 1 })
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK, fallback: () => ({ kind: 'decide', option: 'acceptTable', sims: 0 }) })
+      const ctx = () => ({ game: g, phase: 'decide' as ShotPhase, blocked: false })
+      const decided = async () => (await run(ai, 2, ctx)).map((f) => f.a)
+      expect(await decided()).toEqual([{ kind: 'decide', option: 'bihKitchen' }])
+      ai.refused()
+      expect(await decided()).toEqual([{ kind: 'decide', option: 'bihKitchen' }])
+      ai.refused()
+      expect(await decided()).toEqual([{ kind: 'decide', option: 'acceptTable' }])
+    })
+
+    it('a fallback that cannot be made releases the position at the second failure', async () => {
+      const g = game(1)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const runner = { think: vi.fn(() => Promise.resolve<AiMove | null>(null)), cancel: vi.fn() }
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK, fallback: () => { throw new Error('nothing') } })
+      const frames = await run(ai, 3, () => ({ game: g, phase: 'aim', blocked: false }))
+      warn.mockRestore()
+      expect(frames).toEqual([])
+      expect(ai.owns({ game: g, phase: 'aim' })).toBe(false)
+    })
   })
 
   it('phase decide with the AI as owner: one decide action with the runner option', async () => {
