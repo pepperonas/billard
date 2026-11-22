@@ -3,7 +3,7 @@ import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordTraining, type Snapshot } from '../playback.ts'
 import type { TrainInput } from '../sim/protocol.ts'
 import { freeSpot, placeOk } from './placement.ts'
-import type { StrikeResult } from './controller.ts'
+import { lastShotOf, SETTLE_AFTER, type LastShot, type StrikeResult } from './controller.ts'
 
 /** What a training stroke gives back: the world after it, the world just before it (cue ball placed), events, snapshots. */
 export type TrainResult = { world: World; before: World; events: SimEvent[]; snaps: Snapshot[] }
@@ -46,6 +46,7 @@ export class TrainingController {
   private rest: Snapshot | null = null
   private readonly history: World[] = []
   private racks = 0
+  private last: LastShot | null = null
   private readonly listeners = new Set<() => void>()
 
   constructor(
@@ -79,6 +80,16 @@ export class TrainingController {
   /** Undo steps available. */
   get undoable(): number {
     return this.history.length
+  }
+
+  /** The last stroke for the replay; cleared when the position changes by hand (undo, re-rack, a moved ball). */
+  get lastShot(): LastShot | null {
+    return this.last
+  }
+
+  /** The running stroke's playback has ended at playback time `t` (see `ShotController.ended`). */
+  ended(t: number): boolean {
+    return this.pb !== null && t >= this.pb.duration + SETTLE_AFTER
   }
 
   snapshot(t: number): Snapshot {
@@ -121,6 +132,7 @@ export class TrainingController {
     this.placed = null
     this.rest = null
     this.pb = pb
+    this.last = lastShotOf(pb, out.events, out.world)
     this.emit()
     return { ok: true, events: out.events, verdict: { state: this.game.rules, foul: null, continues: true, placements: [], notes: [] } } as StrikeResult
   }
@@ -161,6 +173,7 @@ export class TrainingController {
     if (!b || (b.potted && id !== CUE)) return false
     if (!placeOk(w, 'anywhere', p, id)) return false
     this.remember(copyWorld(w))
+    this.last = null
     const next = copyWorld(w)
     const nb = next.balls.find((x) => x.id === id)!
     Object.assign(nb, { p: { x: p.x, y: p.y }, v: { x: 0, y: 0 }, w: { x: 0, y: 0, z: 0 }, z: 0, vz: 0, potted: false })
@@ -176,6 +189,7 @@ export class TrainingController {
     if (this.running) return false
     const w = this.history.pop()
     if (!w) return false
+    this.last = null
     this.game.world = w
     this.placed = null
     this.rest = null
@@ -187,6 +201,7 @@ export class TrainingController {
   rerack(): void {
     if (this.running) return
     this.remember(copyWorld(this.game.world))
+    this.last = null
     this.racks++
     const t = this.game.world.table
     this.game.world = { table: t, balls: this.game.kind === '8ball' ? rackPool(t, rng((this.seed + this.racks) >>> 0)) : rackSnooker(t) }

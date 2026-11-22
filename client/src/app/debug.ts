@@ -29,6 +29,9 @@ export interface DebugDeps {
   stage: () => Stage
   shots: () => number
   playing: () => boolean
+  session: () => { debugShoot(pull: number): boolean; toggleReplay(): void; debugMove(id: number, p: { x: number; y: number }): boolean }
+  /** Replay, slow motion, the zoom of the camera on now (step 5 / task 6). */
+  play: () => { replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean }
   frames: () => number
   lost: () => boolean
   settled: () => boolean
@@ -59,6 +62,8 @@ type QualityHook = {
   /** Ask for a level as automatic quality would (debug: level-change tests). */
   request: (q: Quality) => void
   memory: () => { geometries: number; textures: number; programs: number }
+  /** The compiled shader programs (name and cache key): the warm-up check compares them before and after. */
+  programsList: () => string[]
 }
 type Hooks = {
   __scene?: Scene
@@ -112,12 +117,14 @@ export function installDebug(d: DebugDeps): Debug {
       swaps: 0,
       request: (q) => d.levels().request(q),
       memory: () => ({ ...d.renderer.info.memory, programs: d.renderer.info.programs?.length ?? 0 }),
+      programsList: () => (d.renderer.info.programs ?? []).map((p: { name: string; cacheKey: string }) => `${p.name}|${p.cacheKey}`),
     }
     w.__billard = {
       state: () => ({
         kind: d.kind(),
         shots: d.shots(),
         playing: d.playing(),
+        ...d.play(),
         frames: d.frames(),
         contextLost: d.lost(),
         settled: d.settled(),
@@ -138,6 +145,13 @@ export function installDebug(d: DebugDeps): Debug {
         return { corners, width: window.innerWidth, height: window.innerHeight, cameraAspect: d.camera.aspect, canvasAspect: r.width / r.height }
       },
       mode: d.mode,
+      /** Strike with the aim now (pull in m), zoom the camera on now, start / skip the replay, move a ball (training). */
+      shoot: (pull: number) => d.session().debugShoot(pull),
+      zoom: (f: number) => d.rig.zoomBy(f),
+      replay: () => d.session().toggleReplay(),
+      move: (id: number, p: { x: number; y: number }) => d.session().debugMove(id, p),
+      /** Distance from the camera to its look point (zoom checks). */
+      cameraDistance: () => d.rig.focusDistance(),
       aim: d.debugAim,
       game: d.game,
       flow: d.flow,

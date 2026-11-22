@@ -18,6 +18,7 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
   const rig = new CameraRig(camera, () => reducedMotion.matches)
   rig.mode = CAM_MODES.find((m) => m === o.params.get('cam')) ?? 'aim'
   let chosen: CamMode = rig.mode
+  let lastSafe = ''
   const spectator = () => (view === null ? rig.mode === 'tv' : view === 'angle' || view === 'film' || view === 'wide')
   const v = {
     post,
@@ -38,6 +39,44 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
       rig.mode = m
       v.configure(o.ts().levels.level)
       o.camChanged()
+    },
+    /**
+     * The HUD's share of the picture (top bar with the scoreboard, the prompt and the hint; on a phone held upright also the
+     * spin panel / the buttons at the bottom), handed to the rig: top and tv keep the table out from under it. Reads
+     * layout only (no change to the page); a hidden HUD covers nothing.
+     */
+    measureSafe(hudHidden: boolean): void {
+      if (view !== null) return
+      const h = window.innerHeight
+      const w = window.innerWidth
+      if (hudHidden || h <= 0) {
+        rig.safe(null)
+        return
+      }
+      const shown = (id: string): DOMRect | null => {
+        const el = document.getElementById(id)
+        if (!el || el.hidden || el.classList.contains('off') || el.closest('.off,[hidden]')) return null
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.height > 0 ? r : null
+      }
+      let top = 0
+      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'prompt', 'hint']) {
+        const r = shown(id)
+        if (r && r.top < h / 2) top = Math.max(top, r.bottom)
+      }
+      let bottom = 0
+      if (w < h)
+        for (const id of ['spin-ui', 'actions', 'prompt', 'hint']) {
+          const r = shown(id)
+          if (r && r.top >= h / 2) bottom = Math.max(bottom, h - r.top)
+        }
+      const s = { top: Math.min(0.3, top / h), bottom: Math.min(0.25, bottom / h), left: 0, right: 0 }
+      const q = (x: number) => Math.round(x * 200) / 200
+      const key = `${q(s.top)},${q(s.bottom)}`
+      if (key !== lastSafe) {
+        lastSafe = key
+        rig.safe({ ...s, top: q(s.top), bottom: q(s.bottom) })
+      }
     },
     resize(): void {
       const ts = o.ts()

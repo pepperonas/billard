@@ -265,6 +265,30 @@ export class Post {
     this.chain?.setSize(width, height, pixelRatio)
   }
 
+  /**
+   * Draws a frame into a single pixel of the screen (the next frame paints over it), with depth of field on if the
+   * level has it: every program of every pass the frame uses gets compiled here, not on the frame a camera first
+   * shows it (app/warm.ts).
+   */
+  renderHidden(): void {
+    const r = this.renderer
+    const vp = r.getViewport(new THREE.Vector4())
+    const sc = r.getScissor(new THREE.Vector4())
+    const scTest = r.getScissorTest()
+    r.setViewport(0, 0, 1, 1)
+    r.setScissor(0, 0, 1, 1)
+    r.setScissorTest(true)
+    this.chain?.setDof(true)
+    try {
+      this.render()
+    } finally {
+      this.chain?.setDof(this.dof)
+      r.setViewport(vp)
+      r.setScissor(sc)
+      r.setScissorTest(scTest)
+    }
+  }
+
   render(): void {
     if (this.chain) this.chain.render()
     else this.renderer.render(this.scene, this.camera)

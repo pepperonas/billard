@@ -23,9 +23,30 @@ export const FIT_MARGIN = 0.035
 /** Spring rate (rad/s): a camera move settles in about 1.5 s. */
 export const SPRING = 4.5
 
+/** Zoom: a factor on each pose's base distance from its look point (smaller = closer), per mode. */
+export const ZOOM_MIN = 0.5
+export const ZOOM_MAX = 2
+export function clampZoom(z: number): number {
+  return Number.isFinite(z) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1
+}
+/** The aim camera during a stroke is at least this steep (degrees) and keeps this free border round its two balls. */
+export const STROKE_PITCH = 50
+const STROKE_MARGIN = 0.16
+
+/**
+ * The parts of the image the HUD covers (fractions of its height / width, per side): the top bar with the scoreboard
+ * and the prompt, the spin panel at the bottom on a phone. The overview poses keep the table between them.
+ */
+export type Safe = { top: number; bottom: number; left: number; right: number }
+
 export type Pose = { pos: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; fov: number }
-/** `elev` = the cue's elevation (sine): a raised cue lifts the aim camera above it (it would otherwise run through the picture). */
-export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3 }
+/**
+ * `elev` = the cue's elevation (sine): a raised cue lifts the aim camera above it (it would otherwise run through the
+ * picture). `stroke` = a stroke runs: the aim camera rises behind it and keeps the cue ball's start and the first object
+ * ball (`to`; null: the way ahead) in view. `zoom` (clamped to [ZOOM_MIN, ZOOM_MAX]) scales the distance. `safe` = the
+ * HUD's share of the image (top and tv keep the table out from under it).
+ */
+export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3; stroke?: { from: Vec2; to: Vec2 | null }; zoom?: number; safe?: Safe }
 
 /** The four outer corners of the rail tops (three space): what the overview poses keep in the picture. */
 export function tableCorners(t: Table): THREE.Vector3[] {
@@ -41,6 +62,10 @@ export function tableCorners(t: Table): THREE.Vector3[] {
 }
 
 const scratch = new THREE.PerspectiveCamera()
+/** Puts a camera at a pose (fov, aspect, up, position, look point) and updates its matrices. */
+export function placeCamera(cam: THREE.PerspectiveCamera, p: Pose, aspect: number): void {
+  place(cam, p, aspect)
+}
 function place(cam: THREE.PerspectiveCamera, p: Pose, aspect: number): void {
   cam.fov = p.fov
   cam.aspect = aspect
@@ -79,19 +104,64 @@ function fitDistance(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector
   return hi
 }
 
+/**
+ * Like `fitDistance`, but into the part of the image the HUD leaves free (`safe`, plus `margin` per side): for each trial
+ * distance the camera slides parallel to the image (pos and look together) until the points' box is centred in that
+ * part, and the bisection finds the closest distance at which the box fits. Returns the distance and the slide.
+ */
+function fitSafe(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, pts: THREE.Vector3[], margin: number, safe: Safe): { d: number; shift: THREE.Vector3 } {
+  const x0 = -1 + 2 * (safe.left + margin)
+  const x1 = 1 - 2 * (safe.right + margin)
+  const y0 = -1 + 2 * (safe.bottom + margin)
+  const y1 = 1 - 2 * (safe.top + margin)
+  // the image plane's axes in world space
+  const fwd = toCam.clone().negate()
+  const right = new THREE.Vector3().crossVectors(fwd, up).normalize()
+  const sup = new THREE.Vector3().crossVectors(right, fwd).normalize()
+  const tanY = Math.tan((fov * deg) / 2)
+  const trial = (d: number) => {
+    const shift = new THREE.Vector3()
+    let ok = false
+    for (let i = 0; i < 4; i++) {
+      const l = look.clone().add(shift)
+      const ndc = projectPose({ pos: l.clone().addScaledVector(toCam, d), look: l, up, fov }, aspect, pts)
+      if (ndc.some((q) => q.z >= 1 || q.z <= -1)) return { ok: false, shift }
+      const xs = ndc.map((q) => q.x)
+      const ys = ndc.map((q) => q.y)
+      const [ax, bx, ay, by] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+      ok = bx - ax <= x1 - x0 + 1e-9 && by - ay <= y1 - y0 + 1e-9 && ax >= x0 - 1e-6 && bx <= x1 + 1e-6 && ay >= y0 - 1e-6 && by <= y1 + 1e-6
+      // how far the box's centre is off the free part's centre, in ndc; one ndc unit at depth d is d·tan(fov/2) world
+      const ex = (x0 + x1) / 2 - (ax + bx) / 2
+      const ey = (y0 + y1) / 2 - (ay + by) / 2
+      if (Math.abs(ex) < 1e-4 && Math.abs(ey) < 1e-4) break
+      // moving the camera right moves the picture left
+      shift.addScaledVector(right, -ex * d * tanY * aspect).addScaledVector(sup, -ey * d * tanY)
+    }
+    return { ok, shift }
+  }
+  let lo = 0.3
+  let hi = 60
+  for (let i = 0; i < 36; i++) {
+    const mid = (lo + hi) / 2
+    if (trial(mid).ok) hi = mid
+    else lo = mid
+  }
+  return { d: hi, shift: trial(hi).shift }
+}
+
 const deg = Math.PI / 180
 
 /** The target pose of a mode for a table and an aspect ratio (pure). */
 export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): Pose {
   const portrait = aspect < 1
   const fov = MAX_FOV
+  const zoom = clampZoom(ctx.zoom ?? 1)
   if (mode === 'top') {
     const look = new THREE.Vector3(0, 0, 0)
     // portrait: screen up = +x (the long side runs up the screen); landscape: screen up = −z (sim +y)
     const up = portrait ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, -1)
     const toCam = new THREE.Vector3(0, 1, 0)
-    const d = fitDistance(look, toCam, up, fov, aspect, tableCorners(t), FIT_MARGIN)
-    return { pos: look.clone().addScaledVector(toCam, d), look, up, fov }
+    return overview(look, toCam, up, fov, aspect, t, ctx.safe, zoom)
   }
   if (mode === 'aim') {
     const cue = ctx.cue ?? { x: 0, y: 0 }
@@ -101,14 +171,33 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     // scaled with the table: the snooker table is longer, the view reaches further ahead. The look point is only a
     // little ahead of the cue ball, so the cue drawn fully back (0.35 m) stays in the picture below it
     const s = t.length / 2.54
+    const pitch0 = Math.max(AIM_PITCH * deg, Math.asin(Math.min(Math.max(ctx.elev ?? 0, 0), 0.99)) + AIM_ABOVE_CUE * deg)
+    const up = new THREE.Vector3(0, 1, 0)
+    if (ctx.stroke) {
+      // a stroke runs: up behind it, the cue ball's start and the first object ball (or the way ahead) in the picture
+      const { from, to } = ctx.stroke
+      const a = new THREE.Vector3(from.x, t.R, -from.y)
+      const b = to ? new THREE.Vector3(to.x, t.R, -to.y) : a.clone().addScaledVector(d3, 0.8 * s)
+      const look = a.clone().add(b).multiplyScalar(0.5).setY(0)
+      const pitch = Math.max(pitch0, STROKE_PITCH * deg)
+      const toCam = d3.clone().multiplyScalar(-Math.cos(pitch)).setY(Math.sin(pitch))
+      // out from under the HUD as the overview poses (on a phone the far ball would sit under the scoreboard)
+      if (ctx.safe) {
+        const f = fitSafe(look, toCam, up, fov, aspect, [a, b], STROKE_MARGIN, ctx.safe)
+        const l = look.clone().add(f.shift)
+        return { pos: l.clone().addScaledVector(toCam, Math.max(f.d, 1.1 * s) * zoom), look: l, up, fov }
+      }
+      const d = Math.max(fitDistance(look, toCam, up, fov, aspect, [a, b], STROKE_MARGIN), 1.1 * s)
+      return { pos: look.clone().addScaledVector(toCam, d * zoom), look, up, fov }
+    }
     const ahead = 0.18 * s
     const dist = 1.3 * s
     const look = new THREE.Vector3(cue.x, 0, -cue.y).addScaledVector(d3, ahead)
-    const pitch = Math.max(AIM_PITCH * deg, Math.asin(Math.min(Math.max(ctx.elev ?? 0, 0), 0.99)) + AIM_ABOVE_CUE * deg)
-    const toCam = d3.clone().multiplyScalar(-Math.cos(pitch)).setY(Math.sin(pitch))
-    return { pos: look.clone().addScaledVector(toCam, dist), look, up: new THREE.Vector3(0, 1, 0), fov }
+    const toCam = d3.clone().multiplyScalar(-Math.cos(pitch0)).setY(Math.sin(pitch0))
+    return { pos: look.clone().addScaledVector(toCam, dist * zoom), look, up, fov }
   }
-  // tv: from the near long side, towards the baulk end (landscape), or from behind the baulk end (portrait)
+  // tv: from the near long side, towards the baulk end (landscape), or from behind the baulk end (portrait), steep
+  // enough there that the table fills most of the image height (a flat view of its end leaves half the screen empty)
   const f = ctx.follow
   const lean = 0.3
   const look = new THREE.Vector3(
@@ -116,12 +205,28 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     0,
     f ? Math.max(-t.width / 2, Math.min(t.width / 2, f.z)) * lean : 0,
   )
-  const el = (portrait ? 44 : 36) * deg
-  const h = portrait ? new THREE.Vector3(-1, 0, 0.14).normalize() : new THREE.Vector3(-0.42, 0, 1).normalize()
+  const el = (portrait ? TV_PORTRAIT.el : 36) * deg
+  const h = portrait ? new THREE.Vector3(-1, 0, TV_PORTRAIT.side).normalize() : new THREE.Vector3(-0.42, 0, 1).normalize()
   const toCam = h.multiplyScalar(Math.cos(el)).setY(Math.sin(el))
-  const up = new THREE.Vector3(0, 1, 0)
-  const d = fitDistance(look, toCam, up, fov, aspect, tableCorners(t), FIT_MARGIN)
-  return { pos: look.clone().addScaledVector(toCam, d), look, up, fov }
+  return overview(look, toCam, new THREE.Vector3(0, 1, 0), portrait ? TV_PORTRAIT.fov : fov, aspect, t, ctx.safe, zoom)
+}
+
+/**
+ * The tv camera with the phone held upright: steeper and longer (a narrower angle from farther away), so the near end
+ * of the table is not much wider than the far end and the table fills most of the image height.
+ */
+export const TV_PORTRAIT = { el: 74, fov: 26, side: 0 }
+
+/** An overview pose (top, tv): the whole table in the picture (out from under the HUD), the distance times the zoom. */
+function overview(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, t: Table, safe: Safe | undefined, zoom: number): Pose {
+  const pts = tableCorners(t)
+  if (!safe) {
+    const d = fitDistance(look, toCam, up, fov, aspect, pts, FIT_MARGIN)
+    return { pos: look.clone().addScaledVector(toCam, d * zoom), look, up, fov }
+  }
+  const { d, shift } = fitSafe(look, toCam, up, fov, aspect, pts, FIT_MARGIN, safe)
+  const l = look.clone().add(shift)
+  return { pos: l.clone().addScaledVector(toCam, d * zoom), look: l, up, fov }
 }
 
 /** One component of a critically damped spring towards `goal`, solved exactly over `dt` (stable for any step). */
@@ -143,6 +248,7 @@ export class CameraRig {
   private x: number[] | null = null
   private v = new Array<number>(N).fill(0)
   private goal: Pose | null = null
+  private readonly zooms: Record<CamMode, number> = { aim: 1, top: 1, tv: 1 }
   /** True when the camera is at rest at its target pose (as of the last `update`). */
   settled = false
   /**
@@ -187,6 +293,47 @@ export class CameraRig {
     this.ctx.elev = elev
   }
 
+  /** The zoom of the mode on now (kept per mode for the session). */
+  get zoom(): number {
+    return this.zooms[this.current]
+  }
+
+  /** Zooms the camera on now by `factor` (< 1: closer), clamped to [ZOOM_MIN, ZOOM_MAX]. */
+  zoomBy(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return
+    this.zooms[this.current] = clampZoom(this.zooms[this.current] * factor)
+  }
+
+  /** A stroke runs (the aim camera rises behind it and keeps both balls in view), or null after it. */
+  stroke(from: Vec2 | null, to: Vec2 | null = null): void {
+    this.ctx.stroke = from ? { from: { ...from }, to: to ? { ...to } : null } : undefined
+  }
+
+  /** The HUD's share of the image (the overview poses keep the table out from under it). */
+  safe(s: Safe | null): void {
+    this.ctx.safe = s ?? undefined
+  }
+
+  /**
+   * The poses the cameras can take in play from here (top, tv, the aim camera behind and over a stroke), for the
+   * warm-up (app/warm.ts): what they see is compiled before it is first shown.
+   */
+  poses(): Pose[] {
+    if (!this.table) return []
+    const t = this.table
+    const cue = this.ctx.cue ?? { x: 0, y: 0 }
+    const ctx = { ...this.ctx, follow: undefined }
+    return [
+      poseFor('top', t, this.aspect, ctx),
+      poseFor('tv', t, this.aspect, ctx),
+      poseFor('aim', t, this.aspect, { ...ctx, stroke: { from: cue, to: null } }),
+    ]
+  }
+
+  get aspectRatio(): number {
+    return this.aspect
+  }
+
   /** Distance from the camera to its look point (the depth-of-field focus of the tv camera). */
   focusDistance(): number {
     return this.goal ? this.camera.position.distanceTo(new THREE.Vector3(this.x![3], this.x![4], this.x![5])) : 3
@@ -196,7 +343,8 @@ export class CameraRig {
     if (!this.table) return
     const still = this.reducedMotion()
     // reduced motion: poses jump, so a tv camera leaning towards the moving balls would jerk every frame — it stays put
-    const pose = poseFor(this.mode, this.table, this.aspect, still ? { ...this.ctx, follow: undefined } : this.ctx)
+    const ctx = { ...this.ctx, zoom: this.zoom, follow: still ? undefined : this.ctx.follow }
+    const pose = poseFor(this.mode, this.table, this.aspect, ctx)
     this.goal = this.poseHook ? this.poseHook(this.mode, pose) : pose
     const g = flat(this.goal)
     if (!this.x || still) {

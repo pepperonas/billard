@@ -14,7 +14,10 @@
     <header id="hud" hidden>
       <button id="menu-btn" class="hud-btn" type="button"><span class="ico ico-menu" aria-hidden="true"></span><span class="label"></span></button>
       <div id="scoreboard" hidden></div>
-      <button id="cam-btn" class="hud-btn" type="button"><span class="ico ico-cam" aria-hidden="true"></span><span class="label"></span></button>
+      <div id="hud-right">
+        <button id="replay-btn" class="hud-btn off" type="button" disabled><span class="ico ico-replay" aria-hidden="true"></span><span class="label"></span></button>
+        <button id="cam-btn" class="hud-btn" type="button"><span class="ico ico-cam" aria-hidden="true"></span><span class="label"></span></button>
+      </div>
     </header>
     <div id="prompt" hidden></div>
     <div id="pocket-spots" hidden></div>
@@ -25,6 +28,7 @@
       <button id="recall-btn" class="hud-btn" type="button" hidden></button>
     </div>
     <div id="banner" hidden aria-hidden="true"></div>
+    <div id="play-badges" aria-hidden="true"><span id="slowmo-badge" class="badge"></span><span id="replay-badge" class="badge"></span></div>
     <div id="spin-ui" hidden></div>
     <p id="hint" hidden></p>
     <p id="note" role="status" hidden></p>

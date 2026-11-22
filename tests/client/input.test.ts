@@ -28,8 +28,13 @@ describe('pointer helpers', () => {
 describe('keys and gamepad', () => {
   it('keys: ←/→ aim, ↑/↓ elevation, WASD spin, Space pulls, Shift is fine', () => {
     const it1 = keyIntents({ shift: true, held: new Set(['ArrowLeft', 'ArrowUp', 'KeyD', 'KeyS', 'Space']) })
-    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true })
+    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true, zoom: 0 })
     expect(keyIntents({ shift: false, held: new Set() })).toEqual(NO_INTENTS)
+  })
+  it('keys + / − zoom (US and German layout, number pad); both at once cancel', () => {
+    for (const c of ['Equal', 'BracketRight', 'NumpadAdd']) expect(keyIntents({ shift: false, held: new Set([c]) }).zoom).toBe(-1)
+    for (const c of ['Minus', 'Slash', 'NumpadSubtract']) expect(keyIntents({ shift: false, held: new Set([c]) }).zoom).toBe(1)
+    expect(keyIntents({ shift: false, held: new Set(['Equal', 'Minus']) }).zoom).toBe(0)
   })
   it('gamepad (standard): left stick aims, right stick spin, LT/RT elevation, A pulls; dead zone; other mappings ignored', () => {
     const btn = (pressed: boolean, value = pressed ? 1 : 0) => ({ pressed, value })
@@ -44,6 +49,13 @@ describe('keys and gamepad', () => {
     expect(p.elev).toBeCloseTo(0.5, 12)
     expect(p.pull).toBe(true)
     expect(padIntents({ ...pad, mapping: '' })).toEqual(NO_INTENTS)
+    // D-pad up zooms in, down out
+    const dpad = buttons.map((b) => ({ ...b }))
+    dpad[12] = btn(true)
+    expect(padIntents({ ...pad, buttons: dpad }).zoom).toBe(-1)
+    dpad[12] = btn(false)
+    dpad[13] = btn(true)
+    expect(padIntents({ ...pad, buttons: dpad }).zoom).toBe(1)
     expect(mergeIntents(p, { ...NO_INTENTS, turn: 1, fine: true })).toMatchObject({ turn: 1, fine: true, pull: true })
   })
 })
@@ -60,5 +72,24 @@ describe('cue model axis', () => {
     // right english moves the tip to the right of the aim (three: sim −y ↦ +z, so right of +x is +z)
     const right = cueAxis({ ball: { x: 0.2, y: 0.1 }, z: 0, dir: { x: 1, y: 0 }, elev: 0.087, a: 0.5, b: 0, back: REST_GAP }, R)
     expect(right.tip.z).toBeGreaterThan(tip.z)
+  })
+})
+
+import { pinchFactor, wheelFactor } from '../../client/src/input/zoom.ts'
+describe('zoom input', () => {
+  it('wheel: down = out, up = in, lines and pages scaled, a single event capped', () => {
+    expect(wheelFactor(100, 0)).toBeGreaterThan(1)
+    expect(wheelFactor(-100, 0)).toBeLessThan(1)
+    expect(wheelFactor(3, 1)).toBeCloseTo(wheelFactor(48, 0), 12)
+    expect(wheelFactor(1, 2)).toBe(1.25)
+    expect(wheelFactor(-1e6, 0)).toBe(0.8)
+    expect(wheelFactor(Number.NaN, 0)).toBe(1)
+    // a trackpad pinch (Ctrl + wheel) is stronger per pixel
+    expect(wheelFactor(-10, 0, true)).toBeLessThan(wheelFactor(-10, 0))
+  })
+  it('pinch: fingers apart = closer', () => {
+    expect(pinchFactor(100, 200)).toBe(0.5)
+    expect(pinchFactor(200, 100)).toBe(2)
+    expect(pinchFactor(0, 100)).toBe(1)
   })
 })

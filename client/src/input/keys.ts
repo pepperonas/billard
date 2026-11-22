@@ -3,10 +3,14 @@ import type { Intents } from './intents.ts'
 
 /**
  * The keyboard: ←/→ aim (Shift: fine), ↑/↓ elevation, W/A/S/D spin, Space held = draw the cue back, released =
- * the stroke. Not while typing into a field, not with Ctrl/Cmd/Alt; Space on a focused button stays the button's.
- * A focused control that handles arrows itself (the spin disc, the elevation slider) stops them before they get here.
+ * the stroke, + / − zoom (held: continuously). Not while typing into a field, not with Ctrl/Cmd/Alt; Space on a
+ * focused button stays the button's. A focused control that handles arrows itself (the spin disc, the elevation slider)
+ * stops them before they get here.
  */
-const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'])
+/** Zoom keys by code: + and − on a US layout (=, -), a German one (+ is BracketRight, − is Slash) and the number pad. */
+const ZOOM_IN = ['Equal', 'BracketRight', 'NumpadAdd']
+const ZOOM_OUT = ['Minus', 'Slash', 'NumpadSubtract']
+const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', ...ZOOM_IN, ...ZOOM_OUT])
 
 export function keyIntents(e: { shift: boolean; held: ReadonlySet<string> }): Intents {
   const h = e.held
@@ -18,6 +22,7 @@ export function keyIntents(e: { shift: boolean; held: ReadonlySet<string> }): In
     spinY: k('KeyW') - k('KeyS'),
     pull: h.has('Space'),
     fine: e.shift,
+    zoom: (ZOOM_OUT.some((c) => h.has(c)) ? 1 : 0) - (ZOOM_IN.some((c) => h.has(c)) ? 1 : 0),
   }
 }
 

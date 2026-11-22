@@ -17,10 +17,12 @@ export interface HudOptions {
   replace: () => void
   /** Take the 8-ball call back (call again). */
   recall: () => void
+  /** Replay the last stroke (or skip the replay running). */
+  replay: () => void
 }
 
 /**
- * The fixed controls round the picture: the menu button (top left), the camera button (top right), the training
+ * The fixed controls round the picture: the menu button (top left), the replay and camera buttons (top right), the training
  * buttons (undo, re-rack) and "move the cue ball" (ball in hand placed) bottom left, the aiming hint. `update` after
  * the camera choice changed; `frame` shows / hides what depends on the game's state.
  */
@@ -33,6 +35,7 @@ export function createHud(o: HudOptions) {
   const rerackBtn = document.getElementById('rerack-btn') as HTMLButtonElement
   const replaceBtn = document.getElementById('replace-btn') as HTMLButtonElement
   const recallBtn = document.getElementById('recall-btn') as HTMLButtonElement
+  const replayBtn = document.getElementById('replay-btn') as HTMLButtonElement
   const hint = document.getElementById('hint')!
   box.hidden = o.hidden
   const coarse = matchMedia('(pointer: coarse)').matches
@@ -42,23 +45,35 @@ export function createHud(o: HudOptions) {
   rerackBtn.addEventListener('click', o.rerack)
   replaceBtn.addEventListener('click', o.replace)
   recallBtn.addEventListener('click', o.recall)
+  replayBtn.addEventListener('click', o.replay)
   let hintOn = false
+  // only what really changed is written: rewriting the same text still invalidates the layout, and a layout change
+  // while the table renders costs a 70–110 ms frame
+  const text = (el: Element, v: string) => {
+    if (el.textContent !== v) el.textContent = v
+  }
+  const attr = (el: HTMLElement, k: string, v: string) => {
+    if (el.getAttribute(k) !== v) el.setAttribute(k, v)
+  }
   const update = () => {
     const label = `${t('hud.camera')}: ${t(CAM_KEY[o.chosenCam()])}`
-    camBtn.querySelector('.label')!.textContent = label
-    camBtn.setAttribute('aria-label', label)
-    camBtn.title = t('hud.cameraKey')
-    menuBtn.querySelector('.label')!.textContent = t('hud.menu')
-    menuBtn.setAttribute('aria-label', t('hud.menu'))
-    menuBtn.title = t('hud.menuKey')
-    undoBtn.textContent = t('hud.undo')
-    undoBtn.title = t('hud.undoHelp')
-    rerackBtn.textContent = t('hud.rerack')
-    rerackBtn.title = t('hud.rerackHelp')
-    replaceBtn.textContent = t('hud.replace')
-    recallBtn.textContent = t('call.change')
+    text(camBtn.querySelector('.label')!, label)
+    attr(camBtn, 'aria-label', label)
+    attr(camBtn, 'title', t('hud.cameraKey'))
+    text(menuBtn.querySelector('.label')!, t('hud.menu'))
+    attr(menuBtn, 'aria-label', t('hud.menu'))
+    attr(menuBtn, 'title', t('hud.menuKey'))
+    text(replayBtn.querySelector('.label')!, t('hud.replay'))
+    attr(replayBtn, 'aria-label', t('hud.replay'))
+    attr(replayBtn, 'title', t('hud.replayKey'))
+    text(undoBtn, t('hud.undo'))
+    attr(undoBtn, 'title', t('hud.undoHelp'))
+    text(rerackBtn, t('hud.rerack'))
+    attr(rerackBtn, 'title', t('hud.rerackHelp'))
+    text(replaceBtn, t('hud.replace'))
+    text(recallBtn, t('call.change'))
     const aimHint = t(coarse ? 'hint.aimTouch' : 'hint.aim')
-    hint.textContent = `${aimHint} ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])}${coarse ? '' : ' (G)'}`
+    text(hint, `${aimHint} ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])}${coarse ? '' : ' (G)'}`)
   }
   update()
   onLang(update)
@@ -69,9 +84,12 @@ export function createHud(o: HudOptions) {
      * again". Nothing changes while a stroke starts and runs (`busy`): any layout change in those frames cost a
      * 70–110 ms frame; showing and hiding goes through `visibility` (class `off`), never `display`.
      */
-    frame(s: { hint: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; menu: boolean; busy: boolean }): void {
+    frame(s: { hint: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
+      // the replay button keeps its place in the bar (visibility only, never display)
+      if (replayBtn.classList.contains('off') === s.replay) replayBtn.classList.toggle('off', !s.replay)
+      if (replayBtn.disabled === s.replay) replayBtn.disabled = !s.replay
       if (s.hint !== hintOn) {
         hintOn = s.hint
         hint.hidden = false

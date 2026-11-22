@@ -147,7 +147,12 @@ await check('pool: the aim guide is drawn by default and key G switches it off',
   await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().frames > 10)
   await page.waitForTimeout(500)
   const warm = ([r, g, b]) => r > 150 && g > 140 && b > 110
-  const on = await pixels(page, [[0.5, 0.5], [0.5, 0.501], [0.5, 0.499], [0.5, 0.502], [0.5, 0.498]])
+  // the table's centre on screen (the top camera keeps the table out from under the HUD, so not the window's centre):
+  // the guide runs from the cue ball through it along the table
+  const c = await page.evaluate(() => window.__billard.cornersOnScreen())
+  const cx = c.corners.reduce((a, p) => a + p.x, 0) / 4 / c.width
+  const cy = c.corners.reduce((a, p) => a + p.y, 0) / 4 / c.height
+  const on = await pixels(page, [[cx, cy], [cx, cy + 0.001], [cx, cy - 0.001], [cx, cy + 0.002], [cx, cy - 0.002]])
   assert(on.some(warm), `no aim guide: ${JSON.stringify(on)}`)
   await page.keyboard.press('g') // ghost → off
   await page.waitForTimeout(300)
@@ -224,12 +229,12 @@ await check('pool: the power follows the pull (long pull moves the cue ball fart
 // 4 ms canary timer during a break, median of 3 breaks, worker vs the synchronous runner (`&sync=1`, debug only).
 // Broken (--counter): both variants run synchronously, the ratio collapses to ~1 and the check must see it.
 /**
- * One stroke on a fresh page (cam=top: the stroke does not switch the camera, so no shader compile pollutes it), the
- * longest gap of a 4 ms canary timer while it starts. `setup` puts the game into a position first (debug flow hooks):
+ * One stroke on a fresh page in the default (aim) camera — it rises behind the stroke; every program it then sees was
+ * compiled up front (app/warm.ts), so nothing may pollute the measurement — the longest gap of a 4 ms canary timer while it starts. `setup` puts the game into a position first (debug flow hooks):
  * the break by default, or a snooker colour with the nomination bar up, or an 8-ball stroke with a called pocket.
  */
 async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
-  const { page } = await open(ctx, `table=${setup?.table ?? 'pool'}&cam=top${sync ? '&sync=1' : ''}`)
+  const { page } = await open(ctx, `table=${setup?.table ?? 'pool'}${sync ? '&sync=1' : ''}`)
   try {
     if (setup) {
       for (const expr of setup.steps) await page.evaluate(expr)
@@ -411,7 +416,9 @@ await check('context never restored: the page asks for a reload', 'no reload mes
   // broken: the message is there but not visible
   if (COUNTER) await page.addStyleTag({ content: '#loading{visibility:hidden}' })
   assert(!(await message(page)).shown, 'the loading text is still shown on a running page')
-  assert(await page.evaluate(() => document.getElementById('loading').hidden), 'the loading element is not hidden on a running page')
+  // hidden 400 ms after the first frame (the page may be ready a moment before that)
+  const hid = await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 3000 }).then(() => true, () => false)
+  assert(hid, 'the loading element is not hidden on a running page')
   await page.evaluate(() => document.getElementById('view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
   await page.waitForTimeout(5000)
   const m = await message(page)
@@ -567,6 +574,90 @@ await check('8-ball call from the aim camera: top view, six hotspots inside the 
   await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 }).catch(() => {
     throw new Error('the camera did not go back to aim after the call')
   })
+})
+
+// --- 5. cameras in play, zoom, replay (step 5 / task 6) -----------------------------------------------------------------
+await check('ultra: switching to top and tv, a stroke and its replay compile no new shader program (warmed up front)', 'first-sight compile', async (ctx) => {
+  // broken: the warm-up is switched off (debug &warm=0), programs compile on the frame they are first seen
+  const { page } = await open(ctx, `table=pool&q=ultra${COUNTER ? '&warm=0' : ''}`)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  if (!COUNTER) await page.waitForFunction(() => window.__billard.state().warmed, null, { timeout: 20_000 })
+  await page.waitForTimeout(500)
+  const programs = () => page.evaluate(() => window.__quality.programsList())
+  const p0 = await programs()
+  const added = async (when) => {
+    const now = await programs()
+    const fresh = now.filter((k) => !p0.includes(k)).map((k) => k.slice(0, 40))
+    assert(fresh.length === 0, `first-sight compile: ${fresh.length} new program(s) ${when}: ${JSON.stringify(fresh)}`)
+  }
+  await camera(page, 'top')
+  await camera(page, 'tv')
+  await added('at the switch to top / tv')
+  await camera(page, 'aim')
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.keyboard.press('r')
+  await page.waitForTimeout(2500)
+  await added('during the stroke and its replay')
+})
+
+await check('replay: key R replays the last stroke from the tv camera, any key skips it, the game is unchanged', 'replay broken', async (ctx) => {
+  // broken: key R never reaches the page
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => window.addEventListener('keydown', (e) => (e.key === 'r' || e.key === 'R') && e.stopImmediatePropagation(), true) : null)
+  await page.waitForFunction(() => window.__billard.state().settled)
+  assert(!(await state(page)).canReplay, 'replay broken: a replay is offered before any stroke')
+  await pullStroke(page, 0.25)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  // the chosen aim camera stays during the stroke (it rises behind it)
+  assert((await page.evaluate(() => window.__billard.mode())) === 'aim', 'replay broken: the stroke switched away from the chosen aim camera')
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForTimeout(300)
+  const rest = await state(page)
+  const game0 = JSON.stringify(await game(page))
+  assert(rest.canReplay, 'replay broken: no replay offered after the stroke')
+  assert(await page.evaluate(() => getComputedStyle(document.getElementById('replay-btn')).visibility === 'visible'), 'replay broken: the replay button is not shown')
+  await page.keyboard.press('r')
+  await page.waitForTimeout(400)
+  const during = await state(page)
+  assert(during.replaying, 'replay broken: key R started no replay')
+  assert((await page.evaluate(() => window.__billard.mode())) === 'tv', 'replay broken: the replay is not shown from the tv camera')
+  assert(!during.aim?.cueVisible, 'replay broken: the cue can be aimed during the replay')
+  assert(await page.evaluate(() => document.getElementById('replay-badge').classList.contains('on')), 'replay broken: no replay badge')
+  const moved = during.balls.some((b) => { const o = rest.balls.find((q) => q.id === b.id); return Math.hypot(b.x - o.x, b.y - o.y) > 0.01 })
+  assert(moved, 'replay broken: the replay shows the rest position, not the stroke')
+  // any key skips (and does nothing else: C would switch the camera)
+  await page.keyboard.press('c')
+  await page.waitForTimeout(200)
+  const after = await state(page)
+  assert(!after.replaying, 'replay broken: a key did not skip the replay')
+  assert((await page.evaluate(() => window.__billard.mode())) === 'aim', 'replay broken: not back on the chosen camera after the replay (or C cycled it)')
+  assert(JSON.stringify(after.balls) === JSON.stringify(rest.balls), 'replay broken: the balls are not where they were before the replay')
+  assert(JSON.stringify(await game(page)) === game0, 'replay broken: the game changed during the replay')
+  assert(after.shots === 1, `replay broken: the replay counted as a stroke (${after.shots})`)
+})
+
+await check('zoom: the mouse wheel zooms the camera on now (clamped), the pull and the stroke still work', 'zoom broken', async (ctx) => {
+  // broken: wheel events never reach the table
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => window.addEventListener('wheel', (e) => e.stopImmediatePropagation(), true) : null)
+  await page.waitForFunction(() => window.__billard.state().settled)
+  const d0 = await page.evaluate(() => window.__billard.cameraDistance())
+  await page.mouse.move(640, 300)
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  const z = (await state(page)).zoom
+  const d1 = await page.evaluate(() => window.__billard.cameraDistance())
+  assert(z < 0.9 && d1 < 0.9 * d0, `zoom broken: zoom ${z}, distance ${d0.toFixed(2)} → ${d1.toFixed(2)}`)
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(0, 400)
+  assert((await state(page)).zoom === 2, `zoom broken: not clamped at 2 (${(await state(page)).zoom})`)
+  for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -100)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  const before = await state(page)
+  await pullStroke(page, 0.25)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 }).catch(() => {
+    throw new Error('zoom broken: no stroke with the camera zoomed')
+  })
+  assert(before.aim.cueVisible, 'zoom broken: the cue is not shown zoomed')
 })
 
 await browser.close()

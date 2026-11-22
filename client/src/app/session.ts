@@ -1,9 +1,10 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import { needsCall, needsNomination, type GameKind, type PlayResult } from '../../../shared/game/index.ts'
-import { firstContact, guideLines } from '../aim/predict.ts'
+import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
 import type { GuideData } from '../render/guides.ts'
-import { ShotController, type ShotPhase, type ShotRunner } from '../game/controller.ts'
+import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '../game/controller.ts'
+import { PlayClock, Replay, slowMoment } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { Aim, aimToShot, CANCEL_PULL, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
@@ -21,8 +22,6 @@ import { ballOnScreen, clothPoint, toScreen } from '../render/picking.ts'
 import { editable } from './hud.ts'
 import { demoShot, PAUSE } from './demo.ts'
 
-/** Seconds the end of a shot stays as it was before the rest position (with a cue ball in hand) is shown. */
-export const SETTLE_AFTER = 0.5
 /** The forward stroke of the cue from its pull to the ball (s); the playback starts after it (and the result). */
 export const STRIKE_TIME = 0.09
 /** Time to draw the cue fully back with Space / button A held (s). */
@@ -36,6 +35,8 @@ const PULL_REACH = 0.25
 /** Keyboard placement steps (m): normal and with Shift. */
 const PLACE_STEP = 0.02
 const PLACE_FINE = 0.005
+/** Seconds a held zoom key takes to double (or halve) the camera's distance. */
+const ZOOM_DOUBLING = 0.8
 
 export type Mode = 'match' | 'training'
 export type Phase = ShotPhase
@@ -65,6 +66,8 @@ export interface SessionDeps {
   note: (text: 'cueBlocked' | 'placeInvalid' | 'moveInvalid') => void
   /** A stroke's result, told once its playback is over (fouls, notes, the next player). */
   result?: (r: PlayResult & { ok: true }) => void
+  /** `prefers-reduced-motion`: no slow motion (and the camera jumps, see the rig). */
+  reducedMotion?: () => boolean
 }
 
 type Ctl = ShotController | TrainingController
@@ -118,6 +121,15 @@ export function createSession(d: SessionDeps) {
   let needFresh = false
   let pointer: { active(): boolean } | null = null
   let pendingResult: (PlayResult & { ok: true }) | null = null
+  /** The running stroke's clock (slow motion round its close moment), set when its playback starts. */
+  let playClock: PlayClock | null = null
+  /** The replay of the last stroke while it runs (tv camera, the game untouched), else null. */
+  let replay: Replay | null = null
+  /** The first contact of the aim now (for the aim camera during the stroke: cue ball and first object ball in view). */
+  let contact: Contact | null = null
+  /** The aim at the release: where the cue ball started and what it is aimed at. */
+  let strokeAim: { from: Vec2; to: Vec2 | null } | null = null
+  const reduced = () => d.reducedMotion?.() ?? false
 
   let guide: GuideData | null = null
   function changed(): void {
@@ -132,6 +144,7 @@ export function createSession(d: SessionDeps) {
     const wasBlocked = aim.blocked
     aim.setMin(minElevation({ ...w, balls }, 0, s.dir, undefined, { a: s.a, b: s.b }))
     const c = firstContact({ balls }, table, 0, s.dir, p)
+    contact = c
     guide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, s.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
     if (aim.blocked && !wasBlocked && canAim()) d.note('cueBlocked')
     rig.aim(p, s.dir, s.elev)
@@ -145,8 +158,8 @@ export function createSession(d: SessionDeps) {
 
   const phase = (): Phase => shots.phase as Phase
   /** The cue can be aimed: the aim phase, or a nomination still open (optional), no stroke on its way, nothing over the table. */
-  const canAim = () => interactive && strike === null && (phase() === 'aim' || phase() === 'nominate') && !d.lost() && !d.blocked()
-  const placing = () => interactive && strike === null && phase() === 'place' && !d.lost() && !d.blocked()
+  const canAim = () => interactive && strike === null && replay === null && (phase() === 'aim' || phase() === 'nominate') && !d.lost() && !d.blocked()
+  const placing = () => interactive && strike === null && replay === null && phase() === 'place' && !d.lost() && !d.blocked()
 
   /** The zone of the cue ball in hand. */
   const zone = (): Zone | null => shots.zone
@@ -167,6 +180,7 @@ export function createSession(d: SessionDeps) {
     const shot = aimToShot({ ...aim.state, pull })
     const input = shots.inputFor(shot)
     strike = { t: 0, from: shownPull, ready: false }
+    strokeAim = { from: cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
     const failed = () => {
       strike = null
@@ -233,6 +247,8 @@ export function createSession(d: SessionDeps) {
   /** After a shot: the balls rest, the result is told, the camera goes back to the player's choice. */
   function shotDone(): void {
     shots.finish()
+    playClock = null
+    rig.stroke(null)
     atRest(playT)
     suggest()
     newAim()
@@ -240,6 +256,51 @@ export function createSession(d: SessionDeps) {
     const r = pendingResult
     pendingResult = null
     if (r) d.result?.(r)
+  }
+
+  // --- the replay of the last stroke -----------------------------------------------------------------------------------
+  const last = (): LastShot | null => shots.lastShot
+  /** A replay can start: a last stroke, nothing running, nothing over the table. */
+  const canReplay = () => interactive && last() !== null && strike === null && replay === null && phase() !== 'running' && !d.lost() && !d.blocked()
+  function startReplay(): boolean {
+    const l = last()
+    if (!l || !canReplay()) return false
+    replay = new Replay(l.playback, slowMoment(l.close, reduced()))
+    lastPos.clear()
+    snap = replay.snapshot()
+    d.setCam('tv')
+    changed()
+    return true
+  }
+  /** The replay is over or skipped: back to the position as it is, the player's camera. */
+  function endReplay(): void {
+    if (!replay) return
+    replay = null
+    rig.follow(null)
+    atRest(playT)
+    d.setCam(d.chosenCam())
+    changed()
+  }
+  if (interactive) {
+    // any key or tap skips a running replay (and does nothing else); the replay button toggles it itself
+    const skip = (e: Event) => {
+      if (!replay) return
+      if ((e.target as HTMLElement | null)?.closest?.('#replay-btn')) return
+      if (e instanceof KeyboardEvent && (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      replay.skip()
+    }
+    window.addEventListener('keydown', skip, { capture: true, signal })
+    window.addEventListener('pointerdown', skip, { capture: true, signal })
+    // key R: the replay
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if ((e.key === 'r' || e.key === 'R') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target)) startReplay()
+      },
+      { signal },
+    )
   }
 
   // --- placing by hand ------------------------------------------------------------------------------------------------
@@ -397,7 +458,7 @@ export function createSession(d: SessionDeps) {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (e.ctrlKey || e.metaKey || e.altKey || editable(e.target) || d.blocked() || d.lost() || strike) return
+        if (e.ctrlKey || e.metaKey || e.altKey || editable(e.target) || d.blocked() || d.lost() || strike || replay) return
         if (placing() && preview) {
           const step = e.shiftKey ? PLACE_FINE : PLACE_STEP
           const m: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }
@@ -429,6 +490,8 @@ export function createSession(d: SessionDeps) {
     if (!keys) return
     if (d.blocked()) keys.clear()
     const it: Intents = mergeIntents(keys.intents(), pollGamepad())
+    // + / − and the D-pad zoom the camera on now, in every phase (one doubling per 0.8 s held)
+    if (it.zoom && !d.blocked() && !d.lost()) rig.zoomBy(Math.pow(2, (it.zoom * dt) / ZOOM_DOUBLING))
     if (!canAim() || pointer?.active()) {
       if (it.pull) needFresh = true
       if (keyPulling) pull.cancel()
@@ -505,13 +568,28 @@ export function createSession(d: SessionDeps) {
       return strike !== null
     },
     phase: (): Phase | null => (interactive ? phase() : null),
-    playing: () => demoPlayback !== null || (shots.playback !== null && strike === null),
+    playing: () => demoPlayback !== null || replay !== null || (shots.playback !== null && strike === null),
+    /** The last stroke is being replayed (sound: no stroke or cue, balls yes). */
+    get replaying(): boolean {
+      return replay !== null
+    },
+    /** Slow motion is on now (live playback or replay). */
+    get slow(): boolean {
+      if (replay) return replay.slow
+      return playClock !== null && shots.playback !== null && strike === null && playClock.slow(playT)
+    },
+    canReplay,
+    /** Starts the replay, or skips it while it runs (the button and key R). */
+    toggleReplay(): void {
+      if (replay) replay.skip()
+      else startReplay()
+    },
     canAim,
     placing,
     guide: (): GuideData | null => (canAim() ? guide : null),
     /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
     marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {
-      if (!interactive || strike || d.blocked()) return null
+      if (!interactive || strike || replay || d.blocked()) return null
       const z = phase() === 'place' ? zone() : null
       if (refused && refused.until > clock) return { p: refused.p, state: 'bad', zone: z }
       if (preview) return { p: preview.p, state: preview.from === 'place' && phase() === 'place' ? 'hint' : 'ok', zone: z }
@@ -623,6 +701,19 @@ export function createSession(d: SessionDeps) {
       if (p.pull !== undefined) aim.setPull(p.pull)
       return true
     },
+    /** Debug (`__billard.shoot`): strikes with the aim now and a pull of `pull` m (as a released pull-back would). */
+    debugShoot(pullM: number): boolean {
+      if (!canAim() || aim.blocked) return false
+      fire(pullM, pullM)
+      return true
+    },
+    /** Debug (`__billard.move`, training): puts ball `id` at `p` (as a drag would). */
+    debugMove(id: number, p: Vec2): boolean {
+      if (!(shots instanceof TrainingController) || strike || !shots.moveBall(id, p)) return false
+      atRest(snap.t)
+      aimChanged()
+      return true
+    },
     /** Debug: a placement gesture at `p` (as the pointer would: 'move' previews, 'up' places or refuses). */
     debugPlace(p: Vec2, stage: 'down' | 'move' | 'up'): void {
       placeAt(p, stage)
@@ -640,22 +731,33 @@ export function createSession(d: SessionDeps) {
     advance(dt: number): { step: number; played: boolean } {
       clock += dt
       controls(dt)
+      if (replay) {
+        const t0 = replay.t
+        snap = replay.advance(dt)
+        const step = replay.t - t0
+        if (replay.done) endReplay()
+        return { step, played: true }
+      }
       if (strike) {
         strike.t += dt
         if (strike.t < STRIKE_TIME || !strike.ready) return { step: dt, played: false }
         strike = null
         playT = 0
         strikes++
-        if (rig.mode === 'aim') d.setCam('tv')
+        // the camera the player chose stays: the aim camera rises behind the stroke (both balls in view), tv follows
+        // the balls, top stays. Slow motion round the stroke's close moment (none with reduced motion)
+        if (strokeAim) rig.stroke(strokeAim.from, strokeAim.to)
+        playClock = new PlayClock(slowMoment(shots.lastShot?.close ?? null, reduced()), reduced())
         changed()
       }
       const pb = demoPlayback ?? shots.playback
       if (!pb) return { step: dt, played: false }
-      const step = d.freezeAt !== null ? Math.max(0, Math.min(playT + dt, d.freezeAt) - playT) : dt
+      const next = interactive && playClock ? playClock.advance(playT, dt) : playT + dt
+      const step = d.freezeAt !== null ? Math.max(0, Math.min(next, d.freezeAt) - playT) : next - playT
       playT += step
       if (!interactive && playT > pb.duration + PAUSE) playT = 0
       snap = interactive ? shots.snapshot(playT) : pb.sample(playT)
-      if (interactive && playT > pb.duration + SETTLE_AFTER) shotDone()
+      if (interactive && shots.ended(playT)) shotDone()
       return { step, played: true }
     },
     /** Unbinds every input listener of this session (a new game, another table). */

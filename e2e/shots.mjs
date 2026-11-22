@@ -115,7 +115,24 @@ try {
   for (const [n, table, extra, ui] of UI)
     for (const [suffix, size, touch] of [['', W, false], ['-portrait', { width: 390, height: 844 }, true]])
       jobs.push({ table, view: null, name: `ui-${n}${suffix}`, extra, size, dpr: touch ? 2 : 1, touch, ui })
-  for (const { table, view, name: base, extra, size, setup, dpr, touch, ui } of jobs) {
+  // cameras in play (step 5 / task 6): the chosen camera during a stroke (frozen at 0.5 s), zoomed in and out, slow
+  // motion near a pocket (a ball that stops just short of a corner pocket, frozen inside the slow window), the replay
+  // started after a stroke, and the overview cameras on a phone held upright with the HUD (scoreboard, spin panel)
+  const B = 'window.__billard'
+  const BREAK_UI = [`${B}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`, `${B}.shoot(0.3)`]
+  for (const cam of ['aim', 'top', 'tv']) jobs.push({ table: 'pool', view: null, name: `play-stroke-${cam}`, extra: `&cam=${cam}&freeze=0.5`, size: W, ui: BREAK_UI })
+  jobs.push({ table: 'pool', view: null, name: 'play-stroke-aim-portrait', extra: '&cam=aim&freeze=0.5', size: { width: 390, height: 844 }, dpr: 2, touch: true, ui: BREAK_UI })
+  jobs.push({ table: 'pool', view: null, name: 'play-zoom-in', extra: '&cam=aim', size: W, ui: [`${B}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`, `${B}.zoom(0.5)`] })
+  jobs.push({ table: 'pool', view: null, name: 'play-zoom-out', extra: '&cam=aim', size: W, ui: [`${B}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`, `${B}.zoom(2)`] })
+  jobs.push({ table: 'pool', view: null, name: 'play-zoom-tv-in', extra: '&cam=tv', size: W, ui: [`${B}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`, `${B}.zoom(0.6)`] })
+  const PARK = `(() => { let x = -1.1; for (const id of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) { ${B}.move(id, { x, y: -0.58 }); x += 0.075 } return ${B}.move(1, { x: 0.95, y: 0.4 }) && ${B}.move(0, { x: 0.45, y: 0.12 }) })()`
+  const SLOW_UI = [`${F}.start('8ball', 'training')`, PARK, `${B}.aim({ dir: { x: 0.45418382539358987, y: 0.23983860886270958 } })`, `${B}.shoot(0.055022507127365554)`]
+  for (const cam of ['tv', 'aim']) jobs.push({ table: 'pool', view: null, name: `play-slowmo-${cam}`, extra: `&cam=${cam}&freeze=3.0`, size: W, ui: SLOW_UI })
+  for (const [suffix, size, touch] of [['', W, false], ['-portrait', { width: 390, height: 844 }, true]])
+    jobs.push({ table: 'pool', view: null, name: `play-replay${suffix}`, extra: '&cam=aim', size, dpr: touch ? 2 : 1, touch, ui: BREAK_UI, until: `!${B}.state().playing && ${B}.state().canReplay`, after: [`${B}.replay()`], hold: 900 })
+  for (const cam of ['top', 'tv'])
+    jobs.push({ table: 'pool', view: null, name: `play-${cam}-portrait`, extra: `&cam=${cam}`, size: { width: 390, height: 844 }, dpr: 2, touch: true, ui: [`${F}.start('8ball', 'match', ${NAMES})`, `${B}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`] })
+  for (const { table, view, name: base, extra, size, setup, dpr, touch, ui, until, after, hold } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
       const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1), ...(touch ? { hasTouch: true, isMobile: true } : {}) })
@@ -137,13 +154,16 @@ try {
         await page.evaluate(expr)
         await page.waitForTimeout(150)
       }
-      if (ui) {
+      if (until) await page.waitForFunction(until, null, { timeout: 30000 })
+      for (const expr of after ?? []) await page.evaluate(expr)
+      if (hold) await page.waitForTimeout(hold)
+      else if (ui) {
         await page.waitForTimeout(300)
         await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30000 })
         await page.waitForTimeout(500)
       }
       if (extra.includes('freeze')) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
-      await page.waitForTimeout(600)
+      if (!hold) await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)
       const file = join(OUT, `${name}.png`)
       await page.screenshot({ path: file })

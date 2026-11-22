@@ -247,3 +247,147 @@ describe('CameraRig.settledMode', () => {
     expect(r.camera.position.x).toBeCloseTo(x0 + 2, 3)
   })
 })
+
+// --- step 5 / task 6: zoom, the aim camera during a stroke, portrait framing, the HUD's safe area ---------------------
+import { clampZoom, ZOOM_MAX, ZOOM_MIN, type Safe } from '../../client/src/render/camera.ts'
+
+const span = (ndc: THREE.Vector3[], k: 'x' | 'y') => Math.max(...ndc.map((p) => p[k])) - Math.min(...ndc.map((p) => p[k]))
+const dist = (p: Pose) => p.pos.distanceTo(p.look)
+
+describe('zoom', () => {
+  it('clamps to [0.5, 2.0] of the base distance', () => {
+    expect([ZOOM_MIN, ZOOM_MAX]).toEqual([0.5, 2])
+    expect(clampZoom(0.1)).toBe(0.5)
+    expect(clampZoom(5)).toBe(2)
+    expect(clampZoom(1.3)).toBe(1.3)
+    expect(clampZoom(Number.NaN)).toBe(1)
+  })
+  for (const t of tables)
+    for (const mode of ['top', 'aim', 'tv'] as const)
+      it(`${t.kind} ${mode}: the zoom scales the distance from the look point`, () => {
+        const ctx = { cue: { x: -0.3, y: 0.1 }, dir: { x: 1, y: 0.2 } }
+        const base = dist(poseFor(mode, t, 16 / 9, ctx))
+        expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 0.5 }))).toBeCloseTo(0.5 * base, 6)
+        expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 2 }))).toBeCloseTo(2 * base, 6)
+        // out of range: clamped
+        expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 9 }))).toBeCloseTo(2 * base, 6)
+      })
+  it('the rig keeps a zoom per mode for the session, clamped', () => {
+    const rig = new CameraRig(new THREE.PerspectiveCamera(), () => true)
+    rig.fit(tables[0]!, 16 / 9)
+    rig.mode = 'aim'
+    rig.zoomBy(0.7)
+    rig.zoomBy(0.7)
+    expect(rig.zoom).toBe(ZOOM_MIN) // 0.7 × 0.7 = 0.49, clamped
+    for (let i = 0; i < 10; i++) rig.zoomBy(0.5)
+    expect(rig.zoom).toBe(ZOOM_MIN)
+    rig.mode = 'top'
+    expect(rig.zoom).toBe(1)
+    rig.zoomBy(1.5)
+    rig.mode = 'aim'
+    expect(rig.zoom).toBe(ZOOM_MIN)
+    rig.mode = 'top'
+    expect(rig.zoom).toBe(1.5)
+    for (let i = 0; i < 10; i++) rig.zoomBy(3)
+    expect(rig.zoom).toBe(ZOOM_MAX)
+  })
+})
+
+describe('portrait tv', () => {
+  for (const t of tables)
+    it(`${t.kind} 390×844: the table fills ≥ 70 % of the image height, all corners inside`, () => {
+      const aspect = 390 / 844
+      for (const safe of [undefined, { top: 0.16, bottom: 0.03, left: 0, right: 0 }]) {
+        const ndc = projectPose(poseFor('tv', t, aspect, { safe }), aspect, tableCorners(t))
+        expect(span(ndc, 'y') / 2).toBeGreaterThanOrEqual(0.7)
+        for (const p of ndc) expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThanOrEqual(0.97)
+      }
+    })
+})
+
+describe('safe area (the HUD over the picture)', () => {
+  // 390×844: the top bar with the scoreboard ~ 150 px, the spin panel ~ 130 px at the bottom
+  const safe: Safe = { top: 150 / 844, bottom: 130 / 844, left: 0, right: 0 }
+  for (const t of tables)
+    for (const mode of ['top', 'tv'] as const)
+      it(`${t.kind} ${mode} portrait: every rail corner lies between the top bar and the spin panel`, () => {
+        const aspect = 390 / 844
+        const ndc = projectPose(poseFor(mode, t, aspect, { safe }), aspect, tableCorners(t))
+        for (const p of ndc) {
+          // screen y from the top, in fractions of the height
+          const fy = (1 - p.y) / 2
+          expect(fy).toBeGreaterThanOrEqual(safe.top)
+          expect(fy).toBeLessThanOrEqual(1 - safe.bottom)
+          expect(Math.abs(p.x)).toBeLessThanOrEqual(0.97)
+        }
+        // still large: not shrunk to a stamp
+        expect(span(ndc, 'y') / 2).toBeGreaterThan(0.55)
+      })
+  it('landscape top with a top bar: the table moves down instead of shrinking much', () => {
+    const t = tables[0]!
+    const free = projectPose(poseFor('top', t, 16 / 10, {}), 16 / 10, tableCorners(t))
+    const s: Safe = { top: 0.12, bottom: 0, left: 0, right: 0 }
+    const ndc = projectPose(poseFor('top', t, 16 / 10, { safe: s }), 16 / 10, tableCorners(t))
+    for (const p of ndc) expect((1 - p.y) / 2).toBeGreaterThanOrEqual(0.12)
+    expect(span(ndc, 'x')).toBeGreaterThan(0.9 * span(free, 'x'))
+  })
+})
+
+describe('aim camera during a stroke', () => {
+  for (const t of tables)
+    it(`${t.kind}: stays behind the stroke, raised, with the cue ball and the first object ball in view`, () => {
+      const from = { x: -0.7, y: 0.1 }
+      const to = { x: 0.6, y: -0.15 }
+      const dir = { x: to.x - from.x, y: to.y - from.y }
+      for (const aspect of [16 / 9, 390 / 844]) {
+        const p = poseFor('aim', t, aspect, { cue: from, dir, stroke: { from, to } })
+        const d3 = new THREE.Vector3(dir.x, 0, -dir.y).normalize()
+        const view = p.look.clone().sub(p.pos).normalize()
+        expect(view.clone().setY(0).normalize().dot(d3)).toBeGreaterThan(0.99) // still looking along the stroke
+        expect((Math.asin(-view.y) * 180) / Math.PI).toBeGreaterThan(40) // raised
+        const ndc = projectPose(p, aspect, [new THREE.Vector3(from.x, t.R, -from.y), new THREE.Vector3(to.x, t.R, -to.y)])
+        for (const q of ndc) {
+          expect(Math.abs(q.x)).toBeLessThan(0.85)
+          expect(Math.abs(q.y)).toBeLessThan(0.85)
+          expect(q.z).toBeLessThan(1)
+        }
+      }
+    })
+  it('portrait with the HUD: both balls between the top bar and the bottom', () => {
+    const t = tables[0]!
+    const from = { x: -0.7, y: 0 }
+    const to = { x: 0.65, y: 0.02 }
+    const aspect = 390 / 844
+    const safe: Safe = { top: 0.23, bottom: 0.17, left: 0, right: 0 }
+    const p = poseFor('aim', t, aspect, { cue: from, dir: { x: 1, y: 0.01 }, stroke: { from, to }, safe })
+    for (const q of projectPose(p, aspect, [new THREE.Vector3(from.x, t.R, -from.y), new THREE.Vector3(to.x, t.R, -to.y)])) {
+      const fy = (1 - q.y) / 2
+      expect(fy).toBeGreaterThan(safe.top)
+      expect(fy).toBeLessThan(1 - safe.bottom)
+    }
+  })
+  it('without an object ball (a stroke into the cushion) it frames the way ahead', () => {
+    const t = tables[0]!
+    const p = poseFor('aim', t, 16 / 9, { cue: { x: 0, y: 0 }, dir: { x: 0, y: 1 }, stroke: { from: { x: 0, y: 0 }, to: null } })
+    const [c] = projectPose(p, 16 / 9, [new THREE.Vector3(0, t.R, 0)])
+    expect(Math.abs(c!.y)).toBeLessThan(0.85)
+  })
+  it('the rig glides there (no cut) and back after the stroke', () => {
+    const t = tables[0]!
+    const cam = new THREE.PerspectiveCamera()
+    const rig = new CameraRig(cam, () => false)
+    rig.fit(t, 16 / 9)
+    rig.aim({ x: -0.6, y: 0 }, { x: 1, y: 0 })
+    rig.update(0)
+    const rest = cam.position.clone()
+    rig.stroke({ x: -0.6, y: 0 }, { x: 0.5, y: 0 })
+    rig.update(1 / 60)
+    const goal = poseFor('aim', t, 16 / 9, { cue: { x: -0.6, y: 0 }, dir: { x: 1, y: 0 }, stroke: { from: { x: -0.6, y: 0 }, to: { x: 0.5, y: 0 } } })
+    expect(cam.position.distanceTo(rest)).toBeLessThan(0.1) // one frame: a small step, not a cut
+    for (let i = 0; i < 400; i++) rig.update(1 / 60)
+    expect(cam.position.distanceTo(goal.pos)).toBeLessThan(1e-3)
+    rig.stroke(null)
+    for (let i = 0; i < 400; i++) rig.update(1 / 60)
+    expect(cam.position.distanceTo(rest)).toBeLessThan(1e-3)
+  })
+})

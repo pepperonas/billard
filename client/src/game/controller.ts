@@ -14,6 +14,7 @@ import {
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
 import { placeOk } from './placement.ts'
+import { isClose, stopTime, type Moment } from './replay.ts'
 import type { Shot } from '../../../shared/game/index.ts'
 
 /**
@@ -56,6 +57,17 @@ export class SyncRunner implements ShotRunner {
 
 const CUE = 0
 
+/** Seconds the end of a shot stays as it was before the rest position (with a cue ball in hand) is shown. */
+export const SETTLE_AFTER = 0.5
+
+/** The last stroke, kept for its replay: its playback and its close moment (slow motion), if any. */
+export type LastShot = { playback: Playback; close: Moment | null }
+
+/** The last shot of a stroke's answer: the playback and the first close moment (see replay.ts `isClose`). */
+export function lastShotOf(playback: Playback, events: Parameters<typeof isClose>[0], world: Parameters<typeof isClose>[1]): LastShot {
+  return { playback, close: isClose(events, world, (id) => stopTime(playback.snapshots, id)) }
+}
+
 /**
  * One game at the table and its strokes. Owns the game, the running stroke's playback and the cue ball placed
  * for ball in hand; the frame loop asks it for the picture (`snapshot`) and tells it when the playback is over
@@ -69,6 +81,7 @@ export class ShotController {
   private called: number | null = null
   private nominated: number | null = null
   private rest: Snapshot | null = null
+  private last: LastShot | null = null
   private readonly listeners = new Set<() => void>()
 
   constructor(
@@ -94,6 +107,19 @@ export class ShotController {
   /** The running (or just finished, until `finish`) stroke's playback. */
   get playback(): Playback | null {
     return this.pb
+  }
+
+  /** The last stroke (its playback and close moment) for the replay; kept after `finish`, cleared by `reset`. */
+  get lastShot(): LastShot | null {
+    return this.last
+  }
+
+  /**
+   * The playback of the running stroke has ended at playback time `t`: past its last snapshot and the hold after it
+   * (`SETTLE_AFTER`). The controller owns this, so a cue ball in hand appears only once the playback is over.
+   */
+  ended(t: number): boolean {
+    return this.pb !== null && t >= this.pb.duration + SETTLE_AFTER
   }
 
   /** Where the cue ball was placed for ball in hand (pass it as `place` with the stroke), or null. */
@@ -188,6 +214,7 @@ export class ShotController {
     this.game = out.game
     this.clearChoices()
     this.pb = pb
+    this.last = lastShotOf(pb, out.result.events, this.game.world)
     this.emit()
     return out.result
   }
@@ -258,6 +285,7 @@ export class ShotController {
     this.game = newGame(this.game.kind, seed, 0)
     this.running = false
     this.pb = null
+    this.last = null
     this.clearChoices()
     this.emit()
   }

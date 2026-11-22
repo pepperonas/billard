@@ -13,12 +13,15 @@ import { createFlow } from './app/flow.ts'
 import { createGameHost } from './app/game-host.ts'
 import { createView } from './app/view.ts'
 import { frameUi } from './app/frame-ui.ts'
+import { createWarmer } from './app/warm.ts'
 import { noteBar } from './app/notes.ts'
 import { SyncRunner } from './game/controller.ts'
 import { SyncTrainer } from './game/training.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
 import type { Stage } from './app/stage.ts'
 import { createSpinUi } from './ui/spin.ts'
+import { bindZoom } from './input/zoom.ts'
+import { createBadges } from './ui/badges.ts'
 import { modalOpen } from './ui/dialogs.ts'
 import { loadSettings } from './ui/settings.ts'
 
@@ -41,7 +44,7 @@ const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 let guideLevel: GuideLevel = guidesGiven ? guidesParam : settings.guides
 
 // --- camera, post-processing, the in-game camera rig (none for a fixed screenshot view) ---------------------------
-const vw = createView({ renderer, scene, camera, params, view, ts: () => host.ts, camChanged: () => hud.update() })
+const vw = createView({ renderer, scene, camera, params, view, ts: () => host.ts, camChanged: () => {} })
 const { post, rig, configure, setCam, resize } = vw
 
 // --- what is on the table ------------------------------------------------------------------------------------------
@@ -59,30 +62,36 @@ const host = createGameHost({
   session: (t, mode, seed) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen(), setCam, chosenCam: () => vw.chosen,
-    note: (k) => note(k, 3500), result: (r) => flow.result(r),
+    note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
   }),
   started(changed) {
     if (changed) debug.swapped()
+    warmer.again()
     setCam(vw.chosen)
     rig.follow(null)
     resize()
     configure(host.ts.levels.level)
   },
 })
+// every shader program and texture that can appear in play, made ready before it is first seen (app/warm.ts)
+const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio })
+/** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */
+const noWarm = params.get('debug') === '1' && params.get('warm') === '0'
 const stage = (): Stage => host.ts.levels.current
 stage().balls.update(host.session.snap, 0)
 
 function cycleCam(): void {
   if (view !== null) return
   vw.chosen = CAM_MODES[(CAM_MODES.indexOf(vw.chosen) + 1) % CAM_MODES.length]!
-  if (!host.session.playing() || vw.chosen !== 'aim') setCam(vw.chosen)
+  // the choice holds during a stroke too (the aim camera rises behind it); a replay keeps its tv camera
+  if (!host.session.replaying) setCam(vw.chosen)
   hud.update()
 }
 const blocked = () => menuUp || modalOpen()
 const hud = createHud({
   hidden: hudHidden, chosenCam: () => vw.chosen, cycleCam, guideLevel: () => guideLevel,
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
-  recall: () => host.session.recall(),
+  recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
 })
 const flow = createFlow({
   session: () => host.session,
@@ -116,10 +125,14 @@ if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball')
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)
 const spinUi = createSpinUi(document.getElementById('spin-ui')!, { read: () => host.session.read(), setSpin: (a, b) => host.session.setSpin(a, b), setElev: (e) => host.session.setElev(e), spinMax: host.session.spinMax })
 bindCameraKey(cycleCam, blocked)
+// zoom: mouse wheel and a two-finger pinch on the table (keys + / − and the D-pad go through the session's controls)
+if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), blocked })
 let frames = 0
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
+  session: () => host.session,
+  play: () => ({ replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
@@ -133,7 +146,7 @@ configure(host.ts.levels.level)
 // --- stage swaps: a new quality level, or a lost WebGL context rebuilt -----------------------------------------------
 const context = createStageLife({
   canvas, renderer, scene, post, auto, ts: () => host.ts, refresh: (s) => s.balls.update(host.session.snap, 0), configure, resize,
-  swapped: () => debug.swapped(), hideAgain: () => debug.applyHide(), restored: () => loading.clearError(), giveUp: () => loading.fail('error.contextLost'),
+  swapped: () => (debug.swapped(), warmer.again()), hideAgain: () => debug.applyHide(), restored: () => loading.clearError(), giveUp: () => loading.fail('error.contextLost'),
 })
 
 const clock: Clock = { last: null }
@@ -142,6 +155,7 @@ let time = 0
 const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel,
   menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
+  badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
 }
 function frame(now: number): void {
   const raw = lastNow === null ? 0 : (now - lastNow) / 1000
@@ -165,6 +179,7 @@ function frame(now: number): void {
   }
   if (!context.lost) {
     context.tick(raw)
+    if (frames > 0 && !noWarm) warmer.tick()
     updateLamp(stage().lamp, host.ts.table, camera.position.y, dt)
     post.render()
     frames++
