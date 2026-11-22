@@ -129,13 +129,27 @@ for (const table of ['pool', 'snooker']) {
   })
   await check(`${table}: the picture centre is cloth`, 'not cloth-coloured', async (ctx) => {
     // broken: the picture is turned to its complementary colours (the canvas draws, but not the cloth)
-    const { page } = await open(ctx, `table=${table}&cam=top`)
+    const { page } = await open(ctx, `table=${table}&cam=top&guides=off`)
     if (COUNTER) await page.addStyleTag({ content: '#view{filter:hue-rotate(180deg)}' })
     await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().frames > 10)
     await page.waitForTimeout(500)
     await clothInCentre(page)
   })
 }
+
+// --- 1b. the aim guides: the default draws the cue ball's line (it crosses the picture centre in the top view), key G
+// cycles the level (ghost → off: cloth again). Broken (--counter): the page starts with the guides off.
+await check('pool: the aim guide is drawn by default and key G switches it off', 'no aim guide', async (ctx) => {
+  const { page } = await open(ctx, `table=pool&cam=top${COUNTER ? '&guides=off' : ''}`)
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().frames > 10)
+  await page.waitForTimeout(500)
+  const warm = ([r, g, b]) => r > 150 && g > 140 && b > 110
+  const on = await pixels(page, [[0.5, 0.5], [0.5, 0.501], [0.5, 0.499], [0.5, 0.502], [0.5, 0.498]])
+  assert(on.some(warm), `no aim guide: ${JSON.stringify(on)}`)
+  await page.keyboard.press('g') // ghost → off
+  await page.waitForTimeout(300)
+  await clothInCentre(page)
+})
 
 // --- 2. the cue: pull back from the cue ball, let go -----------------------------------------------------------
 /**
@@ -312,7 +326,7 @@ await check('pool 1280×800: the settled tv pose frames the whole table', 'tv po
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------
 await check('context loss: after WEBGL_lose_context and restore the scene draws again', 'never came back', async (ctx) => {
   // broken: the restore never reaches the page
-  const { page, errors } = await open(ctx, 'table=pool&cam=top&q=high', COUNTER ? () => window.addEventListener('webglcontextrestored', (e) => e.stopImmediatePropagation(), true) : null)
+  const { page, errors } = await open(ctx, 'table=pool&cam=top&q=high&guides=off', COUNTER ? () => window.addEventListener('webglcontextrestored', (e) => e.stopImmediatePropagation(), true) : null)
   await page.waitForFunction(() => window.__billard.state().settled)
   await clothInCentre(page)
   await page.evaluate(() => {

@@ -3,17 +3,22 @@
  * falls back to what it does without them.
  *
  *   table=pool|snooker, view=<fixed screenshot view> (no camera rig), demo=break|jump (jump: pool only),
- *   freeze=<seconds ≥ 0> (stops the playback clock there)
+ *   freeze=<seconds ≥ 0> (stops the playback clock there),
+ *   guides=off|line|ghost (aim guides, default ghost; key G cycles)
  */
 export const VIEWS = ['top', 'angle', 'pocket', 'middle', 'rail', 'rack', 'wide', 'film'] as const
 export type View = (typeof VIEWS)[number]
 export type Demo = 'break' | 'jump'
+/** The aim guide level: off, the cue ball's line, or the line with the ghost ball and the after-hit directions. */
+export const GUIDE_LEVELS = ['off', 'line', 'ghost'] as const
+export type GuideLevel = (typeof GUIDE_LEVELS)[number]
 
 export interface PageParams {
   kind: 'pool' | 'snooker'
   view: View | null
   demo: Demo | null
   freezeAt: number | null
+  guides: GuideLevel
 }
 
 export function readParams(params: URLSearchParams, warn: (msg: string) => void = console.warn): PageParams {
@@ -35,5 +40,8 @@ export function readParams(params: URLSearchParams, warn: (msg: string) => void 
     if (Number.isFinite(f) && f >= 0) freezeAt = f
     else warn(`?freeze=${raw}: not a time in seconds ≥ 0, ignored`)
   }
-  return { kind, view, demo, freezeAt }
+  const rawGuides = params.get('guides')
+  const guides = GUIDE_LEVELS.find((g) => g === rawGuides) ?? 'ghost'
+  if (rawGuides !== null && guides === 'ghost' && rawGuides !== 'ghost') warn(`?guides=${rawGuides}: unknown level (${GUIDE_LEVELS.join(', ')}), using ghost`)
+  return { kind, view, demo, freezeAt, guides }
 }

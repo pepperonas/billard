@@ -1,7 +1,10 @@
+import type { GuideLevel } from '../params.ts'
 import { t, type Key } from '../i18n.ts'
 import type { CamMode } from '../render/camera.ts'
 
 const CAM_KEY: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv' }
+
+const GUIDE_KEY: Record<GuideLevel, Key> = { off: 'guides.off', line: 'guides.line', ghost: 'guides.ghost' }
 
 export interface HudOptions {
   kind: 'pool' | 'snooker'
@@ -11,6 +14,7 @@ export interface HudOptions {
   hint: boolean
   chosenCam: () => CamMode
   cycleCam: () => void
+  guideLevel: () => GuideLevel
 }
 
 /** The buttons (camera mode, the other game) and the hint; `update` after the camera choice changed. */
@@ -22,7 +26,8 @@ export function createHud(o: HudOptions): { update(): void } {
   box.hidden = o.hidden
   hint.hidden = !o.hint || box.hidden
   // touch screens have no Shift key: their own text
-  hint.textContent = t(matchMedia('(pointer: coarse)').matches ? 'hint.aimTouch' : 'hint.aim')
+  const coarse = matchMedia('(pointer: coarse)').matches
+  const aimHint = t(coarse ? 'hint.aimTouch' : 'hint.aim')
   tableBtn.textContent = t(o.kind === 'pool' ? 'hud.toSnooker' : 'hud.toPool')
   tableBtn.title = t('hud.tableKey')
   tableBtn.addEventListener('click', () => {
@@ -34,6 +39,7 @@ export function createHud(o: HudOptions): { update(): void } {
   const update = () => {
     camBtn.textContent = `${t('hud.camera')}: ${t(CAM_KEY[o.chosenCam()])}`
     camBtn.title = t('hud.cameraKey')
+    hint.textContent = `${aimHint} ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])}${coarse ? '' : ' (G)'}`
   }
   update()
   return { update }
@@ -49,5 +55,12 @@ export function editable(target: EventTarget | null): boolean {
 export function bindCameraKey(cycle: () => void): void {
   window.addEventListener('keydown', (e) => {
     if ((e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target)) cycle()
+  })
+}
+
+/** Key G cycles the aim guides (off, line, ghost): one press, one step, not with a modifier, not while typing. */
+export function bindGuideKey(cycle: () => void): void {
+  window.addEventListener('keydown', (e) => {
+    if ((e.key === 'g' || e.key === 'G') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target)) cycle()
   })
 }

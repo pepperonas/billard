@@ -1,6 +1,8 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import type { GameKind } from '../../../shared/game/index.ts'
+import { firstContact, guideLines } from '../aim/predict.ts'
+import type { GuideData } from '../render/guides.ts'
 import { aimable, autoInput, prepare } from '../game/autoplay.ts'
 import { ShotController, type ShotRunner } from '../game/controller.ts'
 import { Aim, aimToShot, CANCEL_PULL, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
@@ -87,6 +89,7 @@ export function createSession(d: SessionDeps) {
   let needFresh = false
   let pointer: { active(): boolean } | null = null
 
+  let guide: GuideData | null = null
   function changed(): void {
     for (const cb of listeners) cb()
   }
@@ -99,6 +102,9 @@ export function createSession(d: SessionDeps) {
     const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
     const wasBlocked = aim.blocked
     aim.setMin(minElevation({ ...w, balls }, 0, s.dir, undefined, { a: s.a, b: s.b }))
+    // the guides: recomputed only here (the aim or the balls changed), a new object each time (the layer rebuilds on identity)
+    const c = firstContact({ balls }, table, 0, s.dir, p)
+    guide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, s.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
     if (aim.blocked && !wasBlocked) d.note('cueBlocked')
     rig.aim(p, s.dir, s.elev)
     changed()
@@ -317,6 +323,8 @@ export function createSession(d: SessionDeps) {
     /** A shot is being played back (the demo always). */
     playing: () => demoPlayback !== null || (shots.playback !== null && strike === null),
     canAim,
+    /** The aim guides for the frame (null outside the aim phase: during a stroke, the playback, the demo). */
+    guide: (): GuideData | null => (canAim() ? guide : null),
     cueOnScreen,
     cueView,
     pullAxis,

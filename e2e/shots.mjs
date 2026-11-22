@@ -84,6 +84,14 @@ try {
   jobs.push({ table: 'snooker', view: null, name: 'snooker-cue-rest', extra: '&cam=aim&hud=0', size: W, setup: { pull: 0.1 } })
   jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui', extra: '&cam=aim', size: W, setup: { ...RAIL, a: 0.3, b: -0.25 } })
   jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui-portrait', extra: '&cam=aim', size: { width: 390, height: 844 }, dpr: 2, touch: true, setup: { a: -0.2, b: 0.35 } })
+  // the aim guides (step 5): a cut onto the rack in all three levels, a bank shot, snooker, a phone held upright
+  const CUT = { place: { x: -0.7, y: 0.1 }, dir: { x: 1, y: -0.07 } }
+  for (const g of ['ghost', 'line', 'off']) jobs.push({ table: 'pool', view: null, name: `pool-guides-${g}`, extra: `&cam=aim&hud=0&guides=${g}`, size: W, setup: CUT })
+  jobs.push({ table: 'pool', view: null, name: 'pool-guides-top', extra: '&cam=top&hud=0', size: W, setup: CUT })
+  jobs.push({ table: 'pool', view: null, name: 'pool-guides-bank', extra: '&cam=aim&hud=0', size: W, setup: { place: { x: -0.7, y: -0.2 }, dir: { x: 0.45, y: 1 } } })
+  jobs.push({ table: 'pool', view: null, name: 'pool-guides-bank-top', extra: '&cam=top&hud=0', size: W, setup: { place: { x: -0.7, y: -0.2 }, dir: { x: 0.45, y: 1 } } })
+  jobs.push({ table: 'snooker', view: null, name: 'snooker-guides', extra: '&cam=aim&hud=0', size: W, setup: { place: { x: -1.2, y: 0.2 }, dir: { x: 1, y: -0.02 } } })
+  jobs.push({ table: 'pool', view: null, name: 'pool-guides-portrait', extra: '&cam=aim', size: { width: 390, height: 844 }, dpr: 2, touch: true, setup: CUT })
   for (const { table, view, name: base, extra, size, setup, dpr, touch } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue

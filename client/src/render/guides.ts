@@ -1,0 +1,137 @@
+import { Color, Group, Quaternion, type Camera, type InterleavedBufferAttribute } from 'three'
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
+import type { Vec2 } from '../../../shared/sim/index.ts'
+import type { GuideLines } from '../aim/predict.ts'
+import type { GuideLevel } from '../params.ts'
+
+/**
+ * The aim guides: the cue ball's path, the ghost ball where it first touches another ball, the object ball's and the
+ * cue ball's directions after the hit, the bounce off a cushion. Thin screen-space lines (Line2, a fixed pixel width at
+ * every pixel ratio), lying just above the cloth so balls hide them; the ghost ball is a footprint ring on the cloth
+ * and a camera-facing rim ring at the ball's height (no fill: nothing is hidden behind it). Their colours are the
+ * club's (warm lamp white, a soft cyan for the object ball). Rebuilt only when the guide data change.
+ */
+
+/** What the session computes whenever the aim or the balls change. */
+export type GuideData = { from: Vec2; lines: GuideLines; ghost: Vec2 | null }
+
+/** Lift over the cloth (m): above the cloth, below any ball. */
+const LIFT = 0.0015
+const RING_SEG = 40
+const WARM = 0xf6e7c1
+const CYAN = 0x9fe6f2
+
+export class GuideLayer {
+  readonly group = new Group()
+  private readonly path: Line2
+  private readonly object: Line2
+  private readonly after: Line2
+  private readonly foot: Line2
+  private readonly rim: Line2
+  private readonly mats: LineMaterial[]
+  private shown: GuideData | null = null
+  private level: GuideLevel = 'ghost'
+  private readonly q = new Quaternion()
+  private ratio = 1
+
+  constructor(
+    private readonly R: number,
+    private readonly snooker: boolean,
+  ) {
+    this.group.name = 'guides'
+    const make = (color: number, opacity: number, width: number, cap: number, offset = true): Line2 => {
+      const m = new LineMaterial({ color: new Color(color), linewidth: width, transparent: true, opacity, depthWrite: false, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+      m.userData.width = width
+      // fixed capacity, written in place: replacing a rendered geometry's buffers would leave the GPU copy stale
+      const g = new LineGeometry()
+      g.setPositions(new Float32Array(cap * 6))
+      g.instanceCount = 0
+      const l = new Line2(g, m)
+      l.frustumCulled = false
+      l.renderOrder = 4
+      l.visible = false
+      l.name = 'guide'
+      this.group.add(l)
+      return l
+    }
+    // a snooker table is played finer: thinner, fainter lines
+    const k = snooker ? 0.6 : 1
+    this.path = make(WARM, 0.8 * k, 2, 2)
+    this.object = make(CYAN, 0.9 * k, 2, 1)
+    this.after = make(WARM, 0.5 * k, 1.5, 1)
+    this.foot = make(WARM, 0.85 * k, 1.5, RING_SEG)
+    this.rim = make(WARM, 0.55 * k, 1.5, RING_SEG, false)
+    this.mats = [this.path, this.object, this.after, this.foot, this.rim].map((l) => l.material as LineMaterial)
+    this.group.visible = false
+  }
+
+  /** The drawing buffer size and its pixel ratio (line widths are in device pixels). */
+  setResolution(w: number, h: number, ratio: number): void {
+    this.ratio = ratio
+    for (const m of this.mats) {
+      m.resolution.set(w, h)
+      m.linewidth = (m.userData.width as number) * ratio
+    }
+  }
+
+  /** Shows the guides for `data` at `level` (null or `off` hides them); rebuilds only when the data or the level changed. */
+  set(data: GuideData | null, level: GuideLevel): void {
+    const on = data !== null && level !== 'off'
+    this.group.visible = on
+    if (!on) return
+    if (data === this.shown && level === this.level) return
+    this.shown = data
+    this.level = level
+    const R = this.R
+    const { lines, ghost } = data
+    this.fill(this.path, lines.cuePath.flatMap((p) => [p.x, LIFT, -p.y]))
+    const full = level === 'ghost' && ghost !== null
+    const o = lines.objectDir
+    const a = lines.cueAfter
+    if (full && o && ghost) {
+      // the object ball's centre = ghost + (the line of centres): drawn from the ball, OBJECT_LEN long
+      const b = { x: ghost.x + (o.x / Math.hypot(o.x, o.y)) * 2 * R, y: ghost.y + (o.y / Math.hypot(o.x, o.y)) * 2 * R }
+      this.fill(this.object, [b.x, LIFT, -b.y, b.x + o.x, LIFT, -(b.y + o.y)])
+    } else this.object.visible = false
+    if (full && a && ghost) this.fill(this.after, [ghost.x, LIFT, -ghost.y, ghost.x + a.x, LIFT, -(ghost.y + a.y)])
+    else this.after.visible = false
+    if (full && ghost) {
+      const ring = (y: (c: number, s: number) => [number, number, number]): number[] => {
+        const out: number[] = []
+        for (let i = 0; i <= RING_SEG; i++) {
+          const th = (i / RING_SEG) * Math.PI * 2
+          out.push(...y(Math.cos(th) * R, Math.sin(th) * R))
+        }
+        return out
+      }
+      this.fill(this.foot, ring((c, s) => [ghost.x + c, LIFT, -(ghost.y + s)]))
+      // the rim is built around the origin (camera-facing in `update`) and put at the ghost ball's centre
+      this.fill(this.rim, ring((c, s) => [c, s, 0]))
+      this.rim.position.set(ghost.x, R, -ghost.y)
+    } else {
+      this.foot.visible = false
+      this.rim.visible = false
+    }
+    this.path.visible = true
+  }
+
+  /** Once per frame: the rim ring faces the camera (a quaternion copy, no allocation). */
+  update(camera: Camera): void {
+    if (!this.rim.visible) return
+    camera.getWorldQuaternion(this.q)
+    this.rim.quaternion.copy(this.q)
+  }
+
+  /** Writes the polyline `pts` (x y z, x y z, …) as segments into the line's buffer (changed bounds are not needed: no culling). */
+  private fill(line: Line2, pts: number[]): void {
+    const buf = (line.geometry.attributes.instanceStart as InterleavedBufferAttribute).data
+    const a = buf.array as Float32Array
+    const n = Math.min(pts.length / 3 - 1, a.length / 6)
+    for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) a[i * 6 + k] = pts[i * 3 + k]!
+    buf.needsUpdate = true
+    line.geometry.instanceCount = n
+    line.visible = true
+  }
+}

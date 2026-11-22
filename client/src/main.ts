@@ -10,12 +10,14 @@ import { Post } from './render/post.ts'
 import { QUALITY, type Quality } from './render/quality.ts'
 import { watchContext } from './app/context.ts'
 import { installDebug } from './app/debug.ts'
-import { bindCameraKey, createHud } from './app/hud.ts'
+import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
 import { loadingScreen } from './app/loading.ts'
 import { createRenderer } from './app/renderer.ts'
 import { createSession } from './app/session.ts'
 import { SyncRunner } from './game/controller.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
+import { GuideLayer } from './render/guides.ts'
+import { GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { createLevels, type Stage } from './app/stage.ts'
 import { placeView } from './app/views.ts'
 import { createSpinUi } from './ui/spin.ts'
@@ -29,13 +31,17 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
-const { kind, freezeAt, view, demo } = readParams(params)
+const { kind, freezeAt, view, demo, guides: guidesParam } = readParams(params)
 const gameKind: GameKind = kind === 'pool' ? '8ball' : 'snooker'
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
 const scene = new Scene()
 scene.background = new Color(0x050404)
 const table = makeTable(kind)
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
+// the aim guides live in the scene itself (not in a stage): a quality swap leaves them as they are
+const guideLayer = new GuideLayer(table.R, kind === 'snooker')
+scene.add(guideLayer.group)
+let guideLevel: GuideLevel = guidesParam
 const levels = createLevels({ renderer, scene, camera, table, kind: gameKind }, auto.level)
 let stage: Stage = levels.current
 scene.add(stage.root)
@@ -78,6 +84,7 @@ function resize(): void {
     rig.update(0)
   } else placeView(camera, table, kind, view, w / h)
   post.setSize(w, h, ratio)
+  guideLayer.setResolution(w * ratio, h * ratio, ratio)
   // the spectator views keep the table sharp: focus at the table centre's depth along the view direction
   post.setFocus(-camera.position.dot(camera.getWorldDirection(new Vector3())))
 }
@@ -103,7 +110,11 @@ function cycleCam(): void {
   hud.update()
 }
 const hudHidden = view !== null || params.get('hud') === '0'
-const hud = createHud({ kind, hidden: hudHidden, hint: session.interactive, chosenCam: () => chosenCam, cycleCam })
+const hud = createHud({ kind, hidden: hudHidden, hint: session.interactive, chosenCam: () => chosenCam, cycleCam, guideLevel: () => guideLevel })
+bindGuideKey(() => {
+  guideLevel = GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!
+  hud.update()
+})
 const spinUi = createSpinUi(document.getElementById('spin-ui')!, session)
 bindCameraKey(cycleCam)
 let frames = 0
@@ -169,6 +180,8 @@ function frame(now: number): void {
   const { step, played } = session.advance(dt)
   if (played || session.interactive) stage.balls.update(session.snap, step)
   stage.cue.pose(view === null ? session.cueView() : null)
+  guideLayer.set(view === null ? session.guide() : null, guideLevel)
+  guideLayer.update(camera)
   spinUi.update(!hudHidden && session.canAim())
   if (played) debug.balls(session.playT, freezeAt !== null && session.playT >= freezeAt)
   // a stage being prepared for a new level follows the playback, so it is in step when it is swapped in
