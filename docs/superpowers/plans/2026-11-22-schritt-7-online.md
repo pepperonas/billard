@@ -86,6 +86,7 @@
     - `{ t: 'resume'; code: string; token: string }`
     - `{ t: 'shot'; shotNo: number; input: PlayInput }`
     - `{ t: 'decide'; shotNo: number; option: EightOption | SnookerOption }`
+    - `{ t: 'sync' }` (asks the server for a `state`)
     - `{ t: 'rematch' }`
     - `{ t: 'leave' }`
   - `type ServerMsg`:
@@ -221,7 +222,6 @@
   - `class OnlineGame`, which owns the connection state for one room:
     - `seat`, `names`, `clock`, `opponentAway`, `over`
     - `shoot(input: PlayInput): Promise<{ result; snaps; game }>`, which implements `ShotRunner.run` for own strokes. It sends `shot` and waits for the server's `shot` with that `shotNo`. Then it runs the stroke locally through the existing `WorkerRunner` and compares `gameHash` with the server's hash. On a mismatch it sends nothing more and waits for, or requests, `state`, then returns the local snaps with the server game.
-    - Use a new client message `{ t: 'sync' }`, which the server answers with `state`. Add it to Task 1's types if missing (a protocol amendment is allowed here).
     - An `error` reply rejects with the reason, which maps to `{ ok: false, reason }` the way the controller already handles it.
   - `ShotController.adopt(game: Game): void` replaces the game when at rest: it clears choices, keeps the last shot for replay only if `shotNo` matches, and emits.
   - `AiTurn`'s runner type becomes a move source: `{ think(game, level, seed): Promise<AiMove | null>; cancel(): void }` (the existing shape). The opponent's moves come from an `OnlineGame` source that resolves when the server sends that seat's `shot`/`decided` for the current `shotNo`. The visible sequence (aim → pull → strike) stays the same, and `minThink` is 0 for remote moves. The strike for a remote move goes through a runner that does not send anything: it simulates locally and checks the hash, as above.
