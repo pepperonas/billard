@@ -93,7 +93,7 @@ describe('noise', () => {
     expect(Math.abs(s / n)).toBeLessThan(0.03)
     expect(Math.abs(Math.sqrt(s2 / n - (s / n) * (s / n)) - 1)).toBeLessThan(0.03)
   })
-  it('perturb with level 3: direction deviation mean ≤ 0.002 rad, σ within 20 % of 0.0012; spin stays in the 0.6 disc', () => {
+  it('perturb with level 3: direction deviation mean ≤ 0.002 rad, σ within 20 % of its angleSigma; spin stays in the 0.6 disc', () => {
     const p = LEVELS[3]
     const r = rng(11)
     const shot = { dir: { x: 0.6, y: 0.8 }, power: 4, a: 0.55, b: -0.2, elev: 0.087 }
@@ -111,7 +111,7 @@ describe('noise', () => {
     const mean = devs.reduce((a, b) => a + b, 0) / devs.length
     const sd = Math.sqrt(devs.reduce((a, b) => a + (b - mean) * (b - mean), 0) / devs.length)
     expect(Math.abs(mean)).toBeLessThanOrEqual(0.002)
-    expect(Math.abs(sd - 0.0012)).toBeLessThanOrEqual(0.2 * 0.0012)
+    expect(Math.abs(sd - p.angleSigma)).toBeLessThanOrEqual(0.2 * p.angleSigma)
   })
   it('perturb clamps the power to 8', () => {
     const r = rng(3)
@@ -178,7 +178,7 @@ describe('chooseShot', () => {
       const o = simulateMove(g, res.input)
       expect(o.legalPot).toBe(true)
       expect(pottedIds(o.after)).toContain(1)
-      expect(res.sims).toBeLessThanOrEqual(LEVELS[3].budget)
+      expect(res.sims).toBeLessThanOrEqual(LEVELS[3].budget['8ball'])
       const pot = candidates(g, g.world.balls[0]!.p).find((c) => c.kind === 'pot' && c.target === 1)!
       const d = res.input.shot.dir
       expect(d.x * pot.shot.dir.x + d.y * pot.shot.dir.y).toBeGreaterThan(0.9999)
@@ -215,7 +215,7 @@ describe('chooseShot', () => {
         for (const lv of LEVELS_ALL) {
           const count = { sims: 0 }
           const res = chooseShot(g, lv, 9, count)
-          expect(count.sims).toBeLessThanOrEqual(LEVELS[lv].budget)
+          expect(count.sims).toBeLessThanOrEqual(LEVELS[lv].budget[g.kind])
           expect(count.sims).toBeGreaterThan(0)
           expect(res.sims).toBe(count.sims)
           expect(play(structuredClone(g), res.input).ok).toBe(true)

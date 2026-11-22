@@ -303,8 +303,24 @@ describe('placements', () => {
 })
 
 describe('levels', () => {
-  it('start values', () => {
-    expect(LEVELS[0]).toEqual({ angleSigma: 0.02, powerSigma: 0.15, spinSigma: 0.15, budget: 40, samples: 1, position: 0, safety: false, lookahead: false })
-    expect(LEVELS[3]).toEqual({ angleSigma: 0.0012, powerSigma: 0.02, spinSigma: 0.02, budget: 400, samples: 4, position: 1, safety: true, lookahead: true })
+  it('tuned values (step 6 / Task 5)', () => {
+    expect(LEVELS[0]).toEqual({ angleSigma: 0.02, powerSigma: 0.15, spinSigma: 0.15, budget: { '8ball': 40, snooker: 15 }, samples: 1, position: 0, safety: false, lookahead: false })
+    expect(LEVELS[3]).toEqual({ angleSigma: 0.0006, powerSigma: 0.02, spinSigma: 0.02, budget: { '8ball': 180, snooker: 60 }, samples: 4, position: 1, safety: true, lookahead: true })
+  })
+  it('every field is monotone across the levels (noise falls, search grows)', () => {
+    const L = [LEVELS[0], LEVELS[1], LEVELS[2], LEVELS[3]]
+    for (let k = 0; k < 3; k++) {
+      const a = L[k]!
+      const b = L[k + 1]!
+      expect(b.angleSigma).toBeLessThan(a.angleSigma)
+      expect(b.powerSigma).toBeLessThanOrEqual(a.powerSigma)
+      expect(b.spinSigma).toBeLessThanOrEqual(a.spinSigma)
+      expect(b.budget['8ball']).toBeGreaterThan(a.budget['8ball'])
+      expect(b.budget.snooker).toBeGreaterThan(a.budget.snooker)
+      expect(b.samples).toBeGreaterThanOrEqual(a.samples)
+      expect(b.position).toBeGreaterThanOrEqual(a.position)
+      expect(Number(b.safety)).toBeGreaterThanOrEqual(Number(a.safety))
+      expect(Number(b.lookahead)).toBeGreaterThanOrEqual(Number(a.lookahead))
+    }
   })
 })

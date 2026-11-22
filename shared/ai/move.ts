@@ -22,7 +22,7 @@ const DECISION_SHARE = 4
 export function chooseDecision(g: Game, level: AiLevel, seed: number, count?: { sims: number }): Option {
   if (g.rules.phase !== 'decision') throw new Error(`chooseDecision: phase is ${g.rules.phase}`)
   const me = g.rules.turn
-  const budget = Math.max(1, Math.floor(LEVELS[level].budget / DECISION_SHARE))
+  const budget = Math.max(1, Math.floor(LEVELS[level].budget[g.kind] / DECISION_SHARE))
   const options = g.rules.options as Option[]
   let best: Option = options[0]!
   let bestValue = -Infinity

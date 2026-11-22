@@ -75,7 +75,7 @@ describe('aiMove', () => {
       const g = snookerFoul()
       const me = g.rules.turn
       const opts = (g.rules as SnookerState).options as string[]
-      const budget = Math.floor(LEVELS[0].budget / 4)
+      const budget = Math.floor(LEVELS[0].budget.snooker / 4)
       const values = opts.map((o) => {
         const c = structuredClone(g)
         decide(c, o as never)

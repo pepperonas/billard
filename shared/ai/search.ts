@@ -75,7 +75,7 @@ type Scored = { c: Candidate; base: number; out: Outcome; value: number }
 export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number }, budget?: number): Searched {
   if (g.rules.phase === 'over' || g.rules.phase === 'decision') throw new Error(`chooseShot: no stroke in phase ${g.rules.phase}`)
   const p = LEVELS[level]
-  const cap = Math.max(1, Math.floor(budget ?? p.budget))
+  const cap = Math.max(1, Math.floor(budget ?? p.budget[g.kind]))
   const r = rng((seed ^ Math.imul(g.shotNo + 1, 0x9e3779b9)) >>> 0)
   const me = g.rules.turn
   let sims = 0
