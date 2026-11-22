@@ -20,6 +20,8 @@ export interface ModalOptions {
   /** Escape closes it (and calls `onDismiss`). */
   dismissible: boolean
   onDismiss?: () => void
+  /** Called once when the modal closes, by any path (a button, Escape, closeAll): drop listeners it holds. */
+  onClose?: () => void
   /** The element focused first (default: the first button). */
   focus?: () => HTMLElement | null
 }
@@ -88,6 +90,7 @@ export function openModal(o: ModalOptions): Modal {
       const i = stack.indexOf(m)
       if (i >= 0) stack.splice(i, 1)
       window.removeEventListener('keydown', onKey, true)
+      o.onClose?.()
       const top = stack[stack.length - 1]
       if (top) (top.el.querySelector<HTMLElement>(FOCUSABLE) ?? top.el).focus()
       else if (before && document.contains(before)) before.focus()

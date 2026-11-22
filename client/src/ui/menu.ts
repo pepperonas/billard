@@ -197,6 +197,8 @@ export function startMenu(o: {
     help,
   )
   let m: Modal | null = null
+  // the connection changes while the menu is open: follow it, and stop when the menu closes (onClose below)
+  const unsubscribe = o.net?.onChange(showNet)
   function play(): void {
     if (c.mode === 'online' && o.net?.offline()) return
     const done = finishChoice(c, [inputs[0]!.value, inputs[1]!.value], codeInput.value)
@@ -214,6 +216,7 @@ export function startMenu(o: {
     className: 'menu start',
     body,
     dismissible: false,
+    onClose: () => unsubscribe?.(),
     buttons: [
       { label: playLabel, primary: true, id: 'menu-play', onClick: play },
       { label: () => t('menu.settings'), id: 'menu-settings', onClick: o.settings },
@@ -222,8 +225,6 @@ export function startMenu(o: {
   })
   showMode()
   showNet()
-  // the connection changes while the menu is open: follow it until the menu closes
-  const unsubscribe = o.net?.onChange(() => (m?.open ? showNet() : unsubscribe?.()))
   return m
 }
 

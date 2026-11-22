@@ -155,6 +155,16 @@ describe('createPwa', () => {
     expect(g.reloads.length).toBe(0)
   })
 
+  it('reload(): a new version another tab already activated — the page reloads at once', async () => {
+    const f = fakeWin({ waiting: true })
+    const pwa = createPwa({ win: f.win, quiet: () => true, onUpdate: () => {} })
+    await settle()
+    f.reg.waiting!.state = 'activated'
+    pwa.reload()
+    expect(f.reloads.length).toBe(1)
+    expect(f.posted).toEqual([])
+  })
+
   it('register: false (debug &nosw=1) never registers; offline() still works', async () => {
     const f = fakeWin()
     const pwa = createPwa({ win: f.win, quiet: () => true, onUpdate: () => {}, register: false })

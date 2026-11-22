@@ -16,6 +16,12 @@ const res = (body: string, status = 200): Res => ({ body, ok: status < 300, stat
  */
 function boot(files: string[], content = '', shared?: { stores: Map<string, Map<string, string>> }) {
   const listeners: Record<string, (e: unknown) => void> = {}
+  /** A cache key as Cache Storage compares it: the full URL, its query dropped with `ignoreSearch`. */
+  const key = (r: string | { url: string }, o?: { ignoreSearch?: boolean }) => {
+    const u = new URL(abs(typeof r === 'string' ? r : r.url))
+    if (o?.ignoreSearch) u.search = ''
+    return u.href
+  }
   const stores = shared?.stores ?? new Map<string, Map<string, string>>()
   const cache = (name: string) => {
     if (!stores.has(name)) stores.set(name, new Map())
@@ -31,9 +37,10 @@ function boot(files: string[], content = '', shared?: { stores: Map<string, Map<
         for (const [k, v] of got) m.set(k, v)
       },
       put: async (r: string | { url: string }, x: Res) => void m.set(abs(typeof r === 'string' ? r : r.url), x.body),
-      match: async (r: string | { url: string }) => {
-        const k = abs(typeof r === 'string' ? r : r.url)
-        return m.has(k) ? res(m.get(k)!) : undefined
+      match: async (r: string | { url: string }, o?: { ignoreSearch?: boolean }) => {
+        const k = key(r, o)
+        for (const [stored, body] of m) if (key(stored, o) === k) return res(body)
+        return undefined
       },
     }
   }
@@ -42,9 +49,9 @@ function boot(files: string[], content = '', shared?: { stores: Map<string, Map<
     has: async (n: string) => stores.has(n),
     keys: async () => [...stores.keys()],
     delete: async (n: string) => stores.delete(n),
-    match: async (r: string | { url: string }) => {
-      const k = abs(typeof r === 'string' ? r : r.url)
-      for (const m of stores.values()) if (m.has(k)) return res(m.get(k)!)
+    match: async (r: string | { url: string }, o?: { ignoreSearch?: boolean }) => {
+      const k = key(r, o)
+      for (const m of stores.values()) for (const [stored, body] of m) if (key(stored, o) === k) return res(body)
       return undefined
     },
   }
@@ -65,7 +72,7 @@ function boot(files: string[], content = '', shared?: { stores: Map<string, Map<
   }
   let skipped = 0
   let claimed = 0
-  const registration = { active: null as object | null }
+  const registration = { active: null as object | null, scope: ORIGIN + '/' }
   const self = {
     addEventListener: (t: string, f: (e: unknown) => void) => (listeners[t] = f),
     skipWaiting: async () => void skipped++,
@@ -107,6 +114,7 @@ function served(w: ReturnType<typeof boot>, files: string[], tag: string) {
   w.server.clear()
   for (const f of [...files, 'assets/tex/wood-1024.webp', 'assets/tex/wood-512.webp']) w.server.set(f, `${tag}:${f}`)
   w.server.set('', `${tag}:index.html`)
+  w.server.set('datenschutz.html', `${tag}:datenschutz.html`)
 }
 
 describe('service worker', () => {
@@ -151,6 +159,39 @@ describe('service worker', () => {
     expect(((await w.get('/', 'navigate')) as Res).status).toBe(404)
     w.setOnline(false)
     expect(((await w.get('/', 'navigate')) as Res).body).toBe('A:index.html')
+  })
+
+  it('another page visited online (the privacy page) never becomes the offline start page; offline each page is its own', async () => {
+    const w = boot(FILES_A)
+    served(w, FILES_A, 'A')
+    await w.fire('install')
+    await w.fire('activate')
+    expect(((await w.get('/datenschutz.html', 'navigate')) as Res).body).toBe('A:datenschutz.html')
+    // the game page fetched online by its file name refreshes the start page too
+    w.server.set('index.html', 'A2:index.html')
+    expect(((await w.get('/index.html?table=pool', 'navigate')) as Res).body).toBe('A2:index.html')
+    w.setOnline(false)
+    expect(((await w.get('/', 'navigate')) as Res).body).toBe('A2:index.html')
+    expect(((await w.get('/?table=snooker', 'navigate')) as Res).body).toBe('A2:index.html')
+    expect(((await w.get('/datenschutz.html?x=1', 'navigate')) as Res).body).toBe('A:datenschutz.html')
+    // a page never visited offline: the game
+    expect(((await w.get('/nope.html', 'navigate')) as Res).body).toBe('A2:index.html')
+  })
+
+  it('media: a copy stored by the previous version is never served; this version fetches its own', async () => {
+    const stores = new Map<string, Map<string, string>>()
+    const a = boot(FILES_A, 'a', { stores })
+    served(a, FILES_A, 'A')
+    await a.fire('install')
+    await a.fire('activate')
+    expect(((await a.get('/assets/tex/wood-1024.webp')) as Res).body).toBe('A:assets/tex/wood-1024.webp')
+    const b = boot(FILES_A, 'b', { stores })
+    b.registration.active = {}
+    served(b, FILES_A, 'B')
+    await b.fire('install')
+    await b.fire('activate')
+    expect(stores.has('billard-' + a.version)).toBe(true)
+    expect(((await b.get('/assets/tex/wood-1024.webp')) as Res).body).toBe('B:assets/tex/wood-1024.webp')
   })
 
   it('hashed assets: cache first, no network', async () => {

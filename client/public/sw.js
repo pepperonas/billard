@@ -49,7 +49,7 @@ const smaller = (url) => {
 /** Offline and a texture this device never stored: the nearest smaller one installed, so the table keeps its look. */
 const fallback = async (url) => {
   for (let u = smaller(url); u; u = smaller(u)) {
-    const hit = await caches.match(u, { ignoreVary: true })
+    const hit = await caches.open(CACHE).then((c) => c.match(u, { ignoreVary: true }))
     if (hit) return hit
   }
   return Response.error()
@@ -62,18 +62,33 @@ self.addEventListener('fetch', (event) => {
   // other origins and the duel's socket path are never touched
   if (url.origin !== location.origin || url.pathname.endsWith('/ws')) return
   if (request.mode === 'navigate') {
-    // The page: network first, so a deploy shows at once; the cached copy only when offline.
+    // The page: network first, so a deploy shows at once; the cached copy only when offline. Only the game itself (the
+    // scope root or its index.html) is the offline start page './'; any other page (the privacy page) is stored under its
+    // own address, so visiting it never replaces the game shell.
+    const scope = new URL(self.registration.scope ?? location.origin + '/').pathname
+    const key = url.pathname === scope || url.pathname === scope + 'index.html' ? './' : url.origin + url.pathname
     event.respondWith(
       fetch(request)
         .then((res) => {
-          // Only a real page becomes the offline start page: no 404, no server error, no redirect.
+          // Only a real page is stored: no 404, no server error, no redirect.
           if (res.ok && res.type === 'basic' && !res.redirected) {
             const copy = res.clone()
-            event.waitUntil(caches.open(CACHE).then((c) => c.put('./', copy)))
+            event.waitUntil(caches.open(CACHE).then((c) => c.put(key, copy)))
           }
           return res
         })
-        .catch(() => caches.open(CACHE).then((c) => c.match('./', { ignoreVary: true })).then((hit) => hit ?? caches.match('./', { ignoreVary: true }))),
+        // offline: the page asked for (its query ignored), else the game
+        .catch(async () => {
+          const opts = { ignoreVary: true, ignoreSearch: true }
+          const c = await caches.open(CACHE)
+          return (
+            (await c.match(request, opts)) ??
+            (await caches.match(request, opts)) ??
+            (await c.match('./', { ignoreVary: true })) ??
+            (await caches.match('./', { ignoreVary: true })) ??
+            Response.error()
+          )
+        }),
     )
     return
   }
@@ -81,12 +96,13 @@ self.addEventListener('fetch', (event) => {
   // previous one (a page of the old version asking for its own bundles), then the network.
   // ignoreVary: module scripts send an Origin header the precached copy lacks.
   // High/ultra media are not installed (a phone never uses them); they are stored on first use in this version's cache.
+  // Media keep their names across versions: only this version's cache counts for them (never a stale copy of the last).
   const media = MEDIA.test(url.pathname)
   event.respondWith(
     caches
       .open(CACHE)
       .then((c) => c.match(request, { ignoreVary: true }))
-      .then((hit) => hit ?? caches.match(request, { ignoreVary: true }))
+      .then((hit) => hit ?? (media ? undefined : caches.match(request, { ignoreVary: true })))
       .then(
         (hit) =>
           hit ??

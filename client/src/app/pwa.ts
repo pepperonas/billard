@@ -83,7 +83,8 @@ export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () =
   return {
     offline: () => offline,
     reload() {
-      if (waiting) {
+      // another tab may have activated the new version already: then no controller change will come, just reload
+      if (waiting && waiting.state === 'installed') {
         wantReload = true
         waiting.postMessage({ t: 'skipWaiting' })
       } else win.location.reload()
