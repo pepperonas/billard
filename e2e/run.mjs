@@ -1631,6 +1631,49 @@ await check('phone portrait with safe areas (47 px top, 34 px bottom): no HUD bu
   assert(cue && !overlap(toast, { left: cue.x - 60, right: cue.x + 60, top: cue.y - 60, bottom: cue.y + 60 }), `safe area: the toast covers the cue ball ${JSON.stringify({ toast, cue })}`)
 }, { width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true })
 
+// --- the phone preset (plan ruling „Phone targets“; the full measurement is `npm run perf -- --mobile`) ----------------
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+const PHONE = [{ width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE_UA }]
+await check('phone preset: automatic quality picks medium, without ambient occlusion and depth of field', 'phone: level', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&q=ultra' : ''}`)
+  const q = await page.evaluate(() => ({ level: window.__quality.level(), passes: window.__quality.passes() }))
+  assert(q.level === 'medium', `phone: level ${q.level}, not medium`)
+  assert(!q.passes.includes('gtao') && !q.passes.includes('bokeh'), `phone: passes ${q.passes.join(' ')}`)
+}, ...PHONE)
+await check('phone preset: median frame ≤ 33.4 ms while aiming at medium (4× CPU)', 'phone: aiming median', async (ctx) => {
+  // q=ultra at DPR 3 does NOT miss on this machine's GPU (median 16.7 ms, the CPU throttle does not slow the GPU), so
+  // the broken variant is a slow page instead: 40 ms of main-thread work in every animation frame
+  const busy = COUNTER ? () => {
+    const raf = window.requestAnimationFrame.bind(window)
+    window.requestAnimationFrame = (cb) => raf((t) => {
+      const end = performance.now() + 40
+      while (performance.now() < end);
+      cb(t)
+    })
+  } : null
+  const { page } = await open(ctx, 'table=pool&cam=aim', busy)
+  await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30_000 })
+  await page.waitForTimeout(2500) // automatic quality judges a two-second window
+  const r = await page.evaluate(() => new Promise((done) => {
+    const times = []
+    let last = performance.now()
+    const end = last + 3000
+    const tick = (now) => {
+      times.push(now - last)
+      last = now
+      if (now < end) requestAnimationFrame(tick)
+      else done({ times, level: window.__quality.level() })
+    }
+    requestAnimationFrame(tick)
+  }))
+  const med = median(r.times)
+  console.log(`  phone aiming: median ${med.toFixed(1)} ms over ${r.times.length} frames at ${r.level}`)
+  // the median first: a slow page also makes automatic quality step down (the counter variant ends at low)
+  assert(med <= 33.4, `phone: aiming median ${med.toFixed(1)} ms over 33.4 ms`)
+  assert(r.level === 'medium', `phone: level ${r.level} while aiming, not medium`)
+}, ...PHONE)
+
 await browser.close()
 server.close()
 killGameServers()

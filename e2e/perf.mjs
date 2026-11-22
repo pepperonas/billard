@@ -11,16 +11,29 @@
 // alternating with this one `--rounds=N` times under the same load. Builds without `__billard.shoot` (step 4) strike
 // by the old drag on the cue ball. `--loaf` prints long animation frames (> 60 ms) of each run with their scripts.
 // The capped run (no --uncapped) is the one that shows the page's own cost: 'js' = the summed rAF callbacks per frame.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
-import { createServer } from 'node:http'
-import { homedir } from 'node:os'
+import { createServer, request as httpRequest } from 'node:http'
+import { homedir, loadavg } from 'node:os'
 import { extname, join, normalize } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const ANGLE = arg('angle', 'metal')
-const DPR = Number(arg('dpr', '2'))
+// --mobile: the phone preset (plan ruling „Phone targets“): 390×844, DPR 3, touch, a phone user agent (so the page caps
+// automatic quality at medium), 4× CPU throttle from the first byte, automatic quality (no q=). Runs the interactive
+// measurement (idle aiming + the break) and checks the targets: medium chosen, idle median ≤ 33.4 ms, break median
+// ≤ 33.4 ms with p90 ≤ 50 ms. `--extra='&q=ultra'` pins a level (the counter case: must miss the targets).
+// --net=fast4g: the first load instead (cold cache, production server dist-server, CDP throttling ≈ 9 Mbit/s down,
+// 60 ms RTT, phone preset): time to the first table frame and the bytes transferred (page + service-worker precache).
+const MOBILE = process.argv.includes('--mobile')
+const NET = arg('net', '')
+const DPR = Number(arg('dpr', MOBILE || NET ? '3' : '2'))
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+/** Browser-context options of a run: the phone preset or the desktop window. */
+const contextOptions = () => (MOBILE || NET
+  ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true, userAgent: PHONE_UA }
+  : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR })
 const TABLE = arg('table', 'pool')
 const SECONDS = Number(arg('seconds', '5'))
 const DIST = join(process.cwd(), 'dist')
@@ -30,7 +43,7 @@ const UNCAPPED = process.argv.includes('--uncapped')
 const EXTRA = arg('extra', '')
 // --levels=high,low: which runs
 const ONLY = arg('levels', '')
-const INTERACTIVE = process.argv.includes('--interactive')
+const INTERACTIVE = process.argv.includes('--interactive') || MOBILE
 const COMPARE = arg('compare', '')
 const ROUNDS = Number(arg('rounds', '3'))
 
@@ -48,8 +61,10 @@ function browserPath() {
 }
 
 if (!process.argv.includes('--no-build')) {
-  const b = spawnSync('npm', ['run', 'build'], { stdio: 'inherit' })
-  if (b.status !== 0) process.exit(b.status ?? 1)
+  for (const script of NET ? ['build', 'build:server'] : ['build']) {
+    const b = spawnSync('npm', ['run', script], { stdio: 'inherit' })
+    if (b.status !== 0) process.exit(b.status ?? 1)
+  }
 }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' }
 /** A static server for one build directory; resolves to its port. */
@@ -78,6 +93,118 @@ const gpuName = (page) => page.evaluate(() => {
   const ext = gl?.getExtension('WEBGL_debug_renderer_info')
   return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown'
 })
+if (NET) {
+  if (NET !== 'fast4g') throw new Error(`unknown --net=${NET} (fast4g)`)
+  // the production server (dist-server, the same headers as live behind nginx, minus nginx's compression), behind a
+  // counting relay: the relay sees every byte the browser fetches, the page's and the service worker's precache alike
+  const child = spawn(process.execPath, ['dist-server/index.js'], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ROOT: 'dist' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const upstream = await new Promise((ok, fail) => {
+    let out = ''
+    child.stdout.on('data', (d) => {
+      out += d
+      const m = /http:\/\/[\d.]+:(\d+)/.exec(out)
+      if (m) ok(Number(m[1]))
+    })
+    child.once('exit', (c) => fail(new Error(`game server exited (${c})`)))
+  })
+  let bytes = 0
+  let requests = 0
+  // shaping in the relay (`shared` rounds): one 9 Mbit/s link for the page AND the service worker (whose precache starts
+  // during the load and competes with it; CDP throttling only reaches the page), 60 ms before each response's first byte
+  let shared = false
+  let linkFree = 0
+  const LINK_BPS = 9e6 / 8
+  const relay = createServer((req, res) => {
+    const up = httpRequest({ host: '127.0.0.1', port: upstream, method: req.method, path: req.url, headers: req.headers }, (r) => {
+      requests++
+      const head = Object.entries(r.headers).reduce((a, [k, v]) => a + k.length + String(v).length + 4, 20)
+      bytes += head
+      if (!shared) {
+        r.on('data', (d) => (bytes += d.length))
+        res.writeHead(r.statusCode ?? 502, r.headers)
+        return void r.pipe(res)
+      }
+      // each chunk leaves when the link is free again; the head waits one round trip
+      let tail = new Promise((ok) => setTimeout(ok, 60)).then(() => res.writeHead(r.statusCode ?? 502, r.headers))
+      const send = (d) => {
+        const now = performance.now()
+        linkFree = Math.max(linkFree, now) + (d.length / LINK_BPS) * 1000
+        const at = linkFree
+        tail = tail.then(() => new Promise((ok) => setTimeout(ok, Math.max(0, at - performance.now())))).then(() => ((bytes += d.length), res.write(d)))
+      }
+      r.on('data', send)
+      r.on('end', () => tail.then(() => res.end()))
+    })
+    up.on('error', () => res.writeHead(502).end())
+    req.pipe(up)
+  })
+  await new Promise((ok) => relay.listen(0, '127.0.0.1', ok))
+  servers.push(relay)
+  const rows = []
+  try {
+    for (let round = 0; round < 2 * ROUNDS; round++) {
+      bytes = 0
+      requests = 0
+      shared = round % 2 === 1
+      linkFree = 0
+      const ctx = await browser.newContext(contextOptions()) // a fresh context: empty HTTP cache, no service worker
+      const page = await ctx.newPage()
+      const cdp = await ctx.newCDPSession(page)
+      await cdp.send('Network.enable')
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 }) // the phone preset: the slow CPU parses and builds too
+      // „Fast 4G“: ≈ 9 Mbit/s down, 60 ms round trip (Chrome DevTools' own preset numbers)
+      if (!shared) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: (9e6 / 8) | 0, uploadThroughput: (1.5e6 / 8) | 0 })
+      let pageBytes = 0
+      cdp.on('Network.loadingFinished', (e) => (pageBytes += e.encodedDataLength))
+      // the loading element hides 400 ms after the first rendered frame (app/loading.ts); the table is ready when the
+      // first frame shows table and painted balls
+      await page.addInitScript(() => {
+        window.__perfT = {}
+        new MutationObserver(() => {
+          const el = document.getElementById('loading')
+          if (el?.hidden && window.__perfT.loadingGone === undefined) window.__perfT.loadingGone = performance.now()
+        }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] })
+      })
+      await page.goto(`http://127.0.0.1:${relay.address().port}/?debug=1`)
+      await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 60000, polling: 50 })
+      const ready = await page.evaluate(() => performance.now())
+      const atReady = { bytes, pageBytes }
+      await page.waitForFunction(() => window.__perfT.loadingGone !== undefined, null, { timeout: 20000 })
+      // the service worker's precache runs after the start; wait until it is installed and the transfer stops
+      await page.evaluate(() => navigator.serviceWorker?.ready)
+      let last = -1
+      for (let i = 0; i < 60 && last !== bytes; i++) {
+        last = bytes
+        await page.waitForTimeout(500)
+      }
+      const t = await page.evaluate(() => window.__perfT)
+      rows.push({
+        round: (round >> 1) + 1,
+        throttle: shared ? 'shared link (page + SW)' : 'CDP (page only)',
+        'first frame ≤ ms': Math.round(t.loadingGone - 400),
+        'table ready ms': Math.round(ready),
+        'page MB at ready': +(atReady.pageBytes / 1e6).toFixed(2),
+        'MB at ready': +(atReady.bytes / 1e6).toFixed(2),
+        'MB total (with precache)': +(bytes / 1e6).toFixed(2),
+        requests,
+      })
+      await ctx.close()
+    }
+  } finally {
+    await browser.close()
+    for (const s of servers) s.close()
+    child.kill()
+  }
+  console.log(`first load, cold cache, Fast 4G (9 Mbit/s, 60 ms RTT), 390×844 phone DPR ${DPR}, 4× CPU, production server without compression, load ${loadavg().map((x) => x.toFixed(2)).join(' ')}`)
+  console.table(rows)
+  const worst = (k) => Math.max(...rows.map((r) => r[k]))
+  const verdict = [
+    ['first frame ≤ 6 s', worst('first frame ≤ ms') <= 6000, `${worst('first frame ≤ ms')} ms`],
+    ['first load ≤ 15 MB', worst('MB total (with precache)') <= 15, `${worst('MB total (with precache)')} MB`],
+  ]
+  for (const [what, ok, v] of verdict) console.log(`${ok ? 'ok  ' : 'MISS'} ${what} (worst round: ${v})`)
+  process.exit(verdict.every((v) => v[1]) ? 0 : 1)
+}
 if (INTERACTIVE) {
   const builds = [{ name: 'this build', port }]
   if (COMPARE) {
@@ -99,25 +226,41 @@ if (INTERACTIVE) {
     await browser.close()
     for (const s of servers) s.close()
   }
-  console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, 1440×900, ${TABLE}, q=high, interactive, ${SECONDS} s idle aiming + 4 s break`)
+  console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, ${MOBILE ? '390×844 phone, 4× CPU, automatic quality' : '1440×900, q=high'}, ${TABLE}, interactive, ${SECONDS} s idle aiming + 4 s break, load ${loadavg().map((x) => x.toFixed(2)).join(' ')}`)
   console.table(rows)
   // medians over the rounds, per build
   const med = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
   const summary = builds.map((b) => {
     const mine = rows.filter((r) => r.build === b.name)
     const out = { build: b.name }
-    for (const k of Object.keys(mine[0]).filter((k) => k !== 'build' && k !== 'round')) out[k] = med(mine.map((r) => r[k]))
+    for (const k of Object.keys(mine[0]).filter((k) => k !== 'build' && k !== 'round')) out[k] = typeof mine[0][k] === 'number' ? med(mine.map((r) => r[k])) : mine[0][k]
     return out
   })
   console.log('median over the rounds:')
   console.table(summary)
+  if (MOBILE) {
+    // the plan's phone targets, judged on this build's medians over the rounds (the level must hold in every round)
+    const me = summary[summary.length - 1]
+    const levels = rows.filter((r) => r.build === 'this build').map((r) => r.level)
+    const verdict = [
+      ['medium chosen in every round', levels.every((l) => l === 'medium'), levels.join(', ')],
+      ['idle median ≤ 33.4 ms', me['idle med'] <= 33.4, me['idle med']],
+      ['break median ≤ 33.4 ms', me['break med'] <= 33.4, me['break med']],
+      ['break p90 ≤ 50 ms', me['break p90'] <= 50, me['break p90']],
+    ]
+    for (const [what, ok, v] of verdict) console.log(`${ok ? 'ok  ' : 'MISS'} ${what} (${v})`)
+    console.log(`load average after: ${loadavg().map((x) => x.toFixed(2)).join(' ')}`)
+    process.exit(verdict.every((v) => v[1]) ? 0 : 1)
+  }
   process.exit(0)
 }
 
 /** One interactive measurement on the build served at `p`: idle aiming, then a break. */
 async function interactiveRun(p) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR })
+  const ctx = await browser.newContext(contextOptions())
   const page = await ctx.newPage()
+  // the phone: throttled from the first byte, so automatic quality judges the level on the slow device
+  if (MOBILE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
   // main-thread cost per frame: every rAF callback timed, summed per frame (the page's own frame work, not the GPU)
   await page.addInitScript(() => {
     const raf = window.requestAnimationFrame.bind(window)
@@ -140,8 +283,8 @@ async function interactiveRun(p) {
       for (const e of l.getEntries()) if (e.duration > 60) window.__loaf.push({ at: Math.round(e.startTime), dur: Math.round(e.duration), block: Math.round(e.blockingDuration), render: Math.round(e.renderStart ? e.startTime + e.duration - e.renderStart : 0), style: Math.round(e.styleAndLayoutStart ? e.startTime + e.duration - e.styleAndLayoutStart : 0), scripts: e.scripts.map((x) => `${x.invokerType}:${x.invoker}:${x.sourceFunctionName}@${(x.sourceURL || '').split('/').pop()}:${x.sourceCharPosition} ${Math.round(x.duration)}ms`) })
     }).observe({ type: 'long-animation-frame', buffered: true })
   })
-  await page.goto(`http://127.0.0.1:${p}/?debug=1&table=${TABLE}&q=high&cam=aim&guides=ghost${EXTRA}`)
-  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 60000 })
+  await page.goto(`http://127.0.0.1:${p}/?debug=1&table=${TABLE}${MOBILE ? '' : '&q=high'}&cam=aim&guides=ghost${EXTRA}`)
+  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 120000 })
   const gpu = await gpuName(page)
   // ball in hand at the break (step 5 shows a placement first; step 4 placed it by itself)
   await page.evaluate(() => window.__billard.state().phase === 'place' && window.__billard.aim?.({ place: 'auto' }))
@@ -166,12 +309,14 @@ async function interactiveRun(p) {
     return { median: +s[Math.floor(s.length / 2)].toFixed(2), p90: +s[Math.floor(s.length * 0.9)].toFixed(2), max: +s[s.length - 1].toFixed(1) }
   }
   const js = () => page.evaluate(() => window.__js.splice(0))
+  const level = () => page.evaluate(() => window.__quality?.level?.() ?? null)
   await js()
+  const levelIdle = await level()
   const idle = stats(await frames(SECONDS))
   const idleJs = stats(await js())
   // the break from the tv camera in every build (step 4 handed the aim camera over to tv during a stroke anyway)
   for (let i = 0; i < 3 && (await page.evaluate(() => window.__billard.mode())) !== 'tv'; i++) await page.keyboard.press('c')
-  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 20000 })
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 40000 })
   await page.waitForTimeout(800)
   await js()
   const progs0 = await page.evaluate(() => window.__quality?.programsList?.().length ?? null)
@@ -214,17 +359,21 @@ async function interactiveRun(p) {
   const worst = run.times.reduce((a, b) => (b[1] > a[1] ? b : a))
   const early = stats(run.times.filter((x) => x[0] <= 500).map((x) => x[1]))
   const audio = await page.evaluate(() => window.__billard.audio?.state?.()?.unlocked ?? null)
+  const levelEnd = await level()
+  const passes = await page.evaluate(() => window.__quality?.passes?.().join(' ') ?? null)
   if (process.argv.includes('--loaf')) console.log('loaf', JSON.stringify(await page.evaluate(() => window.__loaf.filter((e) => e.at > 3000))))
   await ctx.close()
   return {
     gpu,
     row: {
+      ...(MOBILE ? { level: levelIdle === levelEnd ? levelIdle : `${levelIdle}→${levelEnd}` } : {}),
       'idle med': idle.median, 'idle p90': idle.p90, 'idle js med': idleJs.median, 'idle js p90': idleJs.p90,
       'break med': brk.median, 'break p90': brk.p90, 'break max': brk.max, 'max at ms': Math.round(worst[0]), 'break js med': brkJs.median, 'break js p90': brkJs.p90,
       'first 0.5 s max': early.max,
       'first playback frame ms': run.first ? +run.first.ms.toFixed(1) : null,
       'playback starts at ms': run.first ? Math.round(run.first.at) : null,
       sound: audio === null ? 'none' : audio ? 'on' : 'locked',
+      ...(MOBILE ? { passes } : {}),
     },
   }
 }
