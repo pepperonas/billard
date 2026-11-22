@@ -685,6 +685,27 @@ await check('zoom: the mouse wheel zooms the camera on now (clamped), the pull a
   assert(before.aim.cueVisible, 'zoom broken: the cue is not shown zoomed')
 })
 
+await check('sound: no AudioContext before the first gesture; after it the stroke plays voices, sound off silences them', 'no audio after the first gesture', async (ctx) => {
+  // broken: the browser has no Web Audio (the sound can then never start)
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => { window.AudioContext = undefined; window.webkitAudioContext = undefined } : null, false)
+  await page.waitForFunction(() => window.__billard.state().frames > 10)
+  const audio = () => page.evaluate(() => window.__billard.audio.state())
+  assert(!(await audio()).unlocked, 'sound: an AudioContext exists before any gesture')
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3)
+  const a = await audio()
+  assert(a.unlocked && a.context === 'running', `no audio after the first gesture: ${JSON.stringify(a)}`)
+  await page.waitForFunction(() => window.__billard.audio.state().voices > 0, null, { timeout: 5000 }).catch(() => {
+    throw new Error('sound: the stroke played no voice')
+  })
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.evaluate(() => window.__billard.flow.sound(false))
+  await page.waitForTimeout(300)
+  const off = await audio()
+  assert(off.silent && off.master < 0.01, `sound: switching the sound off did not silence it: ${JSON.stringify(off)}`)
+})
+
 await browser.close()
 server.close()
 let wrong = 0

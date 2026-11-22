@@ -14,6 +14,8 @@ import { KeyInput } from '../input/keys.ts'
 import { bindPointer } from '../input/pointer.ts'
 import type { Demo } from '../params.ts'
 import type { Playback, Snapshot } from '../playback.ts'
+import { EventCursor, rollSpeed } from '../audio/voices.ts'
+import type { SoundSink } from '../audio/engine.ts'
 import type { CameraRig, CamMode } from '../render/camera.ts'
 import { toThree } from '../render/coords.ts'
 import { cueAxis, type CueView } from '../render/cue.ts'
@@ -70,6 +72,8 @@ export interface SessionDeps {
   reducedMotion?: () => boolean
   /** Debug only (`&keepstroke=1`): dispose leaves the stroke pose on the rig, so the e2e check can see it fail. */
   keepStroke?: boolean
+  /** The sound: playback events (once per pass — live, and again in a replay), the cue tip (not in a replay), rolling. */
+  sound?: SoundSink
 }
 
 type Ctl = ShotController | TrainingController
@@ -117,7 +121,22 @@ export function createSession(d: SessionDeps) {
   const atRest = (t: number) => {
     snap = shots.snapshot(t)
   }
-  let strike: { t: number; from: number; ready: boolean } | null = null
+  /** `hit`: the cue tip reached the ball (its sound was told), `power` of the stroke (sound and the debug render). */
+  let strike: { t: number; from: number; ready: boolean; hit: boolean; power: number } | null = null
+  /** The power of the last stroke struck (debug: the break render). */
+  let lastPower = 0
+  /** Hands each playback event to the sound once per pass; the snapshot before, for the rolling speed. */
+  const cursor = new EventCursor()
+  let rollPrev: Snapshot | null = null
+  function sound(pb: Playback, t: number, now: Snapshot, step: number, dt: number): void {
+    const s = d.sound
+    if (!s) return
+    const { events, from } = cursor.take(pb, Math.min(t, pb.duration))
+    if (events.length) s.events(events, from, Math.min(t, pb.duration), dt)
+    // a new pass (from < 0) has no snapshot before it: the jump from the rest picture is no rolling
+    s.roll(from < 0 ? 0 : rollSpeed(rollPrev, now, step))
+    rollPrev = now
+  }
   let gesture: PullGesture | null = null
   let keyPulling = false
   let needFresh = false
@@ -181,7 +200,8 @@ export function createSession(d: SessionDeps) {
   function fire(pull: number, shownPull: number): void {
     const shot = aimToShot({ ...aim.state, pull })
     const input = shots.inputFor(shot)
-    strike = { t: 0, from: shownPull, ready: false }
+    strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power }
+    lastPower = shot.power
     strokeAim = { from: cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
     const failed = () => {
@@ -588,6 +608,11 @@ export function createSession(d: SessionDeps) {
     get replaying(): boolean {
       return replay !== null
     },
+    /** The last stroke's playback and power (debug: the offline break render), null before the first stroke. */
+    lastStroke: (): { playback: Playback; power: number } | null => {
+      const l = interactive ? last() : null
+      return l ? { playback: l.playback, power: lastPower } : null
+    },
     /** Slow motion is on now (live playback or replay). */
     get slow(): boolean {
       if (replay) return replay.slow
@@ -750,11 +775,16 @@ export function createSession(d: SessionDeps) {
         const t0 = replay.t
         snap = replay.advance(dt)
         const step = replay.t - t0
+        sound(replay.playback, replay.t, snap, step, dt)
         if (replay.done) endReplay()
         return { step, played: true }
       }
       if (strike) {
         strike.t += dt
+        if (!strike.hit && strike.t >= STRIKE_TIME) {
+          strike.hit = true
+          d.sound?.strike(strike.power)
+        }
         if (strike.t < STRIKE_TIME || !strike.ready) return { step: dt, played: false }
         strike = null
         playT = 0
@@ -772,6 +802,7 @@ export function createSession(d: SessionDeps) {
       playT += step
       if (!interactive && playT > pb.duration + PAUSE) playT = 0
       snap = interactive ? shots.snapshot(playT) : pb.sample(playT)
+      sound(pb, playT, snap, step, dt)
       if (interactive && shots.ended(playT)) shotDone()
       return { step, played: true }
     },

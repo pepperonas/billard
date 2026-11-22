@@ -338,6 +338,8 @@ export function createFlow(d: FlowDeps) {
       },
       place: (x: number, y: number, stage: 'down' | 'move' | 'up' = 'up') => d.session().debugPlace({ x, y }, stage),
       settings: openSettings,
+      /** Switches the sound on or off (as the settings' sound switch does, not saved). */
+      sound: (on: boolean) => setSettings({ ...settings, sound: on }, false),
       pause,
     },
   }

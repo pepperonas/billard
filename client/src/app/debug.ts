@@ -52,6 +52,8 @@ export interface DebugDeps {
   /** Flow hooks: start a game, prepare a decision / the end, open the settings. */
   flow: Record<string, unknown>
   setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'training') => void
+  /** The sound: its state (unlocked, context state, voices, master level) and the last stroke rendered offline. */
+  audio: { state: () => unknown; renderLast: () => Promise<unknown> }
 }
 
 type QualityHook = {
@@ -156,6 +158,7 @@ export function installDebug(d: DebugDeps): Debug {
       game: d.game,
       flow: d.flow,
       setGame: d.setGame,
+      audio: d.audio,
     }
   }
   return {

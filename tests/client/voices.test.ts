@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest'
+import { newGame, poolSpots } from '../../shared/game/index.ts'
+import type { SimEvent } from '../../shared/sim/simulate.ts'
+import { recordSnaps, Playback, type Snapshot } from '../../client/src/playback.ts'
+import { PlayClock, Replay } from '../../client/src/game/replay.ts'
+import { cueVoice, EventCursor, gainFor, HEAR, MAX_VOICES, rollGain, rollSpeed, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
+
+const ev = (type: SimEvent['type'], speed: number, t = 0.1): SimEvent => ({ t, type, a: 0, b: type === 'ball' ? 1 : undefined, speed })
+const SPEEDS = [0.06, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 30]
+
+describe('voice loudness', () => {
+  it('is monotone in speed and capped, for every event kind and the cue', () => {
+    for (const table of ['pool', 'snooker'] as TableKind[]) {
+      for (const type of ['ball', 'cushion', 'land', 'offTable', 'pocket'] as const) {
+        const g = SPEEDS.map((s) => voiceFor(ev(type, s), table)?.gain ?? 0)
+        for (let i = 1; i < g.length; i++) expect(g[i]!, `${type} ${SPEEDS[i]}`).toBeGreaterThanOrEqual(g[i - 1]!)
+        for (const x of g) expect(x).toBeLessThanOrEqual(0.5)
+        // the loudest two are the cap: harder never gets louder past it
+        expect(g[g.length - 1]).toBe(g[g.length - 2])
+      }
+    }
+    const c = SPEEDS.map((p) => cueVoice(p)?.gain ?? 0)
+    for (let i = 1; i < c.length; i++) expect(c[i]!).toBeGreaterThanOrEqual(c[i - 1]!)
+    expect(Math.max(...c)).toBe(VOICE.cue.cap)
+  })
+  it('gainFor: 0 for no, negative or non-finite speed', () => {
+    expect(gainFor(0, 1, 1, 1)).toBe(0)
+    expect(gainFor(-2, 1, 1, 1)).toBe(0)
+    expect(gainFor(NaN, 1, 1, 1)).toBe(0)
+    expect(gainFor(Infinity, 1, 1, 1)).toBe(0)
+  })
+  it('a ball-ball touch at 0.05 m/s is below the hearing threshold: no voice', () => {
+    expect(voiceFor(ev('ball', 0.05), 'pool')).toBeNull()
+    expect(voiceFor(ev('ball', 0.05), 'snooker')).toBeNull()
+    expect(voiceFor(ev('ball', 1), 'pool')!.gain).toBeGreaterThanOrEqual(HEAR)
+  })
+  it('pitch: the ball click sits in 3–5 kHz and rises with the hit; the pocket differs by table', () => {
+    const lo = voiceFor(ev('ball', 0.3), 'pool')!
+    const hi = voiceFor(ev('ball', 9), 'pool')!
+    expect(lo.freq).toBeGreaterThanOrEqual(3000)
+    expect(hi.freq).toBeLessThanOrEqual(5000)
+    expect(hi.freq).toBeGreaterThan(lo.freq)
+    expect(voiceFor(ev('pocket', 1), 'pool')!.kind).toBe('pocketNet')
+    expect(voiceFor(ev('pocket', 1), 'snooker')!.kind).toBe('pocketLeather')
+  })
+  it('rolling: silent at rest, monotone and capped', () => {
+    expect(rollGain(0)).toBe(0)
+    const g = [0.1, 0.5, 1, 3, 6, 20].map(rollGain)
+    for (let i = 1; i < g.length; i++) expect(g[i]!).toBeGreaterThanOrEqual(g[i - 1]!)
+    expect(g[4]).toBe(g[5])
+  })
+  it('rollSpeed sums the balls on the cloth, skipping pocketed and airborne ones', () => {
+    const b = (id: number, x: number, o: { z?: number; potted?: boolean } = {}) => ({ id, x, y: 0, z: o.z ?? 0, wx: 0, wy: 0, wz: 0, potted: o.potted ?? false, out: false })
+    const a: Snapshot = { t: 0, balls: [b(0, 0), b(1, 0), b(2, 0), b(3, 0)] }
+    const c: Snapshot = { t: 0.1, balls: [b(0, 0.1), b(1, 0.2), b(2, 0.5, { z: 0.01 }), b(3, 0.3, { potted: true })] }
+    expect(rollSpeed(a, c, 0.1)).toBeCloseTo(3)
+    expect(rollSpeed(null, c, 0.1)).toBe(0)
+    expect(rollSpeed(a, c, 0)).toBe(0)
+  })
+})
+
+describe('VoicePool', () => {
+  it('holds at most MAX_VOICES; a louder voice replaces the quietest', () => {
+    const p = new VoicePool()
+    const ids: number[] = []
+    // gains in a shuffled order, the quietest (0.1) in the middle
+    const gains = Array.from({ length: MAX_VOICES }, (_, i) => 0.1 + ((i * 7 + 12) % MAX_VOICES) * 0.01)
+    for (const g of gains) ids.push(p.admit(g, 0, 1)!.id)
+    expect(p.size).toBe(MAX_VOICES)
+    const quietest = gains.indexOf(Math.min(...gains))
+    expect(quietest).toBeGreaterThan(0)
+    const r = p.admit(0.5, 0, 1)!
+    expect(r.evict).toBe(ids[quietest])
+    expect(p.size).toBe(MAX_VOICES)
+    expect(Math.min(...p.gains(0))).toBeCloseTo(0.11)
+  })
+  it('a voice quieter than all running ones is dropped', () => {
+    const p = new VoicePool(3)
+    for (const g of [0.3, 0.2, 0.4]) p.admit(g, 0, 1)
+    expect(p.admit(0.1, 0, 1)).toBeNull()
+    expect(p.gains(0).sort()).toEqual([0.2, 0.3, 0.4])
+  })
+  it('voices that ended free their place', () => {
+    const p = new VoicePool(2)
+    p.admit(0.3, 0, 0.05)
+    p.admit(0.3, 0, 0.05)
+    expect(p.admit(0.01, 0.1, 0.05)!.evict).toBeNull()
+  })
+})
+
+describe('EventCursor', () => {
+  // a real break: many events, some at the same time
+  const g = newGame('8ball', 1, 0)
+  const { snaps, result } = recordSnaps(g, { shot: { dir: { x: 1, y: 0.01 }, power: 7, a: 0, b: 0, elev: 0.087 }, place: { x: poolSpots(g.world.table).headX - 0.1, y: 0 } })
+  const events = result.ok ? result.events : []
+  const pb = new Playback(snaps, events)
+  const key = (e: SimEvent) => `${e.t}|${e.type}|${e.a}|${e.b}|${e.seg}|${e.speed}`
+  const count = (list: SimEvent[]) => {
+    const m = new Map<string, number>()
+    for (const e of list) m.set(key(e), (m.get(key(e)) ?? 0) + 1)
+    return m
+  }
+
+  it('gives every event of a pass exactly once, with slow motion stretching the frames, and once more in the replay', () => {
+    expect(events.length).toBeGreaterThan(20)
+    const cur = new EventCursor()
+    const heard: SimEvent[] = []
+    // the live pass: slow motion round t = 0.4, uneven frames, then the hold after the end
+    const clock = new PlayClock(0.4, false)
+    let t = 0
+    const frames = [0.016, 0.017, 0.033, 0.008, 0.1]
+    for (let i = 0; t < pb.duration + 0.5; i++) {
+      t = clock.advance(t, frames[i % frames.length]!)
+      heard.push(...cur.take(pb, t).events)
+      if (i % 7 === 0) heard.push(...cur.take(pb, t).events) // asked twice in one frame: nothing twice
+    }
+    expect(count(heard)).toEqual(count(events))
+    // the replay of the same playback starts at 0: every event once more
+    const rp = new Replay(pb, 0.4)
+    const again: SimEvent[] = []
+    while (!rp.done) {
+      rp.advance(0.016)
+      again.push(...cur.take(pb, Math.min(rp.t, pb.duration)).events)
+    }
+    expect(count(again)).toEqual(count(events))
+  })
+  it('a new playback starts a new pass', () => {
+    const cur = new EventCursor()
+    const a = new Playback(snaps, [ev('ball', 1, 0.2)])
+    const b = new Playback(snaps, [ev('cushion', 1, 0.1)])
+    expect(cur.take(a, 1).events).toHaveLength(1)
+    expect(cur.take(b, 0.05).events).toHaveLength(0)
+    expect(cur.take(b, 0.5).events.map((e) => e.type)).toEqual(['cushion'])
+  })
+})
+
+describe('the output ceiling', () => {
+  it('is the identity below 0.7, monotone, odd, and never above −1.2 dBFS for any input', async () => {
+    const { ceiling } = await import('../../client/src/audio/mixer.ts')
+    expect(ceiling(0.5)).toBe(0.5)
+    expect(ceiling(-0.3)).toBe(-0.3)
+    let prev = -Infinity
+    for (let x = -1; x <= 1.0001; x += 0.001) {
+      const y = ceiling(x)
+      expect(y).toBeGreaterThanOrEqual(prev)
+      expect(ceiling(-x)).toBeCloseTo(-y, 12)
+      prev = y
+    }
+    expect(20 * Math.log10(ceiling(1))).toBeLessThan(-1.2)
+  })
+})
+
+describe('Mixer', () => {
+  /** A stand-in context: just enough of the Web Audio API for the graph and the level. */
+  function fakeCtx() {
+    const param = (value = 0) => ({ value, cancelScheduledValues() {}, setTargetAtTime(v: number) { this.value = v } })
+    const node = <T extends object>(extra: T) => ({ ...extra, connect: (n: unknown) => n })
+    return {
+      currentTime: 0,
+      destination: {},
+      createGain: () => node({ gain: param(1) }),
+      createDynamicsCompressor: () => node({ threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }),
+      createWaveShaper: () => node({ curve: null as Float32Array | null, oversample: 'none' }),
+    } as unknown as BaseAudioContext
+  }
+  it('volume 0 or sound off is silent; on follows the volume', async () => {
+    const { Mixer } = await import('../../client/src/audio/mixer.ts')
+    const m = new Mixer(fakeCtx())
+    expect(m.silent).toBe(true)
+    m.setLevel(0.6, true)
+    expect(m.silent).toBe(false)
+    expect(m.master.gain.value).toBeCloseTo(0.6)
+    m.setLevel(0.6, false)
+    expect(m.silent).toBe(true)
+    expect(m.master.gain.value).toBe(0)
+    m.setLevel(0, true)
+    expect(m.silent).toBe(true)
+    m.setLevel(NaN, true)
+    expect(m.master.gain.value).toBe(0)
+  })
+  it('evicting for a louder voice stops the quietest one; stopAll stops all', async () => {
+    const { Mixer } = await import('../../client/src/audio/mixer.ts')
+    const m = new Mixer(fakeCtx())
+    const stopped: number[] = []
+    for (let i = 0; i < MAX_VOICES; i++) m.admit(0.1 + i * 0.01, 0, 1, () => stopped.push(i))
+    expect(m.admit(0.05, 0, 1, () => stopped.push(-1))).toBe(false)
+    expect(m.admit(0.9, 0, 1, () => stopped.push(99))).toBe(true)
+    expect(stopped).toEqual([0])
+    m.stopAll()
+    expect(stopped.length).toBe(1 + MAX_VOICES)
+    expect(m.pool.size).toBe(0)
+  })
+})

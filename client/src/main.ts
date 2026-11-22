@@ -24,6 +24,7 @@ import { bindZoom } from './input/zoom.ts'
 import { createBadges } from './ui/badges.ts'
 import { modalOpen } from './ui/dialogs.ts'
 import { loadSettings } from './ui/settings.ts'
+import { createAudio, renderStroke } from './audio/engine.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
 // demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
@@ -42,6 +43,8 @@ const scene = new Scene()
 scene.background = new Color(0x050404)
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
 let guideLevel: GuideLevel = guidesGiven ? guidesParam : settings.guides
+// the sound: made on the first pointerdown/keydown, never before (audio/engine.ts)
+const audio = createAudio({ table: () => (host.ts.kind === 'snooker' ? 'snooker' : 'pool'), volume: settings.volume, on: settings.sound })
 
 // --- camera, post-processing, the in-game camera rig (none for a fixed screenshot view) ---------------------------
 const vw = createView({ renderer, scene, camera, params, view, ts: () => host.ts, camChanged: () => {} })
@@ -64,9 +67,11 @@ const host = createGameHost({
     lost: () => context.lost, blocked: () => menuUp || modalOpen(), setCam, chosenCam: () => vw.chosen,
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
+    sound: audio.sink,
   }),
   started(changed) {
     if (changed) debug.swapped()
+    audio.reset()
     warmer.again()
     setCam(vw.chosen)
     rig.follow(null)
@@ -116,6 +121,7 @@ const flow = createFlow({
   apply(s, prev) {
     if (s.lang !== prev.lang) setLang(s.lang)
     if (s.guides !== prev.guides) guideLevel = s.guides
+    if (s.volume !== prev.volume || s.sound !== prev.sound) audio.setLevel(s.volume, s.sound)
     if (s.quality !== prev.quality && !params.has('q') && auto.pin(s.quality === 'auto' ? null : s.quality)) host.ts.levels.request(auto.level)
     hud.update()
   },
@@ -140,6 +146,7 @@ const debug = installDebug({
   aim: () => host.session.debugState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m),
+  audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool') },
 })
 resize()
 configure(host.ts.levels.level)
@@ -165,6 +172,7 @@ function frame(now: number): void {
   time += dt
   const session = host.session
   const { step, played } = session.advance(dt)
+  audio.tick()
   const st = stage()
   if (played || session.interactive) st.balls.update(session.snap, step)
   st.cue.pose(view === null ? session.cueView() : null)
