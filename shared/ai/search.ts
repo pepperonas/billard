@@ -80,8 +80,16 @@ export function reachable(w: World, shot: Shot): Shot | null {
   return m > shot.elev ? { ...shot, elev: m } : shot
 }
 
-/** A perturbed stroke lifted like the clean one; blocked after the error: the cue as high as it goes (as a person's). */
+/** The last-resort stroke (no candidate at all): lifted, or blocked: the cue as high as it goes. */
 const lifted = (w: World, shot: Shot): Shot => reachable(w, shot) ?? { ...shot, elev: ELEV_MAX }
+
+/**
+ * Value of a perturbed sample whose direction no elevation clears: the cue cannot strike there, so it counts as the
+ * worst foul (−1 and the opponent's best position, 1). No simulation is run for it.
+ */
+export const BLOCKED_VALUE = -2
+/** The executed stroke draws its error again (up to this often) while the drawn direction is blocked. */
+const REDRAWS = 8
 
 /** The candidates from `start`, each lifted to the elevation it will be played with; blocked ones are dropped. */
 export function reachOf(g: Game, start: Vec2): { cs: Candidate[]; world: World } {
@@ -101,11 +109,12 @@ type Scored = { c: Candidate; base: number; out: Outcome; value: number }
  * cue-ball position, risk). Deterministic per (game, level, seed). `budget` overrides the level's
  * simulation budget, which is a hard cap (lookahead included); `count.sims` receives the count, and `count.inputs`
  * (when given) every input simulated from this position, `count.ahead` every lookahead stroke with its position
- * (tests: each is a stroke as it will be played).
+ * (tests: each is a stroke as it will be played), `count.blocked` (when given) the perturbed samples that landed on a
+ * blocked direction (scored BLOCKED_VALUE, not simulated).
  * The returned shot carries one more `perturb` (the execution error). Every stroke evaluated and returned is lifted
  * to the elevation it will really be played with (`reachable`, ruling R10).
  */
-export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number; inputs?: PlayInput[]; ahead?: { game: Game; input: PlayInput }[] }, budget?: number): Searched {
+export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number; inputs?: PlayInput[]; ahead?: { game: Game; input: PlayInput }[]; blocked?: number }, budget?: number): Searched {
   if (g.rules.phase === 'over' || g.rules.phase === 'decision') throw new Error(`chooseShot: no stroke in phase ${g.rules.phase}`)
   const p = LEVELS[level]
   const cap = Math.max(1, Math.floor(budget ?? p.budget[g.kind]))
@@ -135,7 +144,16 @@ export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims
     from.set(c, world)
     cs = [c]
   }
-  const execute = (c: Candidate) => lifted(from.get(c)!, perturb(c.shot, p, r))
+  // a perturbed copy lifted like the clean one; null when the error turned it into a blocked direction (R10)
+  const noisy = (c: Candidate) => reachable(from.get(c)!, perturb(c.shot, p, r))
+  // the stroke played: the error is drawn again while it lands on a blocked direction, at last the clean stroke
+  const execute = (c: Candidate): Shot => {
+    for (let i = 0; i < REDRAWS; i++) {
+      const s = noisy(c)
+      if (s) return s
+    }
+    return c.shot
+  }
 
   // budget: top-k with `samples` noisy runs is reserved first, the rest goes to one clean run each
   const samples = Math.max(1, p.samples)
@@ -160,7 +178,11 @@ export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims
   if (k > 0)
     for (const s of finalists) {
       let sum = 0
-      for (let i = 0; i < samples; i++) sum += score(sim(inputOf(s.c, execute(s.c))), me, p)
+      for (let i = 0; i < samples; i++) {
+        const shot = noisy(s.c)
+        if (!shot && count && count.blocked !== undefined) count.blocked++
+        sum += shot ? score(sim(inputOf(s.c, shot)), me, p) : BLOCKED_VALUE
+      }
       s.value = sum / samples
     }
 

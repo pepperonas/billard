@@ -2,6 +2,7 @@ import type { Game } from '../game/game.ts'
 import { needsCall, needsNomination } from '../game/game.ts'
 import { eightIsOn, groupOf, type EightState } from '../rules/eightball.ts'
 import { clearPath, inD, inKitchen, placementFree } from '../rules/geometry.ts'
+import { baulkX, D_RADIUS, poolSpots } from '../rules/spots.ts'
 import type { SnookerState } from '../rules/snooker.ts'
 import type { Shot } from '../sim/cue.ts'
 import type { Ball, Vec2 } from '../sim/types.ts'
@@ -148,7 +149,48 @@ export function candidates(g: Game, cue: Vec2): Candidate[] {
   return out
 }
 
-/** Ball in hand: good cue-ball spots (6 best pot lines from 0.25 m behind the ghost ball) plus the first free point of a 5 cm grid scan. */
+/**
+ * Grid offsets (in GRID steps) sorted outward by distance, ties by x then y: the fallback scan starts at the zone's
+ * centre and runs outward. Large enough for a snooker table (≈ 72 × 36 steps) from any centre on it.
+ */
+const OUTWARD: readonly (readonly [number, number])[] = (() => {
+  const o: [number, number][] = []
+  for (let i = -80; i <= 80; i++) for (let j = -40; j <= 40; j++) o.push([i, j])
+  return o.sort((p, q) => p[0] * p[0] + p[1] * p[1] - (q[0] * q[0] + q[1] * q[1]) || p[0] - q[0] || p[1] - q[1])
+})()
+
+/** Behind the head string, on the long axis (the client's natural kitchen spot, `freeSpot`). */
+const KITCHEN_BACK = 0.06
+/** In the D: behind the baulk line and beside the brown (the client's natural D spot), so the cue ball's path and the cue clear the brown. */
+const D_BACK = 0.12
+const D_SIDE = 0.08
+
+/**
+ * The zone's natural spot: kitchen = just behind the head string on the long axis (a straight break at the apex,
+ * the cue low over the bed); D = behind the baulk line, beside the brown; anywhere = none. Null if not free.
+ */
+function zoneAnchor(g: Game, ok: (p: Vec2) => boolean): Vec2 | null {
+  const t = g.world.table
+  const zone = g.rules.ballInHand
+  const p = zone === 'kitchen' ? { x: poolSpots(t).headX - KITCHEN_BACK, y: 0 } : zone === 'd' ? { x: baulkX(t) - D_BACK, y: D_SIDE } : null
+  return p && ok(p) ? p : null
+}
+
+/** Centre of the zone, where the fallback grid scan starts. */
+function zoneCentre(g: Game): Vec2 {
+  const t = g.world.table
+  const zone = g.rules.ballInHand
+  if (zone === 'kitchen') return { x: (-(t.length / 2 - t.R) + poolSpots(t).headX) / 2, y: 0 }
+  if (zone === 'd') return { x: baulkX(t) - D_RADIUS / 2, y: 0 }
+  return { x: 0, y: 0 }
+}
+
+/**
+ * Ball in hand: good cue-ball spots. On the break (8-ball break, snooker's first stroke) the zone's natural spot
+ * comes first (no pot line exists there: a corner spot would need a raised cue, ruling R10, and jumps the ball off);
+ * otherwise the 6 best pot lines (cue ball 0.25 m behind the ghost ball) first, then the zone's natural spot. Last
+ * the first free point of a 5 cm grid scanned outward from the zone's centre.
+ */
 export function placements(g: Game): Vec2[] {
   if (!inHand(g)) return []
   const w = g.world
@@ -156,6 +198,11 @@ export function placements(g: Game): Vec2[] {
   const zone = g.rules.ballInHand
   const inZone = (p: Vec2) => (zone === 'anywhere' ? true : zone === 'kitchen' ? inKitchen(t, p) : inD(t, p))
   const ok = (p: Vec2) => inZone(p) && placementFree(w, 0, p)
+  const breaking = (g.rules.kind === '8ball' && g.rules.phase === 'break') || (g.rules.kind === 'snooker' && g.shotNo === 0)
+
+  const out: Vec2[] = []
+  const anchor = zoneAnchor(g, ok)
+  if (breaking && anchor) out.push(anchor)
 
   const scored: { ease: number; p: Vec2; k: number }[] = []
   let k = 0
@@ -174,17 +221,16 @@ export function placements(g: Game): Vec2[] {
     })
   }
   scored.sort((a, b) => b.ease - a.ease || a.k - b.k)
-  const out: Vec2[] = scored.slice(0, 6).map((s) => s.p)
+  for (const s of scored.slice(0, 6)) out.push(s.p)
+  if (!breaking && anchor) out.push(anchor)
 
-  const hx = t.length / 2 - t.R
-  const hy = t.width / 2 - t.R
-  scan: for (let x = -hx; x <= hx + 1e-9; x += GRID)
-    for (let y = -hy; y <= hy + 1e-9; y += GRID) {
-      const p = { x, y }
-      if (ok(p)) {
-        out.push(p)
-        break scan
-      }
+  const c = zoneCentre(g)
+  for (const [i, j] of OUTWARD) {
+    const p = { x: c.x + i * GRID, y: c.y + j * GRID }
+    if (ok(p)) {
+      out.push(p)
+      break
     }
+  }
   return out
 }

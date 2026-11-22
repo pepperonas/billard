@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { minElevation, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import { CUE_LENGTH, cueClears, minElevation, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
 import type { EightState } from '../../shared/rules/eightball.ts'
 import { candidates, chooseShot, ELEV, reachable, reachOf, withCue, type AiLevel } from '../../shared/ai/index.ts'
 import { ball, poolWorld } from '../helpers/rules.ts'
@@ -52,6 +52,7 @@ function sideGame(): Game {
 }
 const cueAt = (g: Game) => g.world.balls.find((b) => b.id === 0)!.p
 /** The lowest elevation for an input's direction and spin, from where it is struck. */
+const clears = (g: Game, i: PlayInput) => cueClears(withCue(g.world, i.place ?? cueAt(g)), 0, i.shot.dir, i.shot.elev, CUE_LENGTH, { a: i.shot.a, b: i.shot.b })
 const minFor = (g: Game, i: PlayInput) => minElevation(withCue(g.world, i.place ?? cueAt(g)), 0, i.shot.dir, undefined, { a: i.shot.a, b: i.shot.b })
 
 describe('the computer plans with the elevation it plays (ruling R10)', () => {
@@ -108,6 +109,33 @@ describe('the computer plans with the elevation it plays (ruling R10)', () => {
     expect(blocked.length).toBeGreaterThan(0)
     expect(cs.length).toBe(all.length - blocked.length)
     for (const c of cs) expect(minElevation(world, 0, c.shot.dir, undefined, { a: c.shot.a, b: c.shot.b })).toBeLessThan(Infinity)
+  })
+
+  it('a perturbed stroke whose error lands on a blocked direction is never simulated or played at the top elevation', () => {
+    let blockedSamples = 0
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const g = railGame()
+      const R = g.world.table.R
+      const cue = { x: 0, y: 0.3 }
+      for (const b of g.world.balls) if (b.id !== 0 && b.id !== 1) b.potted = true
+      g.world.balls.find((b) => b.id === 0)!.p = cue
+      for (const [n, k] of [0, 2, 4, 6, 8, 10, 12, 14].entries()) g.world.balls.push({ ...ball(20 + n, cue.x - 2 * R - 0.001, 0.3), z: k * R })
+      // the edge of the blocked window round +x (the column right behind), and the 1 just outside it
+      const w0 = withCue(g.world, cue)
+      let edge = 0
+      while (minElevation(w0, 0, { x: Math.cos(edge), y: Math.sin(edge) }) === Infinity) edge += 0.0005
+      const th = edge + 0.004
+      g.world.balls.find((b) => b.id === 1)!.p = { x: cue.x + 0.4 * Math.cos(th), y: cue.y + 0.4 * Math.sin(th) }
+      const count = { sims: 0, inputs: [] as PlayInput[], ahead: [] as { game: Game; input: PlayInput }[], blocked: 0 }
+      const s = chooseShot(g, 0, seed, count)
+      // the cue clears at the elevation it is struck with (the tower is not a real position: a low cue passes beside it
+      // where a high one would not, so `minElevation` is not the measure here)
+      for (const i of [...count.inputs, s.input]) expect(clears(g, i), `seed ${seed} ${JSON.stringify(i.shot)}`).toBe(true)
+      expect(play(structuredClone(g), s.input).ok).toBe(true)
+      // not vacuous: some perturbed samples drawn for the finalists fell into the blocked window
+      blockedSamples += count.blocked
+    }
+    expect(blockedSamples).toBeGreaterThan(0)
   })
 
   it('the lookahead plans its next strokes lifted too', () => {
