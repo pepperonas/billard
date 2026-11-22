@@ -40,6 +40,15 @@ describe('purity', () => {
     expect(bad).toEqual([])
   })
 
+  it('shared/net ist erfasst und rein', () => {
+    const files = tsFiles(join(shared, 'net'))
+    expect(files.length).toBeGreaterThan(0)
+    expect(files.flatMap((f) => violations(readFileSync(f, 'utf8'), relative(root, f)))).toEqual([])
+    expect(tsFiles(shared)).toEqual(expect.arrayContaining(files))
+    expect(violations('const t = Date.now()', 'shared/net/x.ts')).toHaveLength(1)
+    expect(violations('const t = Math.random()', 'shared/net/x.ts')).toHaveLength(1)
+  })
+
   it('Gegenprobe: die Regeln schlagen an', () => {
     expect(violations('const x = Math.sin(1)', 'shared/sim/x.ts').length).toBeGreaterThan(0) // trig rule + allowlist
     expect(violations('const x = 2 ** 3', 'shared/sim/x.ts')).toHaveLength(1)

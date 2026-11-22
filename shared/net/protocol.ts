@@ -1,0 +1,155 @@
+import type { DecideReason, EightOption, Game, GameKind, PlayInput, PlayReason, Player, SnookerOption } from '../game/index.ts'
+
+/** Larger messages are refused; nothing a client sends legitimately comes near. */
+export const MAX_MESSAGE = 4096
+/** Letters and digits without 0/O, 1/I/L, which are mistaken for each other when read aloud or typed. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+export const CODE_LENGTH = 6
+/** Longest accepted display name, in characters. */
+export const NAME_MAX = 20
+const TOKEN_MAX = 64
+
+export type Clock = { seat: Player; leftMs: number; kind: 'shot' | 'decide' } | null
+
+export type NetError =
+  | 'badMessage'
+  | 'noRoom'
+  | 'roomFull'
+  | 'badToken'
+  | 'notYourTurn'
+  | 'staleShot'
+  | 'tooMany'
+  | 'over'
+  | PlayReason
+  | DecideReason
+
+export type Option = EightOption | SnookerOption
+
+export type ClientMsg =
+  | { t: 'create'; kind: GameKind; name: string }
+  | { t: 'join'; code: string; name: string }
+  | { t: 'resume'; code: string; token: string }
+  | { t: 'shot'; shotNo: number; input: PlayInput }
+  | { t: 'decide'; shotNo: number; option: Option }
+  /** Asks the server for a `state`. */
+  | { t: 'sync' }
+  | { t: 'rematch' }
+  | { t: 'leave' }
+
+export type ServerMsg =
+  | { t: 'room'; code: string; seat: Player; token: string; kind: GameKind }
+  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock }
+  | { t: 'shot'; shotNo: number; seat: Player; input: PlayInput; hash: string; auto: boolean; clock: Clock }
+  | { t: 'decided'; shotNo: number; seat: Player; option: Option; hash: string; auto: boolean; clock: Clock }
+  /** Resume and resync. */
+  | { t: 'state'; game: Game; names: [string, string]; seat: Player; clock: Clock }
+  | { t: 'away'; seat: Player; until: number }
+  | { t: 'back'; seat: Player }
+  | { t: 'over'; winner: Player; forfeit: boolean }
+  /** A request to the other player. */
+  | { t: 'rematch'; seat: Player }
+  | { t: 'error'; reason: NetError }
+
+const OPTIONS: ReadonlySet<string> = new Set([
+  'acceptTable', 'reBreakSelf', 'reBreakOpponent', 'spotEightAndShoot', 'reRack', 'bihKitchen',
+  'playOn', 'putBack', 'replace', 'freeBall',
+])
+
+export function makeCode(random: () => number): string {
+  let c = ''
+  for (let i = 0; i < CODE_LENGTH; i++) {
+    const i2 = Math.min(CODE_ALPHABET.length - 1, Math.floor(random() * CODE_ALPHABET.length))
+    c += CODE_ALPHABET[i2]
+  }
+  return c
+}
+
+/** Control, format-ish and bidi characters: invisible or able to reorder what is shown around them. */
+const HIDDEN = /[\p{Cc}\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu
+
+/** A display name: hidden characters dropped, whitespace collapsed and trimmed, capped at 20 characters. "" if nothing is left. */
+export function cleanName(s: unknown): string {
+  if (typeof s !== 'string') return ''
+  const t = s.replace(HIDDEN, '').replace(/\s+/g, ' ').trim()
+  return Array.from(t).slice(0, NAME_MAX).join('').trim()
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const nat = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+/** True if the own keys of `o` are all among `allowed` (own keys include a parsed "__proto__"). */
+const only = (o: Record<string, unknown>, allowed: readonly string[]) => Object.keys(o).every((k) => allowed.includes(k))
+
+function vec(v: unknown): { x: number; y: number } | null {
+  if (!isObj(v) || !only(v, ['x', 'y']) || !num(v.x) || !num(v.y)) return null
+  return { x: v.x, y: v.y }
+}
+
+function parseInput(v: unknown): PlayInput | null {
+  if (!isObj(v) || !only(v, ['shot', 'place', 'call', 'nominate'])) return null
+  const s = v.shot
+  if (!isObj(s) || !only(s, ['dir', 'power', 'a', 'b', 'elev'])) return null
+  const dir = vec(s.dir)
+  if (!dir || !num(s.power) || !num(s.a) || !num(s.b) || !num(s.elev)) return null
+  const out: PlayInput = { shot: { dir, power: s.power, a: s.a, b: s.b, elev: s.elev } }
+  if (Object.hasOwn(v, 'place')) {
+    const p = vec(v.place)
+    if (!p) return null
+    out.place = p
+  }
+  if (Object.hasOwn(v, 'call')) {
+    if (!num(v.call)) return null
+    out.call = v.call
+  }
+  if (Object.hasOwn(v, 'nominate')) {
+    if (!num(v.nominate)) return null
+    out.nominate = v.nominate
+  }
+  return out
+}
+
+const validCode = (c: unknown): c is string =>
+  typeof c === 'string' && c.length === CODE_LENGTH && Array.from(c).every((ch) => CODE_ALPHABET.includes(ch))
+
+/**
+ * Parses an untrusted client message. Shape only: legality stays with `play` / `decide`.
+ * Returns null for anything oversized, unparsable, of unknown kind, with wrong types,
+ * non-finite numbers or keys that do not belong. The result is built fresh, never spread from the input.
+ */
+export function parseClient(raw: string): ClientMsg | null {
+  if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return null
+  let m: unknown
+  try {
+    m = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!isObj(m)) return null
+  switch (m.t) {
+    case 'create':
+      if (!only(m, ['t', 'kind', 'name']) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
+      return { t: 'create', kind: m.kind, name: cleanName(m.name) }
+    case 'join':
+      if (!only(m, ['t', 'code', 'name']) || !validCode(m.code) || typeof m.name !== 'string') return null
+      return { t: 'join', code: m.code, name: cleanName(m.name) }
+    case 'resume':
+      if (!only(m, ['t', 'code', 'token']) || !validCode(m.code)) return null
+      if (typeof m.token !== 'string' || m.token.length > TOKEN_MAX || !/^[A-Za-z0-9_-]+$/.test(m.token)) return null
+      return { t: 'resume', code: m.code, token: m.token }
+    case 'shot': {
+      if (!only(m, ['t', 'shotNo', 'input']) || !nat(m.shotNo)) return null
+      const input = parseInput(m.input)
+      return input ? { t: 'shot', shotNo: m.shotNo, input } : null
+    }
+    case 'decide':
+      if (!only(m, ['t', 'shotNo', 'option']) || !nat(m.shotNo)) return null
+      if (typeof m.option !== 'string' || !OPTIONS.has(m.option)) return null
+      return { t: 'decide', shotNo: m.shotNo, option: m.option as Option }
+    case 'sync':
+    case 'rematch':
+    case 'leave':
+      return only(m, ['t']) ? { t: m.t } : null
+    default:
+      return null
+  }
+}
