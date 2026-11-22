@@ -5,6 +5,7 @@ import { tableCorners, type CameraRig, type CamMode } from '../render/camera.ts'
 import type { LevelSwap } from '../render/levels.ts'
 import type { Post } from '../render/post.ts'
 import type { Quality } from '../render/quality.ts'
+import { ballOnScreen } from '../render/picking.ts'
 import { tableStats } from '../render/table.ts'
 import type { Stage } from './stage.ts'
 
@@ -29,7 +30,7 @@ export interface DebugDeps {
   stage: () => Stage
   shots: () => number
   playing: () => boolean
-  session: () => { debugShoot(pull: number): boolean; toggleReplay(): void; debugMove(id: number, p: { x: number; y: number }): boolean }
+  session: () => { debugShoot(pull: number): boolean; toggleReplay(): void; debugMove(id: number, p: { x: number; y: number }): boolean; marker(): unknown }
   /** Replay, slow motion, the zoom of the camera on now (step 5 / task 6). */
   play: () => { stroking: boolean; replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean }
   frames: () => number
@@ -152,6 +153,10 @@ export function installDebug(d: DebugDeps): Debug {
       zoom: (f: number) => d.rig.zoomBy(f),
       replay: () => d.session().toggleReplay(),
       move: (id: number, p: { x: number; y: number }) => d.session().debugMove(id, p),
+      /** Where a ball resting at sim point (x, y) shows on screen (CSS px): pointer checks aim at table spots. */
+      screenOf: (x: number, y: number) => ballOnScreen(d.canvas, d.camera, d.table().R, { x, y }),
+      /** The placement ring now (`{ p, state: 'hint' | 'ok' | 'bad', zone }`) or null. */
+      marker: () => d.session().marker(),
       /** Distance from the camera to its look point (zoom checks). */
       cameraDistance: () => d.rig.focusDistance(),
       aim: d.debugAim,

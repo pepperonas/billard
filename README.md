@@ -16,12 +16,10 @@
 | 2 | Queue-Stoß (Effet, Squirt, Massé, Sprung, Fehlstoß), Flugphase, Bande nach Mathavan | fertig |
 | 3 | Regeln 8-Ball (WPA) und Snooker (WPBSA), Spielschicht `newGame`/`play`/`decide` | fertig |
 | 4 | Szene „dunkler Club“, Tische, Kugeln, Licht, Nachbearbeitung, Qualitätsstufen, Kameras | fertig |
-| 5 | Bedienung, Hilfslinien, Oberfläche, Ton, Kamera im Spielablauf | offen |
+| 5 | Bedienung, Hilfslinien, Oberfläche, Ton, Kamera im Spielablauf | fertig |
 | 6 | Computergegner in vier Stärken | offen |
 | 7 | Online-Duell mit Raumcode, Server rechnet nach | offen |
 | 8 | PWA, Handy-Leistung, Deploy auf billard.celox.io | offen |
-
-Gestoßen wird vorerst nur über einen vorläufigen Sandkasten: am Spielball ziehen und loslassen, mit `C` die Kamera wechseln. Die richtige Bedienung kommt in Schritt 5.
 
 ## Starten
 
@@ -30,7 +28,37 @@ npm install
 npm run dev        # Spiel im Browser, z. B. http://localhost:5173/?table=snooker
 ```
 
-Nützliche URL-Parameter: `table=pool|snooker`, `q=low|medium|high|ultra` (fest statt automatisch), `cam=aim|top|tv`, `demo=break`.
+Ohne Parameter öffnet das Startmenü (Spiel, Modus, Namen). Nützliche URL-Parameter: `table=pool|snooker` (startet sofort zu zweit), `q=low|medium|high|ultra` (fest statt automatisch), `cam=aim|top|tv`, `demo=break`.
+
+## Bedienung
+
+**Zielen und Stoßen**
+- Zielen: übers Tuch ziehen (Maus) oder wischen (Touch). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
+- Stoßen: auf dem Spielball (oder der Queue) drücken, zurückziehen und loslassen. Die Kraft folgt allein der Länge des Auszugs; zurückschieben unter die Mindestlänge bricht ab.
+- Effet und Erhöhung: Scheibe und Schieber unten rechts (Erhöhung bis 71°). Liegt eine Kugel oder die Bande im Weg, hebt das Spiel die Queue selbst so weit an, dass sie darüber passt.
+- Zielhilfe: `G` schaltet Linie → Geisterkugel → aus (auch in den Einstellungen).
+
+**Kamera**
+- `C` oder der Kamera-Knopf wechselt Zielen → Oben → TV.
+- Zoom: Mausrad, zwei Finger oder `+`/`−`.
+- Wiederholung: `R` oder der Knopf zeigt den letzten Stoß aus der TV-Kamera, jede Taste bricht ab. Knappe Momente laufen kurz in Zeitlupe (nicht bei „Bewegung reduzieren“).
+
+**Tastatur und Gamepad**
+- Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß. `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
+- Gamepad (Standardbelegung): linker Stick zielen, rechter Stick Effet, LT/RT Erhöhung, A halten = ausholen, LB fein, Steuerkreuz hoch/runter Zoom.
+
+**Regeln am Tisch**
+- Ball in Hand: den Spielball auf dem Tuch an seinen Platz ziehen (oder Pfeiltasten, dann `Enter`). Erlaubt ist je nach Lage der ganze Tisch, das Kopffeld (8-Ball, Break) oder das D (Snooker). Ein roter Ring zeigt einen ungültigen Platz, der nicht übernommen wird.
+- Ansage (8-Ball): ist die 8 dran, wechselt die Kamera nach oben und die Taschen tragen die Nummern 1–6 – antippen oder Taste drücken.
+- Nominieren (Snooker): ist eine Farbe dran (oder ein Free Ball), erscheint die Farbleiste. Ohne Wahl zählt die zuerst berührte Farbe.
+- Nach einem Foul fragt ein Dialog nach der Entscheidung (weiterspielen, zurückgeben, neu aufstellen …); er lässt sich mit Tab und `Enter` bedienen.
+
+**Training**
+- Im Startmenü „Training“ wählen: freie Stöße ohne Regeln. „Zurück“ nimmt einen Stoß zurück, „Aufstellen“ baut neu auf, Alt-Ziehen oder langes Drücken verschiebt einzelne Kugeln.
+
+**Einstellungen und Ton**
+- Pausenmenü → Einstellungen: Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, Lautstärke, Sprache (Deutsch/Englisch). Gespeichert im Browser.
+- Der Ton wird erzeugt, nicht geladen, und startet erst nach der ersten Eingabe.
 
 ## Prüfen
 

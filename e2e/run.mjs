@@ -50,9 +50,9 @@ const results = []
  * One check in a fresh context. `caught` = a piece of the message the check must fail with under --counter: a broken
  * variant only counts as caught when the assertion it targets fires (not some other one, not a timeout).
  */
-async function check(name, caught, fn, viewport = { width: 1280, height: 800 }) {
+async function check(name, caught, fn, viewport = { width: 1280, height: 800 }, extra = {}) {
   if (ONLY && !name.includes(ONLY)) return
-  const ctx = await browser.newContext({ viewport })
+  const ctx = await browser.newContext({ viewport, ...extra })
   const t0 = Date.now()
   try {
     await fn(ctx)
@@ -120,6 +120,38 @@ async function camera(page, mode) {
   assert((await page.evaluate(() => window.__billard.mode())) === mode, `key C never reached the ${mode} camera`)
   await page.waitForFunction((m) => window.__billard.state().settledMode === m, mode, { timeout: 10_000 })
 }
+
+/**
+ * Init script: records what goes to the worker (the stroke's input and the turn before it) and what the game layer
+ * answers (verdict and the turn after it). `flip` (broken variant): the page receives the answer with the turn swapped.
+ */
+const tapBody = (flip) => {
+  window.__sent = []
+  window.__answers = []
+  const post = Worker.prototype.postMessage
+  Worker.prototype.postMessage = function (m, ...rest) {
+    if (m?.input) window.__sent.push({ input: JSON.parse(JSON.stringify(m.input)), turn: m.game?.rules?.turn ?? null })
+    return post.call(this, m, ...rest)
+  }
+  const desc = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')
+  Object.defineProperty(Worker.prototype, 'onmessage', {
+    configurable: true,
+    get() { return desc.get.call(this) },
+    set(fn) {
+      desc.set.call(this, fn && ((e) => {
+        const d = e.data
+        if (!d?.result?.ok) return fn(e)
+        const r = d.game.rules
+        window.__answers.push({ continues: d.result.verdict.continues, foul: d.result.verdict.foul, turn: r.turn, phase: r.phase })
+        if (!flip) return fn(e)
+        return fn({ data: { ...d, game: { ...d.game, rules: { ...r, turn: 1 - r.turn } } } })
+      }))
+    },
+  })
+}
+// an init script is sent as source text: the flag is written into it (a closure variable would be lost)
+const workerTap = (flip) => `(${tapBody.toString()})(${flip})`
+const tapWorker = workerTap(false)
 
 // --- 1. it loads and draws ---------------------------------------------------------------------------------------
 for (const table of ['pool', 'snooker']) {
@@ -458,6 +490,7 @@ await check('back/forward cache: the environment freed on pagehide comes back on
 
 // --- 5. the game around the table (step 5 / task 5) ---------------------------------------------------------------
 const game = (page) => page.evaluate(() => window.__billard.game())
+const activePlayer = (g) => g.hud?.players?.findIndex((p) => p.active)
 await check('menu: without ?table the start menu opens, "Play" starts a game with the scoreboard', 'menu did not start', async (ctx) => {
   // broken: clicks on the Play button never arrive
   const { page, errors } = await open(ctx, '', COUNTER ? () => document.addEventListener('click', (e) => e.target?.closest?.('#menu-play') && e.stopImmediatePropagation(), true) : null, false)
@@ -476,24 +509,40 @@ await check('menu: without ?table the start menu opens, "Play" starts a game wit
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 
-await check('decision dialog: focus on the first option, Escape does nothing, Tab + Enter chooses', 'decision not keyboard', async (ctx) => {
+await check('decision dialog after a real foul (snooker, the cue ball hits the brown first): focus on the first option, Escape does nothing, Tab + Enter chooses', 'decision not keyboard', async (ctx) => {
   // broken: the dialog cannot take the focus
-  const { page } = await open(ctx, 'table=snooker&cam=top', COUNTER ? () => (HTMLElement.prototype.focus = function () {}) : null)
-  await page.evaluate(() => window.__billard.flow.decision(['playOn', 'putBack', 'replace']))
-  await page.waitForFunction(() => document.querySelector('#modal-root .decide'), null, { timeout: 5000 })
+  const { page } = await open(ctx, 'table=snooker&cam=top', COUNTER ? (() => { const f = HTMLElement.prototype.focus; window.addEventListener('DOMContentLoaded', () => { HTMLElement.prototype.focus = function () { if (!this.closest?.('#modal-root .decide')) f.call(this) } }) }) : null, false)
+  // the prepared foul: from the D straight onto the brown (a red is on) — the wrong ball first
+  await page.evaluate(() => {
+    const brown = window.__billard.state().balls.find((b) => b.id === 18)
+    return window.__billard.aim({ place: { x: brown.x - 0.15, y: brown.y }, dir: { x: 1, y: 0 } })
+  })
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  const shooter = activePlayer(await game(page))
+  await pullStroke(page, 0.1)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  await page.waitForFunction(() => document.querySelector('#modal-root .decide'), null, { timeout: 30_000 }).catch(async () => {
+    const g0 = await game(page)
+    throw new Error(`the foul brought up no decision dialog ${JSON.stringify(g0)}`)
+  })
+  const options = await page.evaluate(() => [...document.querySelectorAll('#modal-root .decide [data-option]')].map((b) => b.dataset.option))
+  let g = await game(page)
+  console.log(`  foul ${JSON.stringify(g.banner)}; options ${JSON.stringify(options)}; decider ${activePlayer(g)} (shooter ${shooter})`)
+  assert(options.includes('putBack') && options.length >= 2, `the foul offered no put-back: ${JSON.stringify(options)}`)
+  assert(activePlayer(g) === 1 - shooter, `the offender decides, not the opponent (${activePlayer(g)})`)
   const focused = () => page.evaluate(() => document.activeElement?.dataset?.option ?? document.activeElement?.tagName)
-  assert((await focused()) === 'playOn', `decision not keyboard: focus on ${await focused()}`)
+  assert((await focused()) === options[0], `decision not keyboard: focus on ${await focused()}`)
   await page.keyboard.press('Escape')
   assert(await page.evaluate(() => !!document.querySelector('#modal-root .decide')), 'decision not keyboard: Escape closed the decision')
-  await page.keyboard.press('Tab')
+  // Tab to put-back, Enter chooses it
+  for (let i = 0; i < options.indexOf('putBack'); i++) await page.keyboard.press('Tab')
   assert((await focused()) === 'putBack', `decision not keyboard: Tab went to ${await focused()}`)
-  const before = (await game(page)).hud.players.findIndex((p) => p.active)
   await page.keyboard.press('Enter')
   await page.waitForTimeout(200)
-  const g = await game(page)
+  g = await game(page)
   assert(g.phase !== 'decide' && g.modals.length === 0, `decision not keyboard: still deciding ${JSON.stringify(g)}`)
-  // putBack: the offender plays again, so the turn changes
-  assert(g.hud.players.findIndex((p) => p.active) !== before, 'decision not keyboard: putBack did not hand over the table')
+  // putBack: the offender plays again
+  assert(activePlayer(g) === shooter, 'decision not keyboard: putBack did not hand the table back to the offender')
 })
 
 await check('switching the game without a reload keeps GPU memory flat', 'memory grew', async (ctx) => {
@@ -551,8 +600,8 @@ await check('game over: "Play again" starts afresh — no balls, playback or res
   assert(s.balls.filter((b) => b.potted && b.id !== 0).length === 0, `restart left remnants: potted balls ${JSON.stringify(s.balls.filter((b) => b.potted))}`)
 })
 
-await check('8-ball call from the aim camera: top view, six hotspots inside the window, a tap calls, back to aim', 'hotspot off screen', async (ctx) => {
-  const { page } = await open(ctx, 'table=pool')
+await check('8-ball call from the aim camera: top view, six hotspots inside the window, a tap calls, back to aim, the stroke carries the call', 'hotspot off screen', async (ctx) => {
+  const { page } = await open(ctx, 'table=pool', tapWorker)
   await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
   await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7]))
   await page.waitForFunction(() => window.__billard.state().settledMode === 'top', null, { timeout: 10_000 }).catch(() => {
@@ -574,6 +623,14 @@ await check('8-ball call from the aim camera: top view, six hotspots inside the 
   await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 }).catch(() => {
     throw new Error('the camera did not go back to aim after the call')
   })
+  // the stroke with the called pocket: the game layer gets the call with it
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 }).catch(() => {
+    throw new Error('no stroke after the call')
+  })
+  const [sent] = await page.evaluate(() => window.__sent)
+  assert(sent?.input?.call === g.call, `the stroke did not carry the call: sent ${JSON.stringify(sent?.input)}, called ${g.call}`)
 })
 
 // --- 5. cameras in play, zoom, replay (step 5 / task 6) -----------------------------------------------------------------
@@ -704,6 +761,155 @@ await check('sound: no AudioContext before the first gesture; after it the strok
   await page.waitForTimeout(300)
   const off = await audio()
   assert(off.silent && off.master < 0.01, `sound: switching the sound off did not silence it: ${JSON.stringify(off)}`)
+})
+
+// --- 6. play flow end to end (step 5 / task 8) ----------------------------------------------------------------------
+
+await check('menu → 8-ball for two → break by the pull gesture: balls move, then the player the rules name is at the table', 'wrong player at the table', async (ctx) => {
+  // broken: the page gets the game layer's answer with the turn swapped
+  const { page } = await open(ctx, '', COUNTER ? workerTap(true) : tapWorker, false)
+  let g = await game(page)
+  assert(g.menu, `no start menu: ${JSON.stringify(g)}`)
+  await page.click('label:has(#menu-game-8ball)')
+  await page.click('label:has(#menu-mode-match)')
+  await page.fill('#name-0', 'Ada')
+  await page.fill('#name-1', 'Bo')
+  await page.click('#menu-play')
+  await page.waitForTimeout(300)
+  g = await game(page)
+  assert(!g.menu && g.kind === '8ball' && g.mode === 'match' && g.hud.players.map((p) => p.name).join() === 'Ada,Bo', `the menu did not start 8-ball for two: ${JSON.stringify(g)}`)
+  await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  const before = await state(page)
+  await pullStroke(page, 0.35)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForTimeout(300)
+  const after = await state(page)
+  assert(moved(before, after).length >= 8, `the break moved only ${moved(before, after).length} balls`)
+  const [sent] = await page.evaluate(() => window.__sent)
+  const [ans] = await page.evaluate(() => window.__answers)
+  assert(sent && ans, `no stroke through the worker: ${JSON.stringify({ sent, ans })}`)
+  const expected = ans.continues ? sent.turn : 1 - sent.turn
+  g = await game(page)
+  console.log(`  break: turn ${sent.turn} → ${ans.turn} (continues ${ans.continues}, foul ${ans.foul}, phase ${ans.phase}); scoreboard shows ${activePlayer(g)}`)
+  assert(ans.turn === expected, `the game layer's turn ${ans.turn} contradicts its verdict (continues ${ans.continues}, before ${sent.turn})`)
+  assert(activePlayer(g) === ans.turn, `wrong player at the table: the scoreboard shows ${activePlayer(g)}, the rules say ${ans.turn}`)
+})
+
+await check('ball in hand: placing by dragging on the cloth, a spot outside the kitchen is refused', 'placement broken', async (ctx) => {
+  // broken: pointer presses never reach the canvas
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => window.addEventListener('pointerdown', (e) => e.stopImmediatePropagation(), true) : null, false)
+  await page.waitForFunction(() => window.__billard.state().phase === 'place' && window.__billard.state().settledMode === 'top', null, { timeout: 10_000 })
+  const at = (x, y) => page.evaluate(([x, y]) => window.__billard.screenOf(x, y), [x, y])
+  const drag = async (from, to) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8)
+  }
+  // a drag into the kitchen, on to the far half of the table: refused (red ring, still placing)
+  await drag(await at(-0.9, 0.2), await at(0.1, 0.3))
+  const red = await page.evaluate(() => window.__billard.marker())
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  let s = await state(page)
+  assert(red?.state === 'bad', `placement broken: no red ring over a spot outside the kitchen (${JSON.stringify(red)})`)
+  assert(s.phase === 'place', `placement broken: a spot outside the kitchen was taken (phase ${s.phase})`)
+  // a drag inside the kitchen: taken where it was let go
+  await drag(await at(-0.95, -0.25), await at(-0.85, 0.15))
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  s = await state(page)
+  const cue = s.balls.find((b) => b.id === 0)
+  assert(s.phase !== 'place' && !cue.potted && Math.hypot(cue.x + 0.85, cue.y - 0.15) < 0.01, `placement broken: the drag did not place the cue ball (phase ${s.phase}, cue ${JSON.stringify(cue)})`)
+})
+
+await check('training: a stroke, then "Undo" puts the balls back where they were', 'training undo broken', async (ctx) => {
+  // broken: clicks on the undo button never arrive
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => document.addEventListener('click', (e) => e.target?.closest?.('#undo-btn') && e.stopImmediatePropagation(), true) : null, false)
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  const before = await state(page)
+  assert(!(await game(page)).undoable, 'training undo broken: undo offered before any stroke')
+  await pullStroke(page, 0.35)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForTimeout(300)
+  const after = await state(page)
+  assert(moved(before, after).length >= 8, `the training break moved only ${moved(before, after).length} balls`)
+  assert((await game(page)).undoable, 'training undo broken: no undo after the stroke')
+  await page.click('#undo-btn')
+  await page.waitForTimeout(300)
+  const back = await state(page)
+  const off = back.balls.map((b) => { const o = before.balls.find((q) => q.id === b.id); return Math.hypot(b.x - o.x, b.y - o.y) + (b.potted !== o.potted ? 1 : 0) })
+  assert(Math.max(...off) < 1e-6, `training undo broken: the balls are not back (largest offset ${Math.max(...off)})`)
+})
+
+await check('snooker: the nomination bar appears when a colour is on (not on a red), a tap nominates', 'nomination bar not shown', async (ctx) => {
+  const { page } = await open(ctx, 'table=snooker')
+  // broken: the bar is never shown
+  if (COUNTER) await page.addStyleTag({ content: '#prompt .nominate{display:none !important}' })
+  const bar = () => page.evaluate(() => { const e = document.querySelector('#prompt .nominate'); return !!e && !e.classList.contains('gone') && e.getClientRects().length > 0 && getComputedStyle(document.getElementById('prompt')).visibility === 'visible' && [...e.querySelectorAll('button.nom')].filter((b) => b.getClientRects().length > 0).length })
+  assert(!(await bar()), 'a nomination bar is shown while a red is on')
+  await page.evaluate(() => window.__billard.flow.rules({ on: 'colour', ballInHand: 'none' }))
+  await page.waitForTimeout(300)
+  const n = await bar()
+  assert(n === 6, `nomination bar not shown with a colour on (${n} buttons)`)
+  await page.click('#prompt .nominate button.nom[data-ball="21"]')
+  await page.waitForTimeout(200)
+  assert((await game(page)).nomination === 21, `the tap did not nominate the black: ${(await game(page)).nomination}`)
+})
+
+// The touch targets are measured as a phone sees them: coarse pointer (touch), 390×844 held upright.
+await check('390×844 phone: start menu and scoreboard stay inside the window, touch targets at least 44 px', 'portrait:', async (ctx) => {
+  const { page } = await open(ctx, '', null, false)
+  // broken: the Play button shrinks below a finger
+  if (COUNTER) await page.addStyleTag({ content: '#menu-play{min-height:0 !important;height:24px !important;padding:0 !important}' })
+  const measure = (sel) => page.evaluate((sel) => {
+    const w = document.documentElement.clientWidth
+    const h = document.documentElement.clientHeight
+    const els = [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible')
+    const small = els.filter((e) => e.matches('button, a, input[type=text], label:has(input[type=radio])')).map((e) => ({ e: e.id || e.textContent.trim().slice(0, 20), r: e.getBoundingClientRect() })).filter(({ r }) => r.width < 44 || r.height < 44).map(({ e, r }) => `${e} ${r.width.toFixed(0)}×${r.height.toFixed(0)}`)
+    const rects = els.map((e) => e.getBoundingClientRect())
+    return { n: els.length, small, page: document.documentElement.scrollWidth - w, right: Math.max(...rects.map((r) => r.right)) - w, left: -Math.min(...rects.map((r) => r.left)), bottom: Math.max(...rects.map((r) => r.bottom)) - h }
+  }, sel)
+  const m = await measure('#modal-root, #modal-root *')
+  assert(m.n > 5, `portrait: the menu is not there (${m.n} elements)`)
+  assert(m.small.length === 0, `portrait: menu touch targets under 44 px: ${m.small.join(', ')}`)
+  assert(m.page <= 0 && m.right <= 0.5 && m.left <= 0.5, `portrait: the menu runs out of the window ${JSON.stringify(m)}`)
+  await page.click('#menu-play')
+  await page.waitForTimeout(400)
+  const h = await measure('#hud, #hud *, #prompt, #prompt *, #actions, #actions *, #spin-ui, #spin-ui *')
+  assert(h.small.length === 0, `portrait: touch targets under 44 px on the table: ${h.small.join(', ')}`)
+  assert(h.page <= 0 && h.right <= 0.5 && h.left <= 0.5 && h.bottom <= 0.5, `portrait: the scoreboard runs out of the window ${JSON.stringify(h)}`)
+}, { width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+await check('keyboard alone: from the start menu to a stroke without a mouse', 'keyboard only: no stroke', async (ctx) => {
+  // broken: the Space key never reaches the page
+  const { page } = await open(ctx, '', COUNTER ? () => window.addEventListener('keydown', (e) => e.code === 'Space' && e.stopImmediatePropagation(), true) : null, false)
+  // any pointer event during this check fails it (nothing may need the mouse)
+  await page.evaluate(() => { window.__pointer = 0; for (const t of ['pointerdown', 'mousedown', 'click']) addEventListener(t, (e) => e.isTrusted && e.detail !== 0 && window.__pointer++, true) })
+  assert(await page.evaluate(() => document.activeElement?.id === 'menu-play'), 'keyboard only: the Play button does not have the focus')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => !window.__billard.game().menu && window.__billard.state().phase === 'place', null, { timeout: 10_000 })
+  // ball in hand: Enter takes the suggested spot (arrows would move it)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.__billard.state().phase === 'aim', null, { timeout: 5000 }).catch(() => {
+    throw new Error(`keyboard only: Enter did not place the cue ball`)
+  })
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  const before = await state(page)
+  await page.keyboard.down('Space')
+  await page.waitForTimeout(900)
+  await page.keyboard.up('Space')
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 5000 }).catch(() => {})
+  await page.waitForTimeout(2000)
+  const after = await state(page)
+  assert(after.shots === 1 && moved(before, after).length >= 2, `keyboard only: no stroke (shots ${after.shots}, ${moved(before, after).length} balls moved)`)
+  assert((await page.evaluate(() => window.__pointer)) === 0, 'keyboard only: a pointer event was needed')
 })
 
 await browser.close()
