@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { newGame, type Game } from '../../shared/game/index.ts'
+import { newGame, play, type Game } from '../../shared/game/index.ts'
 import { inD, inKitchen, placementFree } from '../../shared/rules/geometry.ts'
 import type { EightState } from '../../shared/rules/eightball.ts'
 import type { SnookerState } from '../../shared/rules/snooker.ts'
-import { ballsOn, candidates, cutCos, ghostBall, LEVELS, placements, potEase } from '../../shared/ai/index.ts'
-import { ball, poolWorld } from '../helpers/rules.ts'
+import { ballsOn, candidates, cutCos, ghostBall, LEVELS, placements, pocketAim, potEase } from '../../shared/ai/index.ts'
+import { bankPoint, mirror, rails } from '../../shared/ai/geometry.ts'
+import { poolWorld } from '../helpers/rules.ts'
 
 const eight = (g: Game) => g.rules as EightState
 const snk = (g: Game) => g.rules as SnookerState
@@ -131,12 +132,48 @@ describe('candidates', () => {
     expect(pots.length).toBe(pairs.size * 9)
     expect(cs.some((c) => c.kind === 'safety')).toBe(true)
   })
-  it('banks mirror the pocket in a rail and stay clear', () => {
+  it('banks: the aim point lies on a nose line and the mirror is consistent', () => {
     const w = poolWorld([1], { 1: { x: 0.2, y: 0.2 } })
+    const t = w.table
     const g: Game = { kind: '8ball', world: w, rules: { ...eight(openEight()) }, seed: 1, shotNo: 3, before: null }
-    const banks = candidates(g, { x: -0.5, y: 0 }).filter((c) => c.kind === 'bank')
+    const cue = { x: -0.5, y: 0 }
+    const banks = candidates(g, cue).filter((c) => c.kind === 'bank')
     expect(banks.length).toBeGreaterThan(0)
-    for (const b of banks) expect(b.pocket).not.toBeNull()
+    const tg = w.balls.find((b) => b.id === 1)!.p
+    for (const b of banks) {
+      const aim = pocketAim(t, t.pockets[b.pocket!]!)
+      // the shot's ghost ball belongs to a bounce point q on exactly one rail line
+      const hits = rails(t).flatMap((r) => {
+        const q = bankPoint(t, tg, aim, r)
+        if (!q) return []
+        const gh = ghostBall(tg, q, t.R)
+        const d = { x: gh.x - cue.x, y: gh.y - cue.y }
+        const l = Math.hypot(d.x, d.y)
+        const same = Math.abs(d.x / l - b.shot.dir.x) < 1e-9 && Math.abs(d.y / l - b.shot.dir.y) < 1e-9
+        return same ? [{ r, q }] : []
+      })
+      expect(hits.length).toBeGreaterThanOrEqual(1)
+      const { r, q } = hits[0]!
+      // q is R inside a cushion line of the table data (the nose line of a rail)
+      const cushion = t.cushions.find((c) => c.kind === 'cushion' && (r.axis === 'x' ? c.a.x === c.b.x && Math.abs(c.a.x) - t.R === Math.abs(r.at) : c.a.y === c.b.y && Math.abs(c.a.y) - t.R === Math.abs(r.at)))
+      expect(cushion).toBeDefined()
+      expect(r.axis === 'x' ? Math.abs(q.x) : Math.abs(q.y)).toBeCloseTo(Math.abs(r.at), 12)
+      // mirror consistency: target, bounce point and the mirrored aim are collinear, and the aim lies on the table side
+      const m = mirror(aim, r)
+      expect((q.x - tg.x) * (m.y - tg.y) - (q.y - tg.y) * (m.x - tg.x)).toBeCloseTo(0, 12)
+      expect(mirror(m, r).x).toBeCloseTo(aim.x, 12)
+      expect(mirror(m, r).y).toBeCloseTo(aim.y, 12)
+      // the reflected leg q → aim has the rail-normal component reversed and the same tangential direction
+      const inD = { x: q.x - tg.x, y: q.y - tg.y }
+      const outD = { x: aim.x - q.x, y: aim.y - q.y }
+      if (r.axis === 'x') {
+        expect(inD.x * outD.x).toBeLessThan(0)
+        expect(inD.y * outD.y).toBeGreaterThan(0)
+      } else {
+        expect(inD.y * outD.y).toBeLessThan(0)
+        expect(inD.x * outD.x).toBeGreaterThan(0)
+      }
+    }
   })
   it('8-ball on the 8 carries a call; snooker colour on carries a nomination', () => {
     const g = openEight()
@@ -160,8 +197,61 @@ describe('candidates', () => {
     const b = cs.filter((c) => c.kind === 'break')
     expect(b).toHaveLength(1)
     expect(b[0]!.shot.power).toBeLessThan(4)
-    const maxX = Math.max(...g.world.balls.filter((x) => x.id >= 1 && x.id <= 15).map((x) => x.p.x))
-    expect(g.world.balls.find((x) => x.id === b[0]!.target)!.p.x).toBe(maxX)
+    // the target is the red the aim line meets first
+    const t = g.world.balls.find((x) => x.id === b[0]!.target)!
+    expect(t.id).toBeGreaterThanOrEqual(1)
+    expect(t.id).toBeLessThanOrEqual(15)
+    const c = cueOf(g)
+    const d = b[0]!.shot.dir
+    const along = (x: { p: { x: number; y: number } }) => (x.p.x - c.x) * d.x + (x.p.y - c.y) * d.y
+    const lat = (x: { p: { x: number; y: number } }) => Math.abs((x.p.x - c.x) * d.y - (x.p.y - c.y) * d.x)
+    expect(lat(t)).toBeLessThan(2 * g.world.table.R)
+    for (const r of g.world.balls.filter((x) => x.id >= 1 && x.id <= 15 && lat(x) < 2 * g.world.table.R && along(x) > 0)) expect(along(r)).toBeGreaterThanOrEqual(along(t) - 1e-12)
+  })
+})
+
+describe('every candidate is playable', () => {
+  const accepts = (g: Game, cue: { x: number; y: number }) => {
+    const cs = candidates(g, cue)
+    expect(cs.length).toBeGreaterThan(0)
+    for (const c of cs) {
+      const clone: Game = structuredClone(g)
+      const r = play(clone, { shot: c.shot, place: c.place, call: c.call, nominate: c.nominate })
+      expect(r, `${c.kind} ${c.target} ${c.pocket}`).toEqual({ ok: true, ...(r.ok ? r : {}) })
+    }
+    return cs
+  }
+  it('8-ball with the 8 on: pots, banks and safeties all carry a call', () => {
+    const g = openEight()
+    eight(g).phase = 'groups'
+    eight(g).groups = ['solids', 'stripes']
+    for (const b of g.world.balls) if ((b.id >= 1 && b.id <= 7) || b.id >= 9) b.potted = true
+    g.world.balls.find((b) => b.id === 8)!.p = { x: 0.3, y: 0.1 }
+    const cs = accepts(g, cueOf(g))
+    expect(cs.some((c) => c.kind === 'safety')).toBe(true)
+    for (const c of cs) expect(c.call).toBeDefined()
+  })
+  it('8-ball with ball in hand in the kitchen (place set)', () => {
+    const g = newGame('8ball', 1, 0)
+    g.shotNo = 2
+    eight(g).phase = 'open'
+    const w = poolWorld([1, 2, 9], { 1: { x: 0.2, y: 0.3 }, 2: { x: 0.3, y: -0.3 }, 9: { x: 0.6, y: 0.1 } })
+    g.world = w
+    const cs = accepts(g, { x: -0.9, y: 0 })
+    for (const c of cs) expect(c.place).toEqual({ x: -0.9, y: 0 })
+  })
+  it('snooker with a colour on: every candidate nominates a colour or is accepted', () => {
+    const g = newGame('snooker', 1, 0)
+    snk(g).ballInHand = 'none'
+    snk(g).on = 'colour'
+    g.shotNo = 5
+    const cs = accepts(g, { x: -0.9, y: 0.05 })
+    expect(cs.some((c) => c.kind === 'safety')).toBe(true)
+    for (const c of cs) expect(c.nominate).toBe(c.target)
+  })
+  it('snooker opening break is accepted', () => {
+    const g = newGame('snooker', 1, 0)
+    accepts(g, cueOf(g))
   })
 })
 
@@ -195,7 +285,16 @@ describe('placements', () => {
     const ps = placements(g)
     expect(ps.length).toBeGreaterThan(0)
     for (const p of ps) expect(placementFree(g.world, 0, p)).toBe(true)
-    // ideal spot: on the pocket line behind the ghost ball
+    // the best spot lies on a pocket line, 0.25 m behind the ghost ball (within 1 cm)
+    const t8 = g.world.balls.find((b) => b.id === 8)!
+    const R = g.world.table.R
+    const spots = g.world.table.pockets.map((pk) => {
+      const aim = pocketAim(g.world.table, pk)
+      const gh = ghostBall(t8.p, aim, R)
+      const l = Math.hypot(gh.x - t8.p.x, gh.y - t8.p.y)
+      return { x: gh.x + ((gh.x - t8.p.x) / l) * 0.25, y: gh.y + ((gh.y - t8.p.y) / l) * 0.25 }
+    })
+    expect(Math.min(...spots.map((q) => Math.hypot(q.x - ps[0]!.x, q.y - ps[0]!.y)))).toBeLessThan(0.01)
     expect(ps.length).toBeGreaterThan(1)
   })
   it('no ball in hand: empty', () => {
@@ -207,6 +306,5 @@ describe('levels', () => {
   it('start values', () => {
     expect(LEVELS[0]).toEqual({ angleSigma: 0.02, powerSigma: 0.15, spinSigma: 0.15, budget: 40, samples: 1, position: 0, safety: false, lookahead: false })
     expect(LEVELS[3]).toEqual({ angleSigma: 0.0012, powerSigma: 0.02, spinSigma: 0.02, budget: 400, samples: 4, position: 1, safety: true, lookahead: true })
-    void ball
   })
 })

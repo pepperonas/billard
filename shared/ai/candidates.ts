@@ -6,7 +6,7 @@ import type { SnookerState } from '../rules/snooker.ts'
 import type { Shot } from '../sim/cue.ts'
 import type { Ball, Vec2 } from '../sim/types.ts'
 import type { World } from '../sim/world.ts'
-import { ghostBall, lineEase, pocketAim, potEase } from './geometry.ts'
+import { bankPoint, ghostBall, len, lineEase, pocketAim, potEase, rails, unit } from './geometry.ts'
 import type { Candidate } from './types.ts'
 
 /** Default cue elevation (sine, ≈ 5°) of the client's `aimToShot`. */
@@ -22,11 +22,6 @@ const SPINS = [-0.4, 0, 0.4] as const
 const GRID = 0.05
 const BEHIND = 0.25
 
-const len = (a: Vec2) => Math.sqrt(a.x * a.x + a.y * a.y)
-const unit = (a: Vec2): Vec2 => {
-  const l = len(a)
-  return l > 0 ? { x: a.x / l, y: a.y / l } : { x: 1, y: 0 }
-}
 const isRed = (id: number) => id >= 1 && id <= 15
 const isColour = (id: number) => id >= 16 && id <= 21
 
@@ -58,17 +53,6 @@ const shotAt = (dir: Vec2, power: number, b = 0): Shot => ({ dir: unit(dir), pow
 
 const inHand = (g: Game) => g.rules.ballInHand !== 'none'
 
-/** Reflection lines for centre paths: a ball's centre bounces at R inside the cushion lines. */
-function rails(w: World): { axis: 'x' | 'y'; at: number }[] {
-  const { length, width, R } = w.table
-  return [
-    { axis: 'x', at: length / 2 - R },
-    { axis: 'x', at: -(length / 2 - R) },
-    { axis: 'y', at: width / 2 - R },
-    { axis: 'y', at: -(width / 2 - R) },
-  ]
-}
-
 export function candidates(g: Game, cue: Vec2): Candidate[] {
   const w = withCue(g.world, cue)
   const t = w.table
@@ -88,12 +72,25 @@ export function candidates(g: Game, cue: Vec2): Candidate[] {
   if (g.rules.kind === 'snooker' && g.shotNo === 0) {
     const reds = alive(w).filter((b) => isRed(b.id))
     if (reds.length === 0) return out
-    // back-row end red: the largest x, then the largest y (deterministic)
+    // thin hit on the back-row end red (largest x, then largest y); `target` is the red the line actually meets first
     const end = reds.reduce((m, b) => (b.p.x > m.p.x || (b.p.x === m.p.x && (b.p.y > m.p.y || (b.p.y === m.p.y && b.id < m.id))) ? b : m))
     const d = unit({ x: end.p.x - cue.x, y: end.p.y - cue.y })
     const side = { x: -d.y, y: d.x }
     const aimAt = { x: end.p.x - side.x * 1.6 * R, y: end.p.y - side.y * 1.6 * R }
-    out.push(withPlace({ kind: 'break', target: end.id, pocket: null, shot: shotAt({ x: aimAt.x - cue.x, y: aimAt.y - cue.y }, SNOOKER_BREAK_POWER), ease: 0 }))
+    const ad = unit({ x: aimAt.x - cue.x, y: aimAt.y - cue.y })
+    let first = end
+    let bestU = Infinity
+    for (const r of reds) {
+      const rx = r.p.x - cue.x
+      const ry = r.p.y - cue.y
+      const u = rx * ad.x + ry * ad.y
+      const lat = Math.abs(rx * ad.y - ry * ad.x)
+      if (u > 0 && lat < 2 * R && u < bestU) {
+        bestU = u
+        first = r
+      }
+    }
+    out.push(withPlace({ kind: 'break', target: first.id, pocket: null, shot: shotAt({ x: aimAt.x - cue.x, y: aimAt.y - cue.y }, SNOOKER_BREAK_POWER), ease: 0 }))
     return out
   }
 
@@ -113,21 +110,15 @@ export function candidates(g: Game, cue: Vec2): Candidate[] {
       // direct pots
       const ease = potEase(w, 0, id, pi)
       if (ease > 0) {
-        const dir = { x: ghostBall(tg.p, aim, R).x - cue.x, y: ghostBall(tg.p, aim, R).y - cue.y }
+        const gh = ghostBall(tg.p, aim, R)
+        const dir = { x: gh.x - cue.x, y: gh.y - cue.y }
         for (const power of POWERS)
           for (const b of SPINS) out.push(withPlace({ kind: 'pot', target: id, pocket: pi, shot: shotAt(dir, power, b), ease, ...extras(id, pi) }))
       }
       // one-cushion banks
-      for (const r of rails(w)) {
-        const m: Vec2 = r.axis === 'x' ? { x: 2 * r.at - aim.x, y: aim.y } : { x: aim.x, y: 2 * r.at - aim.y }
-        const dx = m.x - tg.p.x
-        const dy = m.y - tg.p.y
-        const den = r.axis === 'x' ? dx : dy
-        if (den === 0) continue
-        const u = ((r.axis === 'x' ? r.at - tg.p.x : r.at - tg.p.y)) / den
-        if (!(u > 0 && u < 1)) continue
-        const q: Vec2 = { x: tg.p.x + u * dx, y: tg.p.y + u * dy }
-        if (Math.abs(q.x) > t.length / 2 - R || Math.abs(q.y) > t.width / 2 - R) continue
+      for (const r of rails(t)) {
+        const q = bankPoint(t, tg.p, aim, r)
+        if (!q) continue
         const be = lineEase(w, 0, cue, id, tg.p, aim, [q]) * 0.5
         if (be <= 0) continue
         const gh = ghostBall(tg.p, q, R)
@@ -135,17 +126,22 @@ export function candidates(g: Game, cue: Vec2): Candidate[] {
       }
     })
 
-    // safeties: thin hit at low power, full hit at medium power
+    // safeties: thin hit at low power, full hit at medium power (a required call names the pocket nearest the target)
+    let near = 0
+    t.pockets.forEach((pk, pi) => {
+      if (len({ x: pk.c.x - tg.p.x, y: pk.c.y - tg.p.y }) < len({ x: t.pockets[near]!.c.x - tg.p.x, y: t.pockets[near]!.c.y - tg.p.y })) near = pi
+    })
+    const safetyExtras: Partial<Candidate> = { ...(needCall ? { call: near } : {}), ...(nominate && isColour(id) ? { nominate: id } : {}) }
     const dc = { x: tg.p.x - cue.x, y: tg.p.y - cue.y }
     if (len(dc) < 1e-9) continue
     const d = unit(dc)
     const stop = { x: tg.p.x - d.x * 2 * R, y: tg.p.y - d.y * 2 * R }
     if (clearPath(w, cue, stop, [0, id]))
-      out.push(withPlace({ kind: 'safety', target: id, pocket: null, shot: shotAt(dc, SAFETY_FULL_POWER), ease: 0, ...(nominate && isColour(id) ? { nominate: id } : {}) }))
+      out.push(withPlace({ kind: 'safety', target: id, pocket: null, shot: shotAt(dc, SAFETY_FULL_POWER), ease: 0, ...safetyExtras }))
     for (const sgn of [1, -1]) {
       const aimAt = { x: tg.p.x - sgn * d.y * 1.6 * R, y: tg.p.y + sgn * d.x * 1.6 * R }
       if (!clearPath(w, cue, aimAt, [0, id])) continue
-      out.push(withPlace({ kind: 'safety', target: id, pocket: null, shot: shotAt({ x: aimAt.x - cue.x, y: aimAt.y - cue.y }, SAFETY_THIN_POWER), ease: 0, ...(nominate && isColour(id) ? { nominate: id } : {}) }))
+      out.push(withPlace({ kind: 'safety', target: id, pocket: null, shot: shotAt({ x: aimAt.x - cue.x, y: aimAt.y - cue.y }, SAFETY_THIN_POWER), ease: 0, ...safetyExtras }))
       break
     }
   }

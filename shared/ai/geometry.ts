@@ -2,8 +2,8 @@ import type { Pocket, Table, Vec2 } from '../sim/types.ts'
 import type { World } from '../sim/world.ts'
 import { clearPath } from '../rules/geometry.ts'
 
-const len = (a: Vec2) => Math.sqrt(a.x * a.x + a.y * a.y)
-const unit = (a: Vec2): Vec2 => {
+export const len = (a: Vec2) => Math.sqrt(a.x * a.x + a.y * a.y)
+export const unit = (a: Vec2): Vec2 => {
   const l = len(a)
   return l > 0 ? { x: a.x / l, y: a.y / l } : { x: 1, y: 0 }
 }
@@ -62,4 +62,35 @@ export function potEase(w: World, cueId: number, targetId: number, pocket: numbe
   const pk = w.table.pockets[pocket]
   if (!cue || !target || !pk || cue.potted || target.potted) return 0
   return lineEase(w, cueId, cue.p, targetId, target.p, pocketAim(w.table, pk))
+}
+
+export type Rail = { axis: 'x' | 'y'; at: number }
+
+/** Centre-path reflection lines, R inside the four cushion lines (a ball's centre bounces there). */
+export function rails(t: Table): Rail[] {
+  return [
+    { axis: 'x', at: t.length / 2 - t.R },
+    { axis: 'x', at: -(t.length / 2 - t.R) },
+    { axis: 'y', at: t.width / 2 - t.R },
+    { axis: 'y', at: -(t.width / 2 - t.R) },
+  ]
+}
+
+/** `aim` mirrored in `rail`. */
+export function mirror(aim: Vec2, rail: Rail): Vec2 {
+  return rail.axis === 'x' ? { x: 2 * rail.at - aim.x, y: aim.y } : { x: aim.x, y: 2 * rail.at - aim.y }
+}
+
+/** Where a target at `from` bounces off `rail` on its way to `aim`; null when the bounce is not between them or off the rail's length. */
+export function bankPoint(t: Table, from: Vec2, aim: Vec2, rail: Rail): Vec2 | null {
+  const m = mirror(aim, rail)
+  const dx = m.x - from.x
+  const dy = m.y - from.y
+  const den = rail.axis === 'x' ? dx : dy
+  if (den === 0) return null
+  const u = (rail.at - (rail.axis === 'x' ? from.x : from.y)) / den
+  if (!(u > 0 && u < 1)) return null
+  const q = { x: from.x + u * dx, y: from.y + u * dy }
+  if (Math.abs(q.x) > t.length / 2 - t.R || Math.abs(q.y) > t.width / 2 - t.R) return null
+  return q
 }
