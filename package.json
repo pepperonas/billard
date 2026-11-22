@@ -11,6 +11,7 @@
     "e2e:determinism": "npm run build:sim && node e2e/determinism.mjs",
     "dev": "vite",
     "build": "vite build",
+    "postbuild": "node tools/og.mjs",
     "build:server": "vite build -c vite.server.config.ts",
     "server": "npm run build && npm run build:server && node dist-server/index.js",
     "preview": "vite preview",

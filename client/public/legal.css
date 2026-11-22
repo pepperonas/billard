@@ -1,0 +1,26 @@
+/* The privacy page: the game's club colours (dark ground, lamp gold, cream text), readable text, no external fonts. */
+:root {
+  --bg: #0d1a14;
+  --text: #f1ece2;
+  --dim: #c4b8a2;
+  --gold: #f0c27a;
+  --line: rgba(240, 194, 122, 0.34);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: max(2rem, env(safe-area-inset-top)) max(1.2rem, env(safe-area-inset-right)) max(4rem, env(safe-area-inset-bottom)) max(1.2rem, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+h1 { color: var(--gold); font: 700 2rem/1.15 ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; margin: 0 0 0.3em; }
+h2 { font-size: 1.25rem; margin: 2em 0 0.4em; }
+p, li { color: var(--text); }
+.dim { color: var(--dim); }
+a { color: var(--gold); }
+ul { padding-left: 1.2em; }
+.back { display: inline-flex; align-items: center; margin-bottom: 1.5rem; min-height: 44px; }
+.summary { border: 1px solid var(--line); border-radius: 12px; padding: 0.8em 1em; margin: 1.5em 0; }

@@ -1,0 +1,47 @@
+[Unit]
+Description=Billard — 8-Ball und Snooker, Spiel und Duell-Server
+Documentation=https://github.com/pepperonas/billard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=billard
+Group=billard
+WorkingDirectory=/opt/billard
+ExecStart=/usr/bin/node dist-server/index.js
+Restart=on-failure
+RestartSec=3
+Environment=NODE_ENV=production
+Environment=PORT=4279
+Environment=HOST=127.0.0.1
+Environment=ROOT=/opt/billard/dist
+Environment=TRUST_PROXY=1
+
+# Rooms live in memory only; the service writes nothing (no state directory, no database, no secrets).
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

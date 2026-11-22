@@ -5,6 +5,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { MAX_MESSAGE, parseClient } from '../shared/net/index.ts'
 import { addressKey, clientAddress } from './address.ts'
+import { CSP } from './csp.ts'
 import { Rooms, type Conn } from './rooms.ts'
 import { makeSend } from './send.ts'
 
@@ -31,6 +32,8 @@ const TYPES: Record<string, string> = {
   '.hdr': 'image/vnd.radiance',
   '.ktx2': 'image/ktx2',
   '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
 }
 
 /** The bundles Vite names by content hash (`index-AbCd1234.js`) directly under assets/ never change. Textures and light maps keep their names. */
@@ -54,6 +57,8 @@ export interface StartOptions {
   heartbeatMs?: number
   /** Debug only: the server's game drifts from the clients' after every stroke (see RoomsOptions.desync). */
   desync?: boolean
+  /** Debug only: send the production CSP (server/csp.ts) with every file, to check it in a browser without nginx. */
+  csp?: boolean
 }
 
 /** Serves the built game from `root` and the duel at /ws. */
@@ -95,6 +100,7 @@ export function start(o: StartOptions): Promise<Running> {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       'cache-control': HASHED.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache',
       'x-content-type-options': 'nosniff',
+      ...(o.csp ? { 'content-security-policy': CSP } : {}),
     })
     if (req.method === 'HEAD') return void res.end()
     createReadStream(file).on('error', () => res.destroy()).pipe(res)
@@ -210,7 +216,7 @@ export function start(o: StartOptions): Promise<Running> {
   })
 }
 
-/** The server as the command line starts it: argv `--clock-ms=<n>`, `--desync` (debug); PORT, HOST, ROOT, TRUST_PROXY from `env`. */
+/** The server as the command line starts it: argv `--clock-ms=<n>`, `--desync`, `--csp` (debug); PORT, HOST, ROOT, TRUST_PROXY from `env`. */
 export function main(argv: readonly string[], env: Record<string, string | undefined>): Promise<Running> {
   const host = env.HOST ?? '127.0.0.1'
   const arg = argv.find((a) => a.startsWith('--clock-ms='))
@@ -222,6 +228,7 @@ export function main(argv: readonly string[], env: Record<string, string | undef
     trustProxy: env.TRUST_PROXY === '1',
     clockMs: Number.isFinite(ms) && ms > 0 ? { shot: ms, decide: ms } : undefined,
     desync: argv.includes('--desync'),
+    csp: argv.includes('--csp'),
   }).then((s) => {
     console.log(`pool server on http://${host}:${s.port}`)
     return s
@@ -239,5 +246,5 @@ export function runEntry(argv: readonly string[], env: Record<string, string | u
   )
 }
 
-// Run directly: `node dist-server/index.js [--clock-ms=<n>] [--desync]` (PORT, HOST, ROOT, TRUST_PROXY from the environment).
+// Run directly: `node dist-server/index.js [--clock-ms=<n>] [--desync] [--csp]` (PORT, HOST, ROOT, TRUST_PROXY from the environment).
 if (process.argv[1] && /index\.(js|ts)$/.test(process.argv[1]) && process.env.VITEST === undefined) void runEntry(process.argv, process.env)

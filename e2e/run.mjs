@@ -1,5 +1,9 @@
 // Browser checks (scene, cameras, the cue's pull-back stroke, robustness): builds the client, serves dist/ and drives
 // real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>].
+// `--base=<url>` runs the checks against a live site instead (no build, no local server; e.g.
+// `node e2e/run.mjs --base=https://billard.celox.io --only=online`): a check that needs a debug flag of the game server
+// (`--desync`, `--clock-ms`) or a local build is skipped with a note, an assertion that only the debug server can make
+// is left out with a note.
 // `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
 // proves the checks can see what they claim to check. The run exits non-zero if any check gives the wrong answer.
 import { spawn, spawnSync } from 'node:child_process'
@@ -12,6 +16,23 @@ import { chromium } from 'playwright-core'
 const COUNTER = process.argv.includes('--counter')
 const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
 const DIST = join(process.cwd(), 'dist')
+/** A live site to check (`--base=<url>`), or null: the local build. */
+const REMOTE = (() => {
+  const b = process.argv.find((a) => a.startsWith('--base='))?.slice(7)
+  if (!b) return null
+  const u = new URL(b)
+  return u.href.endsWith('/') ? u.href : u.href + '/'
+})()
+if (REMOTE && COUNTER) {
+  console.error('--counter breaks features through debug flags and local builds: not against a live site')
+  process.exit(2)
+}
+/** Thrown by a check that cannot run against a live site; reported as skipped, not as a failure. */
+class Skip extends Error {}
+/** A check (or part of one) that needs the local build or a debug flag of the game server. */
+const needsLocal = (what) => {
+  if (REMOTE) throw new Skip(`needs ${what}: skipped against ${REMOTE}`)
+}
 
 /** Playwright's own browser if its version is installed, else the newest Chromium in its cache. */
 function browserPath() {
@@ -28,7 +49,7 @@ function browserPath() {
   return undefined
 }
 
-if (!process.argv.includes('--no-build')) {
+if (!process.argv.includes('--no-build') && !REMOTE) {
   for (const script of ['build', 'build:server']) {
     const b = spawnSync('npm', ['run', script], { stdio: 'inherit' })
     if (b.status !== 0) process.exit(b.status ?? 1)
@@ -42,8 +63,8 @@ const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
   createReadStream(file).pipe(res)
 })
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
-const BASE = `http://127.0.0.1:${server.address().port}/`
+if (!REMOTE) await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+const BASE = REMOTE ?? `http://127.0.0.1:${server.address().port}/`
 // the same GPU path as the screenshot script (ANGLE on Metal)
 const browser = await chromium.launch({ executablePath: browserPath(), args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 
@@ -60,7 +81,8 @@ async function check(name, caught, fn, viewport = { width: 1280, height: 800 }, 
     await fn(ctx)
     results.push([name, true, '', Date.now() - t0, caught])
   } catch (e) {
-    results.push([name, false, String(e.message ?? e).split('\n')[0], Date.now() - t0, caught])
+    if (e instanceof Skip) results.push([name, null, e.message, Date.now() - t0, caught])
+    else results.push([name, false, String(e.message ?? e).split('\n')[0], Date.now() - t0, caught])
   } finally {
     await ctx.close()
   }
@@ -79,6 +101,12 @@ function killGameServers() {
   for (const { child } of gameServers.values()) if (child.exitCode === null && !child.killed) child.kill()
 }
 function gameServer(args = [], root = 'dist') {
+  // a live site is its own game server, without debug flags
+  if (REMOTE) {
+    if (args.length) needsLocal(`the game server flag ${args.join(' ')}`)
+    if (root !== 'dist') needsLocal(`a local build served from ${root}`)
+    return Promise.resolve(REMOTE)
+  }
   const key = args.join(' ') + '|' + root
   if (!gameServers.has(key)) {
     const child = spawn(process.execPath, ['dist-server/index.js', ...args], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ROOT: root }, stdio: ['ignore', 'pipe', 'inherit'] })
@@ -1289,7 +1317,8 @@ const ONLINE_CTX = { viewport: { width: 1280, height: 800 } }
 // server runs with `--desync` (debug): its game drifts from every client's replay after each stroke, so the clients
 // must notice the mismatch and adopt the server's state. Broken (--counter): `&nohash=1`, the hashes are never compared.
 await check('online: a room from the menu, B joins by the link; A breaks, B sees it; both end on the server\'s hash and turn', "not on the server's hash", async (ctx) => {
-  const base = await gameServer(['--desync'])
+  // (live: no --desync, so the drift assertion is left out below)
+  const base = await gameServer(REMOTE ? [] : ['--desync'])
   const ctxB = await browser.newContext(ONLINE_CTX)
   try {
     const { page: a, errors } = await open(ctx, COUNTER ? 'nohash=1' : '', wsTap, false, base)
@@ -1324,7 +1353,8 @@ await check('online: a room from the menu, B joins by the link; A breaks, B sees
     const [fa, fb, sa, sb] = [await online(a), await online(b), await serverHash(a), await serverHash(b)]
     console.log(`  after the break: shotNo ${fa.shotNo}/${fb.shotNo}, mismatches A ${fa.mismatches} B ${fb.mismatches}`)
     assert(sa && fa.hash === sa && fb.hash === sb && sa === sb, `not on the server's hash (A on it: ${fa.hash === sa}, B on it: ${fb.hash === sb}, both got the same: ${sa === sb})`)
-    assert(fa.mismatches >= 1 && fb.mismatches >= 1, `the server's drift went unnoticed (mismatches ${fa.mismatches}/${fb.mismatches})`)
+    if (REMOTE) console.log(`  note: no --desync against ${REMOTE}, the drift assertion is left out (mismatches ${fa.mismatches}/${fb.mismatches})`)
+    else assert(fa.mismatches >= 1 && fb.mismatches >= 1, `the server's drift went unnoticed (mismatches ${fa.mismatches}/${fb.mismatches})`)
     const [ga, gb] = [await game(a), await game(b)]
     assert(activePlayer(ga) === activePlayer(gb) && activePlayer(ga) >= 0, `the scoreboards disagree about the turn: ${activePlayer(ga)} / ${activePlayer(gb)}`)
     assert([...errors, ...eb].length === 0, `console errors: ${[...errors, ...eb].join(' | ')}`)
@@ -1525,6 +1555,7 @@ function deploy(from, to) {
 // (from the kept cache). A reload runs B without a 404 (A's worker still controls it), the toast shows again, and its
 // click activates B and reloads. Broken (--counter): the toast is suppressed (a style hides it).
 await check('pwa: update — build B deployed over A: the toast shows only at rest, the reload works (no 404), the click activates B', 'no update toast', async (ctx) => {
+  needsLocal('two local builds served by a local game server')
   buildInto(join(PWA_TMP, 'a'), 'e2e-a')
   buildInto(join(PWA_TMP, 'b'), 'e2e-b')
   const served = join(PWA_TMP, 'served')
@@ -1591,6 +1622,41 @@ await check('pwa: update — build B deployed over A: the toast shows only at re
   const cacheKeys = await keys()
   assert(!after.toast && !after.pending && before.length === 2 && cacheKeys.length === 2 && cacheKeys.some((k) => !before.includes(k)) === false, `update: the click did not activate B ${JSON.stringify({ after, before, cacheKeys })}`)
   assert(notFound.length === 0 && errors.length === 0, `update: 404s ${notFound.join(', ')}; console errors: ${errors.join(' | ')}`)
+})
+
+// legal and link preview (step 8 / task 4), against the production server (its content types): the start menu's footer
+// links the privacy page (same site, with its stylesheet and a way back) and the imprint on celox.io (new tab);
+// robots.txt and sitemap.xml are served; the page names og.png, which is a 1200×630 PNG.
+// Broken (--counter): the footer is removed from the start menu.
+await check('legal: the start menu links privacy and imprint; the privacy page, robots.txt, sitemap.xml and og.png are served', 'legal:', async (ctx) => {
+  const base = await gameServer()
+  // (observed from the document's start: the module builds the menu before DOMContentLoaded)
+  const hide = () => new MutationObserver(() => document.querySelector('.menu-legal')?.remove()).observe(document, { childList: true, subtree: true })
+  const { page, errors } = await open(ctx, '', COUNTER ? hide : null, false, base)
+  const links = await page.evaluate(() => [...document.querySelectorAll('#modal-root .menu-legal a')].filter((a) => a.getClientRects().length > 0).map((a) => ({ text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel })))
+  assert(links.length === 2, `legal: the start menu shows ${links.length} legal links ${JSON.stringify(links)}`)
+  assert(links[0].href === './datenschutz.html' && /Datenschutz|Privacy/.test(links[0].text), `legal: no privacy link ${JSON.stringify(links[0])}`)
+  assert(links[1].href === 'https://celox.io/impressum' && links[1].target === '_blank' && links[1].rel.includes('noopener'), `legal: no imprint link ${JSON.stringify(links[1])}`)
+  await page.click('#modal-root .menu-legal a[href="./datenschutz.html"]')
+  await page.waitForURL(/datenschutz\.html$/)
+  const legal = await page.evaluate(() => ({ h1: document.querySelector('h1')?.textContent, bg: getComputedStyle(document.body).backgroundColor, back: document.querySelector('a.back')?.getAttribute('href') }))
+  assert(/Datenschutz/.test(legal.h1 ?? '') && legal.bg === 'rgb(13, 26, 20)' && legal.back === './', `legal: the privacy page ${JSON.stringify(legal)}`)
+  // back to the game (without ?debug=1 now: the start menu is what comes back)
+  await page.click('a.back')
+  await page.waitForSelector('#menu-play', { timeout: 40_000 }).catch(() => {
+    throw new Error('legal: the way back from the privacy page does not reach the start menu')
+  })
+  const robots = await page.request.get(base + 'robots.txt')
+  assert(robots.ok() && /^text\/plain/.test(robots.headers()['content-type']) && (await robots.text()).includes('Sitemap: https://billard.celox.io/sitemap.xml'), `legal: robots.txt ${robots.status()} ${robots.headers()['content-type']}`)
+  const map = await page.request.get(base + 'sitemap.xml')
+  assert(map.ok() && /^application\/xml/.test(map.headers()['content-type']) && (await map.text()).includes('<loc>https://billard.celox.io/</loc>'), `legal: sitemap.xml ${map.status()} ${map.headers()['content-type']}`)
+  const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:card"]')?.content, canonical: document.querySelector('link[rel="canonical"]')?.href }))
+  assert(meta.og === 'https://billard.celox.io/og.png' && meta.tw === 'summary_large_image' && meta.canonical === 'https://billard.celox.io/', `legal: link preview meta ${JSON.stringify(meta)}`)
+  const og = await page.request.get(base + 'og.png')
+  const png = og.ok() ? await og.body() : Buffer.alloc(0)
+  const size = png.length > 24 ? [png.readUInt32BE(16), png.readUInt32BE(20)] : []
+  assert(og.headers()['content-type'] === 'image/png' && size.join('×') === '1200×630', `legal: og.png ${og.status()} ${og.headers()['content-type']} ${size.join('×')}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 
 // a phone in portrait with a notch (47 px) and a home bar (34 px): Chromium cannot emulate env(safe-area-inset-*),
@@ -1675,14 +1741,21 @@ await check('phone preset: median frame ≤ 33.4 ms while aiming at medium (4× 
 }, ...PHONE)
 
 await browser.close()
-server.close()
+if (!REMOTE) server.close()
 killGameServers()
 let wrong = 0
+let skipped = 0
 for (const [name, ok, msg, ms, caught] of results) {
+  if (ok === null) {
+    skipped++
+    console.log(`– ${name} — skipped: ${msg}`)
+    continue
+  }
   const good = COUNTER ? !ok && msg.includes(caught) : ok
   if (!good) wrong++
   const tag = COUNTER ? (ok ? 'PASSED (should fail)' : good ? 'failed as expected' : `failed for another reason (expected "${caught}")`) : ok ? 'ok' : 'FAIL'
   console.log(`${good ? '✓' : '✗'} ${name} — ${tag}${msg ? `: ${msg}` : ''} (${(ms / 1000).toFixed(1)} s)`)
 }
-console.log(`${results.length - wrong}/${results.length} ${COUNTER ? 'checks caught their broken variant' : 'checks passed'}`)
-process.exit(wrong || results.length === 0 ? 1 : 0)
+const ran = results.length - skipped
+console.log(`${ran - wrong}/${ran} ${COUNTER ? 'checks caught their broken variant' : 'checks passed'}${skipped ? `, ${skipped} skipped` : ''}${REMOTE ? ` against ${REMOTE}` : ''}`)
+process.exit(wrong || ran === 0 ? 1 : 0)

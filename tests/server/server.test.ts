@@ -7,6 +7,7 @@ import WebSocket from 'ws'
 import { aiMove } from '../../shared/ai/index.ts'
 import { gameHash, play } from '../../shared/game/index.ts'
 import type { ClientMsg, ServerMsg } from '../../shared/net/index.ts'
+import { CSP } from '../../server/csp.ts'
 import { MAX_PER_ADDRESS, main, runEntry, start, type Running } from '../../server/index.ts'
 
 let dir: string
@@ -144,6 +145,34 @@ describe('server: static files', () => {
       writeFileSync(join(dir, 'site', `f.${ext}`), 'x')
       expect((await get(s.port, `/f.${ext}`)).headers['content-type'], ext).toBe(type)
     }
+  })
+
+  it('serves the crawler files and the privacy page with their content types; unknown paths stay 404', async () => {
+    const s = await boot()
+    writeFileSync(join(dir, 'site', 'robots.txt'), 'User-agent: *')
+    writeFileSync(join(dir, 'site', 'sitemap.xml'), '<urlset/>')
+    writeFileSync(join(dir, 'site', 'datenschutz.html'), '<!doctype html><title>Datenschutz</title>')
+    const r = await get(s.port, '/robots.txt')
+    expect(r.status).toBe(200)
+    expect(r.headers['content-type']).toBe('text/plain; charset=utf-8')
+    const x = await get(s.port, '/sitemap.xml')
+    expect(x.status).toBe(200)
+    expect(x.headers['content-type']).toBe('application/xml; charset=utf-8')
+    const d = await get(s.port, '/datenschutz.html')
+    expect(d.status).toBe(200)
+    expect(d.headers['content-type']).toBe('text/html; charset=utf-8')
+    expect(d.body).toContain('Datenschutz')
+    expect((await get(s.port, '/impressum.html')).status).toBe(404)
+  })
+
+  it('the content security policy is sent only with the debug option csp (production: nginx sends it)', async () => {
+    expect((await get((await boot()).port, '/')).headers['content-security-policy']).toBeUndefined()
+    const s = await boot({ csp: true })
+    expect((await get(s.port, '/')).headers['content-security-policy']).toBe(CSP)
+    expect((await get(s.port, '/assets/index-AbCd1234.js')).headers['content-security-policy']).toBe(CSP)
+    const m = await main(['node', 'index.js', '--csp'], { PORT: '0', ROOT: join(dir, 'site') })
+    running.push(m)
+    expect((await get(m.port, '/')).headers['content-security-policy']).toBe(CSP)
   })
 })
 

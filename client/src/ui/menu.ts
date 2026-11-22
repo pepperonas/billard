@@ -223,9 +223,32 @@ export function startMenu(o: {
     ],
     focus: () => (c.mode === 'online' && room.action === 'join' && codeInput.value.length !== CODE_LENGTH ? codeInput : document.getElementById('menu-play')),
   })
+  m.el.append(legalFooter())
   showMode()
   showNet()
   return m
+}
+
+/** The legal links under the start menu: the privacy page of this site and the operator's imprint on celox.io. */
+export const LEGAL_LINKS: readonly { key: Key; href: string; external: boolean }[] = [
+  { key: 'menu.privacy', href: './datenschutz.html', external: false },
+  { key: 'menu.imprint', href: 'https://celox.io/impressum', external: true },
+]
+
+function legalFooter(): HTMLElement {
+  const foot = document.createElement('nav')
+  foot.className = 'menu-legal'
+  attr(foot, 'aria-label', () => `${t('menu.privacy')} · ${t('menu.imprint')}`)
+  for (const l of LEGAL_LINKS) {
+    const a = txt(document.createElement('a'), () => t(l.key))
+    a.href = l.href
+    if (l.external) {
+      a.target = '_blank'
+      a.rel = 'noopener'
+    }
+    foot.append(a)
+  }
+  return foot
 }
 
 /** The pause menu (Escape or the menu button): resume (also Escape), settings, a new game (not online), the main menu. */
