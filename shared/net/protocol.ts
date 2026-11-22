@@ -50,10 +50,15 @@ export type ServerMsg =
   | { t: 'rematch'; seat: Player }
   | { t: 'error'; reason: NetError }
 
-const OPTIONS: ReadonlySet<string> = new Set([
+const OPTION_LIST = [
   'acceptTable', 'reBreakSelf', 'reBreakOpponent', 'spotEightAndShoot', 'reRack', 'bihKitchen',
   'playOn', 'putBack', 'replace', 'freeBall',
-])
+] as const
+/** Compile-time check: the list is exactly `EightOption | SnookerOption` (a missing or extra option fails `tsc`). */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+const optionsExact: Same<(typeof OPTION_LIST)[number], Option> = true
+void optionsExact
+const OPTIONS: ReadonlySet<string> = new Set(OPTION_LIST)
 
 export function makeCode(random: () => number): string {
   let c = ''

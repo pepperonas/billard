@@ -20,6 +20,7 @@
   },
   "include": [
     "shared",
+    "server",
     "tests",
     "client",
     "e2e/*.ts",
