@@ -546,7 +546,7 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
     expect(online.opponentAway).toEqual({ until: 7 })
   })
 
-  it('the clock counts down from its receipt; it stands still while its player is away, and goes on when back', () => {
+  it('the clock counts down from its receipt and keeps counting while its player is away', () => {
     const { online, last, clk } = fresh()
     online.begin({ t: 'create', kind: '8ball', name: '' })
     last().open()
@@ -558,10 +558,10 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
     expect(online.clockLeft()).toBe(40_000)
     last().deliver({ t: 'away', seat: 1, until: clk.wall + 60_000 })
     clk.now += 15_000
-    expect(online.clockLeft()).toBe(40_000)
+    expect(online.clockLeft()).toBe(25_000)
     last().deliver({ t: 'back', seat: 1 })
     clk.now += 5_000
-    expect(online.clockLeft()).toBe(35_000)
+    expect(online.clockLeft()).toBe(20_000)
     clk.now += 99_000
     expect(online.clockLeft()).toBe(0)
   })

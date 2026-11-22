@@ -35,7 +35,7 @@
 - **Codes:** 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (Netzroller's alphabet). Tokens are 16 random bytes, hex-encoded.
 - **Names:** trimmed, at most 20 characters, control characters removed. An empty name becomes the default name, as offline.
 - **Shot clock:** 60 s per stroke, 30 s per decision, with a warning from 10 s left. When it runs out, the server plays a level-0 computer move for that player (`aiMove(g, 0, seed)`). That is deterministic, needs no new rule, and keeps the frame going. After 3 expired clocks in a row by the same player, that player forfeits.
-- **Away:** a seat whose connection drops waits 60 s. After that the player forfeits, and the room ends with the other player as winner (`forfeit: true`). The shot clock pauses while the player on turn is away.
+- **Away:** a seat whose connection drops waits 60 s. After that the player forfeits, and the room ends with the other player as winner (`forfeit: true`). The shot clock keeps running while the player on turn is away (changed after the security review: pausing allowed stalling by reconnecting).
 - **Room lifetimes:** a waiting room (one seat, nobody joined) lives 5 min (final review: was 15 min); a finished room 5 min; an idle room (both connected, no message for 10 min) closes.
 - **R6 (final review): stroke pacing.** A room accepts a player's stroke at least `MIN_SHOT_GAP_MS` = 1000 ms after its previous accepted one; earlier → `error tooFast`, nothing changes; decisions are not paced. `MAX_EXPIRIES_PER_TICK = 1`.
 - **Rematch:** both players press "Nochmal". A new frame starts in the same room with the break swapped.

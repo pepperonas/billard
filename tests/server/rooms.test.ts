@@ -305,18 +305,50 @@ describe('rooms: away and resume', () => {
     expect(a2.errors()).toEqual([])
   })
 
-  it('the clock pauses while the player on turn is away and goes on where it stopped', () => {
+  it('the clock keeps running while the player on turn is away; a resume does not pause or reset it', () => {
     const { r, a, b, code } = pair()
     advance(r, 20_000)
     r.closed(a)
     advance(r, 30_000)
     const a2 = new FakeConn()
     r.message(a2, { t: 'resume', code, token: a.of('room')[0]!.token })
-    expect(a2.last('state')!.clock).toEqual({ seat: 0, leftMs: SHOT_MS - 20_000, kind: 'shot' })
-    advance(r, SHOT_MS - 20_000 - 250)
+    expect(a2.last('state')!.clock).toEqual({ seat: 0, leftMs: SHOT_MS - 50_000, kind: 'shot' })
+    advance(r, SHOT_MS - 50_000 - 250)
     expect(b.of('shot')).toEqual([])
     advance(r, 250)
     expect(b.last('shot')!.auto).toBe(true)
+  })
+
+  it('an away player on turn is moved automatically when the clock runs out (before the 60 s away forfeit)', () => {
+    const { r, a, b } = pair(rooms({ clockMs: { shot: 20_000, decide: 20_000 } }))
+    r.closed(a)
+    advance(r, 20_000)
+    expect(b.last('shot')!.auto).toBe(true)
+    expect(b.of('over')).toEqual([])
+  })
+
+  it('disconnecting and reconnecting every 30 s does not stall: auto move after 60 s, forfeit after 3 turns', () => {
+    const { r, a, b, code, room } = pair()
+    const token = a.of('room')[0]!.token
+    let conn = a
+    const onTurn = () => { room.clock = { seat: 0, kind: 'shot', left: SHOT_MS, since: t } }
+    for (let n = 1; n <= MAX_MISSED; n++) {
+      const before = b.of('shot').length
+      for (let k = 0; k < 2; k++) {
+        advance(r, 30_000)
+        if (b.of('over').length) break
+        r.closed(conn)
+        const c = new FakeConn()
+        r.message(c, { t: 'resume', code, token })
+        conn = c
+      }
+      if (n < MAX_MISSED) {
+        expect(b.of('shot').length).toBe(before + 1)
+        expect(b.last('shot')!.auto).toBe(true)
+        onTurn()
+      }
+    }
+    expect(b.last('over')).toEqual({ t: 'over', winner: 1, forfeit: true })
   })
 
   it('a resume on a live connection closes the old one', () => {
@@ -344,6 +376,20 @@ describe('rooms: away and resume', () => {
     r.message(x, { t: 'resume', code, token: 'wrong' })
     expect(x.closedWith).not.toBeNull()
     expect(x.errors().length).toBe(MAX_FAILED)
+  })
+
+  it('failed attempts share one budget per IPv6 /48: two /64 inside it add up', () => {
+    const r = rooms()
+    for (let i = 0; i < MAX_FAILED / 2; i++) {
+      r.message(new FakeConn('2001:db8:1:1::1'), { t: 'join', code: 'ZZZZZZ', name: '' })
+      r.message(new FakeConn('2001:db8:1:2::1'), { t: 'join', code: 'ZZZZZZ', name: '' })
+    }
+    const x = new FakeConn('2001:db8:1:3::7')
+    r.message(x, { t: 'join', code: 'ZZZZZZ', name: '' })
+    expect(x.closedWith).not.toBeNull()
+    const other = new FakeConn('2001:db8:2:1::1') // another /48: its own budget
+    r.message(other, { t: 'join', code: 'ZZZZZZ', name: '' })
+    expect(other.closedWith).toBeNull()
   })
 
   it('failures count per address and the window clears after a minute', () => {
@@ -605,16 +651,37 @@ describe('rooms: task 5 fixes', () => {
     expect(a.last('left')).toEqual({ t: 'left', seat: 1 })
   })
 
-  it('a shot that arrives after the clock ran out but before the tick: the auto move is played, the shot refused', () => {
+  it('a shot that arrives after the clock ran out but before the tick: refused (staleShot), no auto move here; the tick plays it', () => {
     const { r, a, b, room } = pair()
     t += SHOT_MS
     r.message(a, { t: 'shot', shotNo: 0, input: breakInput() })
     expect(a.errors()).toEqual(['staleShot'])
+    expect(b.of('shot')).toEqual([])
+    expect(room.game!.shotNo).toBe(0)
+    r.message(a, { t: 'decide', shotNo: 0, option: 'playOn' } as unknown as ClientMsg)
+    expect(b.of('shot')).toEqual([])
+    r.tick()
     const auto = b.last('shot')!
     expect(auto.auto).toBe(true)
     expect(b.of('shot').length).toBe(1)
     expect(room.game!.shotNo).toBe(1)
     expect(auto.hash).toBe(gameHash(room.game!))
+  })
+
+  it('late messages never run the auto move search: many rooms, many late shots, no auto move until the tick (and one per tick)', () => {
+    const r = rooms()
+    const ps = Array.from({ length: 3 }, (_, i) => {
+      const a = new FakeConn(`203.0.113.${10 + i}`)
+      const b = new FakeConn(`198.51.100.${10 + i}`)
+      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
+      r.message(b, { t: 'join', code: a.last('room')!.code, name: 'B' })
+      return { a, b }
+    })
+    t += SHOT_MS
+    for (const { a } of ps) for (let i = 0; i < 5; i++) r.message(a, { t: 'shot', shotNo: 0, input: breakInput() })
+    expect(ps.every(({ b }) => b.of('shot').length === 0)).toBe(true)
+    r.tick()
+    expect(ps.filter(({ b }) => b.of('shot').length === 1).length).toBe(MAX_EXPIRIES_PER_TICK)
   })
 
   it('the race the other way: the tick plays the auto move first, the late shot with the old shotNo gets staleShot, the game unchanged', () => {

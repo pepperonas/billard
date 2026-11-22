@@ -88,9 +88,8 @@ export class OnlineGame implements ShotRunner {
   /** The clock's length when it started (its bar's full width). */
   clockFull = 0
   readonly opponent: AiThinker
-  /** When the clock was received (the page's monotonic time) and whether it stands still (its player away). */
+  /** When the clock was received (the page's monotonic time). It never stands still: it runs while a seat is away. */
   private clockAt = 0
-  private clockPaused = false
   /** The away countdown: what was left at receipt and when (the page's monotonic time). */
   private awayLeftMs = 0
   private awayAt = 0
@@ -163,11 +162,11 @@ export class OnlineGame implements ShotRunner {
     }
   }
 
-  /** The shot clock's time left now (ms), standing still while its player is away; null without a clock. */
+  /** The shot clock's time left now (ms), counting down also while its player is away; null without a clock. */
   clockLeft(): number | null {
     const c = this.clock
     if (!c) return null
-    return this.clockPaused ? c.leftMs : Math.max(0, c.leftMs - (this.now() - this.clockAt))
+    return Math.max(0, c.leftMs - (this.now() - this.clockAt))
   }
 
   /** How long the room still waits for the dropped opponent (ms), counted down from the receipt; null if not away. */
@@ -179,8 +178,6 @@ export class OnlineGame implements ShotRunner {
   private setClock(c: Clock, fresh: boolean): void {
     this.clock = c
     this.clockAt = this.now()
-    // a clock of a player who is away stands still on the server
-    this.clockPaused = !!c && c.seat !== this.seat && this.opponentAway !== null
     if (c) this.clockFull = fresh ? c.leftMs : Math.max(c.leftMs, CLOCK_FULL[c.kind])
   }
 
@@ -552,12 +549,6 @@ export class OnlineGame implements ShotRunner {
           // the server's deadline against this page's wall clock (an offset between the two only skews the countdown)
           this.awayLeftMs = Math.min(AWAY_MAX_MS, Math.max(0, m.until - this.wallNow()))
           this.awayAt = this.now()
-          // the opponent's clock stands still while they are away
-          const left = this.clockLeft()
-          if (this.clock && this.clock.seat === m.seat && left !== null) {
-            this.clock = { ...this.clock, leftMs: left }
-            this.clockPaused = true
-          }
           this.opponentAway = { until: m.until }
         }
         this.emit({ t: 'away' })
@@ -565,10 +556,6 @@ export class OnlineGame implements ShotRunner {
       case 'back':
         if (m.seat !== this.seat) {
           this.opponentAway = null
-          if (this.clockPaused) {
-            this.clockPaused = false
-            this.clockAt = this.now()
-          }
         }
         this.emit({ t: 'back' })
         return

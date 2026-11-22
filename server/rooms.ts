@@ -1,7 +1,7 @@
 import { aiMove } from '../shared/ai/index.ts'
 import { decide, gameHash, newGame, play, type Game, type GameKind, type PlayInput, type Player } from '../shared/game/index.ts'
 import { makeCode, type ClientMsg, type Clock, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
-import { addressKey, roomKey } from './address.ts'
+import { roomKey } from './address.ts'
 
 /** Time for one stroke. */
 export const SHOT_MS = 60_000
@@ -59,12 +59,12 @@ export interface Seat {
   missed: number
 }
 
-/** The running clock: `left` ms remained when it started running at `since` (null = paused, the player is away). */
+/** The running clock: `left` ms remained when it started running at `since`. It runs while the seat is away, too. */
 interface ClockState {
   seat: Player
   kind: 'shot' | 'decide'
   left: number
-  since: number | null
+  since: number
 }
 
 const other = (p: Player): Player => (p === 0 ? 1 : 0)
@@ -113,7 +113,7 @@ export class Room {
   clockMsg(now: number): Clock {
     const c = this.clock
     if (!c) return null
-    return { seat: c.seat, kind: c.kind, leftMs: Math.max(0, c.since === null ? c.left : c.left - (now - c.since)) }
+    return { seat: c.seat, kind: c.kind, leftMs: Math.max(0, c.left - (now - c.since)) }
   }
 
   names(): [string, string] {
@@ -265,7 +265,7 @@ export class Rooms {
     }
   }
 
-  /** A full clock for whoever is on turn; paused if that player is away; none when the frame is over. */
+  /** A full clock for whoever is on turn, running at once (also if that seat is away); none when the frame is over. */
   private restartClock(room: Room): void {
     const g = room.game
     if (!g || room.over) {
@@ -274,7 +274,7 @@ export class Rooms {
     }
     const seat = g.rules.turn
     const kind = g.rules.phase === 'decision' ? 'decide' : 'shot'
-    room.clock = { seat, kind, left: kind === 'decide' ? this.decideMs : this.shotMs, since: room.seats[seat]?.conn ? this.now() : null }
+    room.clock = { seat, kind, left: kind === 'decide' ? this.decideMs : this.shotMs, since: this.now() }
   }
 
   private resume(conn: Conn, code: string, token: string): void {
@@ -297,8 +297,6 @@ export class Rooms {
     s.awaySince = null
     this.where.set(conn, { room, seat })
     room.lastActive = now
-    const c = room.clock
-    if (c && c.seat === seat && c.since === null) c.since = now
     if (room.game) this.sendState(room, seat)
     else this.sendRoom(room, seat)
     const o = room.seats[other(seat)]
@@ -336,20 +334,19 @@ export class Rooms {
   }
 
   /**
-   * The seat's clock ran out but the tick has not played its move yet: it is played now, before anything the seat sends
-   * (a move that came too late must not beat the clock by the width of a tick). True if it was.
+   * The seat's clock ran out but the tick has not played its move yet: what the seat sends is refused (a move that
+   * came too late must not beat the clock by the width of a tick). The auto move is left to the tick and its
+   * MAX_EXPIRIES_PER_TICK budget: no search per message. True if the clock has run out.
    */
-  private expiredNow(room: Room, seat: Player): boolean {
+  private clockOut(room: Room, seat: Player): boolean {
     if (!room.game || room.over) return false
     const c = room.clockMsg(this.now())
-    if (!c || c.seat !== seat || c.leftMs > 0) return false
-    this.expire(room, seat)
-    return true
+    return !!c && c.seat === seat && c.leftMs <= 0
   }
 
   private shot(room: Room, seat: Player, shotNo: number, input: PlayInput): void {
     const conn = room.seats[seat]!.conn!
-    if (this.expiredNow(room, seat)) return conn.send({ t: 'error', reason: this.refuse(room, seat, shotNo) ?? 'staleShot' })
+    if (this.clockOut(room, seat)) return conn.send({ t: 'error', reason: 'staleShot' })
     const why = this.refuse(room, seat, shotNo)
     if (why) return conn.send({ t: 'error', reason: why })
     const now = this.now()
@@ -365,7 +362,7 @@ export class Rooms {
 
   private decision(room: Room, seat: Player, shotNo: number, option: Option): void {
     const conn = room.seats[seat]!.conn!
-    if (this.expiredNow(room, seat)) return conn.send({ t: 'error', reason: this.refuse(room, seat, shotNo) ?? 'staleShot' })
+    if (this.clockOut(room, seat)) return conn.send({ t: 'error', reason: 'staleShot' })
     const why = this.refuse(room, seat, shotNo)
     if (why) return conn.send({ t: 'error', reason: why })
     const res = this.tryDecide(room, option)
@@ -470,7 +467,7 @@ export class Rooms {
     if (!room.seats[0].conn && !room.seats[1].conn) this.remove(room)
   }
 
-  /** The connection is gone: the seat waits for its player, the opponent is told, the seat's clock pauses. */
+  /** The connection is gone: the seat waits for its player, the opponent is told; its clock keeps running. */
   closed(conn: Conn): void {
     const at = this.where.get(conn)
     if (!at) return
@@ -481,11 +478,6 @@ export class Rooms {
     const now = this.now()
     s.conn = null
     s.awaySince = now
-    const c = room.clock
-    if (c && c.seat === seat && c.since !== null) {
-      c.left -= now - c.since
-      c.since = null
-    }
     room.seats[other(seat)]?.conn?.send({ t: 'away', seat, until: now + AWAY_MS })
   }
 
@@ -502,7 +494,7 @@ export class Rooms {
   }
 
   private fail(conn: Conn, reason: NetError): void {
-    const key = addressKey(conn.ip)
+    const key = roomKey(conn.ip)
     const now = this.now()
     let f = this.failed.get(key)
     if (!f || now - f.since > FAILED_WINDOW) {
@@ -551,7 +543,7 @@ export class Rooms {
     for (const seat of [0, 1] as const) if (gone[seat]) { this.forfeit(room, seat); return false }
     if (a.conn && b.conn && now - room.lastActive >= IDLE_MS) { this.remove(room, true); return false }
     const c = room.clockMsg(now)
-    if (c && c.leftMs <= 0 && room.seats[c.seat]!.conn && !noExpire) {
+    if (c && c.leftMs <= 0 && !noExpire) {
       this.expire(room, c.seat)
       return true
     }
