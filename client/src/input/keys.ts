@@ -1,0 +1,47 @@
+import { editable } from '../app/hud.ts'
+import type { Intents } from './intents.ts'
+
+/**
+ * The keyboard: ←/→ aim (Shift: fine), ↑/↓ elevation, W/A/S/D spin, Space held = draw the cue back, released =
+ * the stroke. Not while typing into a field, not with Ctrl/Cmd/Alt; Space on a focused button stays the button's.
+ * A focused control that handles arrows itself (the spin disc, the elevation slider) stops them before they get here.
+ */
+const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'])
+
+export function keyIntents(e: { shift: boolean; held: ReadonlySet<string> }): Intents {
+  const h = e.held
+  const k = (c: string) => (h.has(c) ? 1 : 0)
+  return {
+    turn: k('ArrowLeft') - k('ArrowRight'),
+    elev: k('ArrowUp') - k('ArrowDown'),
+    spinX: k('KeyD') - k('KeyA'),
+    spinY: k('KeyW') - k('KeyS'),
+    pull: h.has('Space'),
+    fine: e.shift,
+  }
+}
+
+export class KeyInput {
+  private readonly held = new Set<string>()
+  private shift = false
+
+  constructor(target: Window = window) {
+    target.addEventListener('keydown', (e) => {
+      this.shift = e.shiftKey
+      if (!KEYS.has(e.code) || e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return
+      if (e.code === 'Space' && (e.target as HTMLElement | null)?.tagName === 'BUTTON') return
+      this.held.add(e.code)
+      e.preventDefault()
+    })
+    target.addEventListener('keyup', (e) => {
+      this.shift = e.shiftKey
+      this.held.delete(e.code)
+    })
+    // a key released while the window was in the background never sends keyup
+    target.addEventListener('blur', () => this.held.clear())
+  }
+
+  intents(): Intents {
+    return keyIntents({ shift: this.shift, held: this.held })
+  }
+}

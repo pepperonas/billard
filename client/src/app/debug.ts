@@ -33,6 +33,10 @@ export interface DebugDeps {
   lost: () => boolean
   settled: () => boolean
   cue: () => { x: number; y: number; r: number } | null
+  /** The aim state with the pull axis on screen (`back`, `pxPerM`), null in the demo. */
+  aim: () => unknown
+  /** Sets up the aim (debug views): `{ place?, dir?, pull?, a?, b?, elev? }`. */
+  debugAim: (p: never) => boolean
   snap: () => Snapshot
   /** Main-thread cost of the last stroke's simulation hand-off (ms) and how it ran; null without a worker runner. */
   sim: () => unknown
@@ -115,6 +119,7 @@ export function installDebug(d: DebugDeps): Debug {
         settledMode: d.rigActive ? d.rig.settledMode : null,
         ready: w.__table?.ready === true && d.stage().balls.unpainted === 0,
         cue: d.cue(),
+        aim: d.aim(),
         sim: d.sim(),
         balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),
       }),
@@ -127,6 +132,7 @@ export function installDebug(d: DebugDeps): Debug {
         return { corners, width: window.innerWidth, height: window.innerHeight, cameraAspect: d.camera.aspect, canvasAspect: r.width / r.height }
       },
       mode: d.mode,
+      aim: d.debugAim,
     }
   }
   return {

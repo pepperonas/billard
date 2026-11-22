@@ -5,9 +5,27 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #loading[hidden] { display: none; }
 #loading.error { opacity: 1; padding: 24px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f1ece2; background: #0d1a14; }
 #hud { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: flex-end; }
-#hud[hidden], #hint[hidden], #note[hidden] { display: none; }
+#hud[hidden], #hint[hidden], #note[hidden], #spin-ui[hidden] { display: none; }
 #hud button { font: 600 14px/1 system-ui, sans-serif; color: #f1ece2; background: rgba(20, 16, 12, .72); border: 1px solid rgba(241, 236, 226, .35); border-radius: 999px; padding: 10px 16px; min-height: 40px; cursor: pointer; backdrop-filter: blur(6px); }
 #hud button:hover { background: rgba(48, 38, 28, .85); }
 #hud button:focus-visible { outline: 2px solid #f0c27a; outline-offset: 2px; }
 #note { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); margin: 0; max-width: calc(100vw - 32px); text-align: center; font: 13px/1.3 system-ui, sans-serif; color: #f1ece2; background: rgba(13, 26, 20, .86); padding: 8px 14px; border-radius: 10px; pointer-events: none; }
-#hint { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; max-width: calc(100vw - 32px); text-align: center; font: 13px/1.3 system-ui, sans-serif; color: rgba(241, 236, 226, .78); pointer-events: none; }
+#hint { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; max-width: min(520px, calc(100vw - 200px)); text-align: left; font: 13px/1.3 system-ui, sans-serif; color: rgba(241, 236, 226, .78); pointer-events: none; }
+
+/* spin disc + elevation slider, bottom right */
+#spin-ui { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; padding: 10px; border-radius: 18px; background: rgba(20, 16, 12, .62); border: 1px solid rgba(241, 236, 226, .22); backdrop-filter: blur(6px); }
+#spin-ui.off { visibility: hidden; pointer-events: none; }
+#spin-disc { position: relative; width: 96px; height: 96px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .35); cursor: crosshair; touch-action: none;
+  background: radial-gradient(circle at 36% 30%, #ffffff 0, #f3efe4 38%, #cfc8b6 78%, #a49c88 100%); box-shadow: inset 0 -6px 12px rgba(0, 0, 0, .18); }
+#spin-disc:focus-visible { outline: 2px solid #f0c27a; outline-offset: 3px; }
+#spin-disc .spin-ring { position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 1); height: calc(var(--r) * 1); transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px dashed rgba(60, 50, 40, .55); pointer-events: none; }
+#spin-disc .spin-ring::before, #spin-disc .spin-ring::after { content: ''; position: absolute; background: rgba(60, 50, 40, .28); }
+#spin-disc .spin-ring::before { left: 50%; top: -40%; bottom: -40%; width: 1px; }
+#spin-disc .spin-ring::after { top: 50%; left: -40%; right: -40%; height: 1px; }
+#spin-disc .spin-dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #c8161d; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, .5); pointer-events: none; }
+#spin-ui .elev { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 44px; color: #f1ece2; font: 600 13px/1 system-ui, sans-serif; }
+#spin-ui .elev output { min-width: 3ch; text-align: center; }
+#spin-ui .elev.raised output { color: #f0c27a; }
+#elev { writing-mode: vertical-lr; direction: rtl; width: 44px; height: 96px; margin: 0; cursor: pointer; accent-color: #f0c27a;
+  background: linear-gradient(to top, rgba(240, 194, 122, .35) 0 var(--min, 0%), transparent var(--min, 0%)) center / 6px 100% no-repeat; border-radius: 3px; }
+#elev:focus-visible { outline: 2px solid #f0c27a; outline-offset: 2px; }

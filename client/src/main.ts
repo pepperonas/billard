@@ -18,8 +18,9 @@ import { SyncRunner } from './game/controller.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
 import { createLevels, type Stage } from './app/stage.ts'
 import { placeView } from './app/views.ts'
+import { createSpinUi } from './ui/spin.ts'
 
-// Thin wiring. The parts: app/ (renderer, stage per quality level, fixed views, the session = demo or sandbox, HUD,
+// Thin wiring. The parts: app/ (renderer, stage per quality level, fixed views, the session = demo or game, HUD,
 // context loss, debug hooks), game/controller.ts (strokes), render/ (the picture). URL parameters: params.ts and
 // CLAUDE.md (?table, ?q, ?cam, &view, &demo, &freeze, &hud; debug hooks only with ?debug=1).
 setLang(langFrom(navigator.language))
@@ -100,7 +101,9 @@ function cycleCam(): void {
   if (!session.playing() || chosenCam !== 'aim') setCam(chosenCam)
   hud.update()
 }
-const hud = createHud({ kind, hidden: view !== null || params.get('hud') === '0', hint: session.sandbox, chosenCam: () => chosenCam, cycleCam })
+const hudHidden = view !== null || params.get('hud') === '0'
+const hud = createHud({ kind, hidden: hudHidden, hint: session.interactive, chosenCam: () => chosenCam, cycleCam })
+const spinUi = createSpinUi(document.getElementById('spin-ui')!, session)
 bindCameraKey(cycleCam)
 let frames = 0
 const debug = installDebug({
@@ -108,7 +111,8 @@ const debug = installDebug({
   stage: () => stage, shots: () => session.strikes, playing: session.playing, frames: () => frames,
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
-  cue: () => (session.sandbox ? session.cueOnScreen() : null), snap: () => session.snap,
+  cue: () => (session.interactive ? session.cueOnScreen() : null), snap: () => session.snap,
+  aim: session.debugState, debugAim: session.debugAim,
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
 })
 reducedMotion.addEventListener('change', () => configure(levels.level))
@@ -162,7 +166,9 @@ function frame(now: number): void {
   lastNow = now
   const dt = advance(clock, now)
   const { step, played } = session.advance(dt)
-  if (played || session.sandbox) stage.balls.update(session.snap, step)
+  if (played || session.interactive) stage.balls.update(session.snap, step)
+  stage.cue.pose(view === null ? session.cueView() : null)
+  spinUi.update(!hudHidden && session.canAim())
   if (played) debug.balls(session.playT, freezeAt !== null && session.playT >= freezeAt)
   // a stage being prepared for a new level follows the playback, so it is in step when it is swapped in
   levels.preparing?.balls.update(session.snap, step)

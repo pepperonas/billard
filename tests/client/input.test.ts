@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { padIntents } from '../../client/src/input/gamepad.ts'
+import { mergeIntents, NO_INTENTS } from '../../client/src/input/intents.ts'
+import { keyIntents } from '../../client/src/input/keys.ts'
+import { angleAround, grabsBall, isPinch, MIN_TARGET_PX } from '../../client/src/input/pointer.ts'
+import { cueAxis } from '../../client/src/render/cue.ts'
+import { REST_GAP } from '../../client/src/input/aim.ts'
+
+describe('pointer helpers', () => {
+  it('grabs the cue ball within twice its radius, at least a 44 px target', () => {
+    expect(MIN_TARGET_PX * 2).toBe(44)
+    expect(grabsBall(20, 4)).toBe(true)
+    expect(grabsBall(25, 4)).toBe(false)
+    expect(grabsBall(70, 40)).toBe(true)
+    expect(grabsBall(90, 40)).toBe(false)
+  })
+  it('two fingers moving apart are a pinch, moving together in parallel are not', () => {
+    expect(isPinch(200, 205)).toBe(false)
+    expect(isPinch(200, 260)).toBe(true)
+    expect(isPinch(100, 115)).toBe(true)
+  })
+  it('measures the turn round the cue ball across ±π', () => {
+    expect(angleAround({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 })).toBeCloseTo(Math.PI / 2, 12)
+    expect(angleAround({ x: 0, y: 0 }, { x: -1, y: 0.01 }, { x: -1, y: -0.01 })).toBeCloseTo(0.02, 3)
+  })
+})
+
+describe('keys and gamepad', () => {
+  it('keys: ←/→ aim, ↑/↓ elevation, WASD spin, Space pulls, Shift is fine', () => {
+    const it1 = keyIntents({ shift: true, held: new Set(['ArrowLeft', 'ArrowUp', 'KeyD', 'KeyS', 'Space']) })
+    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true })
+    expect(keyIntents({ shift: false, held: new Set() })).toEqual(NO_INTENTS)
+  })
+  it('gamepad (standard): left stick aims, right stick spin, LT/RT elevation, A pulls; dead zone; other mappings ignored', () => {
+    const btn = (pressed: boolean, value = pressed ? 1 : 0) => ({ pressed, value })
+    const buttons = Array.from({ length: 17 }, () => btn(false))
+    buttons[0] = btn(true)
+    buttons[7] = btn(true, 0.5)
+    const pad = { mapping: 'standard', axes: [-1, 0.05, 0.1, -1], buttons }
+    const p = padIntents(pad)
+    expect(p.turn).toBeCloseTo(1, 12)
+    expect(p.spinX).toBe(0) // in the dead zone
+    expect(p.spinY).toBeCloseTo(1, 12)
+    expect(p.elev).toBeCloseTo(0.5, 12)
+    expect(p.pull).toBe(true)
+    expect(padIntents({ ...pad, mapping: '' })).toEqual(NO_INTENTS)
+    expect(mergeIntents(p, { ...NO_INTENTS, turn: 1, fine: true })).toMatchObject({ turn: 1, fine: true, pull: true })
+  })
+})
+
+describe('cue model axis', () => {
+  it('centre hit: the tip rests REST_GAP behind the ball, the cue runs back and up along the stroke axis', () => {
+    const R = 0.028575
+    const { tip, toButt } = cueAxis({ ball: { x: 0.2, y: 0.1 }, z: 0, dir: { x: 1, y: 0 }, elev: 0.087, a: 0, b: 0, back: REST_GAP }, R)
+    const centre = { x: 0.2, y: R, z: -0.1 } // three space
+    expect(Math.hypot(tip.x - centre.x, tip.y - centre.y, tip.z - centre.z)).toBeCloseTo(R + REST_GAP, 12)
+    expect(toButt.x).toBeLessThan(0)
+    expect(toButt.y).toBeCloseTo(0.087, 12)
+    expect(toButt.length()).toBeCloseTo(1, 12)
+    // right english moves the tip to the right of the aim (three: sim −y ↦ +z, so right of +x is +z)
+    const right = cueAxis({ ball: { x: 0.2, y: 0.1 }, z: 0, dir: { x: 1, y: 0 }, elev: 0.087, a: 0.5, b: 0, back: REST_GAP }, R)
+    expect(right.tip.z).toBeGreaterThan(tip.z)
+  })
+})

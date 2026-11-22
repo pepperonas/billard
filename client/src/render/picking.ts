@@ -24,3 +24,19 @@ export function ballOnScreen(canvas: HTMLCanvasElement, camera: PerspectiveCamer
   const y = r.top + ((1 - c.y) / 2) * r.height
   return { x, y, r: Math.abs(edge.x - c.x) * 0.5 * r.width }
 }
+
+/** A three-space point on screen (CSS px). */
+export function toScreen(canvas: HTMLCanvasElement, camera: PerspectiveCamera, v: Vector3): { x: number; y: number } {
+  const r = canvas.getBoundingClientRect()
+  const q = v.clone().project(camera)
+  return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height }
+}
+
+/** Distance (px) from a point to the segment a–b. */
+export function segmentDistance(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const vx = b.x - a.x
+  const vy = b.y - a.y
+  const l2 = vx * vx + vy * vy
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / l2)) : 0
+  return Math.hypot(p.x - a.x - t * vx, p.y - a.y - t * vy)
+}

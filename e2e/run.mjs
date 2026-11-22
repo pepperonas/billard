@@ -1,4 +1,4 @@
-// Browser checks for step 4 (scene, cameras, sandbox stroke, robustness): builds the client, serves dist/ and drives
+// Browser checks (scene, cameras, the cue's pull-back stroke, robustness): builds the client, serves dist/ and drives
 // real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>].
 // `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
 // proves the checks can see what they claim to check. The run exits non-zero if any check gives the wrong answer.
@@ -137,29 +137,69 @@ for (const table of ['pool', 'snooker']) {
   })
 }
 
-// --- 2. the sandbox stroke ---------------------------------------------------------------------------------------
+// --- 2. the cue: pull back from the cue ball, let go -----------------------------------------------------------
+/**
+ * One stroke by the pull-back gesture: press on the cue ball, move back along the cue axis on screen (the page tells
+ * the axis and the pixels per metre, `state().aim`) by `metres`, release.
+ */
+async function pullStroke(page, metres) {
+  const s = await state(page)
+  assert(s.cue && s.aim, 'no cue ball / aim on screen')
+  const { x, y } = s.cue
+  const { back, pxPerM } = s.aim
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  for (let i = 1; i <= 10; i++) await page.mouse.move(x + (back.x * pxPerM * metres * i) / 10, y + (back.y * pxPerM * metres * i) / 10)
+  await page.mouse.up()
+}
+const moved = (before, after) => after.balls.filter((b) => {
+  const o = before.balls.find((q) => q.id === b.id)
+  return Math.hypot(b.x - o.x, b.y - o.y) > 0.005
+})
 for (const table of ['pool', 'snooker'])
-  await check(`${table}: a mouse drag from the cue ball strikes, balls move within 3 s`, 'no stroke', async (ctx) => {
+  await check(`${table}: pulling the cue back from the cue ball and letting go strikes, balls move within 3 s`, 'no stroke', async (ctx) => {
     // broken: pointer presses never reach the canvas
     const { page } = await open(ctx, `table=${table}`, COUNTER ? () => window.addEventListener('pointerdown', (e) => e.stopImmediatePropagation(), true) : null)
     await page.waitForFunction(() => window.__billard.state().settled)
     const before = await state(page)
-    assert(before.cue, 'no cue ball on screen')
-    const { x, y } = before.cue
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    // pull towards the camera: the aim camera looks along the stroke, so the stroke goes into the table
-    for (let i = 1; i <= 10; i++) await page.mouse.move(x, y + 16 * i)
-    await page.mouse.up()
+    assert(before.aim?.cueVisible, 'the cue is not shown while aiming')
+    await pullStroke(page, 0.3)
     await page.waitForTimeout(3000)
     const after = await state(page)
-    const moved = after.balls.filter((b) => {
-      const o = before.balls.find((q) => q.id === b.id)
-      return Math.hypot(b.x - o.x, b.y - o.y) > 0.005
-    })
     assert(after.shots === 1, `no stroke (shots ${after.shots})`)
-    assert(moved.length >= 2, `only ${moved.length} balls moved`)
+    assert(moved(before, after).length >= 2, `only ${moved(before, after).length} balls moved`)
   })
+
+// the power comes from the pull length: a long pull sends the cue ball much farther in the first 0.1 s than a short one.
+// Broken (--counter): every stroke reaches the worker with the same power.
+await check('pool: the power follows the pull (long pull moves the cue ball farther)', 'kraft folgt nicht dem Auszug', async (ctx) => {
+  const travel = async (metres) => {
+    const { page } = await open(ctx, 'table=pool&cam=top', COUNTER ? () => {
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (msg, ...rest) {
+        if (msg?.input?.shot) msg.input.shot.power = 3
+        return post.call(this, msg, ...rest)
+      }
+    } : null)
+    try {
+      await page.waitForFunction(() => window.__billard.state().settled)
+      const before = await state(page)
+      await pullStroke(page, metres)
+      await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+      await page.waitForFunction(() => window.__balls.t >= 0.1, null, { timeout: 10_000, polling: 'raf' })
+      const after = await state(page)
+      const a = before.balls.find((b) => b.id === 0)
+      const b = after.balls.find((q) => q.id === 0)
+      return Math.hypot(b.x - a.x, b.y - a.y)
+    } finally {
+      await page.close()
+    }
+  }
+  const short = await travel(0.05)
+  const long = await travel(0.3)
+  console.log(`  cue ball after 0.1 s: short pull ${(short * 100).toFixed(1)} cm, long pull ${(long * 100).toFixed(1)} cm`)
+  assert(short > 0.002 && long > 3 * short, `kraft folgt nicht dem Auszug: short ${short.toFixed(3)} m, long ${long.toFixed(3)} m`)
+})
 
 // --- 2b. the stroke does not block the page ------------------------------------------------------------------------
 // The simulation of a break runs in a worker; on the main thread it is one block of ~40 ms (below the 50 ms long-task
@@ -172,7 +212,6 @@ async function breakGap(ctx, sync) {
   try {
     await page.waitForFunction(() => window.__billard.state().settled)
     const before = await state(page)
-    const { x, y } = before.cue
     await page.evaluate(() => {
       window.__long = []
       new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__long.push(Math.round(e.duration)))).observe({ type: 'longtask', buffered: false })
@@ -185,10 +224,7 @@ async function breakGap(ctx, sync) {
         last = n
       }, 4)
     })
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    for (let i = 1; i <= 10; i++) await page.mouse.move(x - 30 * i, y)
-    await page.mouse.up()
+    await pullStroke(page, 0.35)
     await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
     await page.waitForTimeout(1500)
     const after = await state(page)
@@ -230,7 +266,7 @@ for (const [w, h] of [[1280, 800], [390, 844]])
       // the page must not scroll sideways, and nothing may stick out of the window on either side (the buttons sit
       // at the right edge and would grow to the left, which no scroll width shows)
       const over = await page.evaluate(() => {
-        const rects = [...document.querySelectorAll('#hud, #hud button, #hint, #view')].map((e) => e.getBoundingClientRect())
+        const rects = [...document.querySelectorAll('#hud, #hud button, #hint, #view, #spin-ui, #spin-ui *')].map((e) => e.getBoundingClientRect())
         const w = document.documentElement.clientWidth
         return { page: document.documentElement.scrollWidth - w, body: document.body.scrollWidth - w, right: Math.max(...rects.map((r) => r.right)) - w, left: -Math.min(...rects.map((r) => r.left)) }
       })

@@ -16,13 +16,16 @@ export const CAM_MODES: CamMode[] = ['aim', 'top', 'tv']
 /** Vertical field of view of every rig pose: wider angles stretch the balls near the frame edge into eggs. */
 export const MAX_FOV = 40
 export const AIM_PITCH = 25
+/** The aim camera stays at least this much (degrees) steeper than a raised cue. */
+export const AIM_ABOVE_CUE = 14
 /** Free border round the table in the overview poses, per side, as a fraction of the image. */
 export const FIT_MARGIN = 0.035
 /** Spring rate (rad/s): a camera move settles in about 1.5 s. */
 export const SPRING = 4.5
 
 export type Pose = { pos: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; fov: number }
-export type PoseCtx = { cue?: Vec2; dir?: Vec2; follow?: THREE.Vector3 }
+/** `elev` = the cue's elevation (sine): a raised cue lifts the aim camera above it (it would otherwise run through the picture). */
+export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3 }
 
 /** The four outer corners of the rail tops (three space): what the overview poses keep in the picture. */
 export function tableCorners(t: Table): THREE.Vector3[] {
@@ -95,12 +98,14 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     const raw = ctx.dir ?? { x: 1, y: 0 }
     const l = Math.hypot(raw.x, raw.y) || 1
     const d3 = new THREE.Vector3(raw.x / l, 0, -raw.y / l)
-    // scaled with the table: the snooker table is longer, the view reaches further ahead
+    // scaled with the table: the snooker table is longer, the view reaches further ahead. The look point is only a
+    // little ahead of the cue ball, so the cue drawn fully back (0.35 m) stays in the picture below it
     const s = t.length / 2.54
-    const ahead = 0.42 * s
+    const ahead = 0.18 * s
     const dist = 1.3 * s
     const look = new THREE.Vector3(cue.x, 0, -cue.y).addScaledVector(d3, ahead)
-    const toCam = d3.clone().multiplyScalar(-Math.cos(AIM_PITCH * deg)).setY(Math.sin(AIM_PITCH * deg))
+    const pitch = Math.max(AIM_PITCH * deg, Math.asin(Math.min(Math.max(ctx.elev ?? 0, 0), 0.99)) + AIM_ABOVE_CUE * deg)
+    const toCam = d3.clone().multiplyScalar(-Math.cos(pitch)).setY(Math.sin(pitch))
     return { pos: look.clone().addScaledVector(toCam, dist), look, up: new THREE.Vector3(0, 1, 0), fov }
   }
   // tv: from the near long side, towards the baulk end (landscape), or from behind the baulk end (portrait)
@@ -175,10 +180,11 @@ export class CameraRig {
     this.ctx.follow = target ?? undefined
   }
 
-  /** Cue ball (sim) and stroke direction (sim) for the aim camera. */
-  aim(cue: Vec2, dir: Vec2): void {
+  /** Cue ball (sim), stroke direction (sim) and cue elevation (sine) for the aim camera. */
+  aim(cue: Vec2, dir: Vec2, elev = 0): void {
     this.ctx.cue = { ...cue }
     this.ctx.dir = { ...dir }
+    this.ctx.elev = elev
   }
 
   /** Distance from the camera to its look point (the depth-of-field focus of the tv camera). */

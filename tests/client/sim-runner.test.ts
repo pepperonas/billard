@@ -5,7 +5,7 @@ import { SyncRunner } from '../../client/src/game/controller.ts'
 import { handle } from '../../client/src/sim/handle.ts'
 import { packSnaps, unpackSnaps, type FromWorker, type ToWorker } from '../../client/src/sim/protocol.ts'
 import { WorkerRunner, type RunnerNote, type WorkerLike } from '../../client/src/sim/runner.ts'
-import { freeSpot, sandboxInput } from '../../client/src/sandbox.ts'
+import { freeSpot, autoInput } from '../../client/src/game/autoplay.ts'
 
 const shot = { dir: { x: 1, y: 0 }, power: 3, a: 0, b: 0, elev: 0.087 }
 
@@ -30,18 +30,18 @@ function loopback(): WorkerLike & { sent: ToWorker[] } {
 function randomInput(g: Game, r: () => number): PlayInput {
   const a = r() * Math.PI * 2
   const s = { dir: { x: Math.cos(a), y: Math.sin(a) }, power: 1 + r() * 7, a: (r() - 0.5) * 0.4, b: (r() - 0.5) * 0.4, elev: 0.087 }
-  return sandboxInput(g, s, freeSpot(g))
+  return autoInput(g, s, freeSpot(g))
 }
 
 describe('GameDTO', () => {
   it('a structured clone of a game is a fully working game', () => {
     for (const kind of ['8ball', 'snooker'] as GameKind[]) {
       const a = newGame(kind, 7, 0)
-      play(a, sandboxInput(a, shot, freeSpot(a)))
+      play(a, autoInput(a, shot, freeSpot(a)))
       const b = structuredClone(a)
       expect(gameHash(b)).toBe(gameHash(a))
       expect(b.shotNo).toBe(a.shotNo)
-      const input = (g: Game) => sandboxInput(g, { ...shot, dir: { x: 0.8, y: 0.6 } }, freeSpot(g))
+      const input = (g: Game) => autoInput(g, { ...shot, dir: { x: 0.8, y: 0.6 } }, freeSpot(g))
       if (a.rules.phase === 'decision') {
         const o = a.rules.options[0]!
         expect(decide(a, o)).toEqual(decide(b, o))
@@ -56,7 +56,7 @@ describe('GameDTO', () => {
 
 describe('snapshot packing', () => {
   it('round-trips exactly', async () => {
-    const { snaps } = (await new SyncRunner().run(newGame('8ball', 1, 0), sandboxInput(newGame('8ball', 1, 0), shot, freeSpot(newGame('8ball', 1, 0)))))
+    const { snaps } = (await new SyncRunner().run(newGame('8ball', 1, 0), autoInput(newGame('8ball', 1, 0), shot, freeSpot(newGame('8ball', 1, 0)))))
     expect(snaps.length).toBeGreaterThan(10)
     const p = structuredClone(packSnaps(snaps))
     expect(unpackSnaps(p)).toEqual(snaps)
@@ -113,7 +113,7 @@ describe('WorkerRunner', () => {
     const good = loopback()
     const wr = new WorkerRunner(() => (++creates === 1 ? silent : good), (n) => notes.push(n))
     const g = newGame('8ball', 1, 0)
-    const input = sandboxInput(g, shot, freeSpot(g))
+    const input = autoInput(g, shot, freeSpot(g))
     const p = wr.run(g, input)
     const lateHandler = silent.onmessage // the real reference, taken while the request is in flight
     expect(lateHandler).not.toBeNull()
@@ -129,7 +129,7 @@ describe('WorkerRunner', () => {
     // a late answer of the dead worker (through the handler it was given) changes nothing
     lateHandler?.({ data: { id: 1, error: 'late' } })
     const g2 = newGame('8ball', 1, 0)
-    const out2 = await wr.run(g2, sandboxInput(g2, shot, freeSpot(g2)))
+    const out2 = await wr.run(g2, autoInput(g2, shot, freeSpot(g2)))
     expect(creates).toBe(2)
     expect(good.sent.length).toBe(1)
     expect(out2.game).not.toBe(g2)
@@ -151,7 +151,7 @@ describe('WorkerRunner', () => {
     }
     const g = newGame('8ball', 1, 0)
     const before = gameHash(g)
-    await expect(new WorkerRunner(() => bad, (n) => notes.push(n)).run(g, sandboxInput(g, shot, freeSpot(g)))).rejects.toThrow('simulation timed out')
+    await expect(new WorkerRunner(() => bad, (n) => notes.push(n)).run(g, autoInput(g, shot, freeSpot(g)))).rejects.toThrow('simulation timed out')
     expect(notes).toEqual([])
     expect(posts).toBe(1)
     expect(gameHash(g)).toBe(before)
@@ -167,11 +167,11 @@ describe('WorkerRunner', () => {
       return w
     }, (n) => notes.push(n))
     const g = newGame('8ball', 1, 0)
-    await wr.run(g, sandboxInput(g, shot, freeSpot(g)))
+    await wr.run(g, autoInput(g, shot, freeSpot(g)))
     made[0]!.onerror?.(new Error('idle crash'))
     expect(made[0]!.terminated).toBe(true)
     const g2 = newGame('8ball', 1, 0)
-    const out = await wr.run(g2, sandboxInput(g2, shot, freeSpot(g2)))
+    const out = await wr.run(g2, autoInput(g2, shot, freeSpot(g2)))
     expect(out.result.ok).toBe(true)
     expect(made.length).toBe(2)
     expect(notes).toEqual([])
@@ -180,7 +180,7 @@ describe('WorkerRunner', () => {
   it('an error event (worker crashed) falls back too', async () => {
     const crash: WorkerLike = { onmessage: null, onerror: null, terminate() {}, postMessage() { queueMicrotask(() => crash.onerror?.(new Error('x'))) } }
     const g = newGame('8ball', 1, 0)
-    const out = await new WorkerRunner(() => crash).run(g, sandboxInput(g, shot, freeSpot(g)))
+    const out = await new WorkerRunner(() => crash).run(g, autoInput(g, shot, freeSpot(g)))
     expect(out.result.ok).toBe(true)
   })
 
@@ -188,7 +188,7 @@ describe('WorkerRunner', () => {
     const notes: RunnerNote[] = []
     const g = newGame('8ball', 1, 0)
     const wr = new WorkerRunner(() => null, (n) => notes.push(n))
-    const out = await wr.run(g, sandboxInput(g, shot, freeSpot(g)))
+    const out = await wr.run(g, autoInput(g, shot, freeSpot(g)))
     expect(out.result.ok).toBe(true)
     expect(notes).toEqual([])
     expect(wr.stats.mode).toBe('sync')
@@ -196,7 +196,7 @@ describe('WorkerRunner', () => {
 
   it('a worker that cannot be created counts as no worker', async () => {
     const g = newGame('8ball', 1, 0)
-    const out = await new WorkerRunner(() => { throw new Error('nope') }).run(g, sandboxInput(g, shot, freeSpot(g)))
+    const out = await new WorkerRunner(() => { throw new Error('nope') }).run(g, autoInput(g, shot, freeSpot(g)))
     expect(out.result.ok).toBe(true)
   })
 
@@ -213,7 +213,7 @@ describe('WorkerRunner', () => {
     }
     const g = newGame('8ball', 1, 0)
     const notes: RunnerNote[] = []
-    const out = await new WorkerRunner(() => w, (n) => notes.push(n)).run(g, sandboxInput(g, shot, freeSpot(g)))
+    const out = await new WorkerRunner(() => w, (n) => notes.push(n)).run(g, autoInput(g, shot, freeSpot(g)))
     expect(out.result.ok).toBe(true)
     expect(notes).toEqual([])
   })

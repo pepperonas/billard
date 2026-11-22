@@ -82,6 +82,28 @@ describe('aim camera', () => {
         expect(Math.abs(c!.y)).toBeLessThan(0.9)
       }
     })
+  it('a raised cue lifts the aim camera above it (14° steeper), a low one keeps 25°', () => {
+    const t = tables[0]!
+    const pitch = (elev: number) => {
+      const p = poseFor('aim', t, 16 / 9, { cue: { x: 0, y: 0 }, dir: { x: 1, y: 0 }, elev })
+      const v = p.look.clone().sub(p.pos).normalize()
+      return (Math.asin(-v.y) * 180) / Math.PI
+    }
+    expect(pitch(0.087)).toBeCloseTo(25, 6)
+    expect(pitch(Math.sin((40 * Math.PI) / 180))).toBeCloseTo(54, 6)
+  })
+  for (const t of tables)
+    for (const aspect of [16 / 9, 390 / 844])
+      it(`${t.kind} ${aspect < 1 ? 'portrait' : 'landscape'}: the cue tip drawn fully back stays in the picture`, () => {
+        const cue = { x: 0, y: 0 }
+        const pose = poseFor('aim', t, aspect, { cue, dir: { x: 1, y: 0 } })
+        // tip 0.35 m pull + 1 cm gap behind the ball's back, at the default elevation (sine 0.087)
+        const back = t.R + 0.36
+        const tip = new THREE.Vector3(-back * Math.sqrt(1 - 0.087 ** 2), t.R + back * 0.087, 0)
+        const [p] = projectPose(pose, aspect, [tip])
+        expect(Math.abs(p!.x)).toBeLessThan(0.9)
+        expect(p!.y).toBeGreaterThan(-0.92)
+      })
 })
 
 describe('CameraRig', () => {

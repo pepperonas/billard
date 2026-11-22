@@ -7,7 +7,7 @@ export interface HudOptions {
   kind: 'pool' | 'snooker'
   /** Hidden for the fixed screenshot views and with `&hud=0`. */
   hidden: boolean
-  /** The drag hint (the sandbox only). */
+  /** The aiming hint (the game only, not the demo). */
   hint: boolean
   chosenCam: () => CamMode
   cycleCam: () => void
@@ -21,7 +21,7 @@ export function createHud(o: HudOptions): { update(): void } {
   const hint = document.getElementById('hint')!
   box.hidden = o.hidden
   hint.hidden = !o.hint || box.hidden
-  hint.textContent = t('hint.drag')
+  hint.textContent = t('hint.aim')
   tableBtn.textContent = t(o.kind === 'pool' ? 'hud.toSnooker' : 'hud.toPool')
   tableBtn.title = t('hud.tableKey')
   tableBtn.addEventListener('click', () => {

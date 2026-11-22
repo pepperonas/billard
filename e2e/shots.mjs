@@ -73,10 +73,21 @@ try {
       jobs.push({ table, view: null, name: `${table}-cam-${cam}`, extra: `&cam=${cam}&hud=0` })
       jobs.push({ table, view: null, name: `${table}-cam-${cam}-portrait`, extra: `&cam=${cam}`, size: { width: 390, height: 844 } })
     }
-  for (const { table, view, name: base, extra, size } of jobs) {
+  // the cue (step 5): at rest in the aim camera, drawn back, raised over the rail (cue ball against the near rail,
+  // aimed away from it), and the spin disc + elevation slider at 1440 and on a phone held upright
+  const W = { width: 1440, height: 900 }
+  const RAIL = { place: { x: -0.85, y: -(1.27 / 2 - 0.028575 - 0.002) }, dir: { x: 0.25, y: 1 } }
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-rest', extra: '&cam=aim&hud=0', size: W, setup: {} })
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-pulled', extra: '&cam=aim&hud=0', size: W, setup: { pull: 0.3 } })
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-rail', extra: '&cam=aim&hud=0', size: W, setup: RAIL })
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-rail-tv', extra: '&cam=tv&hud=0', size: W, setup: { ...RAIL, pull: 0.15 } })
+  jobs.push({ table: 'snooker', view: null, name: 'snooker-cue-rest', extra: '&cam=aim&hud=0', size: W, setup: { pull: 0.1 } })
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui', extra: '&cam=aim', size: W, setup: { ...RAIL, a: 0.3, b: -0.25 } })
+  jobs.push({ table: 'pool', view: null, name: 'pool-cue-ui-portrait', extra: '&cam=aim', size: { width: 390, height: 844 }, dpr: 2, setup: { a: -0.2, b: 0.35 } })
+  for (const { table, view, name: base, extra, size, setup, dpr } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
-      const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: size ? 2 : 1 })
+      const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1) })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
@@ -85,6 +96,12 @@ try {
       // ball textures are painted lazily, one per idle period
       await page.waitForFunction(() => window.__balls?.unpainted() === 0, null, { timeout: 30000 })
       if (!view) await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30000 })
+      if (setup) {
+        const ok = await page.evaluate((p) => window.__billard.aim(p), setup)
+        if (!ok) throw new Error(`${name}: the setup was refused`)
+        await page.waitForTimeout(100)
+        await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30000 })
+      }
       if (extra.includes('freeze')) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
       await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)

@@ -2,6 +2,7 @@ import { Group, HalfFloatType, type PerspectiveCamera, Scene, type Texture, type
 import type { Table } from '../../../shared/sim/index.ts'
 import type { GameKind } from '../../../shared/game/index.ts'
 import { BallSet } from '../render/balls.ts'
+import { CueModel } from '../render/cue.ts'
 import { disposeTree, texturesOf } from '../render/dispose.ts'
 import { LevelSwap } from '../render/levels.ts'
 import { buildLighting } from '../render/lighting.ts'
@@ -10,8 +11,8 @@ import { QUALITY, type Quality } from '../render/quality.ts'
 import { buildRoom } from '../render/room.ts'
 import { buildTable } from '../render/table.ts'
 
-/** One stage per quality level: table, the dark club's lighting, the room, the balls. */
-export type Stage = { q: Quality; root: Group; table: Group; lamp: Group; balls: BallSet; buildMs: number; compiled: 'no' | 'pending' | 'yes'; upload: Texture[] | null }
+/** One stage per quality level: table, the dark club's lighting, the room, the balls, the cue. */
+export type Stage = { q: Quality; root: Group; table: Group; lamp: Group; balls: BallSet; cue: CueModel; buildMs: number; compiled: 'no' | 'pending' | 'yes'; upload: Texture[] | null }
 
 export interface StageDeps {
   renderer: WebGLRenderer
@@ -30,8 +31,9 @@ export function buildStage(d: StageDeps, q: Quality): Stage {
   const t0 = performance.now()
   const balls = new BallSet(d.kind, d.table.R, q, d.table)
   const buildMs = performance.now() - t0
-  root.add(tableGroup, lighting.group, buildRoom(d.table, q), balls.group)
-  return { q, root, table: tableGroup, lamp: lighting.lamp, balls, buildMs, compiled: 'no', upload: null }
+  const cue = new CueModel(q, d.table.R)
+  root.add(tableGroup, lighting.group, buildRoom(d.table, q), balls.group, cue.group)
+  return { q, root, table: tableGroup, lamp: lighting.lamp, balls, cue, buildMs, compiled: 'no', upload: null }
 }
 
 /**
