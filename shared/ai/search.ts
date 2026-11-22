@@ -73,6 +73,7 @@ type Scored = { c: Candidate; base: number; out: Outcome; value: number }
  * The returned shot carries one more `perturb` (the execution error).
  */
 export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number }, budget?: number): Searched {
+  if (g.rules.phase === 'over' || g.rules.phase === 'decision') throw new Error(`chooseShot: no stroke in phase ${g.rules.phase}`)
   const p = LEVELS[level]
   const cap = Math.max(1, Math.floor(budget ?? p.budget))
   const r = rng((seed ^ Math.imul(g.shotNo + 1, 0x9e3779b9)) >>> 0)

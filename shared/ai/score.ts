@@ -11,6 +11,12 @@ import type { LevelParams } from './types.ts'
  */
 export type Outcome = { legalPot: boolean; continues: boolean; foul: boolean; frameLost: boolean; frameWon: boolean; points: number; after: Game }
 
+/** The simulation timeout is the one expected failure of `play`; anything else is a bug and propagates. */
+export function rethrowUnlessTimeout(e: unknown): void {
+  if (e instanceof Error && e.message === 'simulation timed out') return
+  throw e
+}
+
 /**
  * Plays `input` on a deep copy of `g` (no `onFrame`). A rejected input (`ok: false`) and a
  * simulation that throws (timeout) count as a foul with `after` = the unchanged copy.
@@ -22,7 +28,8 @@ export function simulateMove(g: Game, input: PlayInput): Outcome {
   let res
   try {
     res = play(after, input)
-  } catch {
+  } catch (e) {
+    rethrowUnlessTimeout(e)
     return { ...foul, after: structuredClone(g) }
   }
   if (!res.ok) return foul
