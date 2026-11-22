@@ -48,6 +48,12 @@ export function power(pull: number): number {
   return POWER_MAX * clamp(pull / PULL_MAX, 0, 1) ** POWER_EXP
 }
 
+/** The pull (m) whose `power` is `p`: the inverse of the pull curve, clamped to 0…PULL_MAX (the computer's stroke). */
+export function pullFor(p: number): number {
+  if (!(p > 0)) return 0
+  return Math.min(PULL_MAX, PULL_MAX * Math.min(1, p / POWER_MAX) ** (1 / POWER_EXP))
+}
+
 /** A tip offset clamped onto the spin disc (radius SPIN_MAX): points outside move to the rim. */
 export function clampSpin(a: number, b: number): { a: number; b: number } {
   const l = Math.hypot(a, b)

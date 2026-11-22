@@ -4,7 +4,8 @@
  *
  *   table=pool|snooker, view=<fixed screenshot view> (no camera rig), demo=break|jump (jump: pool only),
  *   freeze=<seconds ≥ 0> (stops the playback clock there),
- *   guides=off|line|ghost (aim guides, default from the settings — ghost; key G cycles)
+ *   guides=off|line|ghost (aim guides, default from the settings — ghost; key G cycles),
+ *   ai=0|1|2|3 (player 1 is the computer at that level; the menu offers it from step 6 task 7)
  *   Without `table` (and without a fixed view or a demo) the page opens with the start menu; with it the game of that
  *   table starts at once (two players, default names) — the old links and every script keep working (`direct`).
  */
@@ -25,6 +26,8 @@ export interface PageParams {
   guidesGiven: boolean
   /** `?table=` (or a fixed view / a demo) was given: no start menu, the game starts at once. */
   direct: boolean
+  /** `&ai=0…3`: player 1 is the computer at that level (match only). */
+  ai: 0 | 1 | 2 | 3 | null
 }
 
 export function readParams(params: URLSearchParams, warn: (msg: string) => void = console.warn): PageParams {
@@ -50,5 +53,8 @@ export function readParams(params: URLSearchParams, warn: (msg: string) => void 
   const guides = GUIDE_LEVELS.find((g) => g === rawGuides) ?? 'ghost'
   if (rawGuides !== null && guides === 'ghost' && rawGuides !== 'ghost') warn(`?guides=${rawGuides}: unknown level (${GUIDE_LEVELS.join(', ')}), using ghost`)
   const direct = params.has('table') || view !== null || demo !== null
-  return { kind, view, demo, freezeAt, guides, guidesGiven: rawGuides !== null && guides === rawGuides, direct }
+  const rawAi = params.get('ai')
+  const ai = rawAi === '0' || rawAi === '1' || rawAi === '2' || rawAi === '3' ? (Number(rawAi) as 0 | 1 | 2 | 3) : null
+  if (rawAi !== null && ai === null) warn(`?ai=${rawAi}: unknown level (0, 1, 2, 3), two players`)
+  return { kind, view, demo, freezeAt, guides, guidesGiven: rawGuides !== null && guides === rawGuides, direct, ai }
 }

@@ -39,6 +39,8 @@ export interface DebugDeps {
   cue: () => { x: number; y: number; r: number } | null
   /** The aim state with the pull axis on screen (`back`, `pxPerM`), null in the demo. */
   aim: () => unknown
+  /** The computer player (`{ thinking, level, player, active }`), null without one. */
+  ai: () => unknown
   /** Sets up the aim (debug views): `{ place?, dir?, pull?, a?, b?, elev? }`. */
   debugAim: (p: never) => boolean
   snap: () => Snapshot
@@ -135,6 +137,7 @@ export function installDebug(d: DebugDeps): Debug {
         ready: w.__table?.ready === true && d.stage().balls.unpainted === 0,
         cue: d.cue(),
         aim: d.aim(),
+        ai: d.ai(),
         sim: d.sim(),
         phase: (d.game() as { phase?: string } | null)?.phase ?? null,
         balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),

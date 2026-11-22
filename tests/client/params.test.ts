@@ -9,9 +9,9 @@ const read = (q: string) => {
 
 describe('URL parameters', () => {
   it('valid values pass without a warning', () => {
-    expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, warnings: [] })
+    expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, ai: null, warnings: [] })
     expect(read('demo=jump&freeze=0')).toMatchObject({ kind: 'pool', demo: 'jump', freezeAt: 0, warnings: [] })
-    expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, warnings: [] })
+    expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, ai: null, warnings: [] })
   })
 
   it('freeze must be a finite number ≥ 0, else it is dropped with a warning', () => {
@@ -35,5 +35,11 @@ describe('URL parameters', () => {
 
   it('the jump demo on the snooker table cannot be placed: sandbox, with a warning, no throw', () => {
     expect(read('table=snooker&demo=jump')).toMatchObject({ kind: 'snooker', demo: null, warnings: [expect.stringContaining('jump')] })
+  })
+
+  it('ai: a level 0–3 makes player 1 the computer; anything else is two players with a warning', () => {
+    expect(read('table=pool&ai=3')).toMatchObject({ ai: 3, warnings: [] })
+    expect(read('ai=0').ai).toBe(0)
+    for (const v of ['4', '-1', 'pro', '', '1.5']) expect(read(`ai=${v}`), v).toMatchObject({ ai: null, warnings: [expect.stringContaining('ai')] })
   })
 })

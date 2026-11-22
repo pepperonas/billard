@@ -215,7 +215,7 @@ export function createFlow(d: FlowDeps) {
         dialogFor = null
       }
       if (!menu && s.mode === 'match' && s.shots instanceof ShotController) {
-        if (phase === 'decide' && dialogFor !== 'decide' && !modalOpen()) {
+        if (phase === 'decide' && dialogFor !== 'decide' && !modalOpen() && !s.aiOwns()) {
           const r = g.rules
           const who = names[r.turn]
           announcer.say(tf('announce.decide', { name: who }))

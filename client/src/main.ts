@@ -18,6 +18,7 @@ import { noteBar } from './app/notes.ts'
 import { SyncRunner } from './game/controller.ts'
 import { SyncTrainer } from './game/training.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
+import { AiRunner, browserAiWorker } from './sim/ai-runner.ts'
 import type { Stage } from './app/stage.ts'
 import { createSpinUi } from './ui/spin.ts'
 import { bindZoom } from './input/zoom.ts'
@@ -36,7 +37,7 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
-const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct } = readParams(params)
+const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
 const scene = new Scene()
@@ -68,6 +69,8 @@ const note = noteBar(document.getElementById('note')!)
 const workerRunner = new WorkerRunner(browserWorker, () => note('workerFallback'))
 const syncRunner = Object.assign(new SyncRunner(), { train: (w: Parameters<SyncTrainer['train']>[0], i: Parameters<SyncTrainer['train']>[1]) => new SyncTrainer().train(w, i) })
 const runner = params.get('debug') === '1' && params.get('sync') === '1' ? syncRunner : workerRunner
+/** The computer's search: a worker of its own (the stroke worker stays free for the strokes). */
+const aiRunner = new AiRunner(browserAiWorker)
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
@@ -82,6 +85,8 @@ const host = createGameHost({
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     sound: audio.sink,
+    // `&ai=<level>`: player 1 is the computer in a match (the start menu offers it from step 6 task 7)
+    ai: mode === 'match' && aiParam !== null ? { player: 1, level: aiParam, runner: aiRunner } : null,
   }),
   started(changed) {
     if (changed) debug.swapped()
@@ -161,7 +166,7 @@ const debug = installDebug({
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
-  aim: () => host.session.debugState(), debugAim: (p) => host.session.debugAim(p),
+  aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m),
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool') },

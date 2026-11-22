@@ -1,4 +1,5 @@
 import type { Game, PlayInput, PlayResult, SimEvent, World } from '../../../shared/game/index.ts'
+import type { AiLevel, AiMove } from '../../../shared/ai/index.ts'
 import type { Snapshot } from '../playback.ts'
 
 /**
@@ -64,3 +65,7 @@ export function unpackSnaps(p: PackedSnaps): Snapshot[] {
   }
   return out
 }
+
+/** A request to the computer's worker: its move for the player on turn in `game`. */
+export type ToAi = { id: number; game: GameDTO; level: AiLevel; seed: number }
+export type FromAi = { id: number; move: AiMove } | { id: number; error: string }
