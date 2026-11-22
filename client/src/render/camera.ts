@@ -309,6 +309,11 @@ export class CameraRig {
     this.ctx.stroke = from ? { from: { ...from }, to: to ? { ...to } : null } : undefined
   }
 
+  /** A stroke pose is set (the aim camera rises behind a stroke). */
+  get stroking(): boolean {
+    return this.ctx.stroke !== undefined
+  }
+
   /** The HUD's share of the image (the overview poses keep the table out from under it). */
   safe(s: Safe | null): void {
     this.ctx.safe = s ?? undefined

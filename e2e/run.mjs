@@ -635,6 +635,31 @@ await check('replay: key R replays the last stroke from the tv camera, any key s
   assert(JSON.stringify(after.balls) === JSON.stringify(rest.balls), 'replay broken: the balls are not where they were before the replay')
   assert(JSON.stringify(await game(page)) === game0, 'replay broken: the game changed during the replay')
   assert(after.shots === 1, `replay broken: the replay counted as a stroke (${after.shots})`)
+  // a tap on the camera button and on the menu button during a replay skips it and does nothing else
+  for (const btn of ['#cam-btn', '#menu-btn']) {
+    await page.keyboard.press('r')
+    await page.waitForTimeout(400)
+    assert((await state(page)).replaying, `replay broken: no second replay before tapping ${btn}`)
+    await page.click(btn)
+    await page.waitForTimeout(300)
+    const g = await game(page)
+    assert(!(await state(page)).replaying, `replay broken: tapping ${btn} did not skip the replay`)
+    assert((await page.evaluate(() => window.__billard.mode())) === 'aim', `replay broken: tapping ${btn} during the replay also cycled the camera`)
+    assert(!g.modals?.length && !g.menu, `replay broken: tapping ${btn} during the replay also opened ${JSON.stringify(g.modals)}`)
+  }
+})
+
+await check('a new game mid-stroke leaves no stroke pose on the camera', 'stroke pose kept', async (ctx) => {
+  // broken: the session's dispose keeps the stroke pose (debug &keepstroke=1)
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&keepstroke=1' : ''}`)
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && window.__billard.state().stroking, null, { timeout: 20_000 })
+  // the game is restarted while the balls still roll (pause menu → new game)
+  await page.evaluate(() => window.__billard.setGame('8ball', 'match'))
+  await page.waitForTimeout(300)
+  const s = await state(page)
+  assert(!s.stroking, 'stroke pose kept: the new game\'s aim camera still holds the old stroke pose')
 })
 
 await check('zoom: the mouse wheel zooms the camera on now (clamped), the pull and the stroke still work', 'zoom broken', async (ctx) => {

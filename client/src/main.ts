@@ -63,6 +63,7 @@ const host = createGameHost({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen(), setCam, chosenCam: () => vw.chosen,
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
+    keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
   }),
   started(changed) {
     if (changed) debug.swapped()
@@ -132,7 +133,7 @@ const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
-  play: () => ({ replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
+  play: () => ({ stroking: rig.stroking, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,

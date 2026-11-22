@@ -31,7 +31,7 @@ export interface DebugDeps {
   playing: () => boolean
   session: () => { debugShoot(pull: number): boolean; toggleReplay(): void; debugMove(id: number, p: { x: number; y: number }): boolean }
   /** Replay, slow motion, the zoom of the camera on now (step 5 / task 6). */
-  play: () => { replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean }
+  play: () => { stroking: boolean; replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean }
   frames: () => number
   lost: () => boolean
   settled: () => boolean

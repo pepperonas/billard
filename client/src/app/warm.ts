@@ -23,7 +23,8 @@ const ENV_WAIT = 600
  *   3. one frame per camera pose (`poses`: top, tv, the aim camera over a stroke) drawn into a single pixel, with depth
  *      of field on — the next frame paints over it;
  *   4. upload two textures per frame.
- * Programs already compiled are cached by the renderer, so a second run costs little.
+ * Programs already compiled are cached by the renderer, so a second run costs little. A compile still pending when
+ * `again()` comes is ignored when it resolves (its texture list may hold a freed stage's textures).
  */
 export function createWarmer(o: { renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; post: Post; level: () => Quality; poses: () => Pose[]; aspect: () => number }) {
   const { renderer, scene, camera, post } = o
@@ -31,11 +32,16 @@ export function createWarmer(o: { renderer: WebGLRenderer; scene: Scene; camera:
   let upload: Texture[] = []
   let views: Pose[] = []
   let waited = 0
+  /** Counts the runs: a compile that resolves after `again()` belongs to an older run and is ignored. */
+  let generation = 0
   return {
     /** Warm everything again (a new stage or table is in the scene). */
     again(): void {
+      generation++
       state = 'wait'
       waited = 0
+      upload = []
+      views = []
     },
     get done(): boolean {
       return state === 'done'
@@ -74,7 +80,10 @@ export function createWarmer(o: { renderer: WebGLRenderer; scene: Scene; camera:
       state = 'compiling'
       const before = renderer.getRenderTarget()
       const into = passesFor(QUALITY[o.level()]).length ? new WebGLRenderTarget(1, 1, { type: HalfFloatType }) : null
+      const mine = generation
       const go = () => {
+        // a stale run (its stage may be freed by now): neither its textures nor its poses
+        if (mine !== generation) return
         upload = all
         views = o.poses()
         state = 'views'

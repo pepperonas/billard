@@ -68,6 +68,8 @@ export interface SessionDeps {
   result?: (r: PlayResult & { ok: true }) => void
   /** `prefers-reduced-motion`: no slow motion (and the camera jumps, see the rig). */
   reducedMotion?: () => boolean
+  /** Debug only (`&keepstroke=1`): dispose leaves the stroke pose on the rig, so the e2e check can see it fail. */
+  keepStroke?: boolean
 }
 
 type Ctl = ShotController | TrainingController
@@ -283,16 +285,29 @@ export function createSession(d: SessionDeps) {
   }
   if (interactive) {
     // any key or tap skips a running replay (and does nothing else); the replay button toggles it itself
+    // a tap that skipped the replay must not also act: its click (a button under the finger — camera, menu) is swallowed
+    let swallowClick = 0
     const skip = (e: Event) => {
       if (!replay) return
       if ((e.target as HTMLElement | null)?.closest?.('#replay-btn')) return
       if (e instanceof KeyboardEvent && (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta')) return
       e.preventDefault()
       e.stopImmediatePropagation()
+      if (e.type === 'pointerdown') swallowClick = performance.now() + 800
       replay.skip()
     }
     window.addEventListener('keydown', skip, { capture: true, signal })
     window.addEventListener('pointerdown', skip, { capture: true, signal })
+    window.addEventListener(
+      'click',
+      (e) => {
+        if (performance.now() > swallowClick) return
+        swallowClick = 0
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      },
+      { capture: true, signal },
+    )
     // key R: the replay
     window.addEventListener(
       'keydown',
@@ -765,6 +780,13 @@ export function createSession(d: SessionDeps) {
       disposed = true
       abort.abort()
       listeners.clear()
+      // the rig is shared with the next session: a stroke or replay cut short (new game, main menu) must not leave its
+      // raised stroke pose or a lean towards balls of this game behind (debug `&keepstroke=1`: the e2e check's broken variant)
+      if (!d.keepStroke) {
+        rig.stroke(null)
+        rig.follow(null)
+      }
+      replay = null
     },
   }
 }
