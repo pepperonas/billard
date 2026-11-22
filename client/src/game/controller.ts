@@ -17,6 +17,7 @@ import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
 import { placeOk } from './placement.ts'
 import { isClose, stopTime, type Moment } from './replay.ts'
 import type { Shot } from '../../../shared/game/index.ts'
+import type { NetError } from '../../../shared/net/index.ts'
 
 /**
  * What the table waits for. Derived from the rules state, in this order: `over` (the game is finished), `running`
@@ -34,14 +35,18 @@ export type ShotPhase = 'aim' | 'place' | 'call' | 'nominate' | 'decide' | 'runn
  * - `busy`: a stroke (or decision) while one is running (a double click, a key held during the playback);
  * - `failed`: the runner answered, but its answer could not be played back (no snapshots); the controller is back at
  *   rest. A runner that throws instead rejects the promise.
+ * - `lost`: online, the stroke never reached the server (the socket was not open, or the resumed state shows it
+ *   missing); nothing was played, the player may strike again.
  */
-export type ClientReason = 'busy' | 'failed'
-export type StrikeResult = PlayResult | { ok: false; reason: ClientReason }
+export type ClientReason = 'busy' | 'failed' | 'lost'
+/** A runner's answer: the game layer's result, or (online) the server's refusal or a client reason. */
+export type RunResult = PlayResult | { ok: false; reason: NetError | ClientReason }
+export type StrikeResult = RunResult
 export type ControllerDecideResult = DecideResult | { ok: false; reason: 'busy' }
 
 /** Simulates one stroke. `game` is the controller's; the runner may return the same object or a new one. */
 export interface ShotRunner {
-  run(game: Game, input: PlayInput): Promise<{ result: PlayResult; snaps: Snapshot[]; game: Game }>
+  run(game: Game, input: PlayInput): Promise<{ result: RunResult; snaps: Snapshot[]; game: Game }>
 }
 
 /** Simulates on the main thread (the old `recordShot`); the game advances in place. A worker runner follows in task 2. */
@@ -255,6 +260,21 @@ export class ShotController {
     if (!placeOk(g.world, zone, p)) return false
     this.placed = { x: p.x, y: p.y }
     this.rest = null
+    this.emit()
+    return true
+  }
+
+  /**
+   * Replaces the game with `game` (online: the server's state) when at rest; refused (false) while a stroke runs. The
+   * placement, call and nomination go; the last stroke stays for the replay only when `game` is the same position
+   * (`shotNo` matches), else it is dropped (it would replay a stroke the new position does not follow from).
+   */
+  adopt(game: Game): boolean {
+    if (this.running) return false
+    if (game.shotNo !== this.game.shotNo) this.last = null
+    this.game = game
+    this.pb = null
+    this.clearChoices()
     this.emit()
     return true
   }

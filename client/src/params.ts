@@ -1,3 +1,4 @@
+import { CODE_ALPHABET, CODE_LENGTH } from '../../shared/net/index.ts'
 /**
  * The page's URL parameters, checked. Wrong values never throw: they are dropped with a console warning and the page
  * falls back to what it does without them.
@@ -6,6 +7,8 @@
  *   freeze=<seconds ≥ 0> (stops the playback clock there),
  *   guides=off|line|ghost (aim guides, default from the settings — ghost; key G cycles),
  *   ai=0|1|2|3 (player 1 is the computer at that level; the shortcut for direct starts and scripts — the start menu offers „Gegen Computer“)
+ *   online=create (a room for `table`) | online=join&room=<CODE> (the duel over the server; a dev/debug entry until the
+ *   menu offers it — a room kept in this tab's sessionStorage is resumed instead)
  *   Without `table` (and without a fixed view or a demo) the page opens with the start menu; with it the game of that
  *   table starts at once (two players, default names) — the old links and every script keep working (`direct`).
  */
@@ -28,6 +31,8 @@ export interface PageParams {
   direct: boolean
   /** `&ai=0…3`: player 1 is the computer at that level (match only). */
   ai: 0 | 1 | 2 | 3 | null
+  /** `&online=create` / `&online=join&room=<CODE>`: the online duel (no start menu). */
+  online: { intent: 'create' } | { intent: 'join'; code: string } | null
 }
 
 export function readParams(params: URLSearchParams, warn: (msg: string) => void = console.warn): PageParams {
@@ -52,9 +57,17 @@ export function readParams(params: URLSearchParams, warn: (msg: string) => void 
   const rawGuides = params.get('guides')
   const guides = GUIDE_LEVELS.find((g) => g === rawGuides) ?? 'ghost'
   if (rawGuides !== null && guides === 'ghost' && rawGuides !== 'ghost') warn(`?guides=${rawGuides}: unknown level (${GUIDE_LEVELS.join(', ')}), using ghost`)
-  const direct = params.has('table') || view !== null || demo !== null
+  const rawOnline = params.get('online')
+  let online: PageParams['online'] = null
+  if (rawOnline === 'create') online = { intent: 'create' }
+  else if (rawOnline === 'join') {
+    const code = (params.get('room') ?? '').trim().toUpperCase()
+    if (code.length === CODE_LENGTH && Array.from(code).every((c) => CODE_ALPHABET.includes(c))) online = { intent: 'join', code }
+    else warn(`?room=${params.get('room') ?? ''}: not a room code, no online game`)
+  } else if (rawOnline !== null) warn(`?online=${rawOnline}: unknown (create, join), no online game`)
+  const direct = params.has('table') || view !== null || demo !== null || online !== null
   const rawAi = params.get('ai')
   const ai = rawAi === '0' || rawAi === '1' || rawAi === '2' || rawAi === '3' ? (Number(rawAi) as 0 | 1 | 2 | 3) : null
   if (rawAi !== null && ai === null) warn(`?ai=${rawAi}: unknown level (0, 1, 2, 3), two players`)
-  return { kind, view, demo, freezeAt, guides, guidesGiven: rawGuides !== null && guides === rawGuides, direct, ai }
+  return { kind, view, demo, freezeAt, guides, guidesGiven: rawGuides !== null && guides === rawGuides, direct, ai, online }
 }

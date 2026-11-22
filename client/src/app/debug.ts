@@ -59,6 +59,8 @@ export interface DebugDeps {
   setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'ai' | 'training', level?: AiLevel) => void
   /** The sound: its state (unlocked, context state, voices, master level) and the last stroke rendered offline. */
   audio: { state: () => unknown; renderLast: () => Promise<unknown> }
+  /** Online: the room (status, code, seat, names, clock, the end, mismatches) and the game's hash and shotNo; null offline. */
+  online: () => unknown
 }
 
 type QualityHook = {
@@ -169,6 +171,7 @@ export function installDebug(d: DebugDeps): Debug {
       flow: d.flow,
       setGame: d.setGame,
       audio: d.audio,
+      online: d.online,
     }
   }
   return {

@@ -25,6 +25,10 @@ export type AiAction =
 /** The aim on the table now (where the eased aim starts). */
 export type AimNow = { dir: Vec2; a: number; b: number; elev: number }
 export type AiContext = { game: Game; phase: ShotPhase; blocked: boolean; aim?: AimNow }
+/**
+ * Where the moves come from: the computer's search, or (online) the server, which answers with the opponent's move
+ * once it was played. `null` is no move (a failed search; a cancelled wait).
+ */
 export type AiThinker = { think(game: Game, level: AiLevel, seed: number): Promise<AiMove | null>; cancel(): void }
 
 /** Phases in which the player on turn acts (place, call, nominate, aim, decide). */
@@ -55,6 +59,10 @@ const smooth = (k: number) => k * k * (3 - 2 * k)
  * second plays the deterministic fallback (`fallbackMove`: first decision option, the suggested free spot, a
  * medium-power centre hit at the nearest ball on), the third releases the position: `owns` is false there, so the
  * person can act (one console warning). The next position starts from zero.
+ *
+ * `remote` (online, the opponent's turn): the moves come from the server, they are whatever it sent. None of R9
+ * applies — no other seed, no fallback, no release: a null answer or a refusal only asks again (and waits for the
+ * server). `thinking` stays false (no „Computer denkt …“); `opponentThinking` says the opponent's move is awaited.
  */
 export class AiTurn {
   private state: State = { s: 'idle' }
@@ -70,23 +78,31 @@ export class AiTurn {
   private released: string | null = null
   /** The session reported a refused action; counted at the next update (it has the position). */
   private refusal = false
+  /** The moves come from the server (the online opponent): no R9. */
+  readonly remote: boolean
 
-  constructor(o: { player: Player; level: AiLevel; runner: AiThinker; minThink: number; fallback?: (g: Game) => AiMove }) {
+  constructor(o: { player: Player; level: AiLevel; runner: AiThinker; minThink: number; fallback?: (g: Game) => AiMove; remote?: boolean }) {
     this.player = o.player
     this.level = o.level
     this.runner = o.runner
     this.minThink = o.minThink
     this.fallback = o.fallback ?? fallbackMove
+    this.remote = o.remote ?? false
   }
 
-  /** The table refused the last action (placement, decision or stroke): counted as a failure of this position. */
+  /** The table refused the last action (placement, decision or stroke): counted as a failure of this position (not for a remote move). */
   refused(): void {
-    this.refusal = true
+    if (!this.remote) this.refusal = true
   }
 
-  /** „Computer denkt …“: a request is out, or its answer waits for the minimum think time. */
+  /** „Computer denkt …“: a request is out, or its answer waits for the minimum think time. Never for a remote move. */
   get thinking(): boolean {
-    return this.state.s === 'thinking'
+    return !this.remote && this.state.s === 'thinking'
+  }
+
+  /** Online: the opponent's move is awaited from the server. */
+  get opponentThinking(): boolean {
+    return this.remote && this.state.s === 'thinking'
   }
 
   /** The computer is on turn in this position (the person's input on the table is locked). */
@@ -126,7 +142,12 @@ export class AiTurn {
     const st = this.state
     if (st.s === 'thinking') {
       st.t += dt
-      // no move from the runner (null or an error; a drop never lands here): another seed, then the fallback
+      // no move from the runner (null or an error; a drop never lands here): another seed, then the fallback; a remote
+      // source is asked again (the server's move is the only one there is)
+      if (st.move === null && this.remote) {
+        this.ask(ctx.game, key, ctx.game.seed, st.t)
+        return null
+      }
       if (st.move === null && this.fail(ctx.game, key, st.t)) return null
       const now = this.state
       if (now.s !== 'thinking' || now.move == null || now.t < this.minThink - 1e-9) return null

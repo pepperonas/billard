@@ -28,6 +28,10 @@ import { createBadges } from './ui/badges.ts'
 import { modalOpen } from './ui/dialogs.ts'
 import { loadSettings } from './ui/settings.ts'
 import { createAudio, renderStroke } from './audio/engine.ts'
+import { Connection, type WebSocketLike } from './net/connection.ts'
+import { OnlineGame } from './net/online.ts'
+import { gameHash, type GameKind } from '../../shared/game/index.ts'
+import { displayName } from './ui/menu.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
 // demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
@@ -39,7 +43,7 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
-const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam } = readParams(params)
+const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
 const scene = new Scene()
@@ -82,6 +86,38 @@ const aiRunner = new AiRunner(params.get('debug') === '1' && params.get('aisync'
  * every new game of the same pairing swaps the break.
  */
 let pairing: { ai: AiLevel | null; first: Player } = { ai: aiParam, first: 0 }
+/**
+ * The online room, if this page plays one: one connection per page, closed when the table or the mode changes. Its
+ * `start` (the frame begins, also a rematch) sets up an `online` session on the room's game.
+ */
+let online: OnlineGame | null = null
+function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join'; code: string }): void {
+  dropOnline()
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
+  const conn = new Connection({
+    url,
+    socket: (u) => new WebSocket(u) as unknown as WebSocketLike,
+    now: () => Date.now(),
+    setTimeout: (f, ms) => setTimeout(f, ms),
+    clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  })
+  const room = new OnlineGame(conn, { runner: workerRunner })
+  online = room
+  room.on((e) => {
+    // a new frame, or a resumed one (a reload in a room: `state` without `start`)
+    if (online !== room || !(e.t === 'start' || (e.t === 'state' && host.session.mode !== 'online'))) return
+    menuUp = false
+    host.setGame(e.game.kind, 'online')
+  })
+  const name = settings.names[0] ?? ''
+  room.begin(intent.intent === 'create' ? { t: 'create', kind: intent.kind, name } : { t: 'join', code: intent.code, name })
+}
+function dropOnline(): void {
+  online?.close()
+  online = null
+}
+/** Online and the frame not started yet (waiting for the second player): the table takes no input. */
+const onlineWaiting = () => online !== null && host.session.mode !== 'online'
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
@@ -91,13 +127,23 @@ const host = createGameHost({
   level: auto.level,
   session: (t, mode, seed) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, runner, demo, freezeAt,
-    lost: () => context.lost, blocked: () => menuUp || modalOpen(), setCam, chosenCam: () => vw.chosen,
+    lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     sound: audio.sink,
-    ai: mode === 'match' && pairing.ai !== null ? { player: 1, level: pairing.ai, runner: aiRunner } : null,
-    first: mode === 'match' ? pairing.first : 0,
+    ...(mode === 'online' && online?.seat != null
+      ? {
+          // own strokes through the server, the opponent's from it; training never runs online
+          runner: { run: online.run.bind(online), train: workerRunner.train.bind(workerRunner) },
+          ai: { player: online.seat === 0 ? 1 : 0, level: 0, runner: online.opponent, remote: true },
+          online,
+          first: 0,
+        } as const
+      : {
+          ai: mode === 'match' && pairing.ai !== null ? { player: 1, level: pairing.ai, runner: aiRunner } : null,
+          first: mode === 'match' ? pairing.first : 0,
+        }),
     aiLock: !(params.get('debug') === '1' && params.get('ailock') === '0'),
     aiBlock: !(params.get('debug') === '1' && params.get('aiblock') === '0'),
   }),
@@ -142,12 +188,14 @@ const flow = createFlow({
   hidden: hudHidden,
   settings,
   start(c) {
+    dropOnline()
     menuUp = false
     audio.unlockNow()
     pairing = { ai: c.mode === 'ai' ? c.level : null, first: 0 }
     host.setGame(c.kind, c.mode === 'training' ? 'training' : 'match')
   },
   preview(kind) {
+    dropOnline()
     pairing = { ai: null, first: 0 }
     if (kind !== host.ts.kind) host.setGame(kind, 'match')
   },
@@ -157,6 +205,7 @@ const flow = createFlow({
     host.setGame(host.ts.kind, host.session.mode)
   },
   mainMenu() {
+    dropOnline()
     menuUp = true
     pairing = { ai: null, first: 0 }
     host.setGame(host.ts.kind, 'match')
@@ -171,6 +220,8 @@ const flow = createFlow({
   menuOpen: () => menuUp,
 })
 if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball')
+// the online duel by URL (a dev/debug entry until the menu offers it)
+if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { intent: 'create', kind: tableParam === 'snooker' ? 'snooker' : '8ball' } : onlineParam)
 // key G: the next guide level, saved with the settings (the settings panel shows it)
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)
 const spinUi = createSpinUi(document.getElementById('spin-ui')!, { read: () => host.session.read(), setSpin: (a, b) => host.session.setSpin(a, b), setElev: (e) => host.session.setElev(e), spinMax: host.session.spinMax })
@@ -190,6 +241,16 @@ const debug = installDebug({
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level),
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool') },
+  online: () => {
+    const o = online
+    if (!o) return null
+    const s = host.session
+    return {
+      status: o.status, code: o.code, seat: o.seat, started: o.started, names: [displayName(o.names[0], 0), displayName(o.names[1], 1)],
+      clock: o.clock, over: o.over, opponentAway: o.opponentAway, mismatches: o.mismatches, session: s.mode === 'online',
+      shotNo: s.shots.game.shotNo, hash: gameHash(s.shots.game), phase: s.phase(), opponentThinking: s.opponentThinking, aiOwns: s.aiOwns(),
+    }
+  },
 })
 resize()
 configure(host.ts.levels.level)

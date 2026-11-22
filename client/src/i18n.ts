@@ -163,6 +163,7 @@ const de = {
   'reject.decisionInvalid': 'Diese Wahl steht nicht zur Verfügung.',
   'reject.busy': 'Der Stoß läuft noch.',
   'reject.failed': 'Der Stoß konnte nicht gezeigt werden.',
+  'reject.lost': 'Der Stoß hat den Server nicht erreicht.',
   'announce.turn': '{name} ist am Stoß.',
   'announce.groups': '{name} spielt die {group}.',
   'announce.over': 'Spielende. {name} gewinnt.',
@@ -350,6 +351,7 @@ const en: Record<keyof typeof de, string> = {
   'reject.decisionInvalid': 'This choice is not offered.',
   'reject.busy': 'The stroke is still running.',
   'reject.failed': 'The stroke could not be shown.',
+  'reject.lost': 'The stroke did not reach the server.',
   'announce.turn': '{name} is at the table.',
   'announce.groups': '{name} plays {group}.',
   'announce.over': 'Game over. {name} wins.',
@@ -408,7 +410,7 @@ export const num = (x: number, digits: number): string => (lang === 'de' ? x.toF
 export const FOUL_CODES = ['cueBallPotted', 'cueBallOffTable', 'noBallHit', 'wrongBallFirst', 'noRailAfterContact', 'objectBallOffTable', 'eightOnFoul', 'eightWrongPocket', 'eightEarly', 'kitchenViolation', 'colourPotted', 'wrongColour', 'jumpShot'] as const satisfies readonly FoulCode[]
 export const NOTE_CODES = ['groupAssigned', 'legalBreak', 'illegalBreak', 'eightOnBreak', 'won', 'lost', 'frameOver', 'respottedBlack', 'freeBall', 'miss', 'threeMissWarning'] as const satisfies readonly NoteCode[]
 export const OPTIONS = ['acceptTable', 'reBreakSelf', 'reBreakOpponent', 'spotEightAndShoot', 'reRack', 'bihKitchen', 'playOn', 'putBack', 'replace', 'freeBall'] as const satisfies readonly (EightOption | SnookerOption)[]
-export const REASONS = ['gameOver', 'decisionPending', 'shotInvalid', 'placementRequired', 'placementInvalid', 'callRequired', 'callInvalid', 'noDecision', 'decisionInvalid', 'busy', 'failed'] as const satisfies readonly (PlayReason | DecideReason | ClientReason)[]
+export const REASONS = ['gameOver', 'decisionPending', 'shotInvalid', 'placementRequired', 'placementInvalid', 'callRequired', 'callInvalid', 'noDecision', 'decisionInvalid', 'busy', 'failed', 'lost'] as const satisfies readonly (PlayReason | DecideReason | ClientReason)[]
 type Exhaustive<All, Listed> = [Exclude<All, Listed>] extends [never] ? true : never
 export const EXHAUSTIVE: [Exhaustive<FoulCode, (typeof FOUL_CODES)[number]>, Exhaustive<NoteCode, (typeof NOTE_CODES)[number]>, Exhaustive<EightOption | SnookerOption, (typeof OPTIONS)[number]>, Exhaustive<PlayReason | DecideReason | ClientReason, (typeof REASONS)[number]>] = [true, true, true, true]
 

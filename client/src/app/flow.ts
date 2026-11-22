@@ -48,6 +48,9 @@ export function createFlow(d: FlowDeps) {
    * as „Computer (<Stufe>)“.
    */
   const shownNames = (): [string, string] => {
+    // online: the names the players gave, the default name where one gave none
+    const on = d.session().online
+    if (on) return [displayName(on.names[0], 0), displayName(on.names[1], 1)]
     const ai = d.session().aiState()
     return playerNames([displayName(settings.names[0], 0), displayName(settings.names[1], 1)], ai && { player: ai.player, level: ai.level })
   }
@@ -135,7 +138,7 @@ export function createFlow(d: FlowDeps) {
   /** A stroke's result after its playback: the foul (or the rule notes) as a banner, said aloud. */
   function result(r: PlayResult & { ok: true }): void {
     const s = d.session()
-    if (s.mode !== 'match') return
+    if (s.mode === 'training') return
     const v = r.verdict
     const parts: string[] = []
     if (v.foul) parts.push(foulText(v.foul))
@@ -204,7 +207,7 @@ export function createFlow(d: FlowDeps) {
       const names = shownNames()
       const g = s.shots.game
       const menu = d.menuOpen()
-      const model = menu ? null : hudModel({ mode: s.mode, game: g, names })
+      const model = menu ? null : hudModel({ mode: s.mode === 'training' ? 'training' : 'match', game: g, names })
       board.render(model)
       // announcements: who comes to the table, the game's end
       if (model) {
@@ -221,7 +224,10 @@ export function createFlow(d: FlowDeps) {
         dialog = null
         dialogFor = null
       }
-      if (!menu && s.mode === 'match' && s.shots instanceof ShotController) {
+      // online the frame can also end by a forfeit (the rules are not over then): the end dialog comes from the room
+      const on = s.online
+      const ended = on?.over && model ? { winner: on.over.winner, name: model.players[on.over.winner]!.name } : (model?.over ?? null)
+      if (!menu && s.mode !== 'training' && s.shots instanceof ShotController) {
         if (phase === 'decide' && dialogFor !== 'decide' && !modalOpen() && !s.aiOwns()) {
           const r = g.rules
           const who = names[r.turn]
@@ -233,13 +239,16 @@ export function createFlow(d: FlowDeps) {
             const res = s.decide(o)
             if (!res.ok) console.warn('decision refused', res)
           })
-        } else if (phase === 'over' && dialogFor !== 'over' && !modalOpen() && model?.over) {
+        } else if ((phase === 'over' || on?.over) && dialogFor !== 'over' && !modalOpen() && model && ended) {
           dialogFor = 'over'
-          dialog = gameOverDialog(model.over.name, overResult(g, model), () => {
+          dialog = gameOverDialog(ended.name, overResult(g, { ...model, over: ended }), () => {
             dialog = null
-            d.restart()
+            // online „Nochmal“ asks the opponent for another frame (it starts when both asked)
+            if (on) on.rematch()
+            else d.restart()
           }, () => {
             dialog = null
+            on?.leave()
             d.mainMenu()
             openStart(choice.kind)
           })

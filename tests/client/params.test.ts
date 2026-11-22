@@ -9,9 +9,9 @@ const read = (q: string) => {
 
 describe('URL parameters', () => {
   it('valid values pass without a warning', () => {
-    expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, ai: null, warnings: [] })
+    expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, ai: null, online: null, warnings: [] })
     expect(read('demo=jump&freeze=0')).toMatchObject({ kind: 'pool', demo: 'jump', freezeAt: 0, warnings: [] })
-    expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, ai: null, warnings: [] })
+    expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, ai: null, online: null, warnings: [] })
   })
 
   it('freeze must be a finite number ≥ 0, else it is dropped with a warning', () => {
@@ -41,5 +41,12 @@ describe('URL parameters', () => {
     expect(read('table=pool&ai=3')).toMatchObject({ ai: 3, warnings: [] })
     expect(read('ai=0').ai).toBe(0)
     for (const v of ['4', '-1', 'pro', '', '1.5']) expect(read(`ai=${v}`), v).toMatchObject({ ai: null, warnings: [expect.stringContaining('ai')] })
+  })
+  it('online: create, or join with a valid room code (no start menu); anything else is no online game with a warning', () => {
+    expect(read('online=create&table=pool')).toMatchObject({ online: { intent: 'create' }, direct: true, warnings: [] })
+    expect(read('online=join&room=abc234')).toMatchObject({ online: { intent: 'join', code: 'ABC234' }, direct: true, warnings: [] })
+    for (const q of ['online=join&room=ABC0EF', 'online=join', 'online=join&room=ABCDEFG', 'online=host'])
+      expect(read(q), q).toMatchObject({ online: null, warnings: [expect.stringMatching(/room|online/)] })
+    expect(read('online=join').direct).toBe(false)
   })
 })

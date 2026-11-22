@@ -1,0 +1,294 @@
+import { describe, expect, it, vi } from 'vitest'
+import { gameHash, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import type { ServerMsg } from '../../shared/net/index.ts'
+import { OnlineGame } from '../../client/src/net/online.ts'
+import { ShotController, SyncRunner, type ShotRunner } from '../../client/src/game/controller.ts'
+import { freeSpot } from '../../client/src/game/placement.ts'
+import { AiTurn } from '../../client/src/game/ai-turn.ts'
+import { fakeConnection, type FakeSocket } from '../helpers/net-fakes.ts'
+
+const flush = async () => {
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+}
+const wire = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+
+/** The break: the cue ball placed on its suggested kitchen spot, a firm hit up the table. */
+function breakInput(g: Game): PlayInput {
+  return { place: freeSpot(g.world, 'kitchen')!, shot: { dir: { x: 1, y: 0.01 }, power: 5, a: 0, b: 0, elev: 0.087 } }
+}
+
+/** What the server would send after `input` on `g` (its own copy, `play` as the server runs it). */
+function serverShot(g: Game, input: PlayInput, seat: 0 | 1): { msg: ServerMsg; after: Game } {
+  const after = wire(g)
+  const r = play(after, input)
+  if (!r.ok) throw new Error(`server refused ${r.reason}`)
+  return { msg: { t: 'shot', shotNo: g.shotNo, seat, input, hash: gameHash(after), auto: false, clock: null }, after }
+}
+
+/** An online game, seated, the frame started with `g`; the local strokes through the synchronous runner. */
+function seated(seat: 0 | 1, g = newGame('8ball', 7, 0), runner: ShotRunner = new SyncRunner()) {
+  const f = fakeConnection()
+  const warn = vi.fn()
+  const online = new OnlineGame(f.conn, { runner, warn })
+  f.last().open()
+  f.last().deliver({ t: 'room', code: 'ABCDEF', seat, token: 'aa11', kind: g.kind })
+  f.last().deliver({ t: 'start', game: wire(g), names: ['Ann', ''], seat, clock: { seat: 0, kind: 'shot', leftMs: 60000 } })
+  return { ...f, online, warn, g, sock: (): FakeSocket => f.last() }
+}
+
+describe('OnlineGame', () => {
+  it('keeps seat, names, clock and the started game', () => {
+    const { online, g } = seated(1)
+    expect(online.seat).toBe(1)
+    expect(online.names).toEqual(['Ann', ''])
+    expect(online.clock).toEqual({ seat: 0, kind: 'shot', leftMs: 60000 })
+    expect(online.started).toBe(true)
+    expect(gameHash(online.game!)).toBe(gameHash(g))
+  })
+
+  it('own stroke: sends `shot`, the local hash matches, resolves with the local game', async () => {
+    const { online, g, sock, warn } = seated(0)
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    expect(sock().msgs().at(-1)).toEqual({ t: 'shot', shotNo: 0, input })
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver(msg)
+    const out = await p
+    expect(out.result.ok).toBe(true)
+    expect(out.snaps.length).toBeGreaterThan(1)
+    expect(gameHash(out.game)).toBe(gameHash(after))
+    expect(warn).not.toHaveBeenCalled()
+    expect(sock().msgs().filter((m) => m.t === 'shot')).toHaveLength(1)
+  })
+
+  it('own stroke with a hash mismatch: one warning with both hashes and the shotNo, `sync`, the server state adopted', async () => {
+    const { online, g, sock, warn } = seated(0)
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver({ ...msg, hash: 'not-the-hash' } as ServerMsg)
+    await flush()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]!.join(' ')).toContain('not-the-hash')
+    expect(warn.mock.calls[0]!.join(' ')).toContain(gameHash(after))
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/shotNo\D*0/)
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    const server = wire(after)
+    server.seed = 99 // the server's truth, whatever it is
+    sock().deliver({ t: 'state', game: server, names: ['Ann', ''], seat: 0, clock: null })
+    const out = await p
+    expect(out.result.ok).toBe(true)
+    expect(out.snaps.length).toBeGreaterThan(1)
+    expect(out.game.seed).toBe(99)
+    expect(sock().msgs().filter((m) => m.t === 'shot')).toHaveLength(1)
+  })
+
+  it('an `error notYourTurn` gives { ok: false, reason } and asks for the state', async () => {
+    const { online, g, sock } = seated(0)
+    const p = online.run(online.game!, breakInput(g))
+    sock().deliver({ t: 'error', reason: 'notYourTurn' })
+    const out = await p
+    expect(out.result).toEqual({ ok: false, reason: 'notYourTurn' })
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+  })
+
+  it("the server's `shot` of the other seat resolves the opponent's move with its input", async () => {
+    const { online, g, sock } = seated(1)
+    const input = breakInput(g)
+    const m = online.opponent.think(online.game!, 0, 0)
+    let got: unknown = undefined
+    void m.then((v) => (got = v))
+    await flush()
+    expect(got).toBeUndefined()
+    sock().deliver(serverShot(g, input, 0).msg)
+    await flush()
+    expect(got).toEqual({ kind: 'shot', input, sims: 0 })
+  })
+
+  it('a move that arrived before the opponent source asked is kept for that position', async () => {
+    const { online, g, sock } = seated(1)
+    const input = breakInput(g)
+    sock().deliver(serverShot(g, input, 0).msg)
+    expect(await online.opponent.think(online.game!, 0, 0)).toEqual({ kind: 'shot', input, sims: 0 })
+  })
+
+  it('the opponent stroke is simulated without sending anything, from the server input, hash checked', async () => {
+    const { online, g, sock, warn } = seated(1)
+    const input = breakInput(g)
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver(msg)
+    const before = sock().sent.length
+    // the input passed in differs a little (the shown cue): the server's is played
+    const out = await online.run(online.game!, { ...input, shot: { ...input.shot, elev: 0.1 } })
+    expect(sock().sent.length).toBe(before)
+    expect(gameHash(out.game)).toBe(gameHash(after))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('a second server message for the same position does not replace the first', async () => {
+    const { online, g, sock } = seated(1)
+    const first = breakInput(g)
+    sock().deliver(serverShot(g, first, 0).msg)
+    sock().deliver({ t: 'shot', shotNo: 0, seat: 0, input: { shot: { dir: { x: 0, y: 1 }, power: 1, a: 0, b: 0, elev: 0.087 } }, hash: 'x', auto: false, clock: null })
+    expect(await online.opponent.think(online.game!, 0, 0)).toEqual({ kind: 'shot', input: first, sims: 0 })
+  })
+
+  it('a duplicate server `shot` with an old shotNo is ignored', async () => {
+    const { online, g, sock } = seated(1)
+    const first = breakInput(g)
+    const { msg, after } = serverShot(g, first, 0)
+    sock().deliver(msg)
+    expect(await online.opponent.think(online.game!, 0, 0)).toEqual({ kind: 'shot', input: first, sims: 0 })
+    await online.run(online.game!, first)
+    // the next position (shotNo 1), the opponent still on (turn kept or not, the source only looks at seat and number)
+    const next = wire(after)
+    next.rules = { ...next.rules, turn: 0 } as Game['rules']
+    let got: unknown = undefined
+    void online.opponent.think(next, 0, 0).then((v) => (got = v))
+    sock().deliver(msg) // the old one again
+    await flush()
+    expect(got).toBeUndefined()
+    const second = { shot: { dir: { x: -1, y: 0 }, power: 2, a: 0, b: 0, elev: 0.087 } }
+    sock().deliver({ t: 'shot', shotNo: 1, seat: 0, input: second, hash: 'h', auto: false, clock: null })
+    await flush()
+    expect(got).toEqual({ kind: 'shot', input: second, sims: 0 })
+  })
+
+  it('decisions of the other seat resolve the source as a `decide` move', async () => {
+    const g = newGame('snooker', 3, 0)
+    g.rules = { ...g.rules, phase: 'decision', options: ['playOn', 'putBack'], turn: 0 } as Game['rules']
+    const { online, sock } = seated(1, g)
+    const m = online.opponent.think(online.game!, 0, 0)
+    sock().deliver({ t: 'decided', shotNo: 0, seat: 0, option: 'playOn', hash: 'h', auto: false, clock: null })
+    expect(await m).toEqual({ kind: 'decide', option: 'playOn', sims: 0 })
+  })
+
+  it('drop after the shot went out, before the answer: on resume the server state (shotNo + 1) is adopted, nothing resent', async () => {
+    const { online, g, sock, timers, sockets } = seated(0)
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    const first = sock()
+    first.drop()
+    timers.fire()
+    sock().open()
+    expect(sockets.length).toBe(2)
+    expect(sock().msgs()).toEqual([{ t: 'resume', code: 'ABCDEF', token: 'aa11' }])
+    const { after } = serverShot(g, input, 0)
+    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    const out = await p
+    expect(out.result.ok).toBe(true)
+    expect(out.snaps.length).toBeGreaterThan(1)
+    expect(out.game.shotNo).toBe(1)
+    expect(gameHash(out.game)).toBe(gameHash(after))
+    expect(sock().msgs().map((m) => m.t)).toEqual(['resume'])
+    expect(first.msgs().filter((m) => m.t === 'shot')).toHaveLength(1)
+  })
+
+  it('a `state` that does not belong to a stroke in flight is handed on (the session adopts it)', () => {
+    const { online, g, sock } = seated(0)
+    const seen: Game[] = []
+    online.on((e) => {
+      if (e.t === 'state') seen.push(e.game)
+    })
+    const s = wire(g)
+    s.shotNo = 5
+    sock().deliver({ t: 'state', game: s, names: ['Ann', 'Bob'], seat: 0, clock: null })
+    expect(seen.map((x) => x.shotNo)).toEqual([5])
+    expect(online.names).toEqual(['Ann', 'Bob'])
+  })
+
+  it('keeps away, back and over; rematch and leave go to the server', () => {
+    const { online, sock } = seated(0)
+    sock().deliver({ t: 'away', seat: 1, until: 1234 })
+    expect(online.opponentAway).toEqual({ until: 1234 })
+    sock().deliver({ t: 'back', seat: 1 })
+    expect(online.opponentAway).toBeNull()
+    sock().deliver({ t: 'over', winner: 1, forfeit: true })
+    expect(online.over).toEqual({ winner: 1, forfeit: true })
+    online.rematch()
+    expect(sock().msgs().at(-1)).toEqual({ t: 'rematch' })
+    online.leave()
+    expect(sock().msgs().at(-1)).toEqual({ t: 'leave' })
+  })
+})
+
+describe('ShotController.adopt', () => {
+  it('is refused while a stroke runs', async () => {
+    let release!: () => void
+    const inner = new SyncRunner()
+    const slow: ShotRunner = { run: (g, i) => new Promise((r) => (release = () => r(inner.run(g, i)))) }
+    const c = new ShotController('8ball', 1, slow)
+    c.placeCue(freeSpot(c.game.world, 'kitchen')!)
+    const p = c.strike(c.inputFor({ dir: { x: 1, y: 0 }, power: 3, a: 0, b: 0, elev: 0.087 }))
+    const other = newGame('8ball', 5, 1)
+    expect(c.adopt(other)).toBe(false)
+    expect(c.game.seed).toBe(1)
+    release()
+    await p
+  })
+
+  it('at rest replaces the game, clears the choices, emits; keeps the last shot only for the same shotNo', async () => {
+    const c = new ShotController('8ball', 1, new SyncRunner())
+    c.placeCue(freeSpot(c.game.world, 'kitchen')!)
+    await c.strike(c.inputFor({ dir: { x: 1, y: 0 }, power: 3, a: 0, b: 0, elev: 0.087 }))
+    c.finish()
+    expect(c.lastShot).not.toBeNull()
+    const emits = vi.fn()
+    c.onChange(emits)
+    const same = wire(c.game)
+    same.seed = 42
+    expect(c.adopt(same)).toBe(true)
+    expect(c.game.seed).toBe(42)
+    expect(emits).toHaveBeenCalled()
+    expect(c.lastShot).not.toBeNull()
+    expect(c.placement).toBeNull()
+    const later = wire(same)
+    later.shotNo = 9
+    expect(c.adopt(later)).toBe(true)
+    expect(c.lastShot).toBeNull()
+    expect(c.phase).not.toBe('running')
+  })
+})
+
+describe('AiTurn with a remote move source', () => {
+  it('waits for the server without fallback or release; shows no „Computer denkt“, only opponentThinking', async () => {
+    const resolvers: ((m: unknown) => void)[] = []
+    const think = vi.fn((_g: Game, _l: number, _s: number) => new Promise((r) => resolvers.push(r)))
+    const ai = new AiTurn({ player: 1, level: 0, runner: { think: think as never, cancel: vi.fn() }, minThink: 0, remote: true })
+    const game = newGame('8ball', 1, 1)
+    const ctx = { game, phase: 'place' as const, blocked: false }
+    expect(ai.update(1 / 60, ctx)).toBeNull()
+    expect(ai.thinking).toBe(false)
+    expect(ai.opponentThinking).toBe(true)
+    // null answers and refusals are no failures for a remote move: it asks again (same seed), never plays a fallback
+    const actions: unknown[] = []
+    for (let round = 0; round < 3; round++) {
+      resolvers.at(-1)!(null)
+      await flush()
+      ai.refused()
+      for (let i = 0; i < 5; i++) {
+        const a = ai.update(1 / 60, ctx)
+        if (a) actions.push(a)
+        await flush()
+      }
+    }
+    expect(actions).toEqual([])
+    expect(ai.owns(ctx)).toBe(true)
+    expect(think.mock.calls.length).toBeGreaterThanOrEqual(4)
+    expect(new Set(think.mock.calls.map((c) => c[2]))).toEqual(new Set([game.seed]))
+    // the server's move (a spot the fallback would never choose) — minThink 0: the first action on the next frame
+    const spot = freeSpot(game.world, 'kitchen')!
+    const input: PlayInput = { place: { x: spot.x - 0.05, y: spot.y + 0.1 }, shot: { dir: { x: 1, y: 0 }, power: 4, a: 0, b: 0, elev: 0.087 } }
+    resolvers.at(-1)!({ kind: 'shot', input, sims: 0 })
+    await flush()
+    expect(ai.update(1 / 60, ctx)).toEqual({ kind: 'place', at: input.place })
+    expect(ai.opponentThinking).toBe(false)
+  })
+
+  it('the computer (not remote) never reports opponentThinking', () => {
+    const ai = new AiTurn({ player: 1, level: 0, runner: { think: () => new Promise(() => {}), cancel: vi.fn() }, minThink: 0.8 })
+    ai.update(1 / 60, { game: newGame('8ball', 1, 1), phase: 'place', blocked: false })
+    expect(ai.thinking).toBe(true)
+    expect(ai.opponentThinking).toBe(false)
+  })
+})

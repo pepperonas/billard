@@ -1,6 +1,7 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
-import { needsCall, needsNomination, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
+import { gameHash, needsCall, needsNomination, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
+import type { OnlineGame } from '../net/online.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
@@ -44,7 +45,8 @@ const PLACE_FINE = 0.005
 /** Seconds a held zoom key takes to double (or halve) the camera's distance. */
 const ZOOM_DOUBLING = 0.8
 
-export type Mode = 'match' | 'training'
+/** Two players at this table, free strokes, or a duel over the server (`online`: the opponent's strokes come from it). */
+export type Mode = 'match' | 'training' | 'online'
 export type Phase = ShotPhase
 
 export interface SessionDeps {
@@ -78,8 +80,13 @@ export interface SessionDeps {
   keepStroke?: boolean
   /** Debug only (`&replaypreview=1`): the ball-in-hand preview also shows during a replay (the e2e check's broken variant). */
   replayPreview?: boolean
-  /** The computer plays `player` at `level` (match only); its search runs in `runner` (a worker of its own). */
-  ai?: { player: Player; level: AiLevel; runner: AiThinker } | null
+  /**
+   * The computer plays `player` at `level` (match only); its search runs in `runner` (a worker of its own). Online the
+   * same turn machinery shows the opponent: `remote`, `runner` = the room's move source (no R9, no minimum think).
+   */
+  ai?: { player: Player; level: AiLevel; runner: AiThinker; remote?: boolean } | null
+  /** Online: the room (its server state is adopted, own decisions are sent, the end and the names come from it). */
+  online?: OnlineGame | null
   /** Debug only (`&ailock=0`): the person's input is not locked during the computer's turn (the e2e counter variant). */
   aiLock?: boolean
   /** Debug only (`&aiblock=0`): the computer plays on while a menu or dialog is open (the e2e counter variant). */
@@ -118,6 +125,11 @@ export function createSession(d: SessionDeps) {
   const interactive = demoPlayback === null
   const training = d.mode === 'training'
   const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0)
+  const online = d.mode === 'online' ? (d.online ?? null) : null
+  // online: the game is the server's (as started or resumed)
+  if (online?.game && shots instanceof ShotController) shots.adopt(structuredClone(online.game))
+  /** A server state that came while a stroke ran: adopted once it is over. */
+  let pendingAdopt: Game | null = null
   let snap: Snapshot = shots.snapshot(0)
   let playT = 0
   let strikes = 0
@@ -166,7 +178,9 @@ export function createSession(d: SessionDeps) {
   let strokeAim: { from: Vec2; to: Vec2 | null } | null = null
   const reduced = () => d.reducedMotion?.() ?? false
   /** The computer's turn (match with a computer player only). */
-  const aiTurn = interactive && !training && d.ai ? new AiTurn({ player: d.ai.player, level: d.ai.level, runner: d.ai.runner, minThink: MIN_THINK }) : null
+  const aiTurn = interactive && !training && d.ai
+    ? new AiTurn({ player: d.ai.player, level: d.ai.level, runner: d.ai.runner, minThink: d.ai.remote ? 0 : MIN_THINK, remote: d.ai.remote ?? false })
+    : null
   /** The largest raise the safety net gave a computer stroke (debug; ~0 since ruling R10). */
   let aiRaise = 0
   /** The computer is on turn now: the person's input on the table is locked. */
@@ -263,7 +277,9 @@ export function createSession(d: SessionDeps) {
         if (disposed) return
         console.warn('stroke failed', e) // a simulation timeout: start afresh rather than stop the page
         aiTurn?.reset()
-        if (shots instanceof ShotController) shots.reset((shots.game.seed + 1) >>> 0)
+        // online the game is the server's: it is asked for, never restarted here
+        if (online) online.resync()
+        else if (shots instanceof ShotController) shots.reset((shots.game.seed + 1) >>> 0)
         else shots.undo()
         atRest(0)
         strike = null
@@ -306,6 +322,9 @@ export function createSession(d: SessionDeps) {
   /** After a shot: the balls rest, the result is told, the camera goes back to the player's choice. */
   function shotDone(): void {
     shots.finish()
+    const later = pendingAdopt
+    pendingAdopt = null
+    if (later && shots instanceof ShotController && later.shotNo >= shots.game.shotNo) shots.adopt(later)
     playClock = null
     rig.stroke(null)
     atRest(playT)
@@ -467,10 +486,16 @@ export function createSession(d: SessionDeps) {
     if (shots instanceof ShotController && strike === null && shots.setNomination(shots.nomination === id ? null : id)) changed()
   }
 
-  /** A rule decision (the dialog, or the computer's choice). */
+  /** A rule decision (the dialog, or the computer's choice). Online an own one is sent; every one is hash-checked. */
   function decideNow(o: Parameters<ShotController['decide']>[0]) {
     if (!(shots instanceof ShotController)) return { ok: false as const, reason: 'noDecision' as const }
+    const shotNo = shots.game.shotNo
+    const turn = shots.game.rules.turn
     const r = shots.decide(o)
+    if (r.ok && online) {
+      if (turn === online.seat) online.decide(shotNo, o)
+      online.verifyDecision(shotNo, gameHash(shots.game))
+    }
     if (r.ok) {
       atRest(snap.t)
       suggest()
@@ -531,6 +556,11 @@ export function createSession(d: SessionDeps) {
         aim.setPull(act.pull)
         return
       case 'strike': {
+        // online the opponent's stroke is the server's, exactly (the runner plays the server's input in any case)
+        if (aiTurn!.remote) {
+          launch(act.input, aim.state.pull, true)
+          return
+        }
         // the stroke is the cue as shown: its elevation is never below the lowest one that clears the rails and balls
         // (a lower one would be blocked for a person too), its spin clamped onto the disc like a person's. Since ruling
         // R10 the computer already plans with that elevation, so this is a safety net: a raise is reported
@@ -700,6 +730,27 @@ export function createSession(d: SessionDeps) {
     return n ? c.divideScalar(n) : null
   }
 
+  /** Online: the server's state replaces the game (at rest at once, else after the running stroke). */
+  function adoptServer(g: Game): void {
+    if (!(shots instanceof ShotController)) return
+    if (strike || shots.phase === 'running') {
+      pendingAdopt = g
+      return
+    }
+    if (!shots.adopt(g)) return
+    aiTurn?.reset()
+    preview = null
+    refused = null
+    atRest(snap.t)
+    suggest()
+    newAim()
+  }
+  const offOnline = online?.on((e) => {
+    if (disposed) return
+    if (e.t === 'state') adoptServer(structuredClone(e.game))
+    else changed()
+  })
+
   /** The picture now: the playback or the rest, with a ball being put by hand shown where it would go. */
   function shown(): Snapshot {
     // a replay shows the stroke as it was: a ball-in-hand suggestion would freeze the cue ball over its scratch
@@ -761,8 +812,14 @@ export function createSession(d: SessionDeps) {
     get aiThinking(): boolean {
       return aiTurn?.thinking ?? false
     },
-    /** Debug: the computer player, its level and whether it thinks now; null without one. */
-    aiState: () => (aiTurn ? { thinking: aiTurn.thinking, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
+    /** Online: the opponent's move is awaited from the server (not „Computer denkt …“). */
+    get opponentThinking(): boolean {
+      return aiTurn?.opponentThinking ?? false
+    },
+    /** Online: the room; null otherwise. */
+    online,
+    /** Debug: the computer player, its level and whether it thinks now; null without one (and online: the opponent is no computer). */
+    aiState: () => (aiTurn && !aiTurn.remote ? { thinking: aiTurn.thinking, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
     guide: (): GuideData | null => (canAim() ? guide : null),
     /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
     marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {
@@ -948,6 +1005,7 @@ export function createSession(d: SessionDeps) {
       }
       replay = null
       aiTurn?.reset()
+      offOnline?.()
     },
   }
 }
