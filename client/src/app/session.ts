@@ -605,6 +605,10 @@ export function createSession(d: SessionDeps) {
     get striking(): boolean {
       return strike !== null
     },
+    /** A pull is in progress (pointer, Space or gamepad held). */
+    get pulling(): boolean {
+      return gesture !== null || keyPulling
+    },
     phase: (): Phase | null => (interactive ? phase() : null),
     playing: () => demoPlayback !== null || replay !== null || (shots.playback !== null && strike === null),
     /** The last stroke is being replayed (sound: no stroke or cue, balls yes). */

@@ -49,11 +49,14 @@ window.addEventListener('pointerdown', () => pointersDown++, true)
 const pointerUp = () => { pointersDown = Math.max(0, pointersDown - 1) }
 window.addEventListener('pointerup', pointerUp, true)
 window.addEventListener('pointercancel', pointerUp, true)
+// a lost pointerup (focus left the window, tab hidden) must not hold the unlock back for ever
+window.addEventListener('blur', () => { pointersDown = 0 })
+document.addEventListener('visibilitychange', () => { if (document.hidden) pointersDown = 0 })
 const audio = createAudio({
   table: () => (host.ts.kind === 'snooker' ? 'snooker' : 'pool'),
   volume: settings.volume,
   on: settings.sound,
-  quiet: () => pointersDown === 0 && !host.session.striking && !host.session.playing(),
+  quiet: () => pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing(),
 })
 
 // --- camera, post-processing, the in-game camera rig (none for a fixed screenshot view) ---------------------------

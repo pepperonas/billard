@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createAudio, UNLOCK_WINDOW_MS } from '../../client/src/audio/engine.ts'
+import { createAudio } from '../../client/src/audio/engine.ts'
 
 /** Any audio node: every property is a node, a function or a param-like object; calls return nodes. */
 function node(): any {
@@ -10,7 +10,6 @@ function node(): any {
 /** A fake window and AudioContext: counts constructions, records resume() calls. */
 function rig(quietNow: { v: boolean }) {
   const listeners = new Map<string, ((e?: unknown) => void)[]>()
-  let clock = 0
   const made: FakeCtx[] = []
   class FakeCtx {
     state = 'running'
@@ -39,9 +38,9 @@ function rig(quietNow: { v: boolean }) {
     addEventListener: (t: string, f: (e?: unknown) => void) => listeners.set(t, [...(listeners.get(t) ?? []), f]),
     removeEventListener() {},
   }
-  const audio = createAudio({ table: () => 'pool', volume: 1, on: true, win: win as never, quiet: () => quietNow.v, now: () => clock })
+  const audio = createAudio({ table: () => 'pool', volume: 1, on: true, win: win as never, quiet: () => quietNow.v })
   const fire = (t: string) => listeners.get(t)?.forEach((f) => f())
-  return { audio, made, fire, advance: (ms: number) => (clock += ms) }
+  return { audio, made, fire }
 }
 
 describe('audio unlock', () => {
@@ -60,24 +59,21 @@ describe('audio unlock', () => {
     const r = rig(q)
     r.fire('pointerdown')
     r.audio.tick()
-    r.advance(1000)
     r.audio.tick()
     expect(r.made.length).toBe(0)
     q.v = true
-    r.advance(1000)
     r.audio.tick()
     expect(r.made.length).toBe(1)
   })
 
-  it('past the window nothing is made; the next gesture tries again', () => {
+  it('a gesture, then not quiet for a long time, then one quiet tick: exactly one construction', () => {
     const q = { v: false }
     const r = rig(q)
     r.fire('keydown')
-    r.advance(UNLOCK_WINDOW_MS + 1)
+    for (let i = 0; i < 1200; i++) r.audio.tick() // 20 s of frames at 60 Hz
+    expect(r.made.length).toBe(0)
     q.v = true
     r.audio.tick()
-    expect(r.made.length).toBe(0)
-    r.fire('keydown')
     r.audio.tick()
     expect(r.made.length).toBe(1)
   })

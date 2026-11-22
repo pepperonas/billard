@@ -806,12 +806,19 @@ await check('sound: no AudioContext before the first gesture; after it the strok
   assert(!(await audio()).unlocked, 'sound: an AudioContext exists before any gesture')
   await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
   await page.waitForFunction(() => window.__billard.state().settled)
-  // the context is made at the first quiet frame after a gesture (never mid-pull or mid-stroke); a key press is quiet
-  await page.keyboard.press('Shift')
-  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 5000 }).catch(() => {})
+  // the first gesture is the pull on the cue ball and its release (a direct ?table= start): the context must not be made
+  // during the pull or the stroke, but once the balls rest
   await pullStroke(page, 0.3)
+  assert(!(await audio()).unlocked, 'sound: the context was made during the first stroke')
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing && window.__billard.state().settled, null, { timeout: 30_000 })
+  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 5000 }).catch(() => {
+    throw new Error('no audio after the first gesture: the context was not made after the first stroke (the pull was the only gesture)')
+  })
   const a = await audio()
   assert(a.unlocked && a.context === 'running', `no audio after the first gesture: ${JSON.stringify(a)}`)
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3)
   await page.waitForFunction(() => window.__billard.audio.state().voices > 0, null, { timeout: 5000 }).catch(() => {
     throw new Error('sound: the stroke played no voice')
   })
@@ -820,6 +827,22 @@ await check('sound: no AudioContext before the first gesture; after it the strok
   await page.waitForTimeout(300)
   const off = await audio()
   assert(off.silent && off.master < 0.01, `sound: switching the sound off did not silence it: ${JSON.stringify(off)}`)
+})
+
+await check('sound: a Space pull in progress holds the context back until it is released and the stroke is over', 'no audio after the first gesture', async (ctx) => {
+  // broken: no Web Audio at all (the context never comes)
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => { window.AudioContext = undefined; window.webkitAudioContext = undefined } : null, false)
+  await page.waitForFunction(() => window.__billard.state().frames > 10)
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await page.keyboard.down('Space')
+  await page.waitForTimeout(500)
+  assert(!(await page.evaluate(() => window.__billard.audio.state().unlocked)), 'sound: the context was made during a key pull')
+  await page.keyboard.up('Space')
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing && window.__billard.state().settled, null, { timeout: 30_000 })
+  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 5000 }).catch(() => {
+    throw new Error('no audio after the first gesture: the key pull left the context unmade')
+  })
 })
 
 // --- 6. play flow end to end (step 5 / task 8) ----------------------------------------------------------------------

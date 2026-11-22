@@ -266,20 +266,16 @@ export type AudioDeps = {
   volume: number
   on: boolean
   win?: Window & typeof globalThis
-  /** True when the (~280 ms) context construction may run now: no stroke, no playback, no pointer down. Default: always. */
+  /** True when the (~280 ms) context construction may run now: no pull, no stroke, no playback, no pointer down. Default: always. */
   quiet?: () => boolean
-  /** Milliseconds clock (default `performance.now`). */
-  now?: () => number
 }
 
-/** A gesture's deferred unlock is given up after this long without a quiet moment (the next gesture tries again). */
-export const UNLOCK_WINDOW_MS = 4000
 
 /**
  * The live engine. Nothing is created before a gesture: `unlockNow()` (called inside a user gesture, e.g. the menu's
  * Play) makes the context at once; otherwise a pointerdown/keydown anywhere only records its time and `tick()` makes the
- * context at the first quiet moment within `UNLOCK_WINDOW_MS` of it (the construction is one ~280 ms task, so never in
- * the middle of a pull or a playback). Before that the sink does nothing. Hidden tab = suspended context.
+ * context at the first quiet frame after it, however long that takes (the construction is one ~280 ms task, so never in
+ * the middle of a pull or a playback; a browser that leaves it suspended gets `resume()` at the next gesture). Before that the sink does nothing. Hidden tab = suspended context.
  */
 export function createAudio(o: AudioDeps) {
   const win = o.win ?? window
@@ -298,8 +294,7 @@ export function createAudio(o: AudioDeps) {
   }
 
   const quiet = o.quiet ?? (() => true)
-  const now = o.now ?? (() => performance.now())
-  let gestureAt: number | null = null
+  let gestureAt: true | null = null
 
   function create(): void {
     if (ctx) return
@@ -326,7 +321,7 @@ export function createAudio(o: AudioDeps) {
       if (ctx.state === 'suspended' && !win.document.hidden) void ctx.resume()
       return
     }
-    gestureAt = now()
+    gestureAt = true
   }
   win.addEventListener('pointerdown', gesture, true)
   win.addEventListener('keydown', gesture, true)
@@ -360,8 +355,7 @@ export function createAudio(o: AudioDeps) {
     /** Once a frame after the session: applies the rolling level told this frame (none told = 0). */
     tick(): void {
       if (!ctx && gestureAt !== null) {
-        if (now() - gestureAt > UNLOCK_WINDOW_MS) gestureAt = null
-        else if (quiet()) {
+        if (quiet()) {
           gestureAt = null
           create()
         }
