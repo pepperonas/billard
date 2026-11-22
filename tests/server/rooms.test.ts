@@ -610,6 +610,30 @@ describe('rooms: tick budget fairness', () => {
     }
     expect(firsts.map((a) => a.of('shot').filter((s) => s.auto).length)).toEqual([1, 1, 1, 1, 1])
   })
+
+  it('a room removed partway through the rotation: the start index stays valid and every remaining room still gets its move', () => {
+    const r = rooms({ clockMs: { shot: 1000, decide: 1000 } })
+    const made = Array.from({ length: 5 }, (_, i) => {
+      const a = new FakeConn(`203.0.113.${i + 1}`)
+      const b = new FakeConn(`198.51.100.${i + 1}`)
+      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
+      const code = a.last('room')!.code
+      r.message(b, { t: 'join', code, name: 'B' })
+      return { a, b, code }
+    })
+    const autos = (i: number) => made[i]!.a.of('shot').filter((s) => s.auto).length
+    for (let i = 0; i < 2; i++) { t += 1500; r.tick() }
+    expect([autos(0), autos(1), autos(2)]).toEqual([1, 1, 0])
+    r.message(made[3]!.a, { t: 'leave' }) // room 3 is over (forfeit) and goes away OVER_MS later, inside a tick
+    expect(made[3]!.b.of('over').length).toBe(1)
+    // the first tick notes when room 3 ended, the second (OVER_MS later, still below IDLE_MS) removes it mid-walk
+    for (const dt of [1500, OVER_MS]) { t += dt; expect(() => r.tick()).not.toThrow() }
+    expect(r.room(made[3]!.code)).toBeUndefined()
+    expect([autos(2), autos(4)]).toEqual([1, 1])
+    for (let i = 0; i < 4; i++) { t += 1500; r.tick() }
+    expect([0, 1, 2, 4].map((i) => autos(i) >= 1)).toEqual([true, true, true, true])
+    expect(made[3]!.a.of('shot').filter((s) => s.auto)).toEqual([])
+  })
 })
 
 describe('rooms: task 5 fixes', () => {

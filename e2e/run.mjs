@@ -291,9 +291,12 @@ await check('pool: the power follows the pull (long pull moves the cue ball fart
 // The simulation of a stroke runs in a worker. Absolute criterion (a ratio against the synchronous runner was flaky: a
 // cheap stroke gives ~28 ms synchronously on a fast machine): in the worker run no long task over 50 ms and the longest
 // gap of a 4 ms canary timer <= 34 ms (two frames), median of 3 strokes.
-// Broken (--counter): the "worker" run simulates synchronously (`&sync=1`, debug only) with a FULL-POWER stroke, whose
-// block is certainly a long task over 50 ms (the page also runs under 4x CPU throttling then: a full-power break takes
-// only ~44 ms synchronously on this M1).
+// Each assertion has its own broken variant (--counter, debug query flags); a check runs the one it is given and must
+// fail with the message of the assertion it targets:
+//   sync  `&sync=1`      the simulation runs on the main thread          -> "not simulated in the worker"
+//   gap   `&blockms=40`  worker, but the main thread stalls 40 ms        -> "longest gap" (below the long-task bar)
+//   long  `&blockms=80`  worker, but the main thread stalls 80 ms        -> "long task over 50 ms"
+// (No CPU throttling: the flags pin each assertion directly, whatever this machine's speed.)
 const GAP_LIMIT_MS = 34
 const LONG_TASK_MS = 50
 /**
@@ -301,8 +304,8 @@ const LONG_TASK_MS = 50
  * compiled up front (app/warm.ts), so nothing may pollute the measurement — the longest gap of a 4 ms canary timer while it starts. `setup` puts the game into a position first (debug flow hooks):
  * the break by default, or a snooker colour with the nomination bar up, or an 8-ball stroke with a called pocket.
  */
-async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
-  const { page } = await open(ctx, `table=${setup?.table ?? 'pool'}${sync ? '&sync=1' : ''}`)
+async function strokeGap(ctx, extraQuery, setup = null, minMoved = 8) {
+  const { page } = await open(ctx, `table=${setup?.table ?? 'pool'}${extraQuery}`)
   try {
     if (setup) {
       for (const expr of setup.steps) await page.evaluate(expr)
@@ -310,8 +313,6 @@ async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
       if (setup.visible) await page.waitForFunction((sel) => { const e = document.querySelector(sel); return e && getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0 }, setup.visible, { timeout: 5000 })
     }
     await page.waitForFunction(() => window.__billard.state().settled)
-    // broken variant: a slower machine (4x CPU) makes the synchronous block certainly a long task, whatever the stroke
-    if (sync) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
     const before = await state(page)
     await page.evaluate(() => {
       window.__long = []
@@ -340,28 +341,29 @@ async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
   }
 }
 const median = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)]
-/** Three strokes (full power under --counter) and the shared criterion; returns the runs for the caller's own asserts. */
-async function stutterRuns(ctx, label, setup = null, minMoved = 8) {
+/** Three strokes (the given broken variant under --counter) and the shared criterion; returns the runs. */
+async function stutterRuns(ctx, label, variant, setup = null, minMoved = 8) {
+  const q = COUNTER ? { sync: '&sync=1', gap: '&blockms=40', long: '&blockms=80' }[variant] : ''
   const runs = []
-  for (let i = 0; i < 3; i++) runs.push(await strokeGap(ctx, COUNTER, setup ? { ...setup, pull: COUNTER ? 0.35 : setup.pull } : null, minMoved))
+  for (let i = 0; i < 3; i++) runs.push(await strokeGap(ctx, q, setup, minMoved))
   const gw = median(runs.map((r) => r.gap))
   console.log(`  ${label}: longest gap ${gw.toFixed(0)} ms ${JSON.stringify(runs.map((r) => Math.round(r.gap)))}; long tasks ${JSON.stringify(runs.map((r) => r.long))}`)
+  assert(runs.every((r) => r.sim.mode === 'worker'), `stutter: the stroke was not simulated in the worker: ${JSON.stringify(runs.map((r) => r.sim.mode))}`)
   assert(runs.every((r) => r.long.every((d) => d <= LONG_TASK_MS)), `stutter: long task over ${LONG_TASK_MS} ms in the worker run ${JSON.stringify(runs.map((r) => r.long))}`)
   assert(gw <= GAP_LIMIT_MS, `stutter: the longest gap ${gw.toFixed(0)} ms is over ${GAP_LIMIT_MS} ms (the stroke blocks the page)`)
   return runs
 }
-await check('pool: a break does not block the page (no long task, gap within two frames)', 'stutter', async (ctx) => {
-  const worker = await stutterRuns(ctx, 'break')
+await check('pool: a break does not block the page (no long task, gap within two frames)', 'not simulated in the worker', async (ctx) => {
+  const worker = await stutterRuns(ctx, 'break', 'sync')
   const sends = worker.map((r) => Math.round((r.sim.sendMs ?? 0) * 10) / 10)
-  assert(worker.every((r) => r.sim.mode === 'worker'), `stutter: the stroke was not simulated in the worker: ${JSON.stringify(worker.map((r) => r.sim))}`)
   assert(worker.every((r) => r.sim.sendMs <= 4), `stutter: hand-off to the worker blocks ${JSON.stringify(sends)} ms (limit 4)`)
 })
 
 const F = 'window.__billard.flow'
 const NOMINATE = { table: 'snooker', visible: '#prompt .nominate', pull: 0.2, steps: [`${F}.rules({ on: 'colour', ballInHand: 'none' })`, `window.__billard.aim({ dir: { x: 1, y: 0 } })`] }
 const CALLED = { table: 'pool', visible: '#prompt', pull: 0.35, steps: [`${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7])`, `${F}.call(3)`] }
-for (const [name, setup] of [['snooker stroke with the nomination bar up', NOMINATE], ['8-ball stroke with a called pocket', CALLED]])
-  await check(`${name}: does not block the page (no long task, gap within two frames)`, 'stutter', (ctx) => stutterRuns(ctx, name, setup, 1))
+for (const [name, setup, variant, caught] of [['snooker stroke with the nomination bar up', NOMINATE, 'gap', 'longest gap'], ['8-ball stroke with a called pocket', CALLED, 'long', 'long task over 50 ms']])
+  await check(`${name}: does not block the page (worker, no long task, gap within two frames)`, caught, (ctx) => stutterRuns(ctx, name, variant, setup, 1))
 
 // --- 3. window size, aspect ratio, phone held upright ------------------------------------------------------------
 for (const [w, h] of [[1280, 800], [390, 844]])

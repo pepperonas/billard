@@ -74,7 +74,19 @@ const { post, rig, configure, setCam, resize } = vw
 const note = noteBar(document.getElementById('note')!)
 const workerRunner = new WorkerRunner(browserWorker, () => note('workerFallback'))
 const syncRunner = Object.assign(new SyncRunner(), { train: (w: Parameters<SyncTrainer['train']>[0], i: Parameters<SyncTrainer['train']>[1]) => new SyncTrainer().train(w, i) })
-const runner = params.get('debug') === '1' && params.get('sync') === '1' ? syncRunner : workerRunner
+/**
+ * Debug `&blockms=N` (the e2e check's broken variant for the gap limit): the simulation stays in the worker, but the main
+ * thread busy-waits N ms when the answer arrives — a stall below the 50 ms long-task bar.
+ */
+const blockMs = params.get('debug') === '1' ? Number(params.get('blockms') ?? 0) : 0
+const blockingRunner = Object.assign(Object.create(workerRunner) as typeof workerRunner, {
+  async run(...a: Parameters<typeof workerRunner.run>) {
+    const r = await workerRunner.run(...a)
+    for (const end = performance.now() + blockMs; performance.now() < end;);
+    return r
+  },
+})
+const runner = params.get('debug') === '1' && params.get('sync') === '1' ? syncRunner : blockMs > 0 ? blockingRunner : workerRunner
 /**
  * The computer's search: a worker of its own (the stroke worker stays free for the strokes). Debug `&aisync=1`: on the
  * main thread (the e2e check's broken variant: the page then stalls while the computer thinks).
@@ -264,7 +276,7 @@ const debug = installDebug({
   session: () => host.session,
   play: () => ({ stroking: rig.stroking, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
-  sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
+  sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
