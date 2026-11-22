@@ -144,6 +144,8 @@ export class Rooms {
   private where = new Map<Conn, { room: Room; seat: Player }>()
   /** Wrong guesses per address key in the current window. */
   private failed = new Map<string, { since: number; n: number }>()
+  /** Where the next tick starts walking the rooms (round-robin under MAX_EXPIRIES_PER_TICK). */
+  private tickStart = 0
   /** Rooms per owner address key. */
   private owned = new Map<string, number>()
   private shotMs: number
@@ -510,9 +512,17 @@ export class Rooms {
     const now = this.now()
     for (const [k, f] of this.failed) if (now - f.since > FAILED_WINDOW) this.failed.delete(k)
     let expired = 0
-    for (const room of [...this.rooms.values()]) {
+    // Round-robin: the rooms are walked from a start index that moves on past the last room served, so under the budget
+    // the rooms late in the map are not starved by early ones that keep expiring.
+    const all = [...this.rooms.values()]
+    const start = all.length ? this.tickStart % all.length : 0
+    for (let i = 0; i < all.length; i++) {
+      const room = all[(start + i) % all.length]!
       try {
-        if (this.tickRoom(room, now, expired >= MAX_EXPIRIES_PER_TICK)) expired++
+        if (this.tickRoom(room, now, expired >= MAX_EXPIRIES_PER_TICK)) {
+          expired++
+          this.tickStart = start + i + 1
+        }
       } catch (err) {
         // One broken room must not stop the others: it is closed, its players are told.
         console.error(`room ${room.code} failed`, err)

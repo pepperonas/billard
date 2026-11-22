@@ -328,26 +328,33 @@ describe('rooms: away and resume', () => {
   })
 
   it('disconnecting and reconnecting every 30 s does not stall: auto move after 60 s, forfeit after 3 turns', () => {
-    const { r, a, b, code, room } = pair()
+    // seat 0 drops and resumes every 30 s of its own turns; seat 1 plays by hand whenever it is on turn (snooker: no early
+    // end). The room's clock is never touched: every state is one the server really produces.
+    const { r, a, b, code, room } = pair(rooms(), 'snooker')
     const token = a.of('room')[0]!.token
     let conn = a
-    const onTurn = () => { room.clock = { seat: 0, kind: 'shot', left: SHOT_MS, since: t } }
-    for (let n = 1; n <= MAX_MISSED; n++) {
-      const before = b.of('shot').length
-      for (let k = 0; k < 2; k++) {
+    let reconnects = 0
+    for (let i = 0; i < 80 && !b.last('over'); i++) {
+      const g = room.game!
+      expect([0, 1]).toContain(g.rules.turn)
+      if (g.rules.turn === 1) {
+        advance(r, MIN_SHOT_GAP_MS)
+        const mv = aiMove(structuredClone(g), 0, 99 + i)
+        r.message(b, mv.kind === 'shot' ? { t: 'shot', shotNo: g.shotNo, input: mv.input } : { t: 'decide', shotNo: g.shotNo, option: mv.option })
+        expect(b.errors()).toEqual([])
+      } else {
         advance(r, 30_000)
-        if (b.of('over').length) break
+        if (b.last('over')) break
         r.closed(conn)
         const c = new FakeConn()
         r.message(c, { t: 'resume', code, token })
         conn = c
-      }
-      if (n < MAX_MISSED) {
-        expect(b.of('shot').length).toBe(before + 1)
-        expect(b.last('shot')!.auto).toBe(true)
-        onTurn()
+        reconnects++
       }
     }
+    const autos = b.msgs.filter((m) => (m.t === 'shot' || m.t === 'decided') && m.auto && m.seat === 0)
+    expect(autos.length).toBe(MAX_MISSED - 1)
+    expect(reconnects).toBeGreaterThanOrEqual(2 * (MAX_MISSED - 1))
     expect(b.last('over')).toEqual({ t: 'over', winner: 1, forfeit: true })
   })
 
@@ -582,6 +589,26 @@ describe('rooms: tick budget', () => {
       r.tick()
       expect(autos()).toBe(i)
     }
+  })
+})
+
+describe('rooms: tick budget fairness', () => {
+  it('round-robin: with every clock run out and one auto move per tick, each of 5 rooms gets its move within 5 ticks', () => {
+    const r = rooms({ clockMs: { shot: 1000, decide: 1000 } })
+    const firsts = Array.from({ length: 5 }, (_, i) => {
+      const a = new FakeConn(`203.0.113.${i + 1}`)
+      const b = new FakeConn(`198.51.100.${i + 1}`)
+      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
+      r.message(b, { t: 'join', code: a.last('room')!.code, name: 'B' })
+      return a
+    })
+    // every tick all 5 clocks are due again (a served room's new clock runs out as well): without the rotating start the
+    // first room would take every tick's single move
+    for (let i = 0; i < 5; i++) {
+      t += 1500
+      r.tick()
+    }
+    expect(firsts.map((a) => a.of('shot').filter((s) => s.auto).length)).toEqual([1, 1, 1, 1, 1])
   })
 })
 

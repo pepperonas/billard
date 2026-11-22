@@ -288,10 +288,14 @@ await check('pool: the power follows the pull (long pull moves the cue ball fart
 })
 
 // --- 2b. the stroke does not block the page ------------------------------------------------------------------------
-// The simulation of a break runs in a worker; on the main thread it is one block of ~40 ms (below the 50 ms long-task
-// bar, so a fixed gap limit would depend on the machine). Measured RELATIVELY in the same run: the longest gap of a
-// 4 ms canary timer during a break, median of 3 breaks, worker vs the synchronous runner (`&sync=1`, debug only).
-// Broken (--counter): both variants run synchronously, the ratio collapses to ~1 and the check must see it.
+// The simulation of a stroke runs in a worker. Absolute criterion (a ratio against the synchronous runner was flaky: a
+// cheap stroke gives ~28 ms synchronously on a fast machine): in the worker run no long task over 50 ms and the longest
+// gap of a 4 ms canary timer <= 34 ms (two frames), median of 3 strokes.
+// Broken (--counter): the "worker" run simulates synchronously (`&sync=1`, debug only) with a FULL-POWER stroke, whose
+// block is certainly a long task over 50 ms (the page also runs under 4x CPU throttling then: a full-power break takes
+// only ~44 ms synchronously on this M1).
+const GAP_LIMIT_MS = 34
+const LONG_TASK_MS = 50
 /**
  * One stroke on a fresh page in the default (aim) camera — it rises behind the stroke; every program it then sees was
  * compiled up front (app/warm.ts), so nothing may pollute the measurement — the longest gap of a 4 ms canary timer while it starts. `setup` puts the game into a position first (debug flow hooks):
@@ -306,6 +310,8 @@ async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
       if (setup.visible) await page.waitForFunction((sel) => { const e = document.querySelector(sel); return e && getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0 }, setup.visible, { timeout: 5000 })
     }
     await page.waitForFunction(() => window.__billard.state().settled)
+    // broken variant: a slower machine (4x CPU) makes the synchronous block certainly a long task, whatever the stroke
+    if (sync) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
     const before = await state(page)
     await page.evaluate(() => {
       window.__long = []
@@ -333,21 +339,20 @@ async function strokeGap(ctx, sync, setup = null, minMoved = 8) {
     await page.close()
   }
 }
-const breakGap = (ctx, sync) => strokeGap(ctx, sync)
 const median = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)]
-await check('pool: a break does not block the page (gap at least 1.5x shorter than synchronous)', 'stutter', async (ctx) => {
-  const worker = []
-  const sync = []
-  for (let i = 0; i < 3; i++) {
-    worker.push(await breakGap(ctx, COUNTER)) // broken: the "worker" run is synchronous too
-    sync.push(await breakGap(ctx, true))
-  }
-  const gw = median(worker.map((r) => r.gap))
-  const gs = median(sync.map((r) => r.gap))
+/** Three strokes (full power under --counter) and the shared criterion; returns the runs for the caller's own asserts. */
+async function stutterRuns(ctx, label, setup = null, minMoved = 8) {
+  const runs = []
+  for (let i = 0; i < 3; i++) runs.push(await strokeGap(ctx, COUNTER, setup ? { ...setup, pull: COUNTER ? 0.35 : setup.pull } : null, minMoved))
+  const gw = median(runs.map((r) => r.gap))
+  console.log(`  ${label}: longest gap ${gw.toFixed(0)} ms ${JSON.stringify(runs.map((r) => Math.round(r.gap)))}; long tasks ${JSON.stringify(runs.map((r) => r.long))}`)
+  assert(runs.every((r) => r.long.every((d) => d <= LONG_TASK_MS)), `stutter: long task over ${LONG_TASK_MS} ms in the worker run ${JSON.stringify(runs.map((r) => r.long))}`)
+  assert(gw <= GAP_LIMIT_MS, `stutter: the longest gap ${gw.toFixed(0)} ms is over ${GAP_LIMIT_MS} ms (the stroke blocks the page)`)
+  return runs
+}
+await check('pool: a break does not block the page (no long task, gap within two frames)', 'stutter', async (ctx) => {
+  const worker = await stutterRuns(ctx, 'break')
   const sends = worker.map((r) => Math.round((r.sim.sendMs ?? 0) * 10) / 10)
-  console.log(`  longest gap: worker ${gw.toFixed(0)} ms ${JSON.stringify(worker.map((r) => Math.round(r.gap)))}, sync ${gs.toFixed(0)} ms ${JSON.stringify(sync.map((r) => Math.round(r.gap)))}; long tasks worker ${JSON.stringify(worker.map((r) => r.long))}; hand-off ${JSON.stringify(sends)} ms`)
-  assert(gs >= 1.5 * gw, `stutter: the synchronous gap ${gs.toFixed(0)} ms is not 1.5x the worker's ${gw.toFixed(0)} ms (the stroke blocks the page, or the check cannot tell)`)
-  assert(worker.every((r) => r.long.every((d) => d <= 50)), `stutter: long task in the worker run ${JSON.stringify(worker.map((r) => r.long))}`)
   assert(worker.every((r) => r.sim.mode === 'worker'), `stutter: the stroke was not simulated in the worker: ${JSON.stringify(worker.map((r) => r.sim))}`)
   assert(worker.every((r) => r.sim.sendMs <= 4), `stutter: hand-off to the worker blocks ${JSON.stringify(sends)} ms (limit 4)`)
 })
@@ -356,19 +361,7 @@ const F = 'window.__billard.flow'
 const NOMINATE = { table: 'snooker', visible: '#prompt .nominate', pull: 0.2, steps: [`${F}.rules({ on: 'colour', ballInHand: 'none' })`, `window.__billard.aim({ dir: { x: 1, y: 0 } })`] }
 const CALLED = { table: 'pool', visible: '#prompt', pull: 0.35, steps: [`${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7])`, `${F}.call(3)`] }
 for (const [name, setup] of [['snooker stroke with the nomination bar up', NOMINATE], ['8-ball stroke with a called pocket', CALLED]])
-  await check(`${name}: does not block the page (gap at least 1.5x shorter than synchronous)`, 'stutter', async (ctx) => {
-    const worker = []
-    const sync = []
-    for (let i = 0; i < 3; i++) {
-      worker.push(await strokeGap(ctx, COUNTER, setup, 1)) // broken: the "worker" run is synchronous too
-      sync.push(await strokeGap(ctx, true, setup, 1))
-    }
-    const gw = median(worker.map((r) => r.gap))
-    const gs = median(sync.map((r) => r.gap))
-    console.log(`  ${name}: longest gap worker ${gw.toFixed(0)} ms ${JSON.stringify(worker.map((r) => Math.round(r.gap)))}, sync ${gs.toFixed(0)} ms ${JSON.stringify(sync.map((r) => Math.round(r.gap)))}; long tasks worker ${JSON.stringify(worker.map((r) => r.long))}`)
-    assert(gs >= 1.5 * gw, `stutter: the synchronous gap ${gs.toFixed(0)} ms is not 1.5x the worker's ${gw.toFixed(0)} ms`)
-    assert(worker.every((r) => r.long.every((d) => d <= 50)), `stutter: long task in the worker run ${JSON.stringify(worker.map((r) => r.long))}`)
-  })
+  await check(`${name}: does not block the page (no long task, gap within two frames)`, 'stutter', (ctx) => stutterRuns(ctx, name, setup, 1))
 
 // --- 3. window size, aspect ratio, phone held upright ------------------------------------------------------------
 for (const [w, h] of [[1280, 800], [390, 844]])
