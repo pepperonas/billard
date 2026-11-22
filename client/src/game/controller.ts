@@ -1,11 +1,8 @@
 import {
   decide,
-  inD,
-  inKitchen,
   needsCall,
   needsNomination,
   newGame,
-  placementFree,
   type DecideResult,
   type EightOption,
   type Game,
@@ -16,13 +13,16 @@ import {
 } from '../../../shared/game/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
+import { placeOk } from './placement.ts'
+import type { Shot } from '../../../shared/game/index.ts'
 
 /**
  * What the table waits for. Derived from the rules state, in this order: `over` (the game is finished), `running`
  * (a stroke is being simulated or played back), `decide` (a decision after a foul / the break is open), `place`
  * (ball in hand and the cue ball not placed yet), `call` (8-ball: the 8 is on, a pocket must be called),
- * `nominate` (snooker: a colour is on, it must be nominated), else `aim`. The call and the nomination travel with
- * the stroke (`PlayInput`); the phase only says that they are due.
+ * `nominate` (snooker: a colour is on and none is nominated yet — optional: the cue can be aimed, without a choice
+ * the first colour touched counts), else `aim`. The UI stores the call (`setCall`) and the nomination
+ * (`setNomination`) here; `inputFor(shot)` puts them, and the placed cue ball, into the stroke's `PlayInput`.
  */
 export type ShotPhase = 'aim' | 'place' | 'call' | 'nominate' | 'decide' | 'running' | 'over'
 
@@ -66,6 +66,8 @@ export class ShotController {
   private pb: Playback | null = null
   private running = false
   private placed: Vec2 | null = null
+  private called: number | null = null
+  private nominated: number | null = null
   private rest: Snapshot | null = null
   private readonly listeners = new Set<() => void>()
 
@@ -84,8 +86,8 @@ export class ShotController {
     if (this.running) return 'running'
     if (r.phase === 'decision') return 'decide'
     if (r.ballInHand !== 'none' && !this.placed) return 'place'
-    if (needsCall(g)) return 'call'
-    if (needsNomination(r)) return 'nominate'
+    if (needsCall(g) && this.called === null) return 'call'
+    if (needsNomination(r) && this.nominated === null) return 'nominate'
     return 'aim'
   }
 
@@ -97,6 +99,49 @@ export class ShotController {
   /** Where the cue ball was placed for ball in hand (pass it as `place` with the stroke), or null. */
   get placement(): Vec2 | null {
     return this.placed ? { ...this.placed } : null
+  }
+
+  /** The called pocket (index into `table.pockets`) or null. */
+  get call(): number | null {
+    return this.called
+  }
+
+  /** The nominated colour (16–21) or null. */
+  get nomination(): number | null {
+    return this.nominated
+  }
+
+  /** The colours the shooter may nominate now (none when no nomination is due): see `nominatable`. */
+  get nominatable(): number[] {
+    return nominatable(this.game)
+  }
+
+  /** Calls a pocket for the 8 (only when a call is due); false for anything else. */
+  setCall(pocket: number | null): boolean {
+    if (this.running || !needsCall(this.game)) return false
+    if (pocket !== null && !(Number.isInteger(pocket) && pocket >= 0 && pocket < this.game.world.table.pockets.length)) return false
+    this.called = pocket
+    this.emit()
+    return true
+  }
+
+  /** Nominates a colour (only when a nomination is due and the colour may be chosen); null clears it. */
+  setNomination(id: number | null): boolean {
+    if (this.running) return false
+    if (id !== null && !this.nominatable.includes(id)) return false
+    if (id !== null && !needsNomination(this.game.rules)) return false
+    this.nominated = id
+    this.emit()
+    return true
+  }
+
+  /** The stroke's input: the shot plus the placed cue ball, the call and the nomination where the rules want them. */
+  inputFor(shot: Shot): PlayInput {
+    const input: PlayInput = { shot }
+    if (this.game.rules.ballInHand !== 'none' && this.placed) input.place = { ...this.placed }
+    if (needsCall(this.game) && this.called !== null) input.call = this.called
+    if (needsNomination(this.game.rules) && this.nominated !== null) input.nominate = this.nominated
+    return input
   }
 
   /**
@@ -141,8 +186,7 @@ export class ShotController {
       return { ok: false, reason: 'failed' }
     }
     this.game = out.game
-    this.placed = null
-    this.rest = null
+    this.clearChoices()
     this.pb = pb
     this.emit()
     return out.result
@@ -167,8 +211,7 @@ export class ShotController {
     if (this.running) return { ok: false, reason: 'busy' }
     const r = decide(this.game, o)
     if (r.ok) {
-      this.placed = null
-      this.rest = null
+      this.clearChoices()
       this.emit()
     }
     return r
@@ -179,25 +222,51 @@ export class ShotController {
     const g = this.game
     const zone = g.rules.ballInHand
     if (this.running || zone === 'none' || g.rules.phase === 'over' || g.rules.phase === 'decision') return false
-    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return false
-    const t = g.world.table
-    if (zone === 'kitchen' && !inKitchen(t, p)) return false
-    if (zone === 'd' && !inD(t, p)) return false
-    if (!placementFree(g.world, CUE, p)) return false
+    if (!placeOk(g.world, zone, p)) return false
     this.placed = { x: p.x, y: p.y }
     this.rest = null
     this.emit()
     return true
   }
 
-  /** A new game of the same kind (after the end, or after a stroke that could not be simulated). */
+  /** The rest picture is built anew (the game was changed from outside: debug hooks). */
+  invalidate(): void {
+    this.rest = null
+    this.emit()
+  }
+
+  /** Takes a placed cue ball back into the hand (to place it anew); false when nothing was placed. */
+  unplace(): boolean {
+    if (this.running || !this.placed) return false
+    this.placed = null
+    this.rest = null
+    this.emit()
+    return true
+  }
+
+  /** The zone of a cue ball in hand now, or null (no ball in hand). */
+  get zone(): 'anywhere' | 'kitchen' | 'd' | null {
+    const z = this.game.rules.ballInHand
+    return z === 'none' ? null : z
+  }
+
+  /**
+   * A new game of the same kind ("again", or after a stroke that could not be simulated): nothing of the old one stays —
+   * no playback, no placement, no call or nomination, the running flag down.
+   */
   reset(seed: number): void {
     this.game = newGame(this.game.kind, seed, 0)
     this.running = false
     this.pb = null
-    this.placed = null
-    this.rest = null
+    this.clearChoices()
     this.emit()
+  }
+
+  private clearChoices(): void {
+    this.placed = null
+    this.called = null
+    this.nominated = null
+    this.rest = null
   }
 
   /** Called on every change of the game, the phase or the placement; returns the unsubscribe function. */
@@ -224,4 +293,17 @@ export class ShotController {
     })
     return { t: 0, balls: Object.freeze(balls) as Snapshot['balls'] }
   }
+}
+
+/**
+ * The colours (16–21) the shooter may nominate: with a colour on (after a red) every colour still on the table; as a
+ * free ball any colour that is not the ball on (a numeric `on`), in the colours sequence any colour on the table other
+ * than it. Empty in 8-ball and when no nomination is due.
+ */
+export function nominatable(g: Game): number[] {
+  const r = g.rules
+  if (!needsNomination(r) || r.kind !== 'snooker') return []
+  const onTable = g.world.balls.filter((b) => b.id >= 16 && b.id <= 21 && !b.potted).map((b) => b.id)
+  if (r.freeBall) return onTable.filter((id) => id !== r.on)
+  return onTable
 }

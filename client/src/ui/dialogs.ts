@@ -1,0 +1,190 @@
+import { optionHelp, optionText, t, tf } from '../i18n.ts'
+import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
+
+/**
+ * Modal dialogs on a stack (the settings over the pause menu): the top one holds the focus (Tab cycles inside it), gets
+ * the keys, and Escape closes it only if it is dismissible — a rule decision is not (a decision is required). Closing
+ * gives the focus back to where it was.
+ */
+export type Button = { label: string; primary?: boolean; id?: string; onClick: () => void }
+export interface ModalOptions {
+  title: string
+  /** Extra class on the panel (layout per dialog). */
+  className?: string
+  /** Text under the title, or a whole element. */
+  body?: string | HTMLElement
+  buttons?: Button[]
+  /** Escape closes it (and calls `onDismiss`). */
+  dismissible: boolean
+  onDismiss?: () => void
+  /** The element focused first (default: the first button). */
+  focus?: () => HTMLElement | null
+}
+export type Modal = { el: HTMLElement; close(): void; readonly open: boolean }
+
+const stack: Modal[] = []
+let root: HTMLElement | null = null
+const listeners = new Set<() => void>()
+
+/** Any modal open (input on the table is off then). */
+export const modalOpen = (): boolean => stack.length > 0
+/** Called when a modal opens or closes. */
+export const onModal = (cb: () => void): void => void listeners.add(cb)
+const changed = () => listeners.forEach((cb) => cb())
+
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
+
+export function openModal(o: ModalOptions): Modal {
+  root ??= document.getElementById('modal-root')!
+  const before = document.activeElement as HTMLElement | null
+  const back = document.createElement('div')
+  back.className = 'modal-back'
+  const panel = document.createElement('section')
+  panel.className = `panel modal ${o.className ?? ''}`
+  panel.setAttribute('role', 'dialog')
+  panel.setAttribute('aria-modal', 'true')
+  const h = document.createElement('h2')
+  h.id = `modal-title-${Math.random().toString(36).slice(2)}`
+  h.textContent = o.title
+  panel.setAttribute('aria-labelledby', h.id)
+  panel.append(h)
+  if (typeof o.body === 'string') {
+    const p = document.createElement('p')
+    p.className = 'modal-text'
+    p.textContent = o.body
+    panel.append(p)
+  } else if (o.body) panel.append(o.body)
+  const btns: HTMLButtonElement[] = []
+  if (o.buttons?.length) {
+    const row = document.createElement('div')
+    row.className = 'modal-buttons'
+    for (const b of o.buttons) {
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.className = b.primary ? 'btn primary' : 'btn'
+      if (b.id) el.id = b.id
+      el.textContent = b.label
+      el.addEventListener('click', b.onClick)
+      row.append(el)
+      btns.push(el)
+    }
+    panel.append(row)
+  }
+  back.append(panel)
+  root.append(back)
+  let open = true
+  const m: Modal = {
+    el: panel,
+    get open() {
+      return open
+    },
+    close() {
+      if (!open) return
+      open = false
+      back.remove()
+      const i = stack.indexOf(m)
+      if (i >= 0) stack.splice(i, 1)
+      window.removeEventListener('keydown', onKey, true)
+      const top = stack[stack.length - 1]
+      if (top) (top.el.querySelector<HTMLElement>(FOCUSABLE) ?? top.el).focus()
+      else if (before && document.contains(before)) before.focus()
+      changed()
+    },
+  }
+  function onKey(e: KeyboardEvent): void {
+    if (stack[stack.length - 1] !== m) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (o.dismissible) {
+        m.close()
+        o.onDismiss?.()
+      }
+      return
+    }
+    if (e.key === 'Tab') {
+      const f = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null)
+      if (!f.length) return
+      const first = f[0]!
+      const last = f[f.length - 1]!
+      if (e.shiftKey && document.activeElement === first) {
+        last.focus()
+        e.preventDefault()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        first.focus()
+        e.preventDefault()
+      }
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+  stack.push(m)
+  ;(o.focus?.() ?? btns[0] ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel).focus()
+  changed()
+  return m
+}
+
+/** Closes every open modal (a new game, the main menu). */
+export function closeAll(): void {
+  for (const m of [...stack].reverse()) m.close()
+}
+
+/** The rule decision: one button per offered option with its explanation; the first is focused; Escape does nothing. */
+export function decisionDialog(name: string, options: readonly (EightOption | SnookerOption)[], choose: (o: EightOption | SnookerOption) => void): Modal {
+  const list = document.createElement('div')
+  list.className = 'options'
+  let m: Modal | null = null
+  const buttons: HTMLButtonElement[] = []
+  for (const o of options) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'option'
+    b.dataset.option = o
+    const title = document.createElement('span')
+    title.className = 'option-title'
+    title.textContent = optionText(o)
+    const help = document.createElement('span')
+    help.className = 'option-help'
+    help.textContent = optionHelp(o)
+    b.append(title, help)
+    b.addEventListener('click', () => {
+      m?.close()
+      choose(o)
+    })
+    list.append(b)
+    buttons.push(b)
+  }
+  m = openModal({ title: t('decide.title'), className: 'decide', body: wrap(tf('decide.prompt', { name }), list), dismissible: false, focus: () => buttons[0] ?? null })
+  return m
+}
+
+function wrap(text: string, el: HTMLElement): HTMLElement {
+  const d = document.createElement('div')
+  const p = document.createElement('p')
+  p.className = 'modal-text'
+  p.textContent = text
+  d.append(p, el)
+  return d
+}
+
+/** The end of a game: the winner, the result (score or groups), "again" and "menu". Not dismissible. */
+export function gameOverDialog(winner: string, result: HTMLElement | null, again: () => void, menu: () => void): Modal {
+  const body = document.createElement('div')
+  body.className = 'over-body'
+  const w = document.createElement('p')
+  w.className = 'over-winner'
+  w.textContent = tf('over.winner', { name: winner })
+  body.append(w)
+  if (result) body.append(result)
+  let m: Modal | null = null
+  m = openModal({
+    title: t('over.title'),
+    className: 'over',
+    body,
+    dismissible: false,
+    buttons: [
+      { label: t('over.again'), primary: true, id: 'over-again', onClick: () => (m?.close(), again()) },
+      { label: t('over.menu'), id: 'over-menu', onClick: () => (m?.close(), menu()) },
+    ],
+  })
+  return m
+}

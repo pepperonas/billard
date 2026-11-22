@@ -1,0 +1,38 @@
+import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three'
+import { makeTable, type Table } from '../../../shared/sim/index.ts'
+import type { GameKind } from '../../../shared/game/index.ts'
+import { GuideLayer } from '../render/guides.ts'
+import type { LevelSwap } from '../render/levels.ts'
+import { PlaceMarker } from '../render/marker.ts'
+import type { Quality } from '../render/quality.ts'
+import { createLevels, type Stage } from './stage.ts'
+
+/**
+ * Everything in the scene that depends on the game: the table, its stages per quality level (table, lighting, room,
+ * balls, cue), the aim guides and the place marker. Switching the game builds a new one beside the old one, puts it
+ * into the scene, then frees the old one keeping the textures the new stage shares (the keep-set pattern) — no page
+ * reload, nothing left behind on the GPU.
+ */
+export type TableScene = { kind: GameKind; table: Table; levels: LevelSwap<Stage>; guides: GuideLayer; marker: PlaceMarker }
+
+export interface SceneDeps {
+  renderer: WebGLRenderer
+  scene: Scene
+  camera: PerspectiveCamera
+}
+
+export function buildTableScene(d: SceneDeps, kind: GameKind, q: Quality): TableScene {
+  const table = makeTable(kind === '8ball' ? 'pool' : 'snooker')
+  const levels = createLevels({ ...d, table, kind }, q)
+  const guides = new GuideLayer(table.R, kind === 'snooker')
+  const marker = new PlaceMarker(table)
+  d.scene.add(levels.current.root, guides.group, marker.group)
+  return { kind, table, levels, guides, marker }
+}
+
+/** Frees a table scene (after the next one is in the scene: its stage keeps what it shares). */
+export function disposeTableScene(old: TableScene, next: TableScene | null): void {
+  old.levels.disposeAll(next ? next.levels.current : null)
+  old.guides.dispose()
+  old.marker.dispose()
+}

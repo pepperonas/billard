@@ -57,6 +57,8 @@ export class AutoQuality {
   level: Quality
   private fixed: boolean
   private ceiling: number
+  /** The ceiling as constructed (a step down lowers `ceiling`; `pin(null)` restores it). */
+  private autoCeiling: number
   private time = 0
   private frames: number[] = []
   private fast = 0
@@ -71,7 +73,29 @@ export class AutoQuality {
   constructor(chosen?: Quality, start: Quality = 'high', ceiling: Quality = AUTO_MAX) {
     this.fixed = chosen !== undefined
     this.ceiling = LEVELS.indexOf(ceiling)
+    this.autoCeiling = this.ceiling
     this.level = chosen ?? LEVELS[Math.min(LEVELS.indexOf(start), this.ceiling)]!
+  }
+
+  /**
+   * The player's setting: a fixed level (`pin('ultra')`: also above the ceiling), or back to automatic (`pin(null)`:
+   * from the current level, never above the ceiling). Returns true when the level changed.
+   */
+  pin(q: Quality | null): boolean {
+    const was = this.level
+    this.time = 0
+    this.frames = []
+    this.fast = 0
+    this.before = null
+    if (q) {
+      this.fixed = true
+      this.level = q
+    } else {
+      this.fixed = false
+      this.ceiling = this.autoCeiling
+      this.level = LEVELS[Math.min(LEVELS.indexOf(this.level), this.ceiling)]!
+    }
+    return this.level !== was
   }
 
   /** Feed one frame's duration in seconds. Returns true when the level changed. */

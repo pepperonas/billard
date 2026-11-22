@@ -92,14 +92,35 @@ try {
   jobs.push({ table: 'pool', view: null, name: 'pool-guides-bank-top', extra: '&cam=top&hud=0', size: W, setup: { place: { x: -0.7, y: -0.2 }, dir: { x: 0.45, y: 1 } } })
   jobs.push({ table: 'snooker', view: null, name: 'snooker-guides', extra: '&cam=aim&hud=0', size: W, setup: { place: { x: -1.2, y: 0.2 }, dir: { x: 1, y: -0.02 } } })
   jobs.push({ table: 'pool', view: null, name: 'pool-guides-portrait', extra: '&cam=aim', size: { width: 390, height: 844 }, dpr: 2, touch: true, setup: CUT })
-  for (const { table, view, name: base, extra, size, setup, dpr, touch } of jobs) {
+  // the game's UI (step 5 / task 5): start menu, scoreboards, ball in hand with a refused spot, the 8-ball call, the
+  // snooker nomination (free ball), a decision, the end of a game, the settings, the pause menu, training — at 1440
+  // and on a phone held upright. `ui` = expressions run in the page in order (the debug flow hooks).
+  const F = 'window.__billard.flow'
+  const NAMES = `['Ada', 'Bo']`
+  const UI = [
+    ['menu', null, '', []],
+    ['hud-8ball', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 1 }, [1, 2, 9, 12, 13])`]],
+    ['hud-snooker', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.rules({ scores: [34, 12], breakPoints: 9, on: 'colour', ballInHand: 'none', turn: 0 }, [1, 2, 3, 4])`]],
+    ['place-invalid', 'pool', '&cam=top', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.place(0.3, 0.1, 'move')`]],
+    ['call', 'pool', '&cam=top', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none', turn: 0 }, [1, 2, 3, 4, 5, 6, 7])`]],
+    ['nominate', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.rules({ scores: [20, 41], on: 'red', freeBall: true, ballInHand: 'none', turn: 1 }, [1, 2, 3])`]],
+    ['decision', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.decision(['playOn', 'putBack', 'replace', 'freeBall'])`]],
+    ['over', 'snooker', '&cam=aim', [`${F}.start('snooker', 'match', ${NAMES})`, `${F}.rules({ scores: [72, 45] })`, `${F}.over(0)`]],
+    ['settings', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.settings()`]],
+    ['pause', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.pause()`]],
+    ['training', 'pool', '&cam=aim', [`${F}.start('8ball', 'training')`]],
+  ]
+  for (const [n, table, extra, ui] of UI)
+    for (const [suffix, size, touch] of [['', W, false], ['-portrait', { width: 390, height: 844 }, true]])
+      jobs.push({ table, view: null, name: `ui-${n}${suffix}`, extra, size, dpr: touch ? 2 : 1, touch, ui })
+  for (const { table, view, name: base, extra, size, setup, dpr, touch, ui } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
       const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1), ...(touch ? { hasTouch: true, isMobile: true } : {}) })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${table}${view ? `&view=${view}` : ''}&q=${Q}${extra}`)
+      await page.goto(`http://127.0.0.1:${port}/?debug=1${table ? `&table=${table}` : ''}${view ? `&view=${view}` : ''}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
       // ball textures are painted lazily, one per idle period
       await page.waitForFunction(() => window.__balls?.unpainted() === 0, null, { timeout: 30000 })
@@ -110,6 +131,11 @@ try {
         await page.waitForTimeout(100)
         await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 30000 })
       }
+      for (const expr of ui ?? []) {
+        await page.evaluate(expr)
+        await page.waitForTimeout(150)
+      }
+      if (ui) await page.waitForTimeout(700)
       if (extra.includes('freeze')) await page.waitForFunction(() => window.__balls?.frozen, null, { timeout: 30000 }).catch((e) => { throw new Error(`${name}: ${e.message} ${errors.join(' | ')}`) })
       await page.waitForTimeout(600)
       const stats = await page.evaluate(() => window.__table.stats)

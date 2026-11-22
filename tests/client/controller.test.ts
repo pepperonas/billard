@@ -167,3 +167,103 @@ describe('ShotController hardening', () => {
     expect(Object.isFrozen(a.balls) && Object.isFrozen(a.balls[0])).toBe(true)
   })
 })
+
+describe('placing the cue ball (ball in hand)', () => {
+  it('an invalid spot is refused and leaves the placement as it was', async () => {
+    const { freeSpot, placeOk } = await import('../../client/src/game/placement.ts')
+    const c = new ShotController('8ball', 1, new SyncRunner())
+    const t = c.game.world.table
+    const good = { x: poolSpots(t).headX - 0.1, y: 0.1 }
+    expect(c.placeCue(good)).toBe(true)
+    // outside the kitchen, off the cloth, on another ball, not finite: refused, the good spot stays
+    const on1 = ball(c.game, 1).p
+    for (const p of [{ x: 0.3, y: 0 }, { x: -t.length / 2 - 0.01, y: 0 }, { x: on1.x, y: on1.y }, { x: Number.NaN, y: 0 }]) {
+      expect(c.placeCue(p)).toBe(false)
+      expect(c.placement).toEqual(good)
+      expect(placeOk(c.game.world, 'kitchen', p)).toBe(false)
+    }
+    // snooker: only in the D
+    const s = new ShotController('snooker', 1, new SyncRunner())
+    expect(s.placeCue({ x: 0, y: 0 })).toBe(false)
+    expect(s.placeCue(freeSpot(s.game.world, 'd')!)).toBe(true)
+    // unplace takes it back into the hand
+    expect(s.unplace()).toBe(true)
+    expect(s.phase).toBe('place')
+  })
+  it('the suggested spot is valid for both games and every zone', async () => {
+    const { freeSpot, placeOk } = await import('../../client/src/game/placement.ts')
+    for (const kind of ['8ball', 'snooker'] as const) {
+      const g = new ShotController(kind, 1, new SyncRunner()).game
+      for (const zone of kind === '8ball' ? (['kitchen', 'anywhere'] as const) : (['d'] as const)) {
+        const p = freeSpot(g.world, zone)!
+        expect(placeOk(g.world, zone, p)).toBe(true)
+      }
+    }
+  })
+})
+
+describe('call and nomination', () => {
+  it('a call is stored, goes into the stroke input and clears after it', async () => {
+    const c = midGame()
+    for (const b of c.game.world.balls) if (b.id !== 0 && b.id !== 8) b.potted = true
+    expect(c.phase).toBe('call')
+    expect(c.setCall(9)).toBe(false)
+    expect(c.setCall(2)).toBe(true)
+    expect(c.phase).toBe('aim')
+    expect(c.inputFor(shot).call).toBe(2)
+    const r = await c.strike(c.inputFor(shot))
+    expect(r.ok).toBe(true)
+    c.finish()
+    expect(c.call).toBeNull()
+  })
+  it('nominatable colours: the colours on the table; as a free ball not the ball on', async () => {
+    const { nominatable } = await import('../../client/src/game/controller.ts')
+    const s = new ShotController('snooker', 1, new SyncRunner())
+    expect(s.nominatable).toEqual([])
+    s.game.rules = { ...s.game.rules, on: 'colour', ballInHand: 'none' } as Game['rules']
+    ball(s.game, 0).potted = false
+    expect(s.nominatable).toEqual([16, 17, 18, 19, 20, 21])
+    expect(s.setNomination(1)).toBe(false) // a red is never nominated
+    expect(s.setNomination(19)).toBe(true)
+    expect(s.phase).toBe('aim')
+    expect(s.inputFor(shot).nominate).toBe(19)
+    s.game.rules = { ...s.game.rules, on: 18, freeBall: true } as Game['rules']
+    expect(nominatable(s.game)).toEqual([16, 17, 19, 20, 21])
+    s.game.rules = { ...s.game.rules, on: 'red', freeBall: true } as Game['rules']
+    expect(nominatable(s.game)).toEqual([16, 17, 18, 19, 20, 21])
+  })
+})
+
+describe('restart', () => {
+  it('reset leaves nothing of the old game: balls, playback, placement, call, nomination', async () => {
+    const c = new ShotController('8ball', 1, new SyncRunner())
+    c.placeCue({ x: poolSpots(c.game.world.table).headX - 0.1, y: 0 })
+    const r = await c.strike(c.inputFor({ ...shot, power: 8 }))
+    expect(r.ok).toBe(true)
+    expect(c.playback).not.toBeNull()
+    c.reset(1)
+    const fresh = newGame('8ball', 1, 0)
+    expect(c.playback).toBeNull()
+    expect(c.placement).toBeNull()
+    expect(c.call).toBeNull()
+    expect(c.nomination).toBeNull()
+    expect(c.phase).toBe('place')
+    expect(c.game.shotNo).toBe(0)
+    const snap = c.snapshot(5)
+    expect(snap.balls.map((b) => [b.id, b.x, b.y, b.potted])).toEqual(fresh.world.balls.map((b) => [b.id, b.p.x, b.p.y, b.potted]))
+    // a placement, a call and a nomination made before the reset are gone too
+    c.placeCue({ x: poolSpots(c.game.world.table).headX - 0.2, y: 0.1 })
+    c.reset(2)
+    expect(c.placement).toBeNull()
+    expect(c.snapshot(0).balls.find((b) => b.id === 0)).toMatchObject({ x: newGame('8ball', 2, 0).world.balls[0]!.p.x })
+    const s = new ShotController('snooker', 1, new SyncRunner())
+    s.game.rules = { ...s.game.rules, on: 'colour', ballInHand: 'none' } as Game['rules']
+    ball(s.game, 0).potted = false
+    s.setNomination(19)
+    s.reset(1)
+    expect(s.nomination).toBeNull()
+    // a strike after reset is a fresh stroke (not busy)
+    c.placeCue({ x: poolSpots(c.game.world.table).headX - 0.1, y: 0 })
+    expect((await c.strike(c.inputFor(shot))).ok).toBe(true)
+  })
+})

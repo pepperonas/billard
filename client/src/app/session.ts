@@ -1,10 +1,11 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
-import type { GameKind } from '../../../shared/game/index.ts'
+import { needsCall, needsNomination, type GameKind, type PlayResult } from '../../../shared/game/index.ts'
 import { firstContact, guideLines } from '../aim/predict.ts'
 import type { GuideData } from '../render/guides.ts'
-import { aimable, autoInput, prepare } from '../game/autoplay.ts'
-import { ShotController, type ShotRunner } from '../game/controller.ts'
+import { ShotController, type ShotPhase, type ShotRunner } from '../game/controller.ts'
+import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
+import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { Aim, aimToShot, CANCEL_PULL, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepad } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
@@ -15,7 +16,9 @@ import type { Playback, Snapshot } from '../playback.ts'
 import type { CameraRig, CamMode } from '../render/camera.ts'
 import { toThree } from '../render/coords.ts'
 import { cueAxis, type CueView } from '../render/cue.ts'
+import type { MarkState } from '../render/marker.ts'
 import { ballOnScreen, clothPoint, toScreen } from '../render/picking.ts'
+import { editable } from './hud.ts'
 import { demoShot, PAUSE } from './demo.ts'
 
 /** Seconds the end of a shot stays as it was before the rest position (with a cue ball in hand) is shown. */
@@ -30,6 +33,12 @@ const ELEV_RATE = 0.4
 const SPIN_RATE = 0.8
 /** At most this share of the window's short side for a full pull, so it fits on screen in every camera. */
 const PULL_REACH = 0.25
+/** Keyboard placement steps (m): normal and with Shift. */
+const PLACE_STEP = 0.02
+const PLACE_FINE = 0.005
+
+export type Mode = 'match' | 'training'
+export type Phase = ShotPhase
 
 export interface SessionDeps {
   canvas: HTMLCanvasElement
@@ -37,28 +46,41 @@ export interface SessionDeps {
   rig: CameraRig
   table: Table
   kind: GameKind
+  /** Two players by the rules, or training (free strokes). */
+  mode: Mode
+  seed: number
   /** Simulates the strokes (a worker, or the main thread). */
-  runner: ShotRunner
+  runner: ShotRunner & TrainRunner
   demo: Demo | null
   /** `&freeze=`: the playback clock stops there. */
   freezeAt: number | null
   /** No input while the graphics context is gone. */
   lost: () => boolean
+  /** A dialog or menu is open over the table: no input on the table. */
+  blocked: () => boolean
   setCam: (m: CamMode) => void
   /** The camera the player picked (the aim camera hands over to tv during a shot). */
   chosenCam: () => CamMode
-  /** A short note to the player (no cue path in this direction). */
-  note: (text: 'cueBlocked') => void
+  /** A short note to the player. */
+  note: (text: 'cueBlocked' | 'placeInvalid' | 'moveInvalid') => void
+  /** A stroke's result, told once its playback is over (fouls, notes, the next player). */
+  result?: (r: PlayResult & { ok: true }) => void
 }
 
+type Ctl = ShotController | TrainingController
+
 /**
- * What is on the table: the demo shot in a loop (`&demo=`), or the game: the cue is aimed (pointer, keys, gamepad,
- * the spin/elevation controls) and struck by the pull-back; strokes are played through the shot controller. What the
- * rules ask besides the stroke is still answered by `game/autoplay.ts` (temporary). `advance` moves the playback on
- * by a frame; `snap` is the picture of the balls now; `cueView` where the cue is drawn.
+ * What is on the table: the demo shot in a loop (`&demo=`), or a game — by the rules (`match`) or free (`training`).
+ * The cue is aimed (pointer, keys, gamepad, the spin/elevation controls) and struck by the pull-back; strokes are
+ * played through the shot controller (or the training controller). Ball in hand is placed by a press/drag on the
+ * cloth (or arrows + Enter); the 8-ball call and the snooker nomination are stored on the controller and travel with
+ * the stroke. `advance` moves the playback on by a frame; `snap` is the picture of the balls now; `cueView` where the
+ * cue is drawn. `dispose` unbinds every input listener.
  */
 export function createSession(d: SessionDeps) {
   const { canvas, camera, rig, table } = d
+  const abort = new AbortController()
+  const signal = abort.signal
   let demoPlayback: Playback | null = null
   if (d.demo) {
     try {
@@ -69,43 +91,47 @@ export function createSession(d: SessionDeps) {
     }
   }
   const interactive = demoPlayback === null
-  const shots = new ShotController(d.kind, 1, d.runner)
-  if (interactive) prepare(shots)
+  const training = d.mode === 'training'
+  const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner)
   let snap: Snapshot = shots.snapshot(0)
   let playT = 0
   let strikes = 0
   const listeners = new Set<() => void>()
-  const cuePos = (): Vec2 => snap.balls.find((b) => b.id === 0)!
+  const cuePos = (): Vec2 => {
+    const p = preview && preview.ok && preview.id === 0 ? preview.p : null
+    return p ?? snap.balls.find((b) => b.id === 0)!
+  }
+  /** A ball being put by hand: the cue ball in hand (place) or, in training, any ball (move). */
+  let preview: { id: number; p: Vec2; ok: boolean; from: 'place' | 'move' } | null = null
+  /** Where an invalid drop was refused (the red ring stays a moment). */
+  let refused: { p: Vec2; until: number } | null = null
+  let clock = 0
   const aim = new Aim(defaultAim(shots.game, cuePos()))
   const atRest = (t: number) => {
     snap = shots.snapshot(t)
   }
-  /** The stroke between the release and the playback: the cue moves forward from `from` (pull, m). */
   let strike: { t: number; from: number; ready: boolean } | null = null
-  /** The pull being drawn (pointer or key). */
   let gesture: PullGesture | null = null
   let keyPulling = false
-  /** Space / A still held from before (a stroke, the playback): a new pull needs a fresh press. */
   let needFresh = false
   let pointer: { active(): boolean } | null = null
+  let pendingResult: (PlayResult & { ok: true }) | null = null
 
   let guide: GuideData | null = null
   function changed(): void {
     for (const cb of listeners) cb()
   }
-  /** After the direction, the spin or the balls changed: the lowest elevation, the aim camera. */
+  /** After the direction, the spin or the balls changed: the lowest elevation, the guides, the aim camera. */
   function aimChanged(): void {
     const s = aim.state
-    // the cue ball as shown (a placed ball in hand is not in the world yet); a shallow copy, the game is not touched
     const w = shots.game.world
     const p = cuePos()
     const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
     const wasBlocked = aim.blocked
     aim.setMin(minElevation({ ...w, balls }, 0, s.dir, undefined, { a: s.a, b: s.b }))
-    // the guides: recomputed only here (the aim or the balls changed), a new object each time (the layer rebuilds on identity)
     const c = firstContact({ balls }, table, 0, s.dir, p)
     guide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, s.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
-    if (aim.blocked && !wasBlocked) d.note('cueBlocked')
+    if (aim.blocked && !wasBlocked && canAim()) d.note('cueBlocked')
     rig.aim(p, s.dir, s.elev)
     changed()
   }
@@ -114,18 +140,34 @@ export function createSession(d: SessionDeps) {
     aim.setPull(0)
     aimChanged()
   }
-  if (interactive) newAim()
 
-  const canAim = () => interactive && strike === null && aimable(shots.phase) && !d.lost()
+  const phase = (): Phase => shots.phase as Phase
+  /** The cue can be aimed: the aim phase, or a nomination still open (optional), no stroke on its way, nothing over the table. */
+  const canAim = () => interactive && strike === null && (phase() === 'aim' || phase() === 'nominate') && !d.lost() && !d.blocked()
+  const placing = () => interactive && strike === null && phase() === 'place' && !d.lost() && !d.blocked()
+
+  /** The zone of the cue ball in hand. */
+  const zone = (): Zone | null => shots.zone
+  /** Entering the place phase: the cue ball waits on its suggested spot (Enter or a tap places it). */
+  function suggest(): void {
+    const z = zone()
+    if (phase() !== 'place' || !z) return
+    const w = shots.game.world
+    const p = freeSpot(w, z)
+    preview = p ? { id: 0, p, ok: true, from: 'place' } : null
+  }
+  if (interactive) {
+    suggest()
+    newAim()
+  }
 
   function fire(pull: number, shownPull: number): void {
     const shot = aimToShot({ ...aim.state, pull })
-    const input = autoInput(shots.game, shot, shots.placement)
+    const input = shots.inputFor(shot)
     strike = { t: 0, from: shownPull, ready: false }
     aim.setPull(0)
     const failed = () => {
       strike = null
-      prepare(shots)
       atRest(snap.t)
       aimChanged()
     }
@@ -139,14 +181,16 @@ export function createSession(d: SessionDeps) {
           console.warn('stroke rejected', r)
           return failed()
         }
+        pendingResult = r
         if (strike) strike.ready = true
       },
       (e) => {
         console.warn('stroke failed', e) // a simulation timeout: start afresh rather than stop the page
-        shots.reset((shots.game.seed + 1) >>> 0)
-        prepare(shots)
+        if (shots instanceof ShotController) shots.reset((shots.game.seed + 1) >>> 0)
+        else shots.undo()
         atRest(0)
         strike = null
+        suggest()
         newAim()
       },
     )
@@ -169,7 +213,6 @@ export function createSession(d: SessionDeps) {
         return
       }
       if (aim.blocked) {
-        // no elevation up to the cap clears the rails / balls in this direction: no stroke
         aim.setPull(0)
         d.note('cueBlocked')
         return
@@ -183,13 +226,106 @@ export function createSession(d: SessionDeps) {
     },
   }
 
-  /** After a shot: the rules settle (decision, new game), the balls rest, the camera goes back to the player's choice. */
+  /** After a shot: the balls rest, the result is told, the camera goes back to the player's choice. */
   function shotDone(): void {
     shots.finish()
-    prepare(shots)
     atRest(playT)
+    suggest()
     newAim()
     d.setCam(d.chosenCam())
+    const r = pendingResult
+    pendingResult = null
+    if (r) d.result?.(r)
+  }
+
+  // --- placing by hand ------------------------------------------------------------------------------------------------
+  /** Puts the cue ball in hand at `p` (pointer or keys): previewed while valid, placed on release / Enter. */
+  function placeAt(p: Vec2 | null, stage: 'down' | 'move' | 'up' | 'cancel'): void {
+    if (stage === 'cancel') {
+      suggest()
+      changed()
+      return
+    }
+    const z = zone()
+    if (!z) return
+    if (p) {
+      // while dragging, a refused spot stays red until the pointer reaches a good one
+      const ok = placeOk(shots.game.world, z, p)
+      if (ok) {
+        preview = { id: 0, p, ok: true, from: 'place' }
+        refused = null
+      } else refused = { p, until: Infinity }
+    }
+    if (stage === 'up') {
+      const at = p && placeOk(shots.game.world, z, p) ? p : null
+      if (at && shots.placeCue(at)) {
+        preview = null
+        refused = null
+        atRest(snap.t)
+        newAim()
+      } else {
+        d.note('placeInvalid')
+        if (p) refused = { p, until: clock + 1.5 }
+      }
+    }
+    if (preview?.ok) aimChanged()
+    else changed()
+  }
+  /** Training: drags ball `id`; the drop is taken if the spot is free, else the ball stays where it was. */
+  function moveAt(id: number, p: Vec2 | null, stage: 'down' | 'move' | 'up' | 'cancel'): void {
+    if (!training || !(shots instanceof TrainingController)) return
+    if (stage === 'cancel') {
+      preview = null
+      changed()
+      return
+    }
+    if (p) {
+      const ok = placeOk(shots.game.world, 'anywhere', p, id)
+      if (ok) {
+        preview = { id, p, ok: true, from: 'move' }
+        refused = null
+      } else refused = { p, until: Infinity }
+    }
+    if (stage === 'up') {
+      const at = preview?.from === 'move' && preview.id === id ? preview.p : null
+      const exact = p && placeOk(shots.game.world, 'anywhere', p, id) ? p : at
+      preview = null
+      if (exact && shots.moveBall(id, exact)) {
+        refused = null
+        atRest(snap.t)
+        newAim()
+      } else {
+        d.note('moveInvalid')
+        if (refused) refused.until = clock + 1.5
+      }
+    }
+    changed()
+  }
+  const ballAt = (px: { x: number; y: number }): number | null => {
+    let best: number | null = null
+    let bestD = Infinity
+    for (const b of snap.balls) {
+      if (b.potted) continue
+      const s = ballOnScreen(canvas, camera, table.R, b)
+      const dist = Math.hypot(px.x - s.x, px.y - s.y)
+      if (dist <= Math.max(22, 1.3 * s.r) && dist < bestD) {
+        best = b.id
+        bestD = dist
+      }
+    }
+    return best
+  }
+
+  // --- 8-ball call and snooker nomination ---------------------------------------------------------------------------
+  const order = pocketOrder(shots.game.world)
+  function call(pocket: number): void {
+    if (shots instanceof ShotController && strike === null && shots.setCall(pocket)) {
+      changed()
+      aimChanged()
+    }
+  }
+  function nominate(id: number): void {
+    if (shots instanceof ShotController && strike === null && shots.setNomination(shots.nomination === id ? null : id)) changed()
   }
 
   const cueOnScreen = () => ballOnScreen(canvas, camera, table.R, cuePos())
@@ -202,11 +338,10 @@ export function createSession(d: SessionDeps) {
     if (!interactive) return null
     if (strike) {
       const k = Math.min(1, strike.t / STRIKE_TIME)
-      return view((REST_GAP + strike.from) * (1 - k * k)) // accelerates into the ball
+      return view((REST_GAP + strike.from) * (1 - k * k))
     }
     return canAim() ? view(REST_GAP + aim.state.pull) : null
   }
-  /** The backward cue axis on screen at the cue ball (unit) and pixels per metre of pull (capped so a full pull fits). */
   function pullAxis(): { back: { x: number; y: number }; pxPerM: number } {
     const p = cuePos()
     const c = toThree(p, 0, table.R)
@@ -221,39 +356,76 @@ export function createSession(d: SessionDeps) {
 
   let keys: KeyInput | null = null
   if (interactive) {
-    pointer = bindPointer({
-      canvas,
-      canAim,
-      keysBusy: () => keyPulling,
-      beginPull: (pxPerM) => pull.begin(tapGuard(pxPerM)),
-      aimCam: () => rig.mode === 'aim',
-      cueBall: cueOnScreen,
-      cueOnScreen: () => {
-        const v = cueView()
-        if (!v) return null
-        const { tip, toButt } = cueAxis(v, table.R)
-        return { a: toScreen(canvas, camera, tip), b: toScreen(canvas, camera, tip.clone().addScaledVector(toButt, 0.6)), r: 6 }
+    pointer = bindPointer(
+      {
+        canvas,
+        canAim,
+        keysBusy: () => keyPulling,
+        beginPull: (pxPerM) => pull.begin(tapGuard(pxPerM)),
+        aimCam: () => rig.mode === 'aim',
+        cueBall: cueOnScreen,
+        cueOnScreen: () => {
+          const v = cueView()
+          if (!v) return null
+          const { tip, toButt } = cueAxis(v, table.R)
+          return { a: toScreen(canvas, camera, tip), b: toScreen(canvas, camera, tip.clone().addScaledVector(toButt, 0.6)), r: 6 }
+        },
+        pullAxis,
+        cloth: (e) => clothPoint(canvas, camera, table.R, e),
+        cueSim: cuePos,
+        turn(angle, fine) {
+          aim.turn(angle, fine)
+          aimChanged()
+        },
+        pull: (m) => pull.move(m),
+        release: () => pull.release(),
+        cancel: () => pull.cancel(),
+        placing,
+        place: placeAt,
+        canMove: () => training && strike === null && phase() !== 'running' && !d.lost() && !d.blocked(),
+        ballAt,
+        moveBall: moveAt,
       },
-      pullAxis,
-      cloth: (e) => clothPoint(canvas, camera, table.R, e),
-      cueSim: cuePos,
-      turn(angle, fine) {
-        aim.turn(angle, fine)
-        aimChanged()
+      signal,
+    )
+    keys = new KeyInput(window, signal)
+    // ball in hand by keys (arrows move, Enter / Space places) and the call by keys 1–6
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || editable(e.target) || d.blocked() || d.lost() || strike) return
+        if (placing() && preview) {
+          const step = e.shiftKey ? PLACE_FINE : PLACE_STEP
+          const m: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }
+          const v = m[e.key]
+          if (v) {
+            const p = { x: preview.p.x + v[0], y: preview.p.y + v[1] }
+            if (placeOk(shots.game.world, zone()!, p)) preview = { ...preview, p }
+            else refused = { p, until: clock + 0.6 }
+            aimChanged()
+            e.preventDefault()
+          } else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') {
+            placeAt(preview.p, 'up')
+            needFresh = true // Space held on: not the start of a pull
+            e.preventDefault()
+          }
+          return
+        }
+        if (/^[1-6]$/.test(e.key) && shots instanceof ShotController && needsCall(shots.game) && !e.repeat) {
+          const pocket = order[Number(e.key) - 1]
+          if (pocket !== undefined) call(pocket)
+          e.preventDefault()
+        }
       },
-      pull: (m) => pull.move(m),
-      release: () => pull.release(),
-      cancel: () => pull.cancel(),
-    })
-    keys = new KeyInput()
+      { signal },
+    )
   }
 
-  /** Held keys and the gamepad, once per frame. */
   function controls(dt: number): void {
     if (!keys) return
+    if (d.blocked()) keys.clear()
     const it: Intents = mergeIntents(keys.intents(), pollGamepad())
     if (!canAim() || pointer?.active()) {
-      // held through a stroke or a pointer drag: the next pull needs a fresh press
       if (it.pull) needFresh = true
       if (keyPulling) pull.cancel()
       keyPulling = false
@@ -287,7 +459,6 @@ export function createSession(d: SessionDeps) {
     }
   }
 
-  /** The tv camera leans towards the moving balls (their centre, three space); null when all rest. */
   const lastPos = new Map<number, Vec2>()
   function action(): Vector3 | null {
     let n = 0
@@ -303,13 +474,22 @@ export function createSession(d: SessionDeps) {
     return n ? c.divideScalar(n) : null
   }
 
+  /** The picture now: the playback or the rest, with a ball being put by hand shown where it would go. */
+  function shown(): Snapshot {
+    if (!preview?.ok) return snap
+    const p = preview
+    return { t: snap.t, balls: snap.balls.map((b) => (b.id === p.id ? { ...b, x: p.p.x, y: p.p.y, z: 0, potted: false, out: false } : b)) }
+  }
+
   return {
     /** The game is played (false: the demo loop). */
     interactive,
+    mode: d.mode,
+    kind: d.kind,
     shots,
     aim,
     get snap(): Snapshot {
-      return snap
+      return shown()
     },
     get strikes(): number {
       return strikes
@@ -320,16 +500,81 @@ export function createSession(d: SessionDeps) {
     get striking(): boolean {
       return strike !== null
     },
-    /** A shot is being played back (the demo always). */
+    phase: (): Phase | null => (interactive ? phase() : null),
     playing: () => demoPlayback !== null || (shots.playback !== null && strike === null),
     canAim,
-    /** The aim guides for the frame (null outside the aim phase: during a stroke, the playback, the demo). */
+    placing,
     guide: (): GuideData | null => (canAim() ? guide : null),
+    /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
+    marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {
+      if (!interactive || strike || d.blocked()) return null
+      const z = phase() === 'place' ? zone() : null
+      if (refused && refused.until > clock) return { p: refused.p, state: 'bad', zone: z }
+      if (preview) return { p: preview.p, state: preview.from === 'place' && phase() === 'place' ? 'hint' : 'ok', zone: z }
+      return null
+    },
+    /** Pocket order on screen (numbers 1–6) and the call / nomination for the UI. */
+    callOrder: order,
+    call,
+    nominate,
+    rules() {
+      if (!(shots instanceof ShotController) || !interactive) return null
+      const g = shots.game
+      return {
+        callDue: needsCall(g) && strike === null && phase() !== 'running',
+        call: shots.call,
+        nominateDue: needsNomination(g.rules) && strike === null && phase() !== 'running',
+        nominatable: shots.nominatable,
+        nomination: shots.nomination,
+        freeBall: g.rules.kind === 'snooker' && g.rules.freeBall,
+        zone: zone(),
+      }
+    },
+    /** Takes a placed cue ball back into the hand (to place it anew). */
+    replace(): void {
+      if (strike || !shots.unplace()) return
+      atRest(snap.t)
+      suggest()
+      newAim()
+    },
+    canReplace: () => interactive && strike === null && shots.placement !== null && (phase() === 'aim' || phase() === 'nominate' || phase() === 'call'),
+    /** A rule decision taken (match). */
+    decide(o: Parameters<ShotController['decide']>[0]) {
+      if (!(shots instanceof ShotController)) return { ok: false as const, reason: 'noDecision' as const }
+      const r = shots.decide(o)
+      if (r.ok) {
+        atRest(snap.t)
+        suggest()
+        newAim()
+      }
+      return r
+    },
+    /** The game was changed from outside (debug hooks): the picture, the suggestion and the aim anew. */
+    refresh(): void {
+      if (shots instanceof ShotController) shots.invalidate()
+      preview = null
+      atRest(snap.t)
+      suggest()
+      newAim()
+    },
+    undoable: (): number => (shots instanceof TrainingController ? shots.undoable : 0),
+    undo(): boolean {
+      if (!(shots instanceof TrainingController) || strike || !shots.undo()) return false
+      atRest(0)
+      suggest()
+      newAim()
+      return true
+    },
+    rerack(): void {
+      if (!(shots instanceof TrainingController) || strike) return
+      shots.rerack()
+      atRest(0)
+      newAim()
+    },
     cueOnScreen,
     cueView,
     pullAxis,
     action,
-    /** Spin (clamped to the disc) and the wished elevation (sine) from the on-screen controls. */
     setSpin(a: number, b: number): void {
       if (!interactive) return
       aim.setSpin(a, b)
@@ -341,8 +586,21 @@ export function createSession(d: SessionDeps) {
       aimChanged()
     },
     /** Debug (`__billard.aim`): place the cue ball for ball in hand, set direction / pull / spin / elevation. */
-    debugAim(p: { place?: Vec2; dir?: Vec2; pull?: number; a?: number; b?: number; elev?: number }): boolean {
-      if (p.place && !shots.placeCue(p.place)) return false
+    debugAim(p: { place?: Vec2 | 'auto'; dir?: Vec2; pull?: number; a?: number; b?: number; elev?: number }): boolean {
+      // without a placement while ball in hand is due: the suggested spot (the debug views and checks aim from there)
+      if (p.place === 'auto' || (p.place === undefined && phase() === 'place')) {
+        const z = zone()
+        const at = z ? freeSpot(shots.game.world, z) : null
+        if (at && !shots.placeCue(at)) return false
+      } else if (p.place) {
+        // the debug views put the cue ball anywhere free (not only where the rules' zone allows)
+        if (!shots.placeCue(p.place)) {
+          if (shots instanceof TrainingController) {
+            if (!shots.moveBall(0, p.place)) return false
+          } else return false
+        }
+      }
+      preview = null
       atRest(snap.t)
       if (p.dir) aim.setDir(p.dir)
       if (p.a !== undefined || p.b !== undefined) aim.setSpin(p.a ?? aim.state.a, p.b ?? aim.state.b)
@@ -351,29 +609,30 @@ export function createSession(d: SessionDeps) {
       if (p.pull !== undefined) aim.setPull(p.pull)
       return true
     },
-    /** Called when the aim, spin, elevation or its minimum changed. */
+    /** Debug: a placement gesture at `p` (as the pointer would: 'move' previews, 'up' places or refuses). */
+    debugPlace(p: Vec2, stage: 'down' | 'move' | 'up'): void {
+      placeAt(p, stage)
+    },
     onChange(cb: () => void): void {
       listeners.add(cb)
     },
     spinMax: SPIN_MAX,
-    /** For the spin/elevation controls: spin, elevation and its minimum (sines). */
     read: () => ({ a: aim.state.a, b: aim.state.b, elev: aim.state.elev, min: aim.min }),
-    /** Debug: the aim state, the pull axis on screen, whether the cue is drawn, whether a stroke is on its way. */
     debugState: () => (interactive ? { ...aim.state, min: aim.min, ...pullAxis(), cueVisible: cueView() !== null, striking: strike !== null } : null),
     /**
      * Moves the playback on by `dt` (capped frame step). Returns the step the balls moved by (0 while frozen) and
-     * whether a playback ran this frame (the game at rest, or the cue's forward stroke: `played` false).
+     * whether a playback ran this frame.
      */
     advance(dt: number): { step: number; played: boolean } {
+      clock += dt
       controls(dt)
       if (strike) {
         strike.t += dt
         if (strike.t < STRIKE_TIME || !strike.ready) return { step: dt, played: false }
-        // the tip has reached the ball and the result is there: the balls run
         strike = null
         playT = 0
         strikes++
-        if (rig.mode === 'aim') d.setCam('tv') // the aim camera hands over to the tv camera while the balls run
+        if (rig.mode === 'aim') d.setCam('tv')
         changed()
       }
       const pb = demoPlayback ?? shots.playback
@@ -385,5 +644,12 @@ export function createSession(d: SessionDeps) {
       if (interactive && playT > pb.duration + SETTLE_AFTER) shotDone()
       return { step, played: true }
     },
+    /** Unbinds every input listener of this session (a new game, another table). */
+    dispose(): void {
+      abort.abort()
+      listeners.clear()
+    },
   }
 }
+
+export type Session = ReturnType<typeof createSession>

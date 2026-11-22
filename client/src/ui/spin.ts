@@ -1,4 +1,4 @@
-import { num, t } from '../i18n.ts'
+import { num, onLang, t } from '../i18n.ts'
 import { ELEV_MAX_DEG } from '../input/aim.ts'
 
 /**
@@ -98,6 +98,11 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
   })
 
   let last = ''
+  onLang(() => {
+    disc.title = t('spin.help')
+    range.setAttribute('aria-label', t('elev.label'))
+    last = ''
+  })
   function show(): void {
     const s = d.read()
     const e = toDeg(s.elev)

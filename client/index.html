@@ -11,13 +11,24 @@
   <body>
     <canvas id="view" role="img" aria-label="Billardtisch" tabindex="-1"></canvas>
     <div id="loading" role="status"></div>
-    <div id="hud" hidden>
-      <button id="cam-btn" type="button"></button>
-      <button id="table-btn" type="button"></button>
+    <header id="hud" hidden>
+      <button id="menu-btn" class="hud-btn" type="button"><span class="ico ico-menu" aria-hidden="true"></span><span class="label"></span></button>
+      <div id="scoreboard" hidden></div>
+      <button id="cam-btn" class="hud-btn" type="button"><span class="ico ico-cam" aria-hidden="true"></span><span class="label"></span></button>
+    </header>
+    <div id="prompt" hidden></div>
+    <div id="pocket-spots" hidden></div>
+    <div id="actions" hidden>
+      <button id="undo-btn" class="hud-btn" type="button" hidden></button>
+      <button id="rerack-btn" class="hud-btn" type="button" hidden></button>
+      <button id="replace-btn" class="hud-btn" type="button" hidden></button>
     </div>
+    <div id="banner" hidden aria-hidden="true"></div>
     <div id="spin-ui" hidden></div>
     <p id="hint" hidden></p>
     <p id="note" role="status" hidden></p>
+    <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <div id="modal-root"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

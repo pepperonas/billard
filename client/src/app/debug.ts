@@ -22,10 +22,10 @@ export interface DebugDeps {
   renderer: WebGLRenderer
   camera: PerspectiveCamera
   canvas: HTMLCanvasElement
-  table: Table
-  kind: string
+  table: () => Table
+  kind: () => string
   post: Post
-  levels: LevelSwap<Stage>
+  levels: () => LevelSwap<Stage>
   stage: () => Stage
   shots: () => number
   playing: () => boolean
@@ -44,6 +44,11 @@ export interface DebugDeps {
   rig: CameraRig
   /** No rig in a fixed screenshot view. */
   rigActive: boolean
+  /** The game around the table: mode, phase, menus and dialogs open, the scoreboard model, banner and announcement. */
+  game: () => unknown
+  /** Flow hooks: start a game, prepare a decision / the end, open the settings. */
+  flow: Record<string, unknown>
+  setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'training') => void
 }
 
 type QualityHook = {
@@ -101,16 +106,16 @@ export function installDebug(d: DebugDeps): Debug {
   if (on) {
     w.__balls = { t: 0, frozen: false, ...info }
     w.__quality = {
-      level: () => d.levels.level,
+      level: () => d.levels().level,
       passes: () => d.post.passes,
-      pending: () => d.levels.pending,
+      pending: () => d.levels().pending,
       swaps: 0,
-      request: (q) => d.levels.request(q),
+      request: (q) => d.levels().request(q),
       memory: () => ({ ...d.renderer.info.memory, programs: d.renderer.info.programs?.length ?? 0 }),
     }
     w.__billard = {
       state: () => ({
-        kind: d.kind,
+        kind: d.kind(),
         shots: d.shots(),
         playing: d.playing(),
         frames: d.frames(),
@@ -121,11 +126,12 @@ export function installDebug(d: DebugDeps): Debug {
         cue: d.cue(),
         aim: d.aim(),
         sim: d.sim(),
+        phase: (d.game() as { phase?: string } | null)?.phase ?? null,
         balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),
       }),
       cornersOnScreen: () => {
         const r = d.canvas.getBoundingClientRect()
-        const corners = tableCorners(d.table).map((p) => {
+        const corners = tableCorners(d.table()).map((p) => {
           const q = p.project(d.camera)
           return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height }
         })
@@ -133,6 +139,9 @@ export function installDebug(d: DebugDeps): Debug {
       },
       mode: d.mode,
       aim: d.debugAim,
+      game: d.game,
+      flow: d.flow,
+      setGame: d.setGame,
     }
   }
   return {

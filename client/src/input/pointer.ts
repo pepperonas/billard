@@ -8,6 +8,8 @@ import { pullOf } from './aim.ts'
  * release strikes (input/aim.ts `PullGesture`). A press anywhere else turns the aim: in the aim camera by the
  * sideways drag, in the overview cameras round the cue ball on the cloth. Shift (or a two-finger drag) turns finely
  * (1/10). Two fingers that move apart or together are a pinch: reserved for zoom, not consumed here.
+ * With ball in hand (`placing`) a press/drag/release on the cloth places the cue ball instead. In training a ball can
+ * be moved: Alt + drag, or a long press (LONG_PRESS_MS without moving) on it. `signal` unbinds everything.
  */
 
 /** Half the smallest touch target (CSS px). */
@@ -59,17 +61,41 @@ export interface PointerDeps {
   pull(metres: number): void
   release(): void
   cancel(): void
+  /** Ball in hand: a press, drag and release on the cloth place the cue ball (instead of aiming). */
+  placing?(): boolean
+  /** `p` = the point on the cloth under the pointer (null: off the cloth). */
+  place?(p: Vec2 | null, stage: 'down' | 'move' | 'up' | 'cancel'): void
+  /** Training: balls can be moved (Alt + drag, or a long press on a ball). */
+  canMove?(): boolean
+  /** The ball under a screen point (within the touch target), or null. */
+  ballAt?(p: Px): number | null
+  moveBall?(id: number, p: Vec2 | null, stage: 'down' | 'move' | 'up' | 'cancel'): void
 }
 
+/** A press held this long without moving (ms) on a ball picks it up (training). */
+export const LONG_PRESS_MS = 450
+/** Movement (px) that makes a press a drag rather than a long press. */
+export const LONG_PRESS_SLOP = 8
+
 type Drag =
+  | { kind: 'place'; id: number }
+  | { kind: 'move'; id: number; ball: number }
   | { kind: 'pull'; id: number; start: Px; back: Px; pxPerM: number }
   | { kind: 'turn'; id: number; last: Px; lastCloth: Vec2 | null }
   | { kind: 'two'; ids: [number, number]; d0: number; mid: Px; lastCloth: Vec2 | null; pinch: boolean }
 
-export function bindPointer(d: PointerDeps): { active(): boolean } {
+export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): boolean } {
   const { canvas } = d
   const pts = new Map<number, Px>()
   let drag: Drag | null = null
+  /** A pending long press: the pointer, where it went down, the ball under it and its timer. */
+  let press: { id: number; at: Px; ball: number; timer: number } | null = null
+  const clearPress = () => {
+    if (press) clearTimeout(press.timer)
+    press = null
+  }
+  signal?.addEventListener('abort', clearPress)
+  const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement, type: K, f: (e: WindowEventMap[K]) => void) => t.addEventListener(type, f as EventListener, { signal })
 
   const midOf = (a: Px, b: Px): Px => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
   /** One turn step from screen point `from` to `to` (aim camera: sideways pixels; else round the cue ball on the cloth). */
@@ -83,11 +109,30 @@ export function bindPointer(d: PointerDeps): { active(): boolean } {
     return c ?? lastCloth
   }
 
-  canvas.addEventListener('pointerdown', (e) => {
+  on(canvas, 'pointerdown', (e) => {
     const p = { x: e.clientX, y: e.clientY }
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (!drag && d.placing?.()) {
+      // ball in hand: the press puts the cue ball under the pointer, the drag moves it, the release places it
+      pts.set(e.pointerId, p)
+      canvas.setPointerCapture?.(e.pointerId)
+      e.preventDefault()
+      drag = { kind: 'place', id: e.pointerId }
+      d.place?.(d.cloth(e), 'down')
+      return
+    }
+    const ball = !drag && d.canMove?.() ? (d.ballAt?.(p) ?? null) : null
+    if (ball !== null && e.altKey) {
+      // training: Alt + drag picks the ball up at once
+      pts.set(e.pointerId, p)
+      canvas.setPointerCapture?.(e.pointerId)
+      e.preventDefault()
+      drag = { kind: 'move', id: e.pointerId, ball }
+      d.moveBall?.(ball, d.cloth(e), 'down')
+      return
+    }
     // only accepted pointers are tracked: not while aiming is off, the keys draw the cue, or a non-primary button
     if (!d.canAim() || d.keysBusy()) return
-    if (e.pointerType === 'mouse' && e.button !== 0) return
     if (drag && !(drag.kind === 'turn' && pts.size === 1)) return // a third finger, or a finger during a pull
     pts.set(e.pointerId, p)
     canvas.setPointerCapture?.(e.pointerId)
@@ -108,14 +153,40 @@ export function bindPointer(d: PointerDeps): { active(): boolean } {
       drag = { kind: 'pull', id: e.pointerId, start: p, back: ax.back, pxPerM: ax.pxPerM }
       d.beginPull(ax.pxPerM)
     } else drag = { kind: 'turn', id: e.pointerId, last: p, lastCloth: d.cloth(e) }
+    if (ball !== null) {
+      // training: a long press without moving picks the ball up (the drag it started is dropped)
+      const id = e.pointerId
+      press = {
+        id,
+        at: p,
+        ball,
+        timer: window.setTimeout(() => {
+          if (!press || press.id !== id || !drag || drag.kind === 'two' || drag.id !== id) return
+          if (drag.kind === 'pull') d.cancel()
+          drag = { kind: 'move', id, ball: press.ball }
+          const at = pts.get(id) ?? press.at
+          press = null
+          d.moveBall?.(ball, d.cloth({ clientX: at.x, clientY: at.y }), 'down')
+        }, LONG_PRESS_MS),
+      }
+    }
   })
 
   // on the window: a capture lost on the way must not leave a drag hanging
-  window.addEventListener('pointermove', (e) => {
+  on(window, 'pointermove', (e) => {
     if (!pts.has(e.pointerId)) return
     const p = { x: e.clientX, y: e.clientY }
     pts.set(e.pointerId, p)
+    if (press && press.id === e.pointerId && Math.hypot(p.x - press.at.x, p.y - press.at.y) > LONG_PRESS_SLOP) clearPress()
     if (!drag) return
+    if (drag.kind === 'place') {
+      if (e.pointerId === drag.id) d.place?.(d.cloth(e), 'move')
+      return
+    }
+    if (drag.kind === 'move') {
+      if (e.pointerId === drag.id) d.moveBall?.(drag.ball, d.cloth(e), 'move')
+      return
+    }
     if (!d.canAim()) {
       if (drag.kind === 'pull') d.cancel()
       drag = null
@@ -140,15 +211,23 @@ export function bindPointer(d: PointerDeps): { active(): boolean } {
 
   const end = (e: PointerEvent, cancelled: boolean) => {
     pts.delete(e.pointerId)
+    if (press?.id === e.pointerId) clearPress()
     if (!drag) return
-    if (drag.kind === 'pull' && e.pointerId === drag.id) {
+    if (drag.kind === 'place' && e.pointerId === drag.id) {
+      drag = null
+      d.place?.(d.cloth(e), cancelled ? 'cancel' : 'up')
+    } else if (drag.kind === 'move' && e.pointerId === drag.id) {
+      const b = drag.ball
+      drag = null
+      d.moveBall?.(b, d.cloth(e), cancelled ? 'cancel' : 'up')
+    } else if (drag.kind === 'pull' && e.pointerId === drag.id) {
       drag = null
       if (cancelled || !d.canAim()) d.cancel()
       else d.release()
     } else if (drag.kind === 'turn' && e.pointerId === drag.id) drag = null
     else if (drag.kind === 'two' && drag.ids.includes(e.pointerId)) drag = null
   }
-  window.addEventListener('pointerup', (e) => end(e, false))
-  window.addEventListener('pointercancel', (e) => end(e, true))
+  on(window, 'pointerup', (e) => end(e, false))
+  on(window, 'pointercancel', (e) => end(e, true))
   return { active: () => drag !== null }
 }

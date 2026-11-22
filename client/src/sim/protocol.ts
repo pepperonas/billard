@@ -1,4 +1,4 @@
-import type { Game, PlayInput, PlayResult } from '../../../shared/game/index.ts'
+import type { Game, PlayInput, PlayResult, SimEvent, World } from '../../../shared/game/index.ts'
 import type { Snapshot } from '../playback.ts'
 
 /**
@@ -17,8 +17,15 @@ export const PACK_PER_BALL = 8
  */
 export type PackedSnaps = { ids: number[]; count: number; data: Float64Array }
 
-export type ToWorker = { id: number; game: GameDTO; input: PlayInput }
-export type FromWorker = { id: number; result: PlayResult; snaps: PackedSnaps; game: GameDTO } | { id: number; error: string }
+/** A free training stroke (no rules): the bare world, the shot and an optional cue ball placement. */
+export type TrainInput = Pick<PlayInput, 'shot' | 'place'>
+export type ToWorker = { id: number; game: GameDTO; input: PlayInput } | { id: number; train: World; input: TrainInput }
+/** The answer to a training stroke: the world after it, the world just before it (cue ball placed) and the events. */
+export type Trained = { world: World; before: World; events: SimEvent[] }
+export type FromWorker =
+  | { id: number; result: PlayResult; snaps: PackedSnaps; game: GameDTO }
+  | { id: number; trained: Trained; snaps: PackedSnaps }
+  | { id: number; error: string }
 
 export function packSnaps(snaps: readonly Snapshot[]): PackedSnaps {
   const ids = snaps[0]?.balls.map((b) => b.id) ?? []

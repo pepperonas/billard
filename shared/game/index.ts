@@ -5,3 +5,11 @@ export type { SnookerOn, SnookerOption, SnookerState } from '../rules/snooker.ts
 export type { FoulCode, NoteCode, Player, Verdict } from '../rules/types.ts'
 export { BAULK_FROM_CUSHION, BLACK_FROM_CUSHION, D_RADIUS, baulkX, poolSpots, snookerSpots } from '../rules/spots.ts'
 export { inD, inKitchen, placementFree } from '../rules/geometry.ts'
+export { pointsRemaining } from '../rules/snooker.ts'
+// for the client's training mode (free strokes without rules) and its worker: the bare stroke and simulation
+export { strikeCue, type Shot } from '../sim/cue.ts'
+export { simulate, type SimEvent } from '../sim/simulate.ts'
+export { hashWorld } from '../sim/hash.ts'
+export { rackPool, rackSnooker } from '../sim/racks.ts'
+export { rng } from '../rng.ts'
+export type { World } from '../sim/world.ts'

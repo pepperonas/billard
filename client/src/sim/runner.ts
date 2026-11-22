@@ -1,7 +1,9 @@
 import type { Game, PlayInput, PlayResult } from '../../../shared/game/index.ts'
 import { SyncRunner, type ShotRunner } from '../game/controller.ts'
 import type { Snapshot } from '../playback.ts'
-import { unpackSnaps, type FromWorker, type ToWorker } from './protocol.ts'
+import { SyncTrainer, type TrainResult, type TrainRunner } from '../game/training.ts'
+import { unpackSnaps, type FromWorker, type ToWorker, type TrainInput } from './protocol.ts'
+import type { World } from '../../../shared/game/index.ts'
 
 /** The part of a `Worker` the runner uses (a stub in tests). */
 export interface WorkerLike {
@@ -29,11 +31,12 @@ export interface SimStats {
  * worker is replaced, so the next stroke tries the worker again. The game is never touched while the worker has it:
  * a failed attempt leaves the controller's game as it was, and the fallback simulates on it.
  */
-export class WorkerRunner implements ShotRunner {
+export class WorkerRunner implements ShotRunner, TrainRunner {
   readonly stats: SimStats = { mode: 'worker', sendMs: 0, receiveMs: 0, fallbacks: 0 }
   private worker: WorkerLike | null = null
   private nextId = 1
   private readonly sync = new SyncRunner()
+  private readonly syncTrain = new SyncTrainer()
 
   constructor(
     private readonly create: () => WorkerLike | null,
@@ -47,7 +50,7 @@ export class WorkerRunner implements ShotRunner {
     if (!w) return this.fallback(game, input, false)
     let reply: FromWorker
     try {
-      reply = await this.ask(w, game, input)
+      reply = await this.ask(w, { id: 0, game, input })
     } catch {
       // infrastructure failure (timeout, crash, postMessage failed): the worker is replaced, the stroke runs here
       this.drop(w)
@@ -56,11 +59,42 @@ export class WorkerRunner implements ShotRunner {
     // a game-level error (what `play` threw in the worker, e.g. a simulation timeout) would throw here too: reject
     // like SyncRunner would, no second simulation, no note
     if ('error' in reply) throw new Error(reply.error)
+    if (!('result' in reply)) throw new Error('worker answered a game stroke with a training answer')
     const t0 = performance.now()
     const snaps = unpackSnaps(reply.snaps)
     this.stats.receiveMs = performance.now() - t0
     this.stats.mode = 'worker'
     return { result: reply.result, snaps, game: reply.game }
+  }
+
+  /** A free training stroke in the worker, with the same fallback to the main thread as `run`. */
+  async train(world: World, input: TrainInput): Promise<TrainResult> {
+    const w = this.ensure()
+    if (!w) return this.trainHere(world, input, false)
+    let reply: FromWorker
+    try {
+      reply = await this.ask(w, { id: 0, train: world, input })
+    } catch {
+      this.drop(w)
+      return this.trainHere(world, input, true)
+    }
+    if ('error' in reply) throw new Error(reply.error)
+    if (!('trained' in reply)) throw new Error('worker answered a training stroke with a game answer')
+    const t0 = performance.now()
+    const snaps = unpackSnaps(reply.snaps)
+    this.stats.receiveMs = performance.now() - t0
+    this.stats.mode = 'worker'
+    return { ...reply.trained, snaps }
+  }
+
+  private trainHere(world: World, input: TrainInput, note: boolean): Promise<TrainResult> {
+    this.stats.mode = 'sync'
+    this.stats.sendMs = 0
+    if (note) {
+      this.stats.fallbacks++
+      this.onNote('workerFallback')
+    }
+    return this.syncTrain.train(world, input)
   }
 
   private ensure(): WorkerLike | null {
@@ -106,7 +140,7 @@ export class WorkerRunner implements ShotRunner {
   private fail: ((e: Error) => void) | null = null
 
   /** Sends one request; resolves with the matching answer, rejects on a crash, a failed send or the timeout. */
-  private ask(w: WorkerLike, game: Game, input: PlayInput): Promise<FromWorker> {
+  private ask(w: WorkerLike, msg: ToWorker): Promise<FromWorker> {
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       const done = () => {
@@ -129,7 +163,7 @@ export class WorkerRunner implements ShotRunner {
       }
       const t0 = performance.now()
       try {
-        w.postMessage({ id, game, input })
+        w.postMessage({ ...msg, id })
       } catch (e) {
         done()
         reject(e)

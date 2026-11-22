@@ -25,20 +25,26 @@ export class KeyInput {
   private readonly held = new Set<string>()
   private shift = false
 
-  constructor(target: Window = window) {
+  constructor(target: Window = window, signal?: AbortSignal) {
+    const opt = { signal }
     target.addEventListener('keydown', (e) => {
       this.shift = e.shiftKey
       if (!KEYS.has(e.code) || e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return
       if (e.code === 'Space' && (e.target as HTMLElement | null)?.tagName === 'BUTTON') return
       this.held.add(e.code)
       e.preventDefault()
-    })
+    }, opt)
     target.addEventListener('keyup', (e) => {
       this.shift = e.shiftKey
       this.held.delete(e.code)
-    })
+    }, opt)
     // a key released while the window was in the background never sends keyup
-    target.addEventListener('blur', () => this.held.clear())
+    target.addEventListener('blur', () => this.held.clear(), opt)
+  }
+
+  /** Forget the held keys (a dialog opened over the table: its keys are not the table's). */
+  clear(): void {
+    this.held.clear()
   }
 
   intents(): Intents {

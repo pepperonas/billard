@@ -1,10 +1,9 @@
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three'
-import { makeTable } from '../../shared/sim/index.ts'
 import type { GameKind } from '../../shared/game/index.ts'
 import { advance, type Clock } from './clock.ts'
-import { langFrom, setLang, t } from './i18n.ts'
+import { setLang, t } from './i18n.ts'
 import { CAM_MODES, CameraRig, type CamMode } from './render/camera.ts'
-import { readParams } from './params.ts'
+import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { loadEnvironment, updateLamp } from './render/lighting.ts'
 import { Post } from './render/post.ts'
 import { QUALITY, type Quality } from './render/quality.ts'
@@ -13,40 +12,38 @@ import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
 import { loadingScreen } from './app/loading.ts'
 import { createRenderer } from './app/renderer.ts'
-import { createSession } from './app/session.ts'
+import { createSession, type Mode, type Session } from './app/session.ts'
+import { createFlow } from './app/flow.ts'
+import { buildTableScene, disposeTableScene, type TableScene } from './app/table-scene.ts'
 import { SyncRunner } from './game/controller.ts'
+import { SyncTrainer } from './game/training.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
-import { GuideLayer } from './render/guides.ts'
-import { GUIDE_LEVELS, type GuideLevel } from './params.ts'
-import { createLevels, type Stage } from './app/stage.ts'
+import type { Stage } from './app/stage.ts'
 import { placeView } from './app/views.ts'
 import { createSpinUi } from './ui/spin.ts'
+import { modalOpen } from './ui/dialogs.ts'
+import { loadSettings } from './ui/settings.ts'
 
-// Thin wiring. The parts: app/ (renderer, stage per quality level, fixed views, the session = demo or game, HUD,
-// context loss, debug hooks), game/controller.ts (strokes), render/ (the picture). URL parameters: params.ts and
-// CLAUDE.md (?table, ?q, ?cam, &view, &demo, &freeze, &hud; debug hooks only with ?debug=1).
-setLang(langFrom(navigator.language))
-document.documentElement.lang = langFrom(navigator.language)
+// Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
+// demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
+// training), render/ (the picture), ui/ (menus, dialogs, scoreboard, settings). URL parameters: params.ts / CLAUDE.md.
+const settings = loadSettings()
+setLang(settings.lang)
+document.documentElement.lang = settings.lang
 const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
-const { kind, freezeAt, view, demo, guides: guidesParam } = readParams(params)
-const gameKind: GameKind = kind === 'pool' ? '8ball' : 'snooker'
+const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
+if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
 const scene = new Scene()
 scene.background = new Color(0x050404)
-const table = makeTable(kind)
 const camera = new PerspectiveCamera(40, 1, 0.02, 50)
-// the aim guides live in the scene itself (not in a stage): a quality swap leaves them as they are
-const guideLayer = new GuideLayer(table.R, kind === 'snooker')
-scene.add(guideLayer.group)
-let guideLevel: GuideLevel = guidesParam
-const levels = createLevels({ renderer, scene, camera, table, kind: gameKind }, auto.level)
-let stage: Stage = levels.current
-scene.add(stage.root)
-// the pre-filtered HDRI (shared by every level); pagehide frees it, a return from the back/forward cache (the page
-// and its context live on) loads it again — a lost context reloads it on restore itself
+const sceneDeps = { renderer, scene, camera }
+let ts: TableScene = buildTableScene(sceneDeps, tableParam === 'pool' ? '8ball' : 'snooker', auto.level)
+const stage = (): Stage => ts.levels.current
+let guideLevel: GuideLevel = guidesGiven ? guidesParam : settings.guides
 let disposeEnvironment = loadEnvironment(renderer, scene)
 window.addEventListener('pagehide', () => disposeEnvironment())
 window.addEventListener('pageshow', (e) => {
@@ -58,9 +55,7 @@ const post = new Post(renderer, scene, camera)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const rig = new CameraRig(camera, () => reducedMotion.matches)
 rig.mode = CAM_MODES.find((m) => m === params.get('cam')) ?? 'aim'
-/** The camera mode the player picked (key C); during a shot from the aim camera the tv camera watches. */
 let chosenCam: CamMode = rig.mode
-// depth of field only in the spectator views, and never for viewers who asked for reduced motion
 const spectator = () => (view === null ? rig.mode === 'tv' : view === 'angle' || view === 'film' || view === 'wide')
 function configure(q: Quality): void {
   renderer.shadowMap.enabled = QUALITY[q].shadowMap > 0
@@ -69,125 +64,202 @@ function configure(q: Quality): void {
 function setCam(m: CamMode): void {
   if (rig.mode === m) return
   rig.mode = m
-  configure(levels.level) // switches depth of field on or off; the chain itself is not rebuilt
+  configure(ts.levels.level)
   hud.update()
 }
 function resize(): void {
   const [w, h] = [window.innerWidth, window.innerHeight]
-  const ratio = Math.min(window.devicePixelRatio, QUALITY[levels.level].pixelRatio)
+  const ratio = Math.min(window.devicePixelRatio, QUALITY[ts.levels.level].pixelRatio)
   renderer.setPixelRatio(ratio)
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
   if (view === null) {
-    rig.fit(table, w / h)
+    rig.fit(ts.table, w / h)
     rig.update(0)
-  } else placeView(camera, table, kind, view, w / h)
+  } else placeView(camera, ts.table, ts.kind === '8ball' ? 'pool' : 'snooker', view, w / h)
   post.setSize(w, h, ratio)
-  guideLayer.setResolution(w * ratio, h * ratio, ratio)
-  // the spectator views keep the table sharp: focus at the table centre's depth along the view direction
+  ts.guides.setResolution(w * ratio, h * ratio, ratio)
   post.setFocus(-camera.position.dot(camera.getWorldDirection(new Vector3())))
 }
 
-// --- what is on the table, the buttons, the debug hooks ------------------------------------------------------------
-// strokes are simulated in a worker; `?debug=1&sync=1` forces the main thread (the e2e counter run proves the check sees a blocking stroke)
+// --- what is on the table ------------------------------------------------------------------------------------------
 const noteEl = document.getElementById('note')!
 let noteTimer = 0
-function note(k: 'workerFallback' | 'cueBlocked', ms = 8000): void {
-  noteEl.textContent = t(`note.${k}`)
+function note(k: 'workerFallback' | 'cueBlocked' | 'placeInvalid' | 'moveInvalid', ms = 8000): void {
+  const key = k === 'placeInvalid' ? 'place.invalid' : k === 'moveInvalid' ? 'move.invalid' : (`note.${k}` as const)
+  noteEl.textContent = t(key)
   noteEl.hidden = false
   clearTimeout(noteTimer)
   noteTimer = window.setTimeout(() => (noteEl.hidden = true), ms)
 }
 const workerRunner = new WorkerRunner(browserWorker, () => note('workerFallback'))
-const runner = params.get('debug') === '1' && params.get('sync') === '1' ? new SyncRunner() : workerRunner
-const session = createSession({ canvas, camera, rig, table, kind: gameKind, runner, demo, freezeAt, lost: () => context.lost, setCam, chosenCam: () => chosenCam, note: (k) => note(k, 3500) })
-stage.balls.update(session.snap, 0)
+const syncRunner = Object.assign(new SyncRunner(), { train: (w: Parameters<SyncTrainer['train']>[0], i: Parameters<SyncTrainer['train']>[1]) => new SyncTrainer().train(w, i) })
+const runner = params.get('debug') === '1' && params.get('sync') === '1' ? syncRunner : workerRunner
+const hudHidden = view !== null || params.get('hud') === '0'
+/** The start menu waits over the table (no input on it) until a game is chosen. */
+let menuUp = !direct && !hudHidden
+let seed = 1
+function newSession(mode: Mode): Session {
+  return createSession({
+    canvas, camera, rig, table: ts.table, kind: ts.kind, mode, seed, runner, demo, freezeAt,
+    lost: () => context.lost, blocked: () => menuUp || modalOpen(), setCam, chosenCam: () => chosenCam,
+    note: (k) => note(k, 3500), result: (r) => flow.result(r),
+  })
+}
+let session = newSession('match')
+stage().balls.update(session.snap, 0)
+
+/** A new game on the table: another table first if the game changed (no reload), then a fresh session. */
+function setGame(kind: GameKind, mode: Mode): void {
+  if (kind !== ts.kind) {
+    const old = ts
+    ts = buildTableScene(sceneDeps, kind, ts.levels.level)
+    disposeTableScene(old, ts)
+    debug.swapped()
+  }
+  session.dispose()
+  seed = (seed + 1) >>> 0
+  session = newSession(mode)
+  stage().balls.reset()
+  stage().balls.update(session.snap, 0)
+  setCam(chosenCam)
+  rig.follow(null)
+  resize()
+  configure(ts.levels.level)
+}
+
 function cycleCam(): void {
   if (view !== null) return
   chosenCam = CAM_MODES[(CAM_MODES.indexOf(chosenCam) + 1) % CAM_MODES.length]!
   if (!session.playing() || chosenCam !== 'aim') setCam(chosenCam)
   hud.update()
 }
-const hudHidden = view !== null || params.get('hud') === '0'
-const hud = createHud({ kind, hidden: hudHidden, hint: session.interactive, chosenCam: () => chosenCam, cycleCam, guideLevel: () => guideLevel })
+const blocked = () => menuUp || modalOpen()
+const hud = createHud({
+  hidden: hudHidden, chosenCam: () => chosenCam, cycleCam, guideLevel: () => guideLevel,
+  menu: () => flow.pause(), undo: () => session.undo(), rerack: () => session.rerack(), replace: () => session.replace(),
+})
+const flow = createFlow({
+  session: () => session,
+  table: () => ts.table,
+  camera,
+  canvas,
+  hidden: hudHidden,
+  settings,
+  start(c) {
+    menuUp = false
+    setGame(c.kind, c.mode)
+  },
+  preview(kind) {
+    if (kind !== ts.kind) setGame(kind, 'match')
+  },
+  restart: () => setGame(ts.kind, session.mode),
+  mainMenu() {
+    menuUp = true
+    setGame(ts.kind, 'match')
+  },
+  apply(s, prev) {
+    if (s.lang !== prev.lang) setLang(s.lang)
+    if (s.guides !== prev.guides) guideLevel = s.guides
+    if (s.quality !== prev.quality && !params.has('q') && auto.pin(s.quality === 'auto' ? null : s.quality)) ts.levels.request(auto.level)
+    hud.update()
+  },
+  menuOpen: () => menuUp,
+})
+if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball')
 bindGuideKey(() => {
   guideLevel = GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!
   hud.update()
-})
-const spinUi = createSpinUi(document.getElementById('spin-ui')!, session)
-bindCameraKey(cycleCam)
+}, blocked)
+const spinUi = createSpinUi(document.getElementById('spin-ui')!, { read: () => session.read(), setSpin: (a, b) => session.setSpin(a, b), setElev: (e) => session.setElev(e), spinMax: session.spinMax })
+bindCameraKey(cycleCam, blocked)
 let frames = 0
 const debug = installDebug({
-  params, scene, renderer, camera, canvas, table, kind: gameKind, post, levels,
-  stage: () => stage, shots: () => session.strikes, playing: session.playing, frames: () => frames,
+  params, scene, renderer, camera, canvas, table: () => ts.table, kind: () => ts.kind, post, levels: () => ts.levels,
+  stage, shots: () => session.strikes, playing: () => session.playing(), frames: () => frames,
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === workerRunner ? workerRunner.stats : { mode: 'sync' }),
   cue: () => (session.interactive ? session.cueOnScreen() : null), snap: () => session.snap,
-  aim: session.debugState, debugAim: session.debugAim,
+  aim: () => session.debugState(), debugAim: (p) => session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
+  game: () => flow.debugState(), flow: flow.debug, setGame: (k, m) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m),
 })
-reducedMotion.addEventListener('change', () => configure(levels.level))
+reducedMotion.addEventListener('change', () => configure(ts.levels.level))
 window.addEventListener('resize', resize)
 resize()
-configure(levels.level)
+configure(ts.levels.level)
 
 // --- stage swaps: a new quality level, or a lost WebGL context rebuilt -----------------------------------------------
-/** Frames not counted by automatic quality after a level change (the new level's shaders compile on its first frames). */
 const SETTLE = 30
 let settle = SETTLE
-/** A new stage into the scene; orientations, running drops and flights carry over from the old one. */
 function swapIn(next: Stage, old: Stage): void {
   next.balls.carry(old.balls)
   old.root.removeFromParent()
   scene.add(next.root)
-  stage = next
 }
 const context = watchContext(canvas, {
   lost() {
-    // the GL calls are no-ops now: free what lived on the GPU, build the stage anew on the CPU side
     disposeEnvironment()
     post.dispose()
-    const old = stage
-    swapIn(levels.reset(), old)
-    stage.balls.update(session.snap, 0)
+    const old = stage()
+    swapIn(ts.levels.reset(), old)
+    stage().balls.update(session.snap, 0)
     debug.applyHide()
   },
   restored() {
     loading.clearError()
     disposeEnvironment = loadEnvironment(renderer, scene)
-    configure(levels.level)
+    configure(ts.levels.level)
     resize()
     settle = SETTLE
   },
   giveUp: () => loading.fail('error.contextLost'),
 })
 function onSwap(next: Stage, q: Quality): void {
-  swapIn(next, stage)
+  // `tick` has already made `next` the current stage; the old one (`prevStage`) is still in the scene
+  swapIn(next, prevStage)
   configure(q)
   resize()
   debug.swapped()
   settle = SETTLE
 }
+let prevStage: Stage = stage()
 
 const clock: Clock = { last: null }
 let lastNow: number | null = null
+let time = 0
 function frame(now: number): void {
-  // automatic quality sees the real frame time (it ignores pauses over half a second); playback gets the capped step
   const raw = lastNow === null ? 0 : (now - lastNow) / 1000
   lastNow = now
   const dt = advance(clock, now)
+  time += dt
   const { step, played } = session.advance(dt)
-  if (played || session.interactive) stage.balls.update(session.snap, step)
-  stage.cue.pose(view === null ? session.cueView() : null)
-  guideLayer.set(view === null ? session.guide() : null, guideLevel)
-  guideLayer.update(camera)
+  const st = stage()
+  if (played || session.interactive) st.balls.update(session.snap, step)
+  st.cue.pose(view === null ? session.cueView() : null)
+  ts.guides.set(view === null ? session.guide() : null, guideLevel)
+  ts.guides.update(camera)
+  const mk = view === null ? session.marker() : null
+  ts.marker.show(mk?.p ?? null, mk?.state)
+  ts.marker.setZone(mk?.zone ?? null)
+  ts.marker.update(time, reducedMotion.matches)
   spinUi.update(!hudHidden && session.canAim())
+  flow.frame()
+  hud.frame({
+    hint: session.canAim() && !session.rules()?.callDue && !menuUp,
+    training: session.mode === 'training' && !menuUp,
+    undo: session.undoable() > 0 && !session.striking && !session.playing(),
+    replace: session.canReplace() && !menuUp,
+    menu: menuUp,
+    busy: session.striking || session.playing(),
+  })
   if (played) debug.balls(session.playT, freezeAt !== null && session.playT >= freezeAt)
-  // a stage being prepared for a new level follows the playback, so it is in step when it is swapped in
-  levels.preparing?.balls.update(session.snap, step)
+  ts.levels.preparing?.balls.update(session.snap, step)
   if (view === null) {
-    // during a shot the tv camera leans towards the moving balls (and stays when they stop); at rest: the table centre
+    // ball in hand from the aim camera: the top view while placing (the cue ball is dragged across the whole table),
+    // the player's camera again once it is placed
+    if (!session.playing() && !session.striking && chosenCam === 'aim') setCam(session.placing() ? 'top' : 'aim')
     const a = session.action()
     if (!session.playing()) rig.follow(null)
     else if (a) rig.follow(a)
@@ -195,13 +267,13 @@ function frame(now: number): void {
     if (rig.mode === 'tv') post.setFocus(rig.focusDistance())
   }
   if (!context.lost) {
-    levels.tick(onSwap)
-    updateLamp(stage.lamp, table, camera.position.y, dt)
+    prevStage = stage()
+    ts.levels.tick(onSwap)
+    updateLamp(stage().lamp, ts.table, camera.position.y, dt)
     post.render()
     frames++
-    // automatic quality: the frame time decides; nothing is measured while a level change is on its way
     if (settle > 0) settle--
-    else if (!levels.pending && auto.frame(raw)) levels.request(auto.level)
+    else if (!ts.levels.pending && auto.frame(raw)) ts.levels.request(auto.level)
   }
   if (frames > 0) loading.firstFrame()
   requestAnimationFrame(frame)

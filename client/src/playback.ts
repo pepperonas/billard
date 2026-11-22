@@ -1,4 +1,4 @@
-import { play, type Game, type PlayInput, type PlayResult } from '../../shared/game/index.ts'
+import { copyWorld, play, simulate, strikeCue, type Game, type PlayInput, type PlayResult, type World } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/simulate.ts'
 
 /**
@@ -115,6 +115,46 @@ const PER_BALL = 7
  * snapshots. Throws what `play` throws (a simulation timeout).
  */
 export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; snaps: Snapshot[] } {
+  return record(
+    (onFrame) => play(g, input, onFrame, 1),
+    (r) => (r.ok ? r.events : null),
+  )
+}
+
+/**
+ * A free stroke without rules (the training mode): the cue ball is put at `input.place` if given, struck with
+ * `input.shot` and simulated on a copy of `world`. Returns the new world (at rest; nothing respotted, pocketed balls
+ * stay off), the world just before the stroke (cue ball placed, for "undo"), the events and the snapshots, recorded
+ * exactly as `recordSnaps` does. Throws on a simulation timeout (the world given is never changed).
+ */
+export function recordTraining(world: World, input: Pick<PlayInput, 'shot' | 'place'>): { world: World; before: World; events: SimEvent[]; snaps: Snapshot[] } {
+  const { dir, power, a, b, elev } = input.shot
+  if (![dir.x, dir.y, power, a, b, elev].every(Number.isFinite) || (dir.x === 0 && dir.y === 0)) throw new Error('shot invalid')
+  const w = copyWorld(world)
+  if (input.place) {
+    const cue = w.balls.find((b) => b.id === 0)!
+    Object.assign(cue, { p: { x: input.place.x, y: input.place.y }, v: { x: 0, y: 0 }, w: { x: 0, y: 0, z: 0 }, z: 0, vz: 0, potted: false })
+  }
+  const before = copyWorld(w)
+  let timedOut = false
+  const { result, snaps } = record(
+    (onFrame) => {
+      strikeCue(w, input.shot)
+      const r = simulate(w, onFrame, 1)
+      timedOut = r.timedOut
+      return r
+    },
+    (r) => r.events,
+  )
+  if (timedOut) throw new Error('simulation timed out')
+  return { world: w, before, events: result.events, snaps }
+}
+
+/**
+ * The recorder behind `recordSnaps` / `recordTraining`: `run(onFrame)` simulates and reports every 1 ms step;
+ * `eventsOf(result)` gives the events (null for a rejected input: no snapshots).
+ */
+function record<R>(run: (onFrame: (t: number, w: World) => void) => R, eventsOf: (r: R) => SimEvent[] | null): { result: R; snaps: Snapshot[] } {
   const kept: Snapshot[] = []
   let ids: number[] = []
   let stride = 0
@@ -124,9 +164,7 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
    */
   const blocks: Float64Array[] = []
   let frame = 0
-  const result = play(
-    g,
-    input,
+  const result = run(
     (t, w) => {
       if (frame === 0) {
         ids = w.balls.map((b) => b.id)
@@ -151,13 +189,13 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
       if (frame % KEEP_EVERY === 0) kept.push(fromRows(rowAt(frame), rowAt(frame), ids, 0))
       frame++
     },
-    1,
   )
   /** Step `i` as (block, offset of its row). */
   function rowAt(i: number): Row {
     return [blocks[Math.floor(i / BLOCK_ROWS)]!, (i % BLOCK_ROWS) * stride]
   }
-  if (!result.ok) return { result, snaps: [] }
+  const events = eventsOf(result)
+  if (events === null) return { result, snaps: [] }
   const T = (i: number) => {
     const [buf, o] = rowAt(i)
     return buf[o]!
@@ -180,7 +218,7 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
     s.t = t
     return s
   }
-  const eventTimes = [...new Set(result.events.map((e) => e.t))].sort((a, b) => a - b)
+  const eventTimes = [...new Set(events.map((e) => e.t))].sort((a, b) => a - b)
   const snaps: Snapshot[] = []
   let e = 0
   for (const s of kept) {
@@ -190,7 +228,7 @@ export function recordSnaps(g: Game, input: PlayInput): { result: PlayResult; sn
   }
   // an event a rounding error past the last step (a substep end summed up): its own snapshot, the final state
   while (e < eventTimes.length) snaps.push(fromBuffer(eventTimes[e++]!))
-  markOut(snaps, result.events)
+  markOut(snaps, events)
   return { result, snaps }
 }
 

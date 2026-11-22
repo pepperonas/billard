@@ -124,6 +124,15 @@ export class GuideLayer {
     this.rim.quaternion.copy(this.q)
   }
 
+  /** Frees the lines' geometries and materials (a new table builds its own layer). */
+  dispose(): void {
+    this.group.removeFromParent()
+    for (const l of [this.path, this.object, this.after, this.foot, this.rim]) {
+      l.geometry.dispose()
+      ;(l.material as LineMaterial).dispose()
+    }
+  }
+
   /** Writes the polyline `pts` (x y z, x y z, …) as segments into the line's buffer (changed bounds are not needed: no culling). */
   private fill(line: Line2, pts: number[]): void {
     const buf = (line.geometry.attributes.instanceStart as InterleavedBufferAttribute).data

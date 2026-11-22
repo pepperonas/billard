@@ -4,7 +4,9 @@
  *
  *   table=pool|snooker, view=<fixed screenshot view> (no camera rig), demo=break|jump (jump: pool only),
  *   freeze=<seconds ≥ 0> (stops the playback clock there),
- *   guides=off|line|ghost (aim guides, default ghost; key G cycles)
+ *   guides=off|line|ghost (aim guides, default from the settings — ghost; key G cycles)
+ *   Without `table` (and without a fixed view or a demo) the page opens with the start menu; with it the game of that
+ *   table starts at once (two players, default names) — the old links and every script keep working (`direct`).
  */
 export const VIEWS = ['top', 'angle', 'pocket', 'middle', 'rail', 'rack', 'wide', 'film'] as const
 export type View = (typeof VIEWS)[number]
@@ -19,6 +21,10 @@ export interface PageParams {
   demo: Demo | null
   freezeAt: number | null
   guides: GuideLevel
+  /** `?guides=` was given (it overrides the saved setting for this visit). */
+  guidesGiven: boolean
+  /** `?table=` (or a fixed view / a demo) was given: no start menu, the game starts at once. */
+  direct: boolean
 }
 
 export function readParams(params: URLSearchParams, warn: (msg: string) => void = console.warn): PageParams {
@@ -43,5 +49,6 @@ export function readParams(params: URLSearchParams, warn: (msg: string) => void 
   const rawGuides = params.get('guides')
   const guides = GUIDE_LEVELS.find((g) => g === rawGuides) ?? 'ghost'
   if (rawGuides !== null && guides === 'ghost' && rawGuides !== 'ghost') warn(`?guides=${rawGuides}: unknown level (${GUIDE_LEVELS.join(', ')}), using ghost`)
-  return { kind, view, demo, freezeAt, guides }
+  const direct = params.has('table') || view !== null || demo !== null
+  return { kind, view, demo, freezeAt, guides, guidesGiven: rawGuides !== null && guides === rawGuides, direct }
 }

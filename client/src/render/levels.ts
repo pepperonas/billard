@@ -56,6 +56,18 @@ export class LevelSwap<S> {
     return this.current
   }
 
+  /**
+   * Frees every stage (a pending one and the current one), keeping what `keep` (the next table's stage) shares with
+   * them. The switcher is dead afterwards.
+   */
+  disposeAll(keep: S | null): void {
+    if (this.next) {
+      this.dispose(this.next.stage, keep)
+      this.next = null
+    }
+    this.dispose(this.current, keep)
+  }
+
   /** Swaps when the pending stage is ready; true when it did. */
   tick(onSwap: (stage: S, q: Quality) => void): boolean {
     if (!this.next || !this.ready(this.next.stage)) return false
