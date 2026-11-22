@@ -91,11 +91,12 @@
 ### Task 1: Robust stutter checks
 
 **Files:**
-- Modify: `e2e/run.mjs` (the three „does not block the page“ checks: break, snooker nomination, 8-ball call), `CLAUDE.md` (the e2e line)
+- Modify: `server/rooms.ts`, `tests/server/rooms.test.ts` (Step 1b), `e2e/run.mjs` (the three „does not block the page“ checks: break, snooker nomination, 8-ball call), `CLAUDE.md` (the e2e line)
 
 **Interfaces:** none new.
 
 - [ ] **Step 1:** Rewrite the three checks to the new criterion from the rulings (no long task over 50 ms with the worker, longest gap ≤ 34 ms). The synchronous counter variant (existing `&sync`/fallback flag; find it) uses a full-power break, so its long task is certainly over 50 ms. Keep the measurements and messages in the same style.
+- [ ] **Step 1b (server, carried from the security review of `fix/rooms-security`):** (a) `Rooms.tick` serves expiries round-robin: keep a rotating start index across ticks so rooms late in the map are not starved under `MAX_EXPIRIES_PER_TICK = 1`; test with 5 rooms whose clocks all ran out — each gets its auto move within 5 ticks. (b) Rewrite the stalling-forfeit test in `tests/server/rooms.test.ts` (~330-352) without overwriting `room.clock`: let the other seat play or sit out its own turns and assert `rules.turn` at each step, so the third miss forfeits in a state the server really produces.
 - [ ] **Step 2:** Run `npm run e2e -- --only=block` three times in a row and `node e2e/run.mjs --counter --only=block` once. All must be green, and every counter must fail with its own message. Also run them while the machine is busy; note the load average.
 - [ ] **Step 3:** Run the full `npm run e2e` and `--counter`, then update CLAUDE.md.
 - [ ] **Step 4: Commit** `test(e2e): stutter checks by long tasks and frame gaps, not a ratio`
