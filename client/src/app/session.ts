@@ -28,6 +28,8 @@ import { demoShot, PAUSE } from './demo.ts'
 
 /** The forward stroke of the cue from its pull to the ball (s); the playback starts after it (and the result). */
 export const STRIKE_TIME = 0.09
+/** A computer stroke raised by more than this (sine) means it planned with another elevation than it plays (R10). */
+const RAISE_TOL = 1e-6
 /** Time to draw the cue fully back with Space / button A held (s). */
 export const KEY_PULL_TIME = 1.2
 /** Rates of the held keys / sticks: turn (rad/s), elevation (sine/s), spin (offset/s). */
@@ -161,6 +163,8 @@ export function createSession(d: SessionDeps) {
   const reduced = () => d.reducedMotion?.() ?? false
   /** The computer's turn (match with a computer player only). */
   const aiTurn = interactive && !training && d.ai ? new AiTurn({ player: d.ai.player, level: d.ai.level, runner: d.ai.runner, minThink: MIN_THINK }) : null
+  /** The largest raise the safety net gave a computer stroke (debug; ~0 since ruling R10). */
+  let aiRaise = 0
   /** The computer is on turn now: the person's input on the table is locked. */
   const aiOn = (): boolean => aiTurn !== null && aiTurn.owns({ game: shots.game, phase: phase() })
   /** The person's input is locked while the computer is on turn (debug `&ailock=0`: not locked — the e2e counter variant). */
@@ -517,8 +521,12 @@ export function createSession(d: SessionDeps) {
         return
       case 'strike': {
         // the stroke is the cue as shown: its elevation is never below the lowest one that clears the rails and balls
-        // (a lower one would be blocked for a person too), its spin clamped onto the disc like a person's
+        // (a lower one would be blocked for a person too), its spin clamped onto the disc like a person's. Since ruling
+        // R10 the computer already plans with that elevation, so this is a safety net: a raise is reported
         const s = aim.state
+        const raise = s.elev - act.input.shot.elev
+        if (raise > aiRaise) aiRaise = raise
+        if (raise > RAISE_TOL) console.warn(`the computer's stroke had to be raised by ${raise} (it planned with a lower elevation)`)
         launch({ ...act.input, shot: { ...act.input.shot, a: s.a, b: s.b, elev: s.elev } }, s.pull, true)
         return
       }
@@ -743,7 +751,7 @@ export function createSession(d: SessionDeps) {
       return aiTurn?.thinking ?? false
     },
     /** Debug: the computer player, its level and whether it thinks now; null without one. */
-    aiState: () => (aiTurn ? { thinking: aiTurn.thinking, level: aiTurn.level, player: aiTurn.player, active: aiOn() } : null),
+    aiState: () => (aiTurn ? { thinking: aiTurn.thinking, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
     guide: (): GuideData | null => (canAim() ? guide : null),
     /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
     marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {

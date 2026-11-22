@@ -1,7 +1,10 @@
 import { needsCall, needsNomination, type Game, type PlayInput } from '../game/game.ts'
 import { rng } from '../rng.ts'
 import type { Vec2 } from '../sim/types.ts'
-import { ballsOn, candidates, ELEV, placements } from './candidates.ts'
+import { cueClears, CUE_LENGTH, ELEV_MAX, minElevation } from '../game/cue-reach.ts'
+import type { Shot } from '../sim/cue.ts'
+import type { World } from '../sim/world.ts'
+import { ballsOn, candidates, ELEV, placements, withCue } from './candidates.ts'
 import { len, unit } from './geometry.ts'
 import { LEVELS } from './levels.ts'
 import { perturb } from './noise.ts'
@@ -64,15 +67,45 @@ function fallback(g: Game, starts: Vec2[]): Candidate {
   return c
 }
 
+/**
+ * The stroke as it will be played (ruling R10): the cue never sinks below the lowest elevation that clears the rails
+ * and balls behind the cue ball (`minElevation`, the same limit the person's controls keep), so `elev` becomes
+ * max(elev, minimum). `null` when no elevation up to ELEV_MAX clears (no stroke in that direction).
+ */
+export function reachable(w: World, shot: Shot): Shot | null {
+  const tip = { a: shot.a, b: shot.b }
+  if (cueClears(w, 0, shot.dir, shot.elev, CUE_LENGTH, tip)) return shot
+  const m = minElevation(w, 0, shot.dir, CUE_LENGTH, tip)
+  if (m === Infinity) return null
+  return m > shot.elev ? { ...shot, elev: m } : shot
+}
+
+/** A perturbed stroke lifted like the clean one; blocked after the error: the cue as high as it goes (as a person's). */
+const lifted = (w: World, shot: Shot): Shot => reachable(w, shot) ?? { ...shot, elev: ELEV_MAX }
+
+/** The candidates from `start`, each lifted to the elevation it will be played with; blocked ones are dropped. */
+export function reachOf(g: Game, start: Vec2): { cs: Candidate[]; world: World } {
+  const world = withCue(g.world, start)
+  const cs: Candidate[] = []
+  for (const c of candidates(g, start)) {
+    const shot = reachable(world, c.shot)
+    if (shot) cs.push(shot === c.shot ? c : { ...c, shot })
+  }
+  return { cs, world }
+}
+
 type Scored = { c: Candidate; base: number; out: Outcome; value: number }
 
 /**
  * The computer's stroke: each candidate is simulated with the real physics and scored (success,
  * cue-ball position, risk). Deterministic per (game, level, seed). `budget` overrides the level's
- * simulation budget, which is a hard cap (lookahead included); `count.sims` receives the count.
- * The returned shot carries one more `perturb` (the execution error).
+ * simulation budget, which is a hard cap (lookahead included); `count.sims` receives the count, and `count.inputs`
+ * (when given) every input simulated from this position, `count.ahead` every lookahead stroke with its position
+ * (tests: each is a stroke as it will be played).
+ * The returned shot carries one more `perturb` (the execution error). Every stroke evaluated and returned is lifted
+ * to the elevation it will really be played with (`reachable`, ruling R10).
  */
-export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number }, budget?: number): Searched {
+export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number; inputs?: PlayInput[]; ahead?: { game: Game; input: PlayInput }[] }, budget?: number): Searched {
   if (g.rules.phase === 'over' || g.rules.phase === 'decision') throw new Error(`chooseShot: no stroke in phase ${g.rules.phase}`)
   const p = LEVELS[level]
   const cap = Math.max(1, Math.floor(budget ?? p.budget[g.kind]))
@@ -81,12 +114,28 @@ export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims
   let sims = 0
   const sim = (input: PlayInput) => {
     sims++
+    count?.inputs?.push(input)
     return simulateMove(g, input)
   }
 
   const starts = startsOf(g)
-  let cs = order(starts.flatMap((s) => candidates(g, s)))
-  if (cs.length === 0) cs = [fallback(g, starts)]
+  // each candidate remembers the world it is struck from (the cue ball at its start), for lifting perturbed copies
+  const from = new Map<Candidate, World>()
+  let cs = order(
+    starts.flatMap((st) => {
+      const { cs: list, world } = reachOf(g, st)
+      for (const c of list) from.set(c, world)
+      return list
+    }),
+  )
+  if (cs.length === 0) {
+    const fb = fallback(g, starts)
+    const world = withCue(g.world, fb.place ?? starts[0] ?? g.world.balls.find((b) => b.id === 0)!.p)
+    const c = { ...fb, shot: lifted(world, fb.shot) }
+    from.set(c, world)
+    cs = [c]
+  }
+  const execute = (c: Candidate) => lifted(from.get(c)!, perturb(c.shot, p, r))
 
   // budget: top-k with `samples` noisy runs is reserved first, the rest goes to one clean run each
   const samples = Math.max(1, p.samples)
@@ -111,7 +160,7 @@ export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims
   if (k > 0)
     for (const s of finalists) {
       let sum = 0
-      for (let i = 0; i < samples; i++) sum += score(sim(inputOf(s.c, perturb(s.c.shot, p, r))), me, p)
+      for (let i = 0; i < samples; i++) sum += score(sim(inputOf(s.c, execute(s.c))), me, p)
       s.value = sum / samples
     }
 
@@ -127,10 +176,11 @@ export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims
       const left = Math.min(LOOK_SIMS, cap - sims)
       if (left <= 0) break
       const next = s.out.after
-      const ncs = order(startsOf(next).flatMap((st) => candidates(next, st))).slice(0, left)
+      const ncs = order(startsOf(next).flatMap((st) => reachOf(next, st).cs)).slice(0, left)
       let best = -Infinity
       for (const c of ncs) {
         sims++
+        count?.ahead?.push({ game: next, input: inputOf(c) })
         best = Math.max(best, score(simulateMove(next, inputOf(c)), me, p))
       }
       if (best > -Infinity) s.value += LOOK_WEIGHT * best
@@ -140,5 +190,5 @@ export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims
   let pick = finalists[0]!
   for (const s of finalists) if (s.value > pick.value) pick = s
   if (count) count.sims = sims
-  return { input: inputOf(pick.c, perturb(pick.c.shot, p, r)), value: pick.value, sims }
+  return { input: inputOf(pick.c, execute(pick.c)), value: pick.value, sims }
 }

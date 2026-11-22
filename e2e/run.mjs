@@ -1029,6 +1029,36 @@ await check("computer's turn: a pull on the cue ball and a held Space make no st
   assert(failed.length === 0, `the person struck during the computer's turn: ${failed.join(', ')}`)
 })
 
+// the computer's turn end to end: after the person's weak break the computer decides, places, aims and strikes, and
+// it struck the elevation it planned (ruling R10: the session's safety net never had to raise the cue).
+// Broken (--counter): the computer's answers arrive with an elevation far below the cue's reach.
+await check("computer's turn: after the person's stroke the computer plays its stroke as planned (no raise)", 'the computer stroke was raised', async (ctx) => {
+  const tamper = () => {
+    const W = window.Worker
+    window.Worker = class extends W {
+      set onmessage(f) {
+        super.onmessage = f && ((e) => {
+          const d = e.data
+          if (d && d.move && d.move.kind === 'shot') d.move.input.shot.elev = -0.5
+          return f(e)
+        })
+      }
+      get onmessage() {
+        return super.onmessage
+      }
+    }
+  }
+  const { page, errors } = await open(ctx, 'table=pool&ai=3', COUNTER ? tamper : null)
+  await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: 0.02 } }) && window.__billard.shoot(0.05))
+  await page.waitForFunction(() => window.__billard.state().shots >= 1 && !window.__billard.state().playing, null, { timeout: 15_000 })
+  await page.waitForFunction(() => window.__billard.state().shots >= 2, null, { timeout: 20_000 }).catch(() => {
+    throw new Error('the computer did not strike within 20 s')
+  })
+  const ai = (await state(page)).ai
+  assert(ai && ai.raise <= 1e-6, `the computer stroke was raised by ${ai?.raise}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
 await browser.close()
 server.close()
 let wrong = 0
