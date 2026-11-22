@@ -5,7 +5,7 @@
  *   table=pool|snooker, view=<fixed screenshot view> (no camera rig), demo=break|jump (jump: pool only),
  *   freeze=<seconds ≥ 0> (stops the playback clock there),
  *   guides=off|line|ghost (aim guides, default from the settings — ghost; key G cycles),
- *   ai=0|1|2|3 (player 1 is the computer at that level; the menu offers it from step 6 task 7)
+ *   ai=0|1|2|3 (player 1 is the computer at that level; the shortcut for direct starts and scripts — the start menu offers „Gegen Computer“)
  *   Without `table` (and without a fixed view or a demo) the page opens with the start menu; with it the game of that
  *   table starts at once (two players, default names) — the old links and every script keep working (`direct`).
  */

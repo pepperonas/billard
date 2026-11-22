@@ -267,3 +267,13 @@ describe('restart', () => {
     expect((await c.strike(c.inputFor(shot))).ok).toBe(true)
   })
 })
+
+describe('ShotController breaker', () => {
+  it('player 0 breaks by default; `first` gives the break to player 1, also after a reset (the next game against the computer)', () => {
+    expect(new ShotController('8ball', 1, new SyncRunner()).game.rules.turn).toBe(0)
+    const c = new ShotController('snooker', 1, new SyncRunner(), 1)
+    expect(c.game.rules.turn).toBe(1)
+    c.reset(2)
+    expect(c.game.rules.turn).toBe(1)
+  })
+})

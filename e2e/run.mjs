@@ -957,8 +957,12 @@ await check('390×844 phone: start menu and scoreboard stay inside the window, t
     const rects = els.map((e) => e.getBoundingClientRect())
     return { n: els.length, small, page: document.documentElement.scrollWidth - w, right: Math.max(...rects.map((r) => r.right)) - w, left: -Math.min(...rects.map((r) => r.left)), bottom: Math.max(...rects.map((r) => r.bottom)) - h }
   }, sel)
+  // against the computer: the strength segment is measured too (and the person's name field)
+  await page.click('label:has(#menu-mode-ai)')
+  await page.waitForTimeout(200)
   const m = await measure('#modal-root, #modal-root *')
   assert(m.n > 5, `portrait: the menu is not there (${m.n} elements)`)
+  assert(await page.evaluate(() => [0, 1, 2, 3].every((l) => document.getElementById(`menu-level-${l}`)?.closest('label')?.getClientRects().length > 0)), 'portrait: the strength segment is not shown')
   assert(m.small.length === 0, `portrait: menu touch targets under 44 px: ${m.small.join(', ')}`)
   assert(m.page <= 0 && m.right <= 0.5 && m.left <= 0.5, `portrait: the menu runs out of the window ${JSON.stringify(m)}`)
   await page.click('#menu-play')
@@ -1023,7 +1027,7 @@ await check("computer's turn: a pull on the cue ball and a held Space make no st
   if (await tryStroke((page) => pullStroke(page, 0.3))) failed.push('pull')
   if (await tryStroke(async (page) => {
     await page.keyboard.down('Space')
-    await page.waitForTimeout(900)
+    await page.waitForTimeout(1000)
     await page.keyboard.up('Space')
   })) failed.push('space')
   assert(failed.length === 0, `the person struck during the computer's turn: ${failed.join(', ')}`)
@@ -1056,6 +1060,132 @@ await check("computer's turn: after the person's stroke the computer plays its s
   })
   const ai = (await state(page)).ai
   assert(ai && ai.raise <= 1e-6, `the computer stroke was raised by ${ai?.raise}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+/** Init script: the computer's search requests never reach its worker (it thinks for ever). */
+const silenceAi = () => {
+  const post = Worker.prototype.postMessage
+  Worker.prototype.postMessage = function (msg, ...rest) {
+    if (msg && typeof msg === 'object' && 'level' in msg && 'seed' in msg) return
+    return post.call(this, msg, ...rest)
+  }
+}
+const THINKING = ['Computer denkt …', 'Computer is thinking …']
+/** The prompt line's text when it is shown, else ''. */
+const promptText = (page) => page.evaluate(() => {
+  const p = document.getElementById('prompt')
+  return getComputedStyle(p).visibility === 'visible' ? p.querySelector('.prompt-text')?.textContent ?? '' : ''
+})
+
+// the whole pairing from the menu: „Gegen Computer“, Profi, 8-ball; the person breaks by the pull gesture, plays on with
+// weak strokes until the turn passes; then the prompt says the computer thinks (no call hotspots, no nomination bar),
+// its stroke reaches the shot worker within 6 s, and afterwards the scoreboard names the player the rules name.
+// Broken (--counter): the computer's search never answers.
+await check('menu → against the computer (pro), 8-ball: the person breaks, the computer thinks (prompt) and strikes within 6 s, the scoreboard follows the rules', 'no computer stroke', async (ctx) => {
+  const { page, errors } = await open(ctx, '', COUNTER ? `${tapWorker};(${silenceAi.toString()})()` : tapWorker, false)
+  await page.click('label:has(#menu-game-8ball)')
+  await page.click('label:has(#menu-mode-ai)')
+  await page.waitForTimeout(200)
+  const shown = await page.evaluate(() => ({
+    level: document.getElementById('menu-level-3')?.closest('fieldset')?.getClientRects().length > 0,
+    name1: document.getElementById('name-1')?.getClientRects().length > 0,
+  }))
+  assert(shown.level && !shown.name1, `the menu shows the wrong fields against the computer: ${JSON.stringify(shown)}`)
+  await page.click('label:has(#menu-level-3)')
+  await page.fill('#name-0', 'Ada')
+  await page.click('#menu-play')
+  await page.waitForTimeout(300)
+  let g = await game(page)
+  const names = g.hud?.players?.map((p) => p.name) ?? []
+  assert(!g.menu && g.kind === '8ball' && names[0] === 'Ada' && /^Computer \((Profi|Pro)\)$/.test(names[1]) && activePlayer(g) === 0, `the menu did not start 8-ball against the computer: ${JSON.stringify(g.hud)}`)
+  await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  await pullStroke(page, 0.35)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  // the person plays on with weak strokes until the turn passes (a stroke that reaches no ball is a foul)
+  for (let i = 0; i < 6; i++) {
+    await page.waitForFunction(() => !window.__billard.state().playing && !window.__billard.state().aim?.striking, null, { timeout: 30_000 })
+    await page.waitForTimeout(200)
+    const r = await page.evaluate(() => window.__billard.game().hud)
+    if (activePlayer({ hud: r }) !== 0 || r?.over) break
+    const n = (await state(page)).shots
+    await page.evaluate(() => (window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' })) && window.__billard.aim({ dir: { x: 1, y: 0.02 } }) && window.__billard.shoot(0.05))
+    await page.waitForFunction((n) => window.__billard.state().shots > n, n, { timeout: 10_000 })
+  }
+  g = await game(page)
+  assert(activePlayer(g) === 1, `the turn never passed to the computer: ${JSON.stringify(g.hud)}`)
+  const sentBefore = await page.evaluate(() => window.__sent.length)
+  const t0 = Date.now()
+  await page.waitForFunction(() => window.__billard.state().ai?.thinking, null, { timeout: 3000 })
+  const text = await promptText(page)
+  assert(THINKING.includes(text), `the prompt does not say the computer thinks: "${text}"`)
+  const spots = await page.evaluate(() => document.querySelectorAll('#pocket-spots .pocket-spot').length + document.querySelectorAll('#prompt .nominate button').length)
+  assert(spots === 0, `the person's controls show during the computer's turn (${spots})`)
+  await page.waitForFunction((n) => window.__sent.slice(n).some((s) => s.turn === 1), sentBefore, { timeout: 6000 - (Date.now() - t0) }).catch(() => {
+    throw new Error(`no computer stroke through the worker within 6 s`)
+  })
+  console.log(`  the computer struck ${((Date.now() - t0) / 1000).toFixed(1)} s after its turn began`)
+  await page.waitForFunction(() => { const s = window.__billard.state(); return !s.playing && !s.aim?.striking && window.__answers.length > 0 }, null, { timeout: 30_000 })
+  await page.waitForTimeout(100)
+  const { hud, ans } = await page.evaluate(() => ({ hud: window.__billard.game().hud, ans: window.__answers.at(-1) }))
+  assert(!ans || hud.over || activePlayer({ hud }) === ans.turn, `wrong player at the table: the scoreboard shows ${activePlayer({ hud })}, the rules say ${ans?.turn}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// the search runs in the computer's own worker: no long animation frame (> 100 ms) while the computer thinks.
+// Broken (--counter): `&aisync=1` runs the search on the main thread.
+await check('while the computer thinks, the main thread has no long animation frame (> 100 ms)', 'long frame while the computer thinks', async (ctx) => {
+  const { page, errors } = await open(ctx, `table=pool&ai=3${COUNTER ? '&aisync=1' : ''}`)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  await page.evaluate(() => {
+    window.__loaf = []
+    window.__think = []
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__loaf.push({ start: e.startTime, end: e.startTime + e.duration, d: e.duration }) }).observe({ type: 'long-animation-frame' })
+    let was = false
+    const poll = () => {
+      const on = !!window.__billard.state().ai?.thinking
+      const now = performance.now()
+      if (on && !was) window.__think.push({ from: now, to: Infinity })
+      if (!on && was) window.__think.at(-1).to = now
+      was = on
+      requestAnimationFrame(poll)
+    }
+    requestAnimationFrame(poll)
+  })
+  // a real break first, so the computer searches an open table (its longest thinking), not the rack
+  await page.evaluate(() => window.__billard.shoot(0.35))
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 20_000 })
+  await page.waitForTimeout(100)
+  await page.evaluate(() => window.__billard.state().ai?.active || window.__billard.flow.rules({ turn: 1 }))
+  await page.waitForFunction(() => window.__billard.state().shots >= 2, null, { timeout: 20_000 }).catch(() => {
+    throw new Error('the computer did not strike within 20 s')
+  })
+  const { loaf, think } = await page.evaluate(() => ({ loaf: window.__loaf, think: window.__think }))
+  assert(think.length > 0, 'the computer never thought')
+  const during = loaf.filter((f) => f.d > 100 && think.some((w) => f.end > w.from && f.start < w.to))
+  console.log(`  thinking ${think.map((w) => `${((w.to - w.from) / 1000).toFixed(2)} s`).join(', ')}; longest frame then ${Math.max(0, ...loaf.filter((f) => think.some((w) => f.end > w.from && f.start < w.to)).map((f) => f.d)).toFixed(0)} ms`)
+  assert(during.length === 0, `long frame while the computer thinks: ${during.map((f) => f.d.toFixed(0)).join(', ')} ms`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// a menu over the table stops the computer: the pause menu opened while it thinks holds its stroke back until closed.
+// Broken (--counter): `&aiblock=0` lets the computer play on behind the menu.
+await check('the pause menu opened while the computer thinks holds its stroke back until it is closed', 'the computer struck behind the pause menu', async (ctx) => {
+  const { page, errors } = await open(ctx, `table=pool&ai=3${COUNTER ? '&aiblock=0' : ''}`)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  await page.evaluate(() => window.__billard.flow.rules({ turn: 1 }))
+  await page.waitForFunction(() => window.__billard.state().ai?.thinking, null, { timeout: 3000 })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(200)
+  assert((await game(page)).modals.length === 1, 'the pause menu did not open')
+  await page.waitForTimeout(7000)
+  const s = await state(page)
+  assert(s.shots === 0 && !s.aim?.striking, `the computer struck behind the pause menu (shots ${s.shots})`)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => window.__billard.state().shots >= 1, null, { timeout: 15_000 }).catch(() => {
+    throw new Error('the computer did not strike after the menu closed')
+  })
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 

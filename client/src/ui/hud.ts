@@ -1,4 +1,5 @@
 import { pointsRemaining, type Game, type Group, type Player, type SnookerOn } from '../../../shared/game/index.ts'
+import type { AiLevel } from '../../../shared/ai/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { ballLook } from '../render/balls.ts'
 
@@ -41,6 +42,17 @@ export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [st
   if (r.kind === '8ball') m.eight = { breakShot: r.phase === 'break', open: r.groups[0] === null }
   else m.snooker = { breakPoints: r.breakPoints, remaining: pointsRemaining(r, g.world), on: r.on, freeBall: r.freeBall }
   return m
+}
+
+/** The computer's name with its strength: „Computer (Profi)“ / "Computer (Pro)". */
+export const aiName = (level: AiLevel): string => tf('ai.name', { level: t(`ai.level${level}`) })
+
+/** The names shown: the computer's player (if one plays) gets its name with the strength, the other keeps its own. */
+export function playerNames(names: [string, string], ai: { player: Player; level: AiLevel } | null): [string, string] {
+  if (!ai) return names
+  const out: [string, string] = [names[0], names[1]]
+  out[ai.player] = aiName(ai.level)
+  return out
 }
 
 /** The name of the player who comes to the table (for the announcement), or null when the turn did not change. */

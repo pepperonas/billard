@@ -1,3 +1,4 @@
+import type { AiLevel } from '../../../shared/ai/index.ts'
 import { DefaultLoadingManager, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Snapshot } from '../playback.ts'
@@ -54,7 +55,8 @@ export interface DebugDeps {
   game: () => unknown
   /** Flow hooks: start a game, prepare a decision / the end, open the settings. */
   flow: Record<string, unknown>
-  setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'training') => void
+  /** Starts a game as the menu would (`ai`: against the computer at `level`, default 1). */
+  setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'ai' | 'training', level?: AiLevel) => void
   /** The sound: its state (unlocked, context state, voices, master level) and the last stroke rendered offline. */
   audio: { state: () => unknown; renderLast: () => Promise<unknown> }
 }

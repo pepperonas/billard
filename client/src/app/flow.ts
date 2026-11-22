@@ -7,11 +7,12 @@ import { toThree } from '../render/coords.ts'
 import { toScreen } from '../render/picking.ts'
 import { createAnnouncer, createBanner } from '../ui/announce.ts'
 import { closeAll, decisionDialog, gameOverDialog, modalOpen, openModal, type Modal } from '../ui/dialogs.ts'
-import { ballIcon, createScoreboard, hudModel, turnChange, type HudModel } from '../ui/hud.ts'
+import { ballIcon, createScoreboard, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
 import { displayName, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
 import { cleanName, saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
 import { createTableUi, promptFor } from '../ui/table-ui.ts'
 import type { Session } from './session.ts'
+import type { AiLevel } from '../../../shared/ai/index.ts'
 
 export interface FlowDeps {
   session: () => Session
@@ -42,9 +43,15 @@ export interface FlowDeps {
 export function createFlow(d: FlowDeps) {
   const coarse = matchMedia('(pointer: coarse)').matches
   let settings = d.settings
-  /** The names shown (typed names from the settings, else the default in the current language). */
-  const shownNames = (): [string, string] => [displayName(settings.names[0], 0), displayName(settings.names[1], 1)]
-  let choice: MenuChoice = { kind: '8ball', mode: 'match', names: [...settings.names] }
+  /**
+   * The names shown (typed names from the settings, else the default in the current language); the computer's player
+   * as „Computer (<Stufe>)“.
+   */
+  const shownNames = (): [string, string] => {
+    const ai = d.session().aiState()
+    return playerNames([displayName(settings.names[0], 0), displayName(settings.names[1], 1)], ai && { player: ai.player, level: ai.level })
+  }
+  let choice: MenuChoice = { kind: '8ball', mode: settings.mode, names: [...settings.names], level: settings.aiLevel }
   const announcer = createAnnouncer(document.getElementById('live')!)
   const banner = createBanner(document.getElementById('banner')!, announcer.say)
   const board = createScoreboard(document.getElementById('scoreboard')!)
@@ -88,7 +95,7 @@ export function createFlow(d: FlowDeps) {
   })
 
   function openStart(kind: GameKind): void {
-    choice = { ...choice, kind, names: [...settings.names] }
+    choice = { ...choice, kind, names: [...settings.names], mode: settings.mode, level: settings.aiLevel }
     startMenu({
       choice,
       kind: (k) => {
@@ -97,7 +104,7 @@ export function createFlow(d: FlowDeps) {
       },
       play: (c) => {
         choice = c
-        setSettings({ ...settings, names: c.names })
+        setSettings({ ...settings, names: c.names, mode: c.mode, aiLevel: c.level })
         lastModel = null
         d.start(c)
       },
@@ -247,7 +254,9 @@ export function createFlow(d: FlowDeps) {
       const top = Math.max(rect.top, sb.hidden ? 0 : sb.getBoundingClientRect().bottom) + 30
       // hotspots only while the call is open (the camera shows the top view then); a pocket behind the camera or
       // outside the picture gets none (it would mirror or be clamped onto other controls)
-      const call = phase === 'call' && !menu
+      // the computer's turn: no person's texts and no hotspots — „Computer denkt …“ while it thinks, then nothing
+      const ai = s.aiOwns()
+      const call = phase === 'call' && !menu && !ai
         ? {
             chosen: rules?.call ?? null,
             spots: s.callOrder.flatMap((pocket, i) => {
@@ -259,7 +268,7 @@ export function createFlow(d: FlowDeps) {
             }),
           }
         : null
-      const prompt = menu ? null : promptFor({
+      const prompt = menu ? null : ai ? (s.aiThinking ? t('ai.thinking') : null) : promptFor({
         phase: phase ?? 'aim',
         zone: s.mode === 'training' ? 'anywhere' : (rules?.zone ?? null),
         call: rules?.call ?? null,
@@ -269,7 +278,7 @@ export function createFlow(d: FlowDeps) {
         coarse,
         callOrder: s.callOrder,
       })
-      const nominate = rules?.nominateDue && !menu ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null
+      const nominate = rules?.nominateDue && !menu && !ai ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null
       promptShown = !!prompt || !!nominate
       // while calling, the prompt goes to the bottom: the hotspots of the far pockets sit where it would be
       tableUi.render({ prompt, call, nominate, bottom: !!call })
@@ -294,11 +303,11 @@ export function createFlow(d: FlowDeps) {
     },
     debug: {
       /** Starts a game directly (as the start menu's "Play" would). */
-      start(kind: GameKind, mode: Mode, n?: [string, string]): void {
+      start(kind: GameKind, mode: Mode, n?: [string, string], level?: AiLevel): void {
         closeAll()
         if (n) setSettings({ ...settings, names: [cleanName(n[0]), cleanName(n[1])] }, false)
         lastModel = null
-        d.start({ kind, mode, names: settings.names })
+        d.start({ kind, mode, names: settings.names, level: level ?? settings.aiLevel })
       },
       /** Puts the game into a pending decision with these options (the dialog opens on the next frame). */
       decision(options: (EightOption | SnookerOption)[]): boolean {

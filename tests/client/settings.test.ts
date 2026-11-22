@@ -21,7 +21,7 @@ describe('settings', () => {
   })
   it('round-trips what was saved', () => {
     const s = store()
-    const v: Settings = { quality: 'ultra', guides: 'line', volume: 0.35, sound: false, lang: 'en', names: ['Ada', ''] }
+    const v: Settings = { quality: 'ultra', guides: 'line', volume: 0.35, sound: false, lang: 'en', names: ['Ada', ''], mode: 'ai', aiLevel: 3 }
     saveSettings(v, s)
     expect(JSON.parse(s.map.get(SETTINGS_KEY)!)).toEqual(v)
     expect(loadSettings(s, 'de')).toEqual(v)
@@ -30,6 +30,7 @@ describe('settings', () => {
     const bad = [
       ['quality', 'extreme'], ['quality', 3], ['guides', 'laser'], ['guides', null], ['volume', 2], ['volume', -0.1],
       ['volume', 'loud'], ['volume', Number.NaN], ['sound', 'yes'], ['sound', 1], ['lang', 'fr'], ['lang', {}],
+      ['aiLevel', 4], ['aiLevel', -1], ['aiLevel', '2'], ['aiLevel', 1.5], ['aiLevel', null], ['mode', 'cpu'], ['mode', 2],
     ] as const
     for (const [k, v] of bad) {
       const s = store({ [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, lang: 'en', guides: 'off', [k]: v }) })
@@ -56,6 +57,12 @@ describe('settings', () => {
     expect(v(['Ada'])).toEqual(['', ''])
     expect(v('Ada')).toEqual(['', ''])
     expect(v(null)).toEqual(['', ''])
+  })
+  it('the computer: level 1 and two players by default; a stored level and mode round-trip, a bad level falls back to 1', () => {
+    expect(DEFAULT_SETTINGS.aiLevel).toBe(1)
+    expect(DEFAULT_SETTINGS.mode).toBe('match')
+    for (const aiLevel of [0, 1, 2, 3] as const) expect(validSettings({ aiLevel, mode: 'ai' }, 'de')).toMatchObject({ aiLevel, mode: 'ai' })
+    expect(validSettings({ aiLevel: 7, mode: 'training' }, 'de')).toMatchObject({ aiLevel: 1, mode: 'training' })
   })
   it('validSettings repairs an object (unknown keys dropped)', () => {
     expect(validSettings({ quality: 'low', extra: 1 }, 'de')).toEqual({ ...defaults('de'), quality: 'low' })

@@ -19,6 +19,8 @@ import { SyncRunner } from './game/controller.ts'
 import { SyncTrainer } from './game/training.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
 import { AiRunner, browserAiWorker } from './sim/ai-runner.ts'
+import type { AiLevel } from '../../shared/ai/index.ts'
+import type { Player } from '../../shared/game/index.ts'
 import type { Stage } from './app/stage.ts'
 import { createSpinUi } from './ui/spin.ts'
 import { bindZoom } from './input/zoom.ts'
@@ -69,8 +71,17 @@ const note = noteBar(document.getElementById('note')!)
 const workerRunner = new WorkerRunner(browserWorker, () => note('workerFallback'))
 const syncRunner = Object.assign(new SyncRunner(), { train: (w: Parameters<SyncTrainer['train']>[0], i: Parameters<SyncTrainer['train']>[1]) => new SyncTrainer().train(w, i) })
 const runner = params.get('debug') === '1' && params.get('sync') === '1' ? syncRunner : workerRunner
-/** The computer's search: a worker of its own (the stroke worker stays free for the strokes). */
-const aiRunner = new AiRunner(browserAiWorker, () => note('aiFallback'))
+/**
+ * The computer's search: a worker of its own (the stroke worker stays free for the strokes). Debug `&aisync=1`: on the
+ * main thread (the e2e check's broken variant: the page then stalls while the computer thinks).
+ */
+const aiRunner = new AiRunner(params.get('debug') === '1' && params.get('aisync') === '1' ? () => null : browserAiWorker, () => note('aiFallback'))
+/**
+ * Who plays the game being set up: the computer's strength (null: two people) and who breaks. The menu's „Gegen
+ * Computer“ or `&ai=<level>` (direct starts and scripts) make player 1 the computer; the person breaks the first frame,
+ * every new game of the same pairing swaps the break.
+ */
+let pairing: { ai: AiLevel | null; first: Player } = { ai: aiParam, first: 0 }
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
@@ -85,9 +96,10 @@ const host = createGameHost({
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     sound: audio.sink,
-    // `&ai=<level>`: player 1 is the computer in a match (the start menu offers it from step 6 task 7)
-    ai: mode === 'match' && aiParam !== null ? { player: 1, level: aiParam, runner: aiRunner } : null,
+    ai: mode === 'match' && pairing.ai !== null ? { player: 1, level: pairing.ai, runner: aiRunner } : null,
+    first: mode === 'match' ? pairing.first : 0,
     aiLock: !(params.get('debug') === '1' && params.get('ailock') === '0'),
+    aiBlock: !(params.get('debug') === '1' && params.get('aiblock') === '0'),
   }),
   started(changed) {
     if (changed) debug.swapped()
@@ -132,14 +144,21 @@ const flow = createFlow({
   start(c) {
     menuUp = false
     audio.unlockNow()
-    host.setGame(c.kind, c.mode)
+    pairing = { ai: c.mode === 'ai' ? c.level : null, first: 0 }
+    host.setGame(c.kind, c.mode === 'training' ? 'training' : 'match')
   },
   preview(kind) {
+    pairing = { ai: null, first: 0 }
     if (kind !== host.ts.kind) host.setGame(kind, 'match')
   },
-  restart: () => host.setGame(host.ts.kind, host.session.mode),
+  restart() {
+    // against the computer the break alternates from game to game
+    if (pairing.ai !== null && host.session.mode === 'match') pairing = { ...pairing, first: pairing.first === 0 ? 1 : 0 }
+    host.setGame(host.ts.kind, host.session.mode)
+  },
   mainMenu() {
     menuUp = true
+    pairing = { ai: null, first: 0 }
     host.setGame(host.ts.kind, 'match')
   },
   apply(s, prev) {
@@ -169,7 +188,7 @@ const debug = installDebug({
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
-  game: () => flow.debugState(), flow: flow.debug, setGame: (k, m) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m),
+  game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level),
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool') },
 })
 resize()

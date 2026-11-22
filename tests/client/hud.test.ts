@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newGame, type Game } from '../../shared/game/index.ts'
-import { hudModel, turnChange } from '../../client/src/ui/hud.ts'
+import { hudModel, playerNames, turnChange } from '../../client/src/ui/hud.ts'
+import { setLang } from '../../client/src/i18n.ts'
 
 const ball = (g: Game, id: number) => g.world.balls.find((b) => b.id === id)!
 const names: [string, string] = ['Ada', 'Bo']
@@ -64,5 +65,17 @@ describe('hud model', () => {
     expect(turnChange(null, a)).toBe('Ada')
     expect(turnChange(a, a)).toBeNull()
     expect(turnChange(a, b)).toBe('Bo')
+  })
+  it('against the computer: its player shows "Computer (<level>)" on the scoreboard and at the game end', () => {
+    setLang('de')
+    expect(playerNames(names, { player: 1, level: 3 })).toEqual(['Ada', 'Computer (Profi)'])
+    expect(playerNames(names, { player: 1, level: 0 })).toEqual(['Ada', 'Computer (Anfänger)'])
+    expect(playerNames(names, null)).toEqual(names)
+    setLang('en')
+    expect(playerNames(names, { player: 1, level: 2 })).toEqual(['Ada', 'Computer (Advanced)'])
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...g.rules, phase: 'over', winner: 1 } as Game['rules']
+    expect(hudModel({ mode: 'match', game: g, names: playerNames(names, { player: 1, level: 1 }) }).over).toEqual({ winner: 1, name: 'Computer (Amateur)' })
+    setLang('de')
   })
 })

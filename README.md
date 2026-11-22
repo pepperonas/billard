@@ -17,7 +17,7 @@
 | 3 | Regeln 8-Ball (WPA) und Snooker (WPBSA), Spielschicht `newGame`/`play`/`decide` | fertig |
 | 4 | Szene „dunkler Club“, Tische, Kugeln, Licht, Nachbearbeitung, Qualitätsstufen, Kameras | fertig |
 | 5 | Bedienung, Hilfslinien, Oberfläche, Ton, Kamera im Spielablauf | fertig |
-| 6 | Computergegner in vier Stärken | offen |
+| 6 | Computergegner in vier Stärken | fertig |
 | 7 | Online-Duell mit Raumcode, Server rechnet nach | offen |
 | 8 | PWA, Handy-Leistung, Deploy auf billard.celox.io | offen |
 
@@ -28,9 +28,14 @@ npm install
 npm run dev        # Spiel im Browser, z. B. http://localhost:5173/?table=snooker
 ```
 
-Ohne Parameter öffnet das Startmenü (Spiel, Modus, Namen). Nützliche URL-Parameter: `table=pool|snooker` (startet sofort zu zweit), `q=low|medium|high|ultra` (fest statt automatisch), `cam=aim|top|tv`, `demo=break`.
+Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche URL-Parameter: `table=pool|snooker` (startet sofort zu zweit), `ai=0|1|2|3` (dazu: Spieler 2 ist der Computer in dieser Stärke), `q=low|medium|high|ultra` (fest statt automatisch), `cam=aim|top|tv`, `demo=break`.
 
 ## Bedienung
+
+**Gegner wählen**
+- Im Startmenü unter „Modus“: „Zu zweit“ (abwechselnd am selben Gerät), „Gegen Computer“ oder „Training“.
+- Gegen den Computer wählt „Stärke“ zwischen Anfänger, Amateur, Fortgeschritten und Profi. Der Anfänger verfehlt oft und spielt ohne Plan, der Amateur trifft die einfachen Bälle und kennt Sicherheitsstöße, der Fortgeschrittene achtet auf die Lage des Spielballs, der Profi trifft fast alles und denkt einen Stoß voraus. Menü und Stärke merkt sich das Spiel.
+- Man selbst ist Spieler 1 und stößt im ersten Spiel an, „Nochmal“ wechselt den Anstoß. Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tisch und der Tisch nimmt keine Eingabe an; das Pausenmenü hält ihn an.
 
 **Zielen und Stoßen**
 - Zielen: übers Tuch ziehen (Maus) oder wischen (Touch). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.

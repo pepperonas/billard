@@ -96,6 +96,7 @@ try {
   // snooker nomination (free ball), a decision, the end of a game, the settings, the pause menu, training — at 1440
   // and on a phone held upright. `ui` = expressions run in the page in order (the debug flow hooks).
   const F = 'window.__billard.flow'
+  const B0 = 'window.__billard'
   const NAMES = `['Ada', 'Bo']`
   const UI = [
     ['menu', null, '', []],
@@ -111,10 +112,16 @@ try {
     ['settings', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.settings()`]],
     ['pause', 'pool', '&cam=aim', [`${F}.start('8ball', 'match', ${NAMES})`, `${F}.pause()`]],
     ['training', 'pool', '&cam=aim', [`${F}.start('8ball', 'training')`]],
+    // against the computer (step 6 / task 7): the menu with the strength, and the computer thinking on its turn (its
+    // search never answers here, so the picture holds still)
+    ['menu-ai', null, '', [`document.querySelector('#menu-mode-ai').click()`, `document.querySelector('#menu-level-3').click()`]],
+    ['ai-thinking', 'pool', '&cam=aim', [`${F}.start('8ball', 'ai', ['Ada', ''], 3)`, `${B0}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`, `${F}.rules({ turn: 1 })`]],
   ]
+  /** Init script for `ai-thinking`: the computer's search requests never reach its worker. */
+  const SILENCE_AI = `(() => { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...r) { if (m && typeof m === 'object' && 'level' in m && 'seed' in m) return; return post.call(this, m, ...r) } })()`
   for (const [n, table, extra, ui] of UI)
     for (const [suffix, size, touch] of [['', W, false], ['-portrait', { width: 390, height: 844 }, true]])
-      jobs.push({ table, view: null, name: `ui-${n}${suffix}`, extra, size, dpr: touch ? 2 : 1, touch, ui })
+      jobs.push({ table, view: null, name: `ui-${n}${suffix}`, extra, size, dpr: touch ? 2 : 1, touch, ui, init: n === 'ai-thinking' ? SILENCE_AI : null })
   // cameras in play (step 5 / task 6): the chosen camera during a stroke (frozen at 0.5 s), zoomed in and out, slow
   // motion near a pocket (a ball that stops just short of a corner pocket, frozen inside the slow window), the replay
   // started after a stroke, and the overview cameras on a phone held upright with the HUD (scoreboard, spin panel)
@@ -132,13 +139,14 @@ try {
     jobs.push({ table: 'pool', view: null, name: `play-replay${suffix}`, extra: '&cam=aim', size, dpr: touch ? 2 : 1, touch, ui: BREAK_UI, until: `!${B}.state().playing && ${B}.state().canReplay`, after: [`${B}.replay()`], hold: 900 })
   for (const cam of ['top', 'tv'])
     jobs.push({ table: 'pool', view: null, name: `play-${cam}-portrait`, extra: `&cam=${cam}`, size: { width: 390, height: 844 }, dpr: 2, touch: true, ui: [`${F}.start('8ball', 'match', ${NAMES})`, `${B}.aim({ place: 'auto', dir: { x: 1, y: 0.01 } })`] })
-  for (const { table, view, name: base, extra, size, setup, dpr, touch, ui, until, after, hold } of jobs) {
+  for (const { table, view, name: base, extra, size, setup, dpr, touch, ui, until, after, hold, init } of jobs) {
       const name = `${base}${Q === 'high' ? '' : `-${Q}`}`
       if (ONLY && !name.includes(ONLY)) continue
       const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1), ...(touch ? { hasTouch: true, isMobile: true } : {}) })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+      if (init) await page.addInitScript(init)
       await page.goto(`http://127.0.0.1:${port}/?debug=1${table ? `&table=${table}` : ''}${view ? `&view=${view}` : ''}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
       // ball textures are painted lazily, one per idle period

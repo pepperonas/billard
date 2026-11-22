@@ -75,13 +75,17 @@ const SEEDS6 = [1, 2, 3, 4, 5, 6]
 const SLOW = 3_600_000
 
 describe.skipIf(!process.env.AI_BALANCE)('Balance: matches (gated: npm run test:ai)', () => {
-  /** `strong` plays as player 0 on even seeds, player 1 on odd; the breaker alternates with the seed too. */
+  /**
+   * The breaker alternates with the seed (player 1 on odd seeds), independent of the side: `strong` plays as player 1
+   * on seeds 1, 2, 5, 6 and as player 0 on 3, 4, so it breaks on seeds 1, 4, 5 — each side breaks 3 of 6. (With the
+   * breaker split 3/3, the strong side cannot also be player 0 exactly 3 times and break exactly 3 times.)
+   */
   function series(strong: AiLevel, weak: AiLevel): number {
     let wins = 0
     for (const s of SEEDS6) {
-      const strongP = (s & 1) as 0 | 1
+      const strongP = (((s + 1) >> 1) & 1) as 0 | 1
       const lv: [AiLevel, AiLevel] = strongP === 0 ? [strong, weak] : [weak, strong]
-      const first = ((s >> 1) & 1) as 0 | 1
+      const first = (s & 1) as 0 | 1
       const m = match('8ball', s, first, lv)
       if (m.winner === strongP) wins++
       log(`MATCH 8ball ${strong}v${weak} seed=${s} strongAs=${strongP} breaker=${first} winner=${m.winner} shots=${m.shots}`)

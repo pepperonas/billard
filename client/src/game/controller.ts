@@ -9,6 +9,7 @@ import {
   type GameKind,
   type PlayInput,
   type PlayResult,
+  type Player,
   type SnookerOption,
 } from '../../../shared/game/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
@@ -88,8 +89,10 @@ export class ShotController {
     kind: GameKind,
     seed: number,
     private readonly runner: ShotRunner,
+    /** Who breaks (also after `reset`). */
+    private readonly first: Player = 0,
   ) {
-    this.game = newGame(kind, seed, 0)
+    this.game = newGame(kind, seed, first)
   }
 
   get phase(): ShotPhase {
@@ -282,7 +285,7 @@ export class ShotController {
    * no playback, no placement, no call or nomination, the running flag down.
    */
   reset(seed: number): void {
-    this.game = newGame(this.game.kind, seed, 0)
+    this.game = newGame(this.game.kind, seed, this.first)
     this.running = false
     this.pb = null
     this.last = null

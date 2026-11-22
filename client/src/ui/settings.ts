@@ -2,20 +2,30 @@ import { langFrom, LANGS, t, type Key, type Lang } from '../i18n.ts'
 import { txt } from './retext.ts'
 import { GUIDE_LEVELS, type GuideLevel } from '../params.ts'
 import { LEVELS, type Quality } from '../render/quality.ts'
+import type { AiLevel } from '../../../shared/ai/index.ts'
 
 /**
  * The player's settings, kept in `localStorage['billard-settings']`: graphics quality (automatic or a fixed level —
- * ultra only by hand), the aim guide, the volume and sound on/off (used by the sound, task 7), the language. Every
+ * ultra only by hand), the aim guide, the volume and sound on/off (used by the sound, task 7), the language, the
+ * start menu's last mode and computer strength. Every
  * field is checked on load: a value that is not valid falls back to that field's default, so one bad field never
  * throws or takes the others with it.
  */
 export type QualitySetting = 'auto' | Quality
-/** `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters. */
-export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang; names: [string, string] }
+/** The start menu's mode: two players, against the computer (the person is player 0), or training. */
+export const MENU_MODES = ['match', 'ai', 'training'] as const
+export type MenuMode = (typeof MENU_MODES)[number]
+/** The computer's strengths: beginner, amateur, advanced, pro. */
+export const AI_LEVELS: readonly AiLevel[] = [0, 1, 2, 3]
+/**
+ * `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters;
+ * `mode` and `aiLevel`: the start menu's last choice (it opens with them again).
+ */
+export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel }
 export const NAME_MAX = 16
 export const SETTINGS_KEY = 'billard-settings'
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...LEVELS]
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de', names: ['', ''] }
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1 }
 
 /** A typed name, cleaned: whitespace collapsed, trimmed, at most NAME_MAX characters ("" stays ""). */
 export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
@@ -36,6 +46,8 @@ export function validSettings(raw: unknown, nav: string | undefined): Settings {
     sound: typeof o.sound === 'boolean' ? o.sound : d.sound,
     lang: pick(o.lang, LANGS, d.lang),
     names: Array.isArray(o.names) && o.names.length === 2 ? [cleanName(o.names[0]), cleanName(o.names[1])] : d.names,
+    mode: pick(o.mode, MENU_MODES, d.mode),
+    aiLevel: pick(o.aiLevel, AI_LEVELS, d.aiLevel),
   }
 }
 

@@ -82,6 +82,10 @@ export interface SessionDeps {
   ai?: { player: Player; level: AiLevel; runner: AiThinker } | null
   /** Debug only (`&ailock=0`): the person's input is not locked during the computer's turn (the e2e counter variant). */
   aiLock?: boolean
+  /** Debug only (`&aiblock=0`): the computer plays on while a menu or dialog is open (the e2e counter variant). */
+  aiBlock?: boolean
+  /** Who breaks (match; default player 0). */
+  first?: Player
   /** The sound: playback events (once per pass — live, and again in a replay), the cue tip (not in a replay), rolling. */
   sound?: SoundSink
 }
@@ -113,7 +117,7 @@ export function createSession(d: SessionDeps) {
   }
   const interactive = demoPlayback === null
   const training = d.mode === 'training'
-  const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner)
+  const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0)
   let snap: Snapshot = shots.snapshot(0)
   let playT = 0
   let strikes = 0
@@ -483,7 +487,7 @@ export function createSession(d: SessionDeps) {
     const act = aiTurn.update(dt, {
       game: shots.game,
       phase: phase(),
-      blocked: d.blocked() || d.lost() || replay !== null || strike !== null,
+      blocked: (d.aiBlock !== false && d.blocked()) || d.lost() || replay !== null || strike !== null,
       aim: { dir: s.dir, a: s.a, b: s.b, elev: s.elev },
     })
     if (act) applyAi(act, shots)
@@ -746,7 +750,7 @@ export function createSession(d: SessionDeps) {
     placing,
     /** The computer is on turn (the person's input on the table is locked; the flow opens no dialog for it). */
     aiOwns: aiOn,
-    /** „Computer denkt …“ (the prompt comes in step 6 task 7). */
+    /** The computer waits for its search („Computer denkt …“ on the prompt line). */
     get aiThinking(): boolean {
       return aiTurn?.thinking ?? false
     },
