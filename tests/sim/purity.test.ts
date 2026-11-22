@@ -19,14 +19,14 @@ const SIM = [/Math\.(sin|cos|tan|asin|acos|atan|atan2|exp|pow|log|hypot|cbrt)\b/
 /** Allowlist: in shared/sim any Math.<name> other than these fails. */
 const SIM_ALLOW = /Math\.(?!(?:sqrt|abs|min|max|ceil|floor|sign)\b)\w+/
 
-/** shared/rules and shared/game: no trig / exp / pow (bit-identical decisions), but Math.round is allowed. */
+/** shared/rules, shared/game and shared/ai: no trig / exp / pow (bit-identical decisions), but Math.round is allowed. */
 const RULES = [/Math\.(sin|cos|tan|asin|acos|atan|atan2|exp|pow|log|hypot|cbrt)\b/, /\*\*/]
 
 const violations = (src: string, file: string) => {
   const code = stripComments(src)
   const rules = file.includes(`${join('shared', 'sim')}`)
     ? [...ALL, ...SIM, SIM_ALLOW]
-    : file.includes(`${join('shared', 'rules')}`) || file.includes(`${join('shared', 'game')}`)
+    : file.includes(`${join('shared', 'rules')}`) || file.includes(`${join('shared', 'game')}`) || file.includes(`${join('shared', 'ai')}`)
       ? [...ALL, ...RULES]
       : ALL
   return rules.filter((r) => r.test(code)).map((r) => `${file}: ${r}`)
@@ -52,6 +52,9 @@ describe('purity', () => {
     expect(violations('const x = Math.atan2(1, 2)', 'shared/game/x.ts')).toHaveLength(1)
     expect(violations('const x = 2 ** 3', 'shared/rules/x.ts')).toHaveLength(1)
     expect(violations('const x = Math.random()', 'shared/game/x.ts')).toHaveLength(1)
+    expect(violations('const x = Math.sin(1)', 'shared/ai/x.ts')).toHaveLength(1)
+    expect(violations('const x = 2 ** 3', 'shared/ai/x.ts')).toHaveLength(1)
+    expect(violations('const x = Math.round(1.5)', 'shared/ai/x.ts')).toHaveLength(0)
     expect(violations('new Date()', 'shared/rules/x.ts')).toHaveLength(1)
     expect(violations('const x = Math.round(1.5)', 'shared/rules/x.ts')).toHaveLength(0)
     expect(violations('const x = Math.round(1.5)', 'shared/sim/x.ts')).toHaveLength(1)
