@@ -93,6 +93,17 @@ describe('AiRunner', () => {
     expect(tries).toBe(1)
     expect(notes2).toEqual(['aiFallback'])
   })
+  it('no Worker at all (create gives null) counts as a failed create: one note, create is not called again', async () => {
+    const g = newGame('8ball', 3, 0)
+    let tries = 0
+    const notes: string[] = []
+    const r = new AiRunner(() => (tries++, null), (n) => notes.push(n))
+    expect(await r.think(structuredClone(g), 0, g.seed)).not.toBeNull()
+    expect(await r.think(structuredClone(g), 0, g.seed)).not.toBeNull()
+    expect(tries).toBe(1)
+    expect(notes).toEqual(['aiFallback'])
+    expect(r.fallen).toBe(true)
+  })
   it('a cancelled main-thread search answers null and does not run', async () => {
     const r = new AiRunner(() => null)
     const p = r.think(newGame('8ball', 1, 0), 0, 1)

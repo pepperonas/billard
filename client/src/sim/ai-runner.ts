@@ -77,10 +77,14 @@ export class AiRunner {
       this.worker = this.create()
     } catch {
       this.worker = null
+    }
+    // no worker (none in this environment, or creating one threw): a failed create, the main thread from now on
+    if (!this.worker) {
       this.breaks()
+      return null
     }
     const w = this.worker
-    if (w) {
+    {
       w.onmessage = (e) => {
         if (w !== this.worker) return
         const p = this.pending.get(e.data.id)

@@ -306,6 +306,30 @@ describe('AiTurn', () => {
       expect(await decided()).toEqual([{ kind: 'decide', option: 'acceptTable' }])
     })
 
+    it('reset() gives a released position back to the computer', async () => {
+      const g = game(1)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const runner = { think: vi.fn(() => Promise.resolve<AiMove | null>(null)), cancel: vi.fn() }
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK, fallback: () => { throw new Error('nothing') } })
+      await run(ai, 3, () => ({ game: g, phase: 'aim', blocked: false }))
+      warn.mockRestore()
+      expect(ai.owns({ game: g, phase: 'aim' })).toBe(false)
+      ai.reset()
+      expect(ai.owns({ game: g, phase: 'aim' })).toBe(true)
+    })
+
+    it('a refusal told while the position is not the computer\'s does not count against its next one', async () => {
+      const g = game(1)
+      const runner = instant(shotMove)
+      const ai = new AiTurn({ player: 1, level: 3, runner, minThink: MIN_THINK })
+      const person = game(0)
+      ai.refused()
+      expect(ai.update(DT, { game: person, phase: 'aim', blocked: false })).toBeNull()
+      const frames = await run(ai, 3, () => ({ game: g, phase: 'aim', blocked: false }))
+      expect(strikesOf(frames)).toEqual([input])
+      expect(runner.think.mock.calls.map((c) => c[2])).toEqual([g.seed]) // no second request with seed + 1
+    })
+
     it('a fallback that cannot be made releases the position at the second failure', async () => {
       const g = game(1)
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

@@ -511,10 +511,17 @@ export function createSession(d: SessionDeps) {
         if (c.setCall(act.pocket)) {
           changed()
           aimChanged()
+        } else {
+          console.warn('the computer\'s call was refused', act.pocket)
+          aiTurn!.refused()
         }
         return
       case 'nominate':
         if (c.setNomination(act.id)) changed()
+        else {
+          console.warn('the computer\'s nomination was refused', act.id)
+          aiTurn!.refused()
+        }
         return
       case 'aim':
         aim.setDir(act.dir)

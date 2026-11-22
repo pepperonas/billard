@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { needsCall, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import { minElevation, needsCall, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import { withCue } from '../../shared/ai/index.ts'
+import { DEFAULT_ELEV } from '../../client/src/input/aim.ts'
+import { ball as mk } from '../helpers/rules.ts'
 import { fallbackMove, FALLBACK_POWER } from '../../client/src/game/ai-fallback.ts'
 import { placeOk } from '../../client/src/game/placement.ts'
 
@@ -61,5 +64,39 @@ describe('fallbackMove (ruling R9)', () => {
     const d = { x: c.x + 1.1, y: c.y - 0.2 }
     expect(i.shot.dir.x).toBeCloseTo(d.x / Math.hypot(d.x, d.y), 12)
     expect(play(g, i).ok).toBe(true)
+  })
+
+  it('the cue ball frozen on a rail, the ball across: the stroke carries the elevation the controls show', () => {
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...g.rules, phase: 'open', ballInHand: 'none' } as Game['rules']
+    const t = g.world.table
+    for (const b of g.world.balls) if (b.id !== 0 && b.id !== 1) b.potted = true
+    ball(g, 0).potted = false
+    ball(g, 0).p = { x: 0.3, y: -t.width / 2 + t.R + 1e-5 }
+    ball(g, 1).p = { x: 0.3, y: -t.width / 2 + 0.4 }
+    const i = shotOf(g)
+    const m = minElevation(withCue(g.world, ball(g, 0).p), 0, i.shot.dir)
+    expect(m).toBeGreaterThan(DEFAULT_ELEV)
+    expect(i.shot.elev).toBe(m)
+    expect(i.shot.dir.y).toBeCloseTo(1, 12)
+  })
+
+  it('a blocked direction to the nearest ball is skipped: the next ball on that the cue reaches', () => {
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...g.rules, phase: 'open', ballInHand: 'none' } as Game['rules']
+    const R = g.world.table.R
+    for (const b of g.world.balls) if (b.id !== 0 && b.id !== 1 && b.id !== 2) b.potted = true
+    const cue = { x: 0, y: 0.3 }
+    ball(g, 0).potted = false
+    ball(g, 0).p = cue
+    ball(g, 1).p = { x: 0.2, y: 0.3 } // nearest, straight along +x
+    ball(g, 2).p = { x: 0, y: -0.2 } // farther, along −y
+    // a column of balls right behind the cue ball (not a real position): no elevation clears towards +x
+    for (const [n, k] of [0, 2, 4, 6, 8, 10, 12, 14].entries()) g.world.balls.push({ ...mk(20 + n, cue.x - 2 * R - 0.001, 0.3), z: k * R })
+    expect(minElevation(withCue(g.world, cue), 0, { x: 1, y: 0 })).toBe(Infinity)
+    const i = shotOf(g)
+    expect(i.shot.dir.x).toBeCloseTo(0, 12)
+    expect(i.shot.dir.y).toBeCloseTo(-1, 12)
+    expect(i.shot.elev).toBe(Math.max(DEFAULT_ELEV, minElevation(withCue(g.world, cue), 0, i.shot.dir)))
   })
 })

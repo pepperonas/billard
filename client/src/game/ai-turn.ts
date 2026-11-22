@@ -94,9 +94,10 @@ export class AiTurn {
     return ACTING.has(ctx.phase) && ctx.game.rules.phase !== 'over' && ctx.game.rules.turn === this.player && keyOf(ctx) !== this.released
   }
 
-  /** Forgets the turn: a pending answer is dropped, the next update starts afresh. */
+  /** Forgets the turn (a new game): a pending answer is dropped, a released position is the computer's again. */
   reset(): void {
     this.refusal = false
+    this.released = null
     this.drop()
   }
 
@@ -108,6 +109,8 @@ export class AiTurn {
 
   update(dt: number, ctx: AiContext): AiAction | null {
     if (!this.owns(ctx)) {
+      // a refusal reported for a position that is no longer the computer's must not count against the next one
+      this.refusal = false
       if (this.state.s !== 'idle') this.drop()
       return null
     }
