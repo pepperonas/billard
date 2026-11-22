@@ -1,0 +1,143 @@
+import { needsCall, needsNomination, type Game, type PlayInput } from '../game/game.ts'
+import { rng } from '../rng.ts'
+import type { Vec2 } from '../sim/types.ts'
+import { ballsOn, candidates, ELEV, placements } from './candidates.ts'
+import { len, unit } from './geometry.ts'
+import { LEVELS } from './levels.ts'
+import { perturb } from './noise.ts'
+import { score, simulateMove, type Outcome } from './score.ts'
+import type { AiLevel, Candidate } from './types.ts'
+
+export type Searched = { input: PlayInput; value: number; sims: number }
+
+/** Placements tried with ball in hand (the best by ease first). */
+const MAX_STARTS = 4
+/** Candidates that get the lookahead, and its simulations per candidate. */
+const LOOK_TOP = 3
+const LOOK_SIMS = 30
+const LOOK_WEIGHT = 0.5
+const FALLBACK_POWER = 4
+
+const inputOf = (c: Candidate, shot = c.shot): PlayInput => {
+  const i: PlayInput = { shot }
+  if (c.place) i.place = { x: c.place.x, y: c.place.y }
+  if (c.call !== undefined) i.call = c.call
+  if (c.nominate !== undefined) i.nominate = c.nominate
+  return i
+}
+
+/** Pots and banks by ease (stable), safeties and the break after them. */
+function order(cs: Candidate[]): Candidate[] {
+  const rank = (c: Candidate) => (c.kind === 'pot' || c.kind === 'bank' ? 0 : 1)
+  return cs
+    .map((c, k) => ({ c, k }))
+    .sort((x, y) => rank(x.c) - rank(y.c) || y.c.ease - x.c.ease || x.k - y.k)
+    .map((x) => x.c)
+}
+
+function startsOf(g: Game): Vec2[] {
+  if (g.rules.ballInHand !== 'none') return placements(g).slice(0, MAX_STARTS)
+  const cue = g.world.balls.find((b) => b.id === 0)
+  return cue && !cue.potted ? [cue.p] : []
+}
+
+/** Medium-power centre hit at the nearest ball on (any object ball if none is on). */
+function fallback(g: Game, starts: Vec2[]): Candidate {
+  const w = g.world
+  const t = w.table
+  const cue = starts[0] ?? placements(g)[0] ?? { x: 0, y: 0 }
+  const on = ballsOn(g)
+  const pool = w.balls.filter((b) => b.id !== 0 && !b.potted && (on.length === 0 || on.includes(b.id)))
+  let target = pool[0]
+  for (const b of pool) if (len({ x: b.p.x - cue.x, y: b.p.y - cue.y }) < len({ x: target!.p.x - cue.x, y: target!.p.y - cue.y })) target = b
+  const to = target ? target.p : { x: cue.x + 1, y: cue.y }
+  const c: Candidate = { kind: 'safety', target: target ? target.id : null, pocket: null, shot: { dir: unit({ x: to.x - cue.x, y: to.y - cue.y }), power: FALLBACK_POWER, a: 0, b: 0, elev: ELEV }, ease: 0 }
+  if (g.rules.ballInHand !== 'none') c.place = { x: cue.x, y: cue.y }
+  if (g.rules.kind === '8ball' && needsCall(g)) {
+    let near = 0
+    t.pockets.forEach((pk, pi) => {
+      if (len({ x: pk.c.x - to.x, y: pk.c.y - to.y }) < len({ x: t.pockets[near]!.c.x - to.x, y: t.pockets[near]!.c.y - to.y })) near = pi
+    })
+    c.call = near
+  }
+  if (g.rules.kind === 'snooker' && needsNomination(g.rules) && target && target.id >= 16 && target.id <= 21) c.nominate = target.id
+  return c
+}
+
+type Scored = { c: Candidate; base: number; out: Outcome; value: number }
+
+/**
+ * The computer's stroke: each candidate is simulated with the real physics and scored (success,
+ * cue-ball position, risk). Deterministic per (game, level, seed). `budget` overrides the level's
+ * simulation budget, which is a hard cap (lookahead included); `count.sims` receives the count.
+ * The returned shot carries one more `perturb` (the execution error).
+ */
+export function chooseShot(g: Game, level: AiLevel, seed: number, count?: { sims: number }, budget?: number): Searched {
+  const p = LEVELS[level]
+  const cap = Math.max(1, Math.floor(budget ?? p.budget))
+  const r = rng((seed ^ Math.imul(g.shotNo + 1, 0x9e3779b9)) >>> 0)
+  const me = g.rules.turn
+  let sims = 0
+  const sim = (input: PlayInput) => {
+    sims++
+    return simulateMove(g, input)
+  }
+
+  const starts = startsOf(g)
+  let cs = order(starts.flatMap((s) => candidates(g, s)))
+  if (cs.length === 0) cs = [fallback(g, starts)]
+
+  // budget: top-k with `samples` noisy runs is reserved first, the rest goes to one clean run each
+  const samples = Math.max(1, p.samples)
+  const topK = Math.min(Math.ceil(cap / 3 / samples), Math.floor(cap / (samples + 1)))
+  const first = Math.max(1, Math.min(cs.length, Math.floor(cap / samples), cap - topK * samples))
+  const kept = cs.slice(0, first)
+
+  // 1. one unperturbed run each
+  const scored: Scored[] = kept.map((c) => {
+    const out = sim(inputOf(c))
+    const base = score(out, me, p)
+    return { c, base, out, value: base }
+  })
+  const byBase = scored
+    .map((s, k) => ({ s, k }))
+    .sort((x, y) => y.s.base - x.s.base || x.k - y.k)
+    .map((x) => x.s)
+
+  // 2. risk: the best k with `samples` perturbed copies, value = mean score
+  const k = Math.min(byBase.length, topK, Math.floor((cap - sims) / samples))
+  const finalists = k > 0 ? byBase.slice(0, k) : byBase.slice(0, 1)
+  if (k > 0)
+    for (const s of finalists) {
+      let sum = 0
+      for (let i = 0; i < samples; i++) sum += score(sim(inputOf(s.c, perturb(s.c.shot, p, r))), me, p)
+      s.value = sum / samples
+    }
+
+  // 3. lookahead: the shooter's best clean next stroke from the clean outcome
+  if (p.lookahead) {
+    const top = finalists
+      .map((s, i) => ({ s, i }))
+      .sort((x, y) => y.s.value - x.s.value || x.i - y.i)
+      .slice(0, LOOK_TOP)
+      .map((x) => x.s)
+    for (const s of top) {
+      if (!s.out.continues || s.out.after.rules.phase === 'over' || s.out.after.rules.phase === 'decision') continue
+      const left = Math.min(LOOK_SIMS, cap - sims)
+      if (left <= 0) break
+      const next = s.out.after
+      const ncs = order(startsOf(next).flatMap((st) => candidates(next, st))).slice(0, left)
+      let best = -Infinity
+      for (const c of ncs) {
+        sims++
+        best = Math.max(best, score(simulateMove(next, inputOf(c)), me, p))
+      }
+      if (best > -Infinity) s.value += LOOK_WEIGHT * best
+    }
+  }
+
+  let pick = finalists[0]!
+  for (const s of finalists) if (s.value > pick.value) pick = s
+  if (count) count.sims = sims
+  return { input: inputOf(pick.c, perturb(pick.c.shot, p, r)), value: pick.value, sims }
+}
