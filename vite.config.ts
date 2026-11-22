@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite'
+import { swPrecache } from './tools/sw-precache.ts'
+
+/** A label baked into the bundle (`__billard.build`): the e2e update check builds two versions that differ only in it. */
+const BUILD = JSON.stringify(process.env.BILLARD_BUILD ?? 'dev')
 
 export default defineConfig({
   root: 'client',
   base: './',
+  define: { __BUILD__: BUILD },
+  // after the build: the service worker gets this build's file list and version
+  plugins: [swPrecache()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

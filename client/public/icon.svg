@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="felt" cx="0.45" cy="0.4" r="0.75"><stop offset="0" stop-color="#1d4a35"/><stop offset="1" stop-color="#0d1a14"/></radialGradient>
+    <radialGradient id="ball" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#4a4a4a"/><stop offset="0.45" stop-color="#151515"/><stop offset="1" stop-color="#020202"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#felt)"/>
+  <g transform="translate(256 256) scale(1) translate(-256 -256)">
+  <ellipse cx="270" cy="424" rx="150" ry="24" fill="#000" opacity="0.45"/>
+  <circle cx="256" cy="250" r="172" fill="url(#ball)"/>
+  <circle cx="230" cy="220" r="78" fill="#f3efe4"/>
+  <ellipse cx="230" cy="191" rx="21" ry="19" fill="none" stroke="#111" stroke-width="14"/>
+  <ellipse cx="230" cy="244" rx="27" ry="25" fill="none" stroke="#111" stroke-width="14"/>
+  <ellipse cx="176" cy="150" rx="46" ry="24" fill="#fff" opacity="0.28" transform="rotate(-35 176 150)"/>
+  </g>
+</svg>

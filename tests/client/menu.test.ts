@@ -33,3 +33,12 @@ describe('start menu', () => {
   })
 })
 
+
+describe('start menu offline', () => {
+  it('a chosen „Online“ falls back to two players while offline; online it stays, other modes never change', async () => {
+    const { modeWhenOffline } = await import('../../client/src/ui/menu.ts')
+    expect(modeWhenOffline('online', true)).toBe('match')
+    expect(modeWhenOffline('online', false)).toBe('online')
+    for (const m of ['match', 'ai', 'training'] as const) expect(modeWhenOffline(m, true)).toBe(m)
+  })
+})

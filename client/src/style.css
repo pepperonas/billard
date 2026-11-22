@@ -8,8 +8,11 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 :root {
   --ink: #f1ece2; --ink-soft: #d8cdb9; --ink-mute: #c4b8a2; --gold: #f0c27a; --gold-deep: #e3ad5c; --on-gold: #1b130a;
   --panel: rgba(18, 14, 10, .9); --panel-solid: #15100c; --line: rgba(241, 236, 226, .26); --line-gold: rgba(240, 194, 122, .34);
-  --foul: #ffb4ab; --safe-t: max(12px, env(safe-area-inset-top)); --safe-b: max(12px, env(safe-area-inset-bottom));
-  --safe-l: max(12px, env(safe-area-inset-left)); --safe-r: max(12px, env(safe-area-inset-right));
+  --foul: #ffb4ab;
+  /* the notch / home bar insets (viewport-fit=cover); the e2e phone check sets --inset-* by hand (Chromium cannot emulate env()) */
+  --inset-t: env(safe-area-inset-top, 0px); --inset-b: env(safe-area-inset-bottom, 0px); --inset-l: env(safe-area-inset-left, 0px); --inset-r: env(safe-area-inset-right, 0px);
+  --safe-t: max(12px, var(--inset-t)); --safe-b: max(12px, var(--inset-b));
+  --safe-l: max(12px, var(--inset-l)); --safe-r: max(12px, var(--inset-r));
   --serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
 }
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -100,10 +103,15 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #hint { position: fixed; z-index: 4; left: var(--safe-l); bottom: var(--safe-b); margin: 0; max-width: min(520px, calc(100vw - 200px)); text-align: left; font: 13px/1.35 system-ui, sans-serif; color: var(--ink); background: rgba(13, 26, 20, .9); padding: 8px 12px; border-radius: 10px; pointer-events: none; }
 #hint.lifted { bottom: calc(var(--safe-b) + 56px); }
 #hint.off, #actions.off, #hud.off, #note.off { visibility: hidden; pointer-events: none; }
+/* a new version is ready: shown only at rest, never moved by display (the DOM rule), bottom centre above the home bar,
+   clear of the cue ball's area in the middle of the table */
+#update-toast { position: fixed; z-index: 15; left: 50%; bottom: calc(var(--safe-b) + 4px); transform: translateX(-50%); min-height: 44px; max-width: calc(100vw - 32px); padding: 0 18px; border-radius: 22px; border: 1px solid var(--line-gold); background: rgba(13, 26, 20, .94); color: var(--ink); font: 600 14px/1.2 system-ui, sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+#update-toast.off { visibility: hidden; pointer-events: none; }
 
 /* narrow or touch screens: the scoreboard gets its own row, the menu button shows only its icon, the hint and the
    prompt go up under the scoreboard (the cue runs down the middle), the spin panel keeps the bottom right */
 @media (max-width: 700px) {
+  #update-toast { bottom: calc(var(--safe-b) + 190px); } /* above the spin panel and the online line */
   #hud { grid-template-columns: auto 1fr auto; grid-template-areas: 'menu . cam' 'board board board'; row-gap: 8px; }
   #menu-btn .label, #replay-btn .label { display: none; }
   #menu-btn, #replay-btn { padding: 0; width: 44px; }
@@ -127,8 +135,8 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 
 /* --- dialogs and menus --- */
 #modal-root { position: relative; z-index: 20; }
-.modal-back { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; box-sizing: border-box; overflow: auto; background: radial-gradient(ellipse at 50% 45%, rgba(5, 4, 3, .3), rgba(5, 4, 3, .78) 75%); animation: fade .2s ease both; }
-.panel.modal { width: min(440px, 100%); box-sizing: border-box; max-height: calc(100dvh - 32px); overflow: auto; padding: 24px 24px 22px; border-radius: 22px; color: var(--ink); background: linear-gradient(180deg, #221a13, #110d0a); border: 1px solid var(--line-gold); box-shadow: 0 30px 90px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 238, 205, .08); animation: rise .28s cubic-bezier(.2, .8, .2, 1) both; font: 15px/1.4 system-ui, sans-serif; }
+.modal-back { position: fixed; inset: 0; display: grid; place-items: center; padding: max(16px, var(--inset-t)) max(16px, var(--inset-r)) max(16px, var(--inset-b)) max(16px, var(--inset-l)); box-sizing: border-box; overflow: auto; background: radial-gradient(ellipse at 50% 45%, rgba(5, 4, 3, .3), rgba(5, 4, 3, .78) 75%); animation: fade .2s ease both; }
+.panel.modal { width: min(440px, 100%); box-sizing: border-box; max-height: calc(100dvh - max(16px, var(--inset-t)) - max(16px, var(--inset-b))); overflow: auto; padding: 24px 24px 22px; border-radius: 22px; color: var(--ink); background: linear-gradient(180deg, #221a13, #110d0a); border: 1px solid var(--line-gold); box-shadow: 0 30px 90px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 238, 205, .08); animation: rise .28s cubic-bezier(.2, .8, .2, 1) both; font: 15px/1.4 system-ui, sans-serif; }
 .panel.modal h2 { margin: 0 0 4px; font: 700 26px/1.1 var(--serif); color: #f6e7c1; letter-spacing: .01em; }
 .modal-text { margin: 6px 0 0; color: var(--ink-soft); }
 .modal-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
@@ -154,6 +162,7 @@ legend { padding: 0; margin-bottom: 7px; font: 650 12px/1 system-ui, sans-serif;
 .seg label:hover span { color: var(--ink); background: rgba(255, 255, 255, .05); }
 .seg input:checked + span { background: var(--gold); color: var(--on-gold); box-shadow: 0 2px 10px rgba(227, 173, 92, .3); }
 .seg input:focus-visible + span { outline: 2px solid #fff6e6; outline-offset: 1px; }
+.seg label.disabled span { opacity: .45; text-decoration: line-through; } .seg label.disabled input { cursor: not-allowed; }
 .names { display: grid; gap: 8px; }
 .name-field { position: relative; display: block; }
 .name-field input { width: 100%; box-sizing: border-box; min-height: 48px; padding: 0 14px 0 36px; border-radius: 13px; border: 1px solid var(--line); background: rgba(0, 0, 0, .35); color: var(--ink); font: 16px/1 system-ui, sans-serif; }
@@ -187,7 +196,7 @@ legend { padding: 0; margin-bottom: 7px; font: 650 12px/1 system-ui, sans-serif;
 }
 
 /* spin disc + elevation slider, bottom right */
-#spin-ui { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; padding: 10px; border-radius: 18px; background: rgba(20, 16, 12, .62); border: 1px solid rgba(241, 236, 226, .22); backdrop-filter: blur(6px); }
+#spin-ui { position: fixed; right: var(--safe-r); bottom: var(--safe-b); display: flex; align-items: flex-end; gap: 10px; padding: 10px; border-radius: 18px; background: rgba(20, 16, 12, .62); border: 1px solid rgba(241, 236, 226, .22); backdrop-filter: blur(6px); }
 #spin-ui.off { visibility: hidden; pointer-events: none; }
 #spin-disc { position: relative; width: 96px; height: 96px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .35); cursor: crosshair; touch-action: none;
   background: radial-gradient(circle at 36% 30%, #ffffff 0, #f3efe4 38%, #cfc8b6 78%, #a49c88 100%); box-shadow: inset 0 -6px 12px rgba(0, 0, 0, .18); }

@@ -24,6 +24,7 @@
     "tests",
     "client",
     "e2e/*.ts",
+    "tools/*.ts",
     "vitest.config.ts",
     "vite.config.ts"
   ]

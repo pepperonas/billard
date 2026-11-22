@@ -23,6 +23,11 @@ export function menuShows(mode: Mode, action: RoomAction = 'create'): { names: b
   return { names: mode !== 'training', name1: mode === 'match', level: mode === 'ai', help: mode === 'training', room: mode === 'online', code: mode === 'online' && action === 'join' }
 }
 
+/** Offline the „Online“ mode cannot be chosen: a menu that had it falls back to two players. */
+export function modeWhenOffline(mode: Mode, offline: boolean): Mode {
+  return offline && mode === 'online' ? 'match' : mode
+}
+
 /** A room code as typed: upper case, only the code's alphabet (no 0/O, 1/I/L), at most 6 characters. */
 export function cleanCode(s: string): string {
   return Array.from(s.toUpperCase()).filter((c) => CODE_ALPHABET.includes(c)).slice(0, CODE_LENGTH).join('')
@@ -68,7 +73,14 @@ function segment<T extends string>(legend: Key, name: string, values: readonly [
  * the computer with its strength / training), the players' names (against the computer only the person's), "Play" and the settings. Not dismissible: the game starts with "Play". Texts follow a
  * language change in place, so the choices and the typed names stay.
  */
-export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play(c: MenuChoice): void; settings(): void }): Modal {
+export function startMenu(o: {
+  choice: MenuChoice
+  kind(k: GameKind): void
+  play(c: MenuChoice): void
+  settings(): void
+  /** The connection state (app/pwa.ts): offline the „Online“ mode is disabled with a hint. */
+  net?: { offline(): boolean; onChange(f: () => void): () => void }
+}): Modal {
   const c: MenuChoice = { ...o.choice, names: [...o.choice.names], online: { action: o.choice.online?.action ?? 'create', code: o.choice.online?.code ?? '' } }
   const room = c.online!
   const body = document.createElement('div')
@@ -149,16 +161,35 @@ export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play
     const btn = document.getElementById('menu-play')
     if (btn) btn.textContent = playLabel()
   }
+  const modeSeg = segment('menu.mode', 'menu-mode', [['match', 'menu.match'], ['ai', 'menu.ai'], ['training', 'menu.training'], ['online', 'menu.online']], c.mode, (m) => {
+    c.mode = m
+    showMode()
+  })
+  const offlineHint = txt(document.createElement('p'), () => t('menu.onlineOffline'))
+  offlineHint.className = 'menu-help offline-hint gone'
+  offlineHint.id = 'menu-offline'
+  /** Online needs a connection: the radio is disabled with the hint while offline (a chosen „Online“ falls back). */
+  const showNet = () => {
+    const off = o.net?.offline() ?? false
+    const radio = modeSeg.querySelector<HTMLInputElement>('#menu-mode-online')!
+    radio.disabled = off
+    radio.closest('label')!.classList.toggle('disabled', off)
+    offlineHint.classList.toggle('gone', !off)
+    const next = modeWhenOffline(c.mode, off)
+    if (next !== c.mode) {
+      c.mode = next
+      modeSeg.querySelector<HTMLInputElement>(`#menu-mode-${next}`)!.checked = true
+      showMode()
+    }
+  }
   body.append(
     tag,
     segment('menu.game', 'menu-game', [['8ball', 'menu.eight'], ['snooker', 'menu.snooker']], c.kind, (k) => {
       c.kind = k
       o.kind(k)
     }),
-    segment('menu.mode', 'menu-mode', [['match', 'menu.match'], ['ai', 'menu.ai'], ['training', 'menu.training'], ['online', 'menu.online']], c.mode, (m) => {
-      c.mode = m
-      showMode()
-    }),
+    modeSeg,
+    offlineHint,
     levels,
     roomSeg,
     codeField,
@@ -167,6 +198,7 @@ export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play
   )
   let m: Modal | null = null
   function play(): void {
+    if (c.mode === 'online' && o.net?.offline()) return
     const done = finishChoice(c, [inputs[0]!.value, inputs[1]!.value], codeInput.value)
     // a code has all its characters, or „Beitreten“ stays here with the field marked
     if (done.mode === 'online' && done.online!.action === 'join' && done.online!.code.length !== CODE_LENGTH) {
@@ -189,6 +221,9 @@ export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play
     focus: () => (c.mode === 'online' && room.action === 'join' && codeInput.value.length !== CODE_LENGTH ? codeInput : document.getElementById('menu-play')),
   })
   showMode()
+  showNet()
+  // the connection changes while the menu is open: follow it until the menu closes
+  const unsubscribe = o.net?.onChange(() => (m?.open ? showNet() : unsubscribe?.()))
   return m
 }
 

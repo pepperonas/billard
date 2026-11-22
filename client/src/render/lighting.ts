@@ -21,7 +21,8 @@ export const LAMP_KELVIN = 3800
 /** Colour temperature of everything that glows visibly: the lamp's diffuser, bar lights, sconces. */
 export const PRACTICAL_KELVIN = 2700
 /** Room HDRI (Poly Haven "Warm Bar", CC0), only for reflections and a faint fill. */
-export const ENV_FILE = 'assets/env/warm_bar-512.hdr'
+import { ENV_FILE } from './media.ts'
+export { ENV_FILE }
 export const ENV_INTENSITY = 0.16
 /** Tone mapping exposure for the whole scene (ACES Filmic). */
 export const EXPOSURE = 1.0

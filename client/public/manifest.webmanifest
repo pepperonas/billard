@@ -1,0 +1,21 @@
+{
+  "name": "Billard – 8-Ball & Snooker",
+  "short_name": "Billard",
+  "description": "8-Ball und Snooker mit echter Physik im Browser – zu zweit, gegen den Computer oder online. 8-ball and snooker with real physics in the browser.",
+  "lang": "de",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0d1a14",
+  "theme_color": "#0d1a14",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

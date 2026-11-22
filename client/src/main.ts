@@ -32,6 +32,8 @@ import { Connection, ROOM_KEY, type WebSocketLike } from './net/connection.ts'
 import { OnlineGame } from './net/online.ts'
 import { gameHash, type GameKind } from '../../shared/game/index.ts'
 import { displayName } from './ui/menu.ts'
+import { createPwa } from './app/pwa.ts'
+import { txt } from './ui/retext.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
 // demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
@@ -140,6 +142,26 @@ const onlineWaiting = () => online !== null && host.session.mode !== 'online'
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
+/**
+ * The installable app (app/pwa.ts): the service worker (built game only; debug `&nosw=1` skips it — the offline check's
+ * broken variant), the online/offline flag for the start menu, and the quiet update toast. The toast shows only at
+ * rest: no pointer down, no pull, stroke or playback, not the computer's turn, no running online game.
+ */
+const updateToast = document.getElementById('update-toast') as HTMLButtonElement
+txt(updateToast, () => t('pwa.update'))
+const showToast = () => {
+  updateToast.classList.remove('off')
+  updateToast.removeAttribute('aria-hidden')
+  updateToast.tabIndex = 0
+}
+const pwa = createPwa({
+  win: window,
+  register: import.meta.env.PROD && !(params.get('debug') === '1' && params.get('nosw') === '1'),
+  quiet: () =>
+    pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing() && !host.session.aiOwns() && !(online !== null && online.over === null),
+  onUpdate: showToast,
+})
+updateToast.addEventListener('click', () => pwa.reload())
 const host = createGameHost({
   scene: { renderer, scene, camera },
   kind: tableParam === 'pool' ? '8ball' : 'snooker',
@@ -245,6 +267,7 @@ const flow = createFlow({
   },
   menuOpen: () => menuUp,
   room: () => online,
+  net: pwa,
 })
 /** The room this tab sits in (kept in sessionStorage by the connection): a reload resumes it. */
 function heldRoom(): string | null {
@@ -281,6 +304,7 @@ const debug = installDebug({
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level),
+  pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: __BUILD__, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool') },
   online: () => {
     const o = online

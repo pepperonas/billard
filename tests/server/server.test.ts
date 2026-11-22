@@ -112,6 +112,19 @@ describe('server: static files', () => {
     expect((await get(srv.port, '/assets/LICENSES.md')).headers['cache-control']).toBe('no-cache')
   })
 
+  it('the service worker and the manifest are revalidated on every load (no-cache), with their content types', async () => {
+    const s = await boot()
+    writeFileSync(join(dir, 'site', 'sw.js'), '// sw')
+    writeFileSync(join(dir, 'site', 'manifest.webmanifest'), '{}')
+    const sw = await get(s.port, '/sw.js')
+    expect(sw.status).toBe(200)
+    expect(sw.headers['cache-control']).toBe('no-cache')
+    expect(sw.headers['content-type']).toBe('text/javascript; charset=utf-8')
+    const m = await get(s.port, '/manifest.webmanifest')
+    expect(m.headers['cache-control']).toBe('no-cache')
+    expect(m.headers['content-type']).toBe('application/manifest+json')
+  })
+
   it('refuses traversal and answers 404 for unknown paths (never index.html)', async () => {
     const s = await boot()
     for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt', '/%2e%2e%2fsecret.txt']) {

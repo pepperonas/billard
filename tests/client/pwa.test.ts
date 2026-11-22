@@ -1,0 +1,207 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { createPwa } from '../../client/src/app/pwa'
+
+/** A stand-in window: navigator.onLine and its events, a service worker container, timers run by hand. */
+function fakeWin(o: { onLine?: boolean; controller?: boolean; waiting?: boolean } = {}) {
+  const winListeners: Record<string, (() => void)[]> = {}
+  const swListeners: Record<string, (() => void)[]> = {}
+  const regListeners: Record<string, (() => void)[]> = {}
+  const timers = new Map<number, () => void>()
+  let next = 1
+  const posted: unknown[] = []
+  const makeWorker = (state: string) => {
+    const l: Record<string, (() => void)[]> = {}
+    const w = {
+      state,
+      postMessage: (m: unknown) => posted.push(m),
+      addEventListener: (t: string, f: () => void) => (l[t] ??= []).push(f),
+      set(s: string) {
+        w.state = s
+        for (const f of l.statechange ?? []) f()
+      },
+    }
+    return w
+  }
+  const reg = {
+    installing: null as ReturnType<typeof makeWorker> | null,
+    waiting: o.waiting ? makeWorker('installed') : null,
+    update: async () => {},
+    addEventListener: (t: string, f: () => void) => (regListeners[t] ??= []).push(f),
+  }
+  const registered: string[] = []
+  const reloads: number[] = []
+  const nav = {
+    onLine: o.onLine ?? true,
+    serviceWorker: {
+      controller: o.controller === false ? null : {},
+      register: async (url: string) => {
+        registered.push(url)
+        return reg
+      },
+      addEventListener: (t: string, f: () => void) => (swListeners[t] ??= []).push(f),
+      removeEventListener: () => {},
+    },
+  }
+  const win = {
+    navigator: nav,
+    location: { reload: () => reloads.push(1) },
+    addEventListener: (t: string, f: () => void) => (winListeners[t] ??= []).push(f),
+    removeEventListener: (t: string, f: () => void) => (winListeners[t] = (winListeners[t] ?? []).filter((g) => g !== f)),
+    setInterval: (f: () => void) => {
+      timers.set(next, f)
+      return next++
+    },
+    clearInterval: (id: number) => void timers.delete(id),
+  }
+  return {
+    win: win as unknown as Window,
+    nav,
+    reg,
+    registered,
+    reloads,
+    posted,
+    makeWorker,
+    fire: (t: string) => (winListeners[t] ?? []).forEach((f) => f()),
+    fireSw: (t: string) => (swListeners[t] ?? []).forEach((f) => f()),
+    fireReg: (t: string) => (regListeners[t] ?? []).forEach((f) => f()),
+    tick: () => [...timers.values()].forEach((f) => f()),
+    timers,
+  }
+}
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+describe('createPwa', () => {
+  it('registers ./sw.js and offline() follows the online/offline events', async () => {
+    const f = fakeWin({ onLine: true })
+    const pwa = createPwa({ win: f.win, quiet: () => true, onUpdate: () => {} })
+    await settle()
+    expect(f.registered).toEqual(['./sw.js'])
+    expect(pwa.offline()).toBe(false)
+    f.nav.onLine = false
+    f.fire('offline')
+    expect(pwa.offline()).toBe(true)
+    f.nav.onLine = true
+    f.fire('online')
+    expect(pwa.offline()).toBe(false)
+    pwa.dispose()
+  })
+
+  it('offline() starts from navigator.onLine (a page opened offline)', () => {
+    const f = fakeWin({ onLine: false })
+    expect(createPwa({ win: f.win, quiet: () => true, onUpdate: () => {} }).offline()).toBe(true)
+  })
+
+  it('a new version waiting: the update is announced only once quiet() is true, and only once', async () => {
+    const f = fakeWin()
+    let quiet = false
+    let shown = 0
+    createPwa({ win: f.win, quiet: () => quiet, onUpdate: () => shown++ })
+    await settle()
+    // a new worker installs while a page is controlled
+    const w = f.makeWorker('installing')
+    f.reg.installing = w
+    f.fireReg('updatefound')
+    w.set('installed')
+    f.tick()
+    f.tick()
+    expect(shown).toBe(0)
+    quiet = true
+    f.tick()
+    expect(shown).toBe(1)
+    f.tick()
+    expect(shown).toBe(1)
+    // nothing polls any more once announced
+    expect(f.timers.size).toBe(0)
+  })
+
+  it('a worker already waiting at load is announced when quiet', async () => {
+    const f = fakeWin({ waiting: true })
+    let shown = 0
+    createPwa({ win: f.win, quiet: () => true, onUpdate: () => shown++ })
+    await settle()
+    f.tick()
+    expect(shown).toBe(1)
+  })
+
+  it('the first install (no page controlled yet) is no update', async () => {
+    const f = fakeWin({ controller: false })
+    let shown = 0
+    createPwa({ win: f.win, quiet: () => true, onUpdate: () => shown++ })
+    await settle()
+    const w = f.makeWorker('installing')
+    f.reg.installing = w
+    f.fireReg('updatefound')
+    w.set('installed')
+    f.tick()
+    expect(shown).toBe(0)
+  })
+
+  it('reload(): the waiting worker is told to take over, the page reloads once it controls', async () => {
+    const f = fakeWin({ waiting: true })
+    const pwa = createPwa({ win: f.win, quiet: () => true, onUpdate: () => {} })
+    await settle()
+    pwa.reload()
+    expect(f.posted).toEqual([{ t: 'skipWaiting' }])
+    expect(f.reloads.length).toBe(0)
+    f.fireSw('controllerchange')
+    expect(f.reloads.length).toBe(1)
+    // it never reloads by itself: a controller change without the person's click does nothing
+    const g = fakeWin({ waiting: true })
+    createPwa({ win: g.win, quiet: () => true, onUpdate: () => {} })
+    await settle()
+    g.fireSw('controllerchange')
+    expect(g.reloads.length).toBe(0)
+  })
+
+  it('register: false (debug &nosw=1) never registers; offline() still works', async () => {
+    const f = fakeWin()
+    const pwa = createPwa({ win: f.win, quiet: () => true, onUpdate: () => {}, register: false })
+    await settle()
+    expect(f.registered).toEqual([])
+    f.nav.onLine = false
+    f.fire('offline')
+    expect(pwa.offline()).toBe(true)
+  })
+})
+
+const PUB = join(__dirname, '../../client/public')
+describe('installable app: manifest and icons', () => {
+  const manifest = JSON.parse(readFileSync(join(PUB, 'manifest.webmanifest'), 'utf8'))
+  const pngSize = (file: string) => {
+    const b = readFileSync(join(PUB, file))
+    expect(b.subarray(1, 4).toString()).toBe('PNG')
+    return [b.readUInt32BE(16), b.readUInt32BE(20)]
+  }
+  it('names, colours and display follow the plan', () => {
+    expect(manifest).toMatchObject({
+      name: 'Billard – 8-Ball & Snooker',
+      short_name: 'Billard',
+      start_url: './',
+      scope: './',
+      display: 'fullscreen',
+      display_override: ['fullscreen', 'standalone'],
+      orientation: 'any',
+      theme_color: '#0d1a14',
+      background_color: '#0d1a14',
+    })
+  })
+  it('icons 192/512, one maskable, the apple touch icon; every file exists in its size', () => {
+    const icons = manifest.icons as { src: string; sizes: string; purpose?: string }[]
+    for (const size of ['192x192', '512x512']) expect(icons.some((i) => i.sizes === size && i.purpose !== 'maskable')).toBe(true)
+    expect(icons.some((i) => i.purpose === 'maskable' && i.sizes === '512x512')).toBe(true)
+    for (const i of icons) {
+      expect(existsSync(join(PUB, i.src)), i.src).toBe(true)
+      if (i.src.endsWith('.png')) expect(pngSize(i.src).join('x')).toBe(i.sizes)
+    }
+    expect(pngSize('icon-180.png')).toEqual([180, 180])
+  })
+  it('the page links the manifest, the icons and the title', () => {
+    const html = readFileSync(join(__dirname, '../../client/index.html'), 'utf8')
+    expect(html).toContain('<title>Billard</title>')
+    expect(html).toMatch(/<link rel="manifest" href="\.\/manifest\.webmanifest"/)
+    expect(html).toMatch(/rel="apple-touch-icon" href="\.\/icon-180\.png"/)
+    expect(html).toMatch(/rel="icon" href="\.\/icon\.svg"/)
+  })
+})

@@ -38,6 +38,8 @@ export interface FlowDeps {
   menuOpen(): boolean
   /** The page's online room (also before its frame starts: the lobby, a refusal), null offline. */
   room(): OnlineGame | null
+  /** The connection state (app/pwa.ts) for the start menu's „Online“ entry. */
+  net?: { offline(): boolean; onChange(f: () => void): () => void }
 }
 
 /**
@@ -118,6 +120,7 @@ export function createFlow(d: FlowDeps) {
     choice = { ...choice, kind, names: [...settings.names], mode: join !== undefined ? 'online' : settings.mode, level: settings.aiLevel, online: join !== undefined ? { action: 'join', code: join } : { action: 'create', code: '' } }
     startMenu({
       choice,
+      net: d.net,
       kind: (k) => {
         choice = { ...choice, kind: k }
         d.preview(k)

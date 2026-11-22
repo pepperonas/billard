@@ -3,7 +3,7 @@
 // `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
 // proves the checks can see what they claim to check. The run exits non-zero if any check gives the wrong answer.
 import { spawn, spawnSync } from 'node:child_process'
-import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
+import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -78,10 +78,10 @@ const gameServers = new Map()
 function killGameServers() {
   for (const { child } of gameServers.values()) if (child.exitCode === null && !child.killed) child.kill()
 }
-function gameServer(args = []) {
-  const key = args.join(' ')
+function gameServer(args = [], root = 'dist') {
+  const key = args.join(' ') + '|' + root
   if (!gameServers.has(key)) {
-    const child = spawn(process.execPath, ['dist-server/index.js', ...args], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ROOT: 'dist' }, stdio: ['ignore', 'pipe', 'inherit'] })
+    const child = spawn(process.execPath, ['dist-server/index.js', ...args], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ROOT: root }, stdio: ['ignore', 'pipe', 'inherit'] })
     const port = new Promise((ok, fail) => {
       let out = ''
       child.stdout.on('data', (d) => {
@@ -1434,6 +1434,202 @@ await check('online: the shot clock runs out, the server moves for the player, b
     await ctxB.close()
   }
 })
+
+// --- the installable app (step 8): the production server's headers matter, so these run against the game server ---
+
+/** Waits until a service worker controls the page (the first load installs and claims it). */
+const controlled = (page, timeout = 20_000) => page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout })
+
+// installable: the manifest link, the manifest itself (name, icons 192/512 and maskable, start_url, all icons served as
+// PNG), Chromium's own installability verdict, and a service worker controlling the page after the first load.
+// Broken (--counter): the manifest link is removed from the page.
+await check('pwa: installable — a valid manifest, its icons, no installability error, the service worker controls the page', 'manifest:', async (ctx) => {
+  const base = await gameServer()
+  const { page, errors } = await open(ctx, 'table=pool', COUNTER ? () => document.addEventListener('DOMContentLoaded', () => document.querySelector('link[rel="manifest"]')?.remove()) : null, false, base)
+  const href = await page.evaluate(() => document.querySelector('link[rel="manifest"]')?.href ?? null)
+  assert(href, 'manifest: the page links none')
+  const r = await page.request.get(href)
+  assert(r.ok() && /application\/manifest\+json/.test(r.headers()['content-type'] ?? ''), `manifest: ${r.status()} ${r.headers()['content-type']}`)
+  const m = await r.json()
+  const icons = m.icons ?? []
+  assert(m.name === 'Billard – 8-Ball & Snooker' && m.short_name === 'Billard' && m.start_url === './' && m.display === 'fullscreen', `manifest: wrong fields ${JSON.stringify(m)}`)
+  for (const size of ['192x192', '512x512']) assert(icons.some((i) => i.sizes === size && i.purpose !== 'maskable'), `manifest: no ${size} icon`)
+  assert(icons.some((i) => i.purpose === 'maskable'), 'manifest: no maskable icon')
+  for (const i of icons) {
+    const ir = await page.request.get(new URL(i.src, href).href)
+    assert(ir.ok() && ir.headers()['content-type'] === i.type, `manifest: icon ${i.src} ${ir.status()} ${ir.headers()['content-type']}`)
+  }
+  for (const f of ['sw.js', 'manifest.webmanifest']) {
+    const h = (await page.request.get(base + f)).headers()
+    assert(h['cache-control'] === 'no-cache', `${f} is cached by the browser: ${h['cache-control']}`)
+  }
+  await controlled(page).catch(() => {
+    throw new Error('service worker: the page is not controlled after the first load')
+  })
+  const cdp = await ctx.newCDPSession(page)
+  // (every context here is incognito: that one verdict says nothing about the page)
+  const installabilityErrors = (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter((e) => e.errorId !== 'in-incognito')
+  assert(installabilityErrors.length === 0, `not installable: ${JSON.stringify(installabilityErrors)}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// offline: one visit, then the browser goes offline and reloads. The start menu opens from the cache, „Online“ is
+// disabled with its hint, a game against the computer starts and the person's break plays.
+// Broken (--counter): `&nosw=1` registers no service worker, so the offline reload has nothing to load.
+await check('pwa: offline after one visit — the menu loads, „Online“ is disabled with the hint, a stroke against the computer plays', 'offline:', async (ctx) => {
+  const base = await gameServer()
+  const { page } = await open(ctx, COUNTER ? 'nosw=1' : '', null, false, base)
+  // (the broken variant never gets a worker: give it the same time, then go on)
+  await controlled(page, COUNTER ? 3000 : 20_000).catch(() => {})
+  await ctx.setOffline(true)
+  try {
+    await page.reload({ timeout: 15_000 })
+    await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 30_000 })
+  } catch (e) {
+    throw new Error(`offline: the page did not start (${String(e.message).split('\n')[0]})`)
+  }
+  const menu = await page.evaluate(() => {
+    const radio = document.getElementById('menu-mode-online')
+    const hint = document.getElementById('menu-offline')
+    return { disabled: radio?.disabled, hint: hint && hint.getClientRects().length > 0 ? hint.textContent : null, offline: window.__billard.pwa.state().offline }
+  })
+  assert(menu.offline && menu.disabled && /Online (braucht eine Verbindung|needs a connection)/.test(menu.hint ?? ''), `offline: the menu offers online play ${JSON.stringify(menu)}`)
+  await page.click('label:has(#menu-mode-ai)')
+  await page.click('#menu-play')
+  await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  await pullStroke(page, 0.35)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 }).catch(() => {
+    throw new Error('offline: the stroke against the computer did not play')
+  })
+  const g = await game(page)
+  assert(/^Computer/.test(g.hud?.players?.[1]?.name ?? ''), `offline: not a game against the computer ${JSON.stringify(g.hud)}`)
+})
+
+const PWA_TMP = join(process.cwd(), 'temp/e2e-pwa')
+/** A build of the client into `dir` with its own label (`__billard.pwa.state().build`): A and B differ in the main bundle. */
+function buildInto(dir, label) {
+  const b = spawnSync('npx', ['vite', 'build', '--outDir', dir, '--emptyOutDir', '--logLevel', 'warn'], { env: { ...process.env, BILLARD_BUILD: label }, stdio: ['ignore', 'ignore', 'inherit'] })
+  if (b.status !== 0) throw new Error(`build ${label} failed`)
+}
+/** A deploy: the served directory's content replaced by the new build's (old files gone, as with rsync --delete). */
+function deploy(from, to) {
+  rmSync(to, { recursive: true, force: true })
+  mkdirSync(to, { recursive: true })
+  cpSync(from, to, { recursive: true })
+}
+
+// update (Review Focus 1): build A is served and installed. While the person holds a pull on the cue ball, build B
+// replaces A on the server (A's bundles are gone) and the page looks for an update: B installs and waits, and its toast
+// shows only at rest — not during the pull, not during the stroke, then after it. Page A still loads its own bundle
+// (from the kept cache). A reload runs B without a 404 (A's worker still controls it), the toast shows again, and its
+// click activates B and reloads. Broken (--counter): the toast is suppressed (a style hides it).
+await check('pwa: update — build B deployed over A: the toast shows only at rest, the reload works (no 404), the click activates B', 'no update toast', async (ctx) => {
+  buildInto(join(PWA_TMP, 'a'), 'e2e-a')
+  buildInto(join(PWA_TMP, 'b'), 'e2e-b')
+  const served = join(PWA_TMP, 'served')
+  deploy(join(PWA_TMP, 'a'), served)
+  const base = await gameServer([], served)
+  const hide = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '#update-toast { visibility: hidden !important }' })))
+  const { page, errors } = await open(ctx, 'table=pool', COUNTER ? hide : null, true, base)
+  const notFound = []
+  page.on('response', (r) => r.status() === 404 && notFound.push(r.url()))
+  await controlled(page)
+  assert((await page.evaluate(() => window.__billard.pwa.state().build)) === 'e2e-a', 'update: build A is not running')
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  const toastShown = () => page.evaluate(() => getComputedStyle(document.getElementById('update-toast')).visibility === 'visible')
+  // the person holds a pull on the cue ball; meanwhile B is deployed and the page looks for an update
+  const s = await state(page)
+  const { x, y } = s.cue
+  const { back, pxPerM } = s.aim
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  for (let i = 1; i <= 10; i++) await page.mouse.move(x + (back.x * pxPerM * 0.3 * i) / 10, y + (back.y * pxPerM * 0.3 * i) / 10)
+  deploy(join(PWA_TMP, 'b'), served)
+  await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()))
+  await page.waitForFunction(() => window.__billard.pwa.state().pending, null, { timeout: 20_000 }).catch(() => {
+    throw new Error('update: no new version waiting after the deploy')
+  })
+  await page.waitForTimeout(1200)
+  assert(!(await toastShown()), 'update: the toast showed while the person pulled the cue')
+  // page A still loads its own main bundle, gone from the server: the kept cache serves it
+  const own = await page.evaluate(() => fetch(document.querySelector('script[type="module"]').src).then((r) => r.status))
+  assert(own === 200, `update: page A cannot load its own bundle after the deploy (${own})`)
+  await page.mouse.up()
+  await page.waitForFunction(() => window.__billard.state().playing || window.__billard.state().aim?.striking, null, { timeout: 5000 })
+  // every frame while the stroke plays: still no toast
+  const midStroke = await page.evaluate(() => new Promise((done) => {
+    let seen = false
+    const look = () => {
+      if (getComputedStyle(document.getElementById('update-toast')).visibility === 'visible') seen = true
+      const s = window.__billard.state()
+      if (s.playing || s.aim?.striking) requestAnimationFrame(look)
+      else done(seen)
+    }
+    look()
+  }))
+  assert(!midStroke, 'update: the toast showed during the stroke')
+  const atRest = () => page.waitForFunction(() => getComputedStyle(document.getElementById('update-toast')).visibility === 'visible', null, { timeout: 5000 }).catch(() => {
+    throw new Error('no update toast at rest')
+  })
+  await atRest()
+  // a reload without the toast: A's worker still controls the page, the server has only B — B runs, nothing 404s
+  await page.reload()
+  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 }).catch(() => {
+    throw new Error(`update: the reload after the deploy did not start (404s: ${notFound.join(', ')})`)
+  })
+  const st = await page.evaluate(() => window.__billard.pwa.state())
+  assert(st.build === 'e2e-b' && st.controlled && notFound.length === 0, `update: the reload runs ${st.build}, 404s: ${notFound.join(', ')}`)
+  await atRest()
+  // the click: B takes over and the page reloads under it
+  const keys = () => page.evaluate(() => caches.keys())
+  const before = await keys()
+  await Promise.all([page.waitForEvent('load', { timeout: 20_000 }), page.click('#update-toast')])
+  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
+  await page.waitForTimeout(500)
+  const after = await page.evaluate(() => ({ toast: !document.getElementById('update-toast').classList.contains('off'), pending: window.__billard.pwa.state().pending }))
+  const cacheKeys = await keys()
+  assert(!after.toast && !after.pending && before.length === 2 && cacheKeys.length === 2 && cacheKeys.some((k) => !before.includes(k)) === false, `update: the click did not activate B ${JSON.stringify({ after, before, cacheKeys })}`)
+  assert(notFound.length === 0 && errors.length === 0, `update: 404s ${notFound.join(', ')}; console errors: ${errors.join(' | ')}`)
+})
+
+// a phone in portrait with a notch (47 px) and a home bar (34 px): Chromium cannot emulate env(safe-area-inset-*),
+// so the check sets the page's --inset-* properties that stand for them. No HUD button, the scoreboard, the spin panel
+// or the update toast lies under the insets, and the toast is clear of the cue ball and of the HUD buttons.
+// Broken (--counter): the safe-area padding removed (--safe-t/--safe-b back to a flat 12 px).
+await check('phone portrait with safe areas (47 px top, 34 px bottom): no HUD button or toast under the insets, the toast clear of the cue ball', 'safe area:', async (ctx) => {
+  const insets = (broken) => document.addEventListener('DOMContentLoaded', () => {
+    const r = document.documentElement.style
+    r.setProperty('--inset-t', '47px')
+    r.setProperty('--inset-b', '34px')
+    if (broken) {
+      r.setProperty('--safe-t', '12px')
+      r.setProperty('--safe-b', '12px')
+    }
+  })
+  const { page } = await open(ctx, 'table=pool', `(${insets.toString()})(${COUNTER})`)
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  await page.evaluate(() => window.__billard.pwa.show())
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const { boxes, cue, h } = await page.evaluate(() => {
+    const vis = (el) => el && getComputedStyle(el).visibility === 'visible' && el.getClientRects().length > 0
+    const els = [...document.querySelectorAll('.hud-btn, #scoreboard, #spin-ui, #update-toast')].filter(vis)
+    return {
+      boxes: els.map((el) => { const r = el.getBoundingClientRect(); return { id: el.id || el.className, top: r.top, bottom: r.bottom, left: r.left, right: r.right } }),
+      cue: window.__billard.state().cue,
+      h: innerHeight,
+    }
+  })
+  assert(boxes.some((b) => b.id === 'update-toast') && boxes.length >= 4, `safe area: too few elements measured ${JSON.stringify(boxes)}`)
+  const under = boxes.filter((b) => b.top < 47 || b.bottom > h - 34)
+  assert(under.length === 0, `safe area: under the insets ${JSON.stringify(under)}`)
+  const toast = boxes.find((b) => b.id === 'update-toast')
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  const hit = boxes.filter((b) => b !== toast && overlap(b, toast))
+  assert(hit.length === 0, `safe area: the toast covers ${JSON.stringify(hit)}`)
+  // the cue ball's area: 60 px round the cue ball on screen
+  assert(cue && !overlap(toast, { left: cue.x - 60, right: cue.x + 60, top: cue.y - 60, bottom: cue.y + 60 }), `safe area: the toast covers the cue ball ${JSON.stringify({ toast, cue })}`)
+}, { width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true })
 
 await browser.close()
 server.close()
