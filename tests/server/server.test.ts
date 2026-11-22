@@ -1,0 +1,223 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import WebSocket from 'ws'
+import { aiMove } from '../../shared/ai/index.ts'
+import { gameHash } from '../../shared/game/index.ts'
+import type { ClientMsg, ServerMsg } from '../../shared/net/index.ts'
+import { MAX_PER_ADDRESS, start, type Running } from '../../server/index.ts'
+
+let dir: string
+let srv: Running
+const running: Running[] = []
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'pool-server-'))
+  mkdirSync(join(dir, 'site', 'assets', 'env'), { recursive: true })
+  writeFileSync(join(dir, 'site', 'index.html'), '<!doctype html><title>pool</title>')
+  writeFileSync(join(dir, 'site', 'assets', 'index-AbCd1234.js'), 'console.log(1)')
+  writeFileSync(join(dir, 'site', 'assets', 'env', 'warm_bar-512.hdr'), 'hdr')
+  writeFileSync(join(dir, 'site', 'assets', 'LICENSES.md'), '# x')
+  writeFileSync(join(dir, 'secret.txt'), 'secret')
+})
+afterAll(async () => {
+  for (const s of running) await s.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+async function boot(o: Partial<Parameters<typeof start>[0]> = {}): Promise<Running> {
+  const s = await start({ port: 0, root: join(dir, 'site'), ...o })
+  running.push(s)
+  return s
+}
+
+function get(port: number, path: string): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+  return new Promise((ok, fail) => {
+    const req = request({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
+      let body = ''
+      res.on('data', (d) => (body += d))
+      res.on('end', () => ok({ status: res.statusCode ?? 0, headers: res.headers, body }))
+    })
+    req.on('error', fail)
+    req.end()
+  })
+}
+
+class Client {
+  msgs: ServerMsg[] = []
+  closed: { code: number } | null = null
+  ws: WebSocket
+  constructor(port: number, headers: Record<string, string> = {}, opts: { autoPong?: boolean } = {}) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers, ...opts })
+    this.ws.on('message', (d) => this.msgs.push(JSON.parse(d.toString()) as ServerMsg))
+    this.ws.on('close', (code) => (this.closed = { code }))
+    this.ws.on('error', () => {})
+  }
+  opened() {
+    return new Promise<void>((ok) => (this.ws.readyState === WebSocket.OPEN ? ok() : this.ws.once('open', () => ok())))
+  }
+  send(m: ClientMsg | string) {
+    this.ws.send(typeof m === 'string' ? m : JSON.stringify(m))
+  }
+  async until<T extends ServerMsg['t']>(t: T): Promise<Extract<ServerMsg, { t: T }>> {
+    for (let i = 0; i < 400; i++) {
+      const m = this.msgs.find((x) => x.t === t)
+      if (m) return m as Extract<ServerMsg, { t: T }>
+      await sleep(10)
+    }
+    throw new Error(`no ${t}; got ${this.msgs.map((m) => m.t).join(',')}`)
+  }
+  async untilClosed(): Promise<number> {
+    for (let i = 0; i < 400; i++) {
+      if (this.closed) return this.closed.code
+      await sleep(10)
+    }
+    throw new Error('not closed')
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+describe('server: static files', () => {
+  it('index.html is no-cache, hashed assets are immutable, media and notes are revalidated', async () => {
+    srv = await boot()
+    const i = await get(srv.port, '/')
+    expect(i.status).toBe(200)
+    expect(i.headers['cache-control']).toBe('no-cache')
+    expect(i.headers['content-type']).toContain('text/html')
+    const a = await get(srv.port, '/assets/index-AbCd1234.js')
+    expect(a.status).toBe(200)
+    expect(a.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+    expect(a.headers['content-type']).toContain('javascript')
+    const h = await get(srv.port, '/assets/env/warm_bar-512.hdr')
+    expect(h.headers['cache-control']).toBe('no-cache')
+    expect(h.headers['content-type']).toBe('image/vnd.radiance')
+    expect((await get(srv.port, '/assets/LICENSES.md')).headers['cache-control']).toBe('no-cache')
+  })
+
+  it('refuses traversal and answers 404 for unknown paths (never index.html)', async () => {
+    const s = await boot()
+    for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt', '/%2e%2e%2fsecret.txt']) {
+      const r = await get(s.port, p)
+      expect([400, 403, 404]).toContain(r.status)
+      expect(r.body).not.toContain('secret')
+    }
+    const n = await get(s.port, '/nope')
+    expect(n.status).toBe(404)
+    expect(n.body).not.toContain('<title>')
+    expect((await get(s.port, '/assets')).status).toBe(404)
+  })
+
+  it('serves every file type the build produces with its content type', async () => {
+    const s = await boot()
+    for (const [ext, type] of [['wasm', 'application/wasm'], ['ktx2', 'image/ktx2'], ['woff2', 'font/woff2'], ['webmanifest', 'application/manifest+json'], ['svg', 'image/svg+xml'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp'], ['json', 'application/json'], ['css', 'text/css; charset=utf-8']] as const) {
+      writeFileSync(join(dir, 'site', `f.${ext}`), 'x')
+      expect((await get(s.port, `/f.${ext}`)).headers['content-type'], ext).toBe(type)
+    }
+  })
+})
+
+describe('server: websocket', () => {
+  it('two clients create, join, start and receive the same shot hash', async () => {
+    const s = await boot()
+    const a = new Client(s.port)
+    const b = new Client(s.port)
+    await Promise.all([a.opened(), b.opened()])
+    a.send({ t: 'create', kind: '8ball', name: 'Anna' })
+    const code = (await a.until('room')).code
+    b.send({ t: 'join', code, name: 'Bo' })
+    const start0 = await a.until('start')
+    await b.until('start')
+    const m = aiMove(start0.game, 0, 1)
+    if (m.kind !== 'shot') throw new Error('no shot')
+    a.send({ t: 'shot', shotNo: 0, input: m.input })
+    const sa = await a.until('shot')
+    const sb = await b.until('shot')
+    expect(sa.hash).toBe(sb.hash)
+    expect(sa.hash).toBe(gameHash(s.rooms.room(code)!.game!))
+  })
+
+  it('more than the allowed rate in one second closes with 1008', async () => {
+    const s = await boot()
+    const c = new Client(s.port)
+    await c.opened()
+    for (let i = 0; i < 200; i++) c.send({ t: 'sync' })
+    expect(await c.untilClosed()).toBe(1008)
+  })
+
+  it('garbage gets badMessage; a binary frame is ignored; an oversized message closes the socket and changes nothing', async () => {
+    const s = await boot()
+    const a = new Client(s.port)
+    const b = new Client(s.port)
+    await Promise.all([a.opened(), b.opened()])
+    a.send({ t: 'create', kind: 'snooker', name: 'A' })
+    const code = (await a.until('room')).code
+    b.send({ t: 'join', code, name: 'B' })
+    await b.until('start')
+    const before = gameHash(s.rooms.room(code)!.game!)
+    a.ws.send(Buffer.from([1, 2, 3]))
+    a.send('{"t":"nonsense"}')
+    await a.until('error')
+    expect(a.msgs.filter((m) => m.t === 'error')).toEqual([{ t: 'error', reason: 'badMessage' }])
+    b.send(JSON.stringify({ t: 'create', kind: 'snooker', name: 'x'.repeat(10_000) }))
+    expect(await b.untilClosed()).toBe(1009)
+    expect(gameHash(s.rooms.room(code)!.game!)).toBe(before)
+    expect(a.closed).toBeNull()
+  })
+
+  it('the 33rd connection from one address is closed', async () => {
+    const s = await boot()
+    const cs = Array.from({ length: MAX_PER_ADDRESS }, () => new Client(s.port))
+    await Promise.all(cs.map((c) => c.opened()))
+    const extra = new Client(s.port)
+    expect(await extra.untilClosed()).toBe(1008)
+    expect(cs.every((c) => c.closed === null)).toBe(true)
+  })
+
+  it('X-Real-IP counts only with trustProxy (and only from loopback, which these connections are)', async () => {
+    const off = await boot()
+    const offClients = Array.from({ length: MAX_PER_ADDRESS }, (_, i) => new Client(off.port, { 'x-real-ip': `203.0.113.${i + 1}` }))
+    await Promise.all(offClients.map((c) => c.opened()))
+    expect(await new Client(off.port, { 'x-real-ip': '198.51.100.7' }).untilClosed()).toBe(1008)
+
+    const on = await boot({ trustProxy: true })
+    const same = Array.from({ length: MAX_PER_ADDRESS }, () => new Client(on.port, { 'x-real-ip': '203.0.113.5' }))
+    await Promise.all(same.map((c) => c.opened()))
+    const other = new Client(on.port, { 'x-real-ip': '203.0.113.6' })
+    await other.opened()
+    await sleep(100)
+    expect(other.closed).toBeNull()
+    expect(await new Client(on.port, { 'x-real-ip': '203.0.113.5' }).untilClosed()).toBe(1008)
+  })
+
+  it('a connection that stops answering pings is terminated and its seat is marked away', async () => {
+    const s = await boot({ heartbeatMs: 40 })
+    const a = new Client(s.port, {}, { autoPong: false })
+    await a.opened()
+    a.send({ t: 'create', kind: '8ball', name: 'A' })
+    const code = (await a.until('room')).code
+    await a.untilClosed()
+    expect(s.rooms.room(code)?.seats[0].conn ?? null).toBeNull()
+  })
+
+  it('the clock option reaches the rooms: an expired clock plays an automatic move', async () => {
+    const s = await boot({ clockMs: { shot: 300, decide: 300 } })
+    const a = new Client(s.port)
+    const b = new Client(s.port)
+    await Promise.all([a.opened(), b.opened()])
+    a.send({ t: 'create', kind: '8ball', name: 'A' })
+    b.send({ t: 'join', code: (await a.until('room')).code, name: 'B' })
+    const shot = await b.until('shot')
+    expect(shot.auto).toBe(true)
+  })
+
+  it('close() stops listening and drops the clients', async () => {
+    const s = await start({ port: 0, root: join(dir, 'site') })
+    const c = new Client(s.port)
+    await c.opened()
+    await s.close()
+    expect(await c.untilClosed()).toBeGreaterThan(0)
+    await expect(get(s.port, '/')).rejects.toBeTruthy()
+  })
+})

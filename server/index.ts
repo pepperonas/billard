@@ -1,0 +1,195 @@
+import { randomBytes, randomInt } from 'node:crypto'
+import { createReadStream, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, join, normalize, resolve, sep } from 'node:path'
+import { WebSocketServer, type WebSocket } from 'ws'
+import { MAX_MESSAGE, parseClient } from '../shared/net/index.ts'
+import { addressKey, clientAddress } from './address.ts'
+import { Rooms, type Conn } from './rooms.ts'
+import { makeSend } from './send.ts'
+
+/** More messages than this in one second from one connection are not a person playing. */
+export const MAX_RATE = 60
+/** Open connections from one address: generous, because a mobile carrier puts many players behind one. */
+export const MAX_PER_ADDRESS = 32
+const HEARTBEAT_MS = 15_000
+const TICK_MS = 250
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.hdr': 'image/vnd.radiance',
+  '.ktx2': 'image/ktx2',
+  '.md': 'text/markdown; charset=utf-8',
+}
+
+/** The bundles Vite names by content hash (`index-AbCd1234.js`) directly under assets/ never change. Textures and light maps keep their names. */
+const HASHED = /^assets\/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|wasm)$/
+
+export interface Running {
+  port: number
+  rooms: Rooms
+  close(): Promise<void>
+}
+
+export interface StartOptions {
+  port: number
+  host?: string
+  root: string
+  /** Behind a reverse proxy on this machine that overwrites X-Real-IP with the player's address. Off: every connection counts as the address it comes from. */
+  trustProxy?: boolean
+  /** Clock lengths in ms (the end-to-end test uses short ones). */
+  clockMs?: { shot: number; decide: number }
+  /** Ping interval; only tests change it. */
+  heartbeatMs?: number
+}
+
+/** Serves the built game from `root` and the duel at /ws. */
+export function start(o: StartOptions): Promise<Running> {
+  const rooms = new Rooms({
+    now: () => Date.now(),
+    random: () => randomInt(0, 2 ** 31) / 2 ** 31,
+    token: () => randomBytes(16).toString('hex'),
+    seed: () => randomInt(0, 2 ** 32),
+    clockMs: o.clockMs,
+  })
+  const root = resolve(o.root)
+  const ipOf = (remote: string | undefined, header: string | string[] | undefined) =>
+    addressKey(clientAddress(remote ?? '?', typeof header === 'string' ? header : undefined, !!o.trustProxy))
+
+  const http = createServer((req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
+    let path: string
+    try {
+      path = decodeURIComponent((req.url ?? '/').split('?')[0]!)
+    } catch {
+      return void res.writeHead(400).end()
+    }
+    if (path.includes('\0')) return void res.writeHead(400).end()
+    if (path === '/') path = '/index.html'
+    const file = normalize(join(root, path))
+    if (!file.startsWith(root + sep)) return void res.writeHead(403).end()
+    let isFile = false
+    try {
+      isFile = statSync(file).isFile()
+    } catch {
+      /* not there */
+    }
+    if (!isFile) return void res.writeHead(404).end()
+    const rel = file.slice(root.length + 1).split(sep).join('/')
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+      'cache-control': HASHED.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'x-content-type-options': 'nosniff',
+    })
+    if (req.method === 'HEAD') return void res.end()
+    createReadStream(file).on('error', () => res.destroy()).pipe(res)
+  })
+
+  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MESSAGE })
+  const alive = new WeakMap<WebSocket, boolean>()
+  const perIp = new Map<string, number>()
+  wss.on('connection', (ws, req) => {
+    const ip = ipOf(req.socket.remoteAddress, req.headers['x-real-ip'])
+    const open = (perIp.get(ip) ?? 0) + 1
+    perIp.set(ip, open)
+    ws.on('close', () => {
+      const n = (perIp.get(ip) ?? 1) - 1
+      if (n > 0) perIp.set(ip, n)
+      else perIp.delete(ip)
+    })
+    ws.on('error', () => ws.terminate())
+    if (open > MAX_PER_ADDRESS) return ws.close(1008, 'too many')
+    const conn: Conn = { ip, send: makeSend(ws), close: (code) => ws.close(code ?? 1000) }
+    alive.set(ws, true)
+    ws.on('pong', () => alive.set(ws, true))
+    let windowStart = Date.now()
+    let count = 0
+    ws.on('message', (data, binary) => {
+      const now = Date.now()
+      if (now - windowStart > 1000) {
+        windowStart = now
+        count = 0
+      }
+      if (++count > MAX_RATE) return ws.close(1008, 'rate')
+      if (binary) return
+      const m = parseClient(data.toString())
+      try {
+        if (m) rooms.message(conn, m)
+        else conn.send({ t: 'error', reason: 'badMessage' })
+      } catch (err) {
+        console.error('message failed', err)
+      }
+    })
+    ws.on('close', () => {
+      try {
+        rooms.closed(conn)
+      } catch (err) {
+        console.error('close failed', err)
+      }
+    })
+  })
+
+  // Connections that stopped answering are terminated, which counts as a drop for their seat.
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!alive.get(ws)) {
+        ws.terminate()
+        continue
+      }
+      alive.set(ws, false)
+      ws.ping()
+    }
+  }, o.heartbeatMs ?? HEARTBEAT_MS)
+  const ticker = setInterval(() => {
+    try {
+      rooms.tick()
+    } catch (err) {
+      console.error('tick failed', err)
+    }
+  }, TICK_MS)
+
+  return new Promise((ok, fail) => {
+    http.once('error', fail)
+    http.listen(o.port, o.host ?? '127.0.0.1', () => {
+      const a = http.address()
+      ok({
+        port: typeof a === 'object' && a ? a.port : o.port,
+        rooms,
+        close: () =>
+          new Promise<void>((done) => {
+            clearInterval(heartbeat)
+            clearInterval(ticker)
+            for (const ws of wss.clients) ws.terminate()
+            wss.close()
+            http.close(() => done())
+            http.closeAllConnections()
+          }),
+      })
+    })
+  })
+}
+
+// Run directly: `node dist-server/index.js [--clock-ms=<n>]` (PORT, HOST, ROOT, TRUST_PROXY from the environment).
+if (process.argv[1] && /index\.(js|ts)$/.test(process.argv[1]) && process.env.VITEST === undefined) {
+  const host = process.env.HOST ?? '127.0.0.1'
+  const arg = process.argv.find((a) => a.startsWith('--clock-ms='))
+  const ms = arg ? Number(arg.slice('--clock-ms='.length)) : NaN
+  void start({
+    port: Number(process.env.PORT ?? 4279),
+    host,
+    root: process.env.ROOT ?? 'dist',
+    trustProxy: process.env.TRUST_PROXY === '1',
+    clockMs: Number.isFinite(ms) && ms > 0 ? { shot: ms, decide: ms } : undefined,
+  }).then((s) => console.log(`pool server on http://${host}:${s.port}`))
+}

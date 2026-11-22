@@ -26,6 +26,8 @@ export const MAX_FAILED = 20
 const FAILED_WINDOW = 60_000
 /** Close code for a connection that was replaced by a resume on a new one. */
 export const REPLACED = 4000
+/** Automatic moves (expired clocks) one tick may play; the rest of the due rooms follow on the next tick. */
+export const MAX_EXPIRIES_PER_TICK = 4
 /** The computer level that plays a move for a player whose clock ran out. */
 const AUTO_LEVEL = 0
 
@@ -441,9 +443,10 @@ export class Rooms {
   tick(): void {
     const now = this.now()
     for (const [k, f] of this.failed) if (now - f.since > FAILED_WINDOW) this.failed.delete(k)
+    let expired = 0
     for (const room of [...this.rooms.values()]) {
       try {
-        this.tickRoom(room, now)
+        if (this.tickRoom(room, now, expired >= MAX_EXPIRIES_PER_TICK)) expired++
       } catch (err) {
         // One broken room must not stop the others: it is closed, its players are told.
         console.error(`room ${room.code} failed`, err)
@@ -452,27 +455,32 @@ export class Rooms {
     }
   }
 
-  private tickRoom(room: Room, now: number): void {
+  /** Returns true when an automatic move was played; with `noExpire` a due clock is left for the next tick. */
+  private tickRoom(room: Room, now: number, noExpire: boolean): boolean {
     const [a, b] = room.seats
     if (!b) {
-      if (!a.conn && a.awaySince !== null && now - a.awaySince >= AWAY_MS) return this.remove(room)
+      if (!a.conn && a.awaySince !== null && now - a.awaySince >= AWAY_MS) { this.remove(room); return false }
       if (now - room.created >= WAIT_MS) this.remove(room, true)
-      return
+      return false
     }
     if (room.over) {
       room.overAt ??= now
       room.clock = null
       if (now - room.overAt >= OVER_MS || (!a.conn && !b.conn)) this.remove(room, true)
-      return
+      return false
     }
     const gone = room.seats.map((s) => !s!.conn && s!.awaySince !== null && now - s!.awaySince >= AWAY_MS)
     if (!a.conn && !b.conn) {
       if (gone[0] && gone[1]) this.remove(room)
-      return
+      return false
     }
-    for (const seat of [0, 1] as const) if (gone[seat]) return this.forfeit(room, seat)
-    if (a.conn && b.conn && now - room.lastActive >= IDLE_MS) return this.remove(room, true)
+    for (const seat of [0, 1] as const) if (gone[seat]) { this.forfeit(room, seat); return false }
+    if (a.conn && b.conn && now - room.lastActive >= IDLE_MS) { this.remove(room, true); return false }
     const c = room.clockMsg(now)
-    if (c && c.leftMs <= 0 && room.seats[c.seat]!.conn) this.expire(room, c.seat)
+    if (c && c.leftMs <= 0 && room.seats[c.seat]!.conn && !noExpire) {
+      this.expire(room, c.seat)
+      return true
+    }
+    return false
   }
 }

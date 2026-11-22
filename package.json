@@ -11,6 +11,8 @@
     "e2e:determinism": "npm run build:sim && node e2e/determinism.mjs",
     "dev": "vite",
     "build": "vite build",
+    "build:server": "vite build -c vite.server.config.ts",
+    "server": "npm run build && npm run build:server && node dist-server/index.js",
     "preview": "vite preview",
     "shots": "node e2e/shots.mjs",
     "assets": "node tools/assets/build.mjs",
@@ -24,12 +26,14 @@
   "devDependencies": {
     "@types/node": "^22",
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
     "playwright-core": "^1.65.1",
     "typescript": "^7",
     "vite": "^8.3.8",
     "vitest": "^5"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "ws": "^8.23.0"
   }
 }

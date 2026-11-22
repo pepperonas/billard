@@ -3,7 +3,7 @@ import { aiMove } from '../../shared/ai/index.ts'
 import { decide, gameHash, newGame, play, rng, type Game, type Player } from '../../shared/game/index.ts'
 import { makeCode, type ClientMsg, type ServerMsg } from '../../shared/net/index.ts'
 import {
-  AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
+  AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, MAX_EXPIRIES_PER_TICK, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
 } from '../../server/rooms.ts'
 
 /** A connection that records what it gets, as the wire would carry it (JSON round trip). */
@@ -513,4 +513,23 @@ describe('rooms: full game driven by two level-0 computer players', () => {
     expect(a.errors()).toEqual([])
     expect(b.errors()).toEqual([])
   }, 120_000)
+})
+
+describe('rooms: tick budget', () => {
+  it('one tick plays at most MAX_EXPIRIES_PER_TICK automatic moves; the rest follow on the next tick', () => {
+    const r = rooms({ clockMs: { shot: 1000, decide: 1000 } })
+    const pairs = Array.from({ length: MAX_EXPIRIES_PER_TICK + 3 }, (_, i) => {
+      const a = new FakeConn(`203.0.113.${i + 1}`)
+      const b = new FakeConn(`198.51.100.${i + 1}`)
+      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
+      r.message(b, { t: 'join', code: a.last('room')!.code, name: 'B' })
+      return a
+    })
+    t += 1500
+    const autos = () => pairs.filter((a) => a.of('shot').some((s) => s.auto)).length
+    r.tick()
+    expect(autos()).toBe(MAX_EXPIRIES_PER_TICK)
+    r.tick()
+    expect(autos()).toBe(MAX_EXPIRIES_PER_TICK + 3)
+  })
 })
