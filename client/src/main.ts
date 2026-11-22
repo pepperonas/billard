@@ -28,7 +28,7 @@ import { createBadges } from './ui/badges.ts'
 import { modalOpen } from './ui/dialogs.ts'
 import { loadSettings } from './ui/settings.ts'
 import { createAudio, renderStroke } from './audio/engine.ts'
-import { Connection, type WebSocketLike } from './net/connection.ts'
+import { Connection, ROOM_KEY, type WebSocketLike } from './net/connection.ts'
 import { OnlineGame } from './net/online.ts'
 import { gameHash, type GameKind } from '../../shared/game/index.ts'
 import { displayName } from './ui/menu.ts'
@@ -43,7 +43,7 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
-const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam } = readParams(params)
+const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
 const scene = new Scene()
@@ -91,7 +91,13 @@ let pairing: { ai: AiLevel | null; first: Player } = { ai: aiParam, first: 0 }
  * `start` (the frame begins, also a rematch) sets up an `online` session on the room's game.
  */
 let online: OnlineGame | null = null
-function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join'; code: string }): void {
+/** Debug `&nohash=1`: the hashes are never compared (the browser check's broken variant). */
+const checkHash = !(params.get('debug') === '1' && params.get('nohash') === '1')
+/**
+ * Goes online: create a room or join one. `fresh` (the menu's „Raum erstellen“): a room this tab still holds is
+ * forgotten first, so the new room is made instead of the old one resumed.
+ */
+function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join'; code: string }, fresh = false, name = loadSettings().names[0] ?? ''): void {
   dropOnline()
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
   const conn = new Connection({
@@ -101,7 +107,9 @@ function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
   })
-  const room = new OnlineGame(conn, { runner: workerRunner })
+  // before the socket opens (it opens asynchronously): no resume of the old room
+  if (fresh) conn.forget()
+  const room = new OnlineGame(conn, { runner: workerRunner, checkHash })
   online = room
   room.on((e) => {
     // a new frame, or a resumed one (a reload in a room: `state` without `start`)
@@ -109,7 +117,6 @@ function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join
     menuUp = false
     host.setGame(e.game.kind, 'online')
   })
-  const name = settings.names[0] ?? ''
   room.begin(intent.intent === 'create' ? { t: 'create', kind: intent.kind, name } : { t: 'join', code: intent.code, name })
 }
 function dropOnline(): void {
@@ -192,6 +199,13 @@ const flow = createFlow({
     menuUp = false
     audio.unlockNow()
     pairing = { ai: c.mode === 'ai' ? c.level : null, first: 0 }
+    if (c.mode === 'online') {
+      // the table behind shows the game chosen; the frame starts once the room has its second player
+      if (host.ts.kind !== c.kind || host.session.mode !== 'match') host.setGame(c.kind, 'match')
+      const o = c.online ?? { action: 'create', code: '' }
+      goOnline(o.action === 'join' ? { intent: 'join', code: o.code } : { intent: 'create', kind: c.kind }, o.action === 'create', c.names[0])
+      return
+    }
     host.setGame(c.kind, c.mode === 'training' ? 'training' : 'match')
   },
   preview(kind) {
@@ -218,9 +232,24 @@ const flow = createFlow({
     hud.update()
   },
   menuOpen: () => menuUp,
+  room: () => online,
 })
-if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball')
-// the online duel by URL (a dev/debug entry until the menu offers it)
+/** The room this tab sits in (kept in sessionStorage by the connection): a reload resumes it. */
+function heldRoom(): string | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(ROOM_KEY) ?? 'null') as { code?: unknown } | null
+    return v && typeof v.code === 'string' ? v.code : null
+  } catch {
+    return null
+  }
+}
+const held = !direct && !hudHidden ? heldRoom() : null
+if (held && (roomParam === null || roomParam === held)) {
+  // a reload in a room: back to the seat without the menu (a refused resume ends in the menu with a message)
+  menuUp = false
+  goOnline({ intent: 'join', code: held })
+} else if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball', roomParam ?? undefined)
+// the online duel by URL without the menu (scripts and checks)
 if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { intent: 'create', kind: tableParam === 'snooker' ? 'snooker' : '8ball' } : onlineParam)
 // key G: the next guide level, saved with the settings (the settings panel shows it)
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)

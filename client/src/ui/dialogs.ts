@@ -1,5 +1,5 @@
 import { optionHelp, optionText, t, tf } from '../i18n.ts'
-import { txt } from './retext.ts'
+import { attr, txt } from './retext.ts'
 import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
 
 /**
@@ -169,14 +169,19 @@ function wrap(text: Text, el: HTMLElement): HTMLElement {
   return d
 }
 
-/** The end of a game: the winner, the result (score or groups), "again" and "menu". Not dismissible. */
-export function gameOverDialog(winner: string, result: HTMLElement | null, again: () => void, menu: () => void): Modal {
+/**
+ * The end of a game: the winner, the result (score or groups), "again" and "menu". Not dismissible. `note`: a line under
+ * the winner (online: who forfeited, the rematch, the opponent gone — the caller keeps it current). `stayOnAgain`
+ * (online): "again" asks the opponent and the dialog stays until the next frame starts.
+ */
+export function gameOverDialog(winner: string, result: HTMLElement | null, again: () => void, menu: () => void, o: { note?: HTMLElement; stayOnAgain?: boolean } = {}): Modal {
   const body = document.createElement('div')
   body.className = 'over-body'
   const w = document.createElement('p')
   w.className = 'over-winner'
   txt(w, () => tf('over.winner', { name: winner }))
   body.append(w)
+  if (o.note) body.append(o.note)
   if (result) body.append(result)
   let m: Modal | null = null
   m = openModal({
@@ -185,9 +190,81 @@ export function gameOverDialog(winner: string, result: HTMLElement | null, again
     body,
     dismissible: false,
     buttons: [
-      { label: () => t('over.again'), primary: true, id: 'over-again', onClick: () => (m?.close(), again()) },
+      { label: () => t('over.again'), primary: true, id: 'over-again', onClick: () => (o.stayOnAgain ? again() : (m?.close(), again())) },
       { label: () => t('over.menu'), id: 'over-menu', onClick: () => (m?.close(), menu()) },
     ],
   })
+  return m
+}
+
+/**
+ * Online, the room made and nobody there yet: the code (large), the link to send, „Link kopieren“ (to the clipboard,
+ * else the link is selected for copying by hand) and „Abbrechen“ (leaves the room). Not dismissible: Escape must not
+ * close a room someone is about to join.
+ */
+export function lobbyDialog(code: string, link: string, cancel: () => void): Modal {
+  const body = document.createElement('div')
+  body.className = 'lobby-body'
+  const p = document.createElement('p')
+  p.className = 'modal-text'
+  p.id = 'lobby-text'
+  txt(p, () => tf('online.lobby', { code }))
+  const big = document.createElement('p')
+  big.className = 'lobby-code'
+  big.textContent = code
+  big.setAttribute('aria-hidden', 'true')
+  const field = document.createElement('label')
+  field.className = 'name-field lobby-link'
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.id = 'lobby-link'
+  input.readOnly = true
+  input.value = link
+  attr(input, 'aria-label', () => t('online.link'))
+  input.addEventListener('focus', () => input.select())
+  field.append(input)
+  body.append(p, big, field)
+  let m: Modal | null = null
+  let copied = false
+  const copyBtn = (): HTMLElement | null => m?.el.querySelector('#lobby-copy') ?? null
+  m = openModal({
+    title: () => t('menu.online'),
+    className: 'lobby',
+    body,
+    dismissible: false,
+    buttons: [
+      {
+        label: () => t(copied ? 'online.copied' : 'online.copy'),
+        primary: true,
+        id: 'lobby-copy',
+        onClick: () => {
+          const done = () => {
+            copied = true
+            const b = copyBtn()
+            if (b) b.textContent = t('online.copied')
+          }
+          const byHand = () => {
+            input.focus()
+            input.select()
+            try {
+              if (document.execCommand('copy')) done()
+            } catch {
+              /* the link stays selected for copying by hand */
+            }
+          }
+          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).then(done, byHand)
+          else byHand()
+        },
+      },
+      { label: () => t('online.cancel'), id: 'lobby-cancel', onClick: () => (m?.close(), cancel()) },
+    ],
+  })
+  return m
+}
+
+/** A short message with one way on (online: the room not found, full, gone). Not dismissible. */
+export function messageDialog(title: () => string, button: () => string, done: () => void, id = 'message-ok'): Modal {
+  let m: Modal | null = null
+  m = openModal({ title, className: 'message', dismissible: false, buttons: [{ label: button, primary: true, id, onClick: () => (m?.close(), done()) }] })
   return m
 }

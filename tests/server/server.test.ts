@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { aiMove } from '../../shared/ai/index.ts'
 import { gameHash } from '../../shared/game/index.ts'
 import type { ClientMsg, ServerMsg } from '../../shared/net/index.ts'
-import { MAX_PER_ADDRESS, start, type Running } from '../../server/index.ts'
+import { MAX_PER_ADDRESS, main, runEntry, start, type Running } from '../../server/index.ts'
 
 let dir: string
 let srv: Running
@@ -219,5 +219,38 @@ describe('server: websocket', () => {
     await s.close()
     expect(await c.untilClosed()).toBeGreaterThan(0)
     await expect(get(s.port, '/')).rejects.toBeTruthy()
+  })
+
+  it('a port that is taken: start rejects and leaves no interval behind', async () => {
+    const s = await boot()
+    const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length
+    const before = timers()
+    await expect(start({ port: s.port, root: join(dir, 'site') })).rejects.toBeTruthy()
+    await sleep(20)
+    expect(timers()).toBe(before)
+  })
+
+  it('main reads the options from argv and the environment (port, root, clock, desync) and rejects on a taken port', async () => {
+    const s = await main(['node', 'index.js', '--clock-ms=300', '--desync'], { PORT: '0', ROOT: join(dir, 'site') })
+    running.push(s)
+    const a = new Client(s.port)
+    const b = new Client(s.port)
+    await Promise.all([a.opened(), b.opened()])
+    a.send({ t: 'create', kind: '8ball', name: 'A' })
+    b.send({ t: 'join', code: (await a.until('room')).code, name: 'B' })
+    expect((await b.until('shot')).auto).toBe(true)
+    await expect(main(['node', 'index.js'], { PORT: String(s.port), ROOT: join(dir, 'site') })).rejects.toBeTruthy()
+  })
+})
+
+describe('server: the entry point', () => {
+  it('a start failure is logged and the process exits with 1', async () => {
+    const s = await boot()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const codes: number[] = []
+    await runEntry(['node', 'index.js'], { PORT: String(s.port), ROOT: join(dir, 'site') }, (c) => codes.push(c))
+    expect(codes).toEqual([1])
+    expect(String(err.mock.calls[0]?.[0])).toContain('failed')
+    err.mockRestore()
   })
 })

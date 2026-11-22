@@ -1,6 +1,6 @@
 // Screenshots of the scene for visual review: builds the client, serves dist/ and renders pool and snooker tables
 // from a few views into temp/shots/*.png. Usage: npm run shots [-- --only=pool-top] [-- --q=low]
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
@@ -28,8 +28,10 @@ function browserPath() {
 }
 
 if (!process.argv.includes('--no-build')) {
-  const b = spawnSync('npm', ['run', 'build'], { stdio: 'inherit' })
-  if (b.status !== 0) process.exit(b.status ?? 1)
+  for (const script of ['build', 'build:server']) {
+    const b = spawnSync('npm', ['run', script], { stdio: 'inherit' })
+    if (b.status !== 0) process.exit(b.status ?? 1)
+  }
 }
 mkdirSync(OUT, { recursive: true })
 
@@ -179,6 +181,49 @@ try {
       console.log(`${name}: ${stats.triangles} triangles, ${stats.drawCalls} draw calls${errors.length ? `, ERRORS: ${errors.join(' | ')}` : ''}`)
       await page.close()
     }
+  // online (step 7 / task 5): the lobby of a fresh room, and a running frame whose opponent has dropped (the away line
+  // with its countdown, the shot clock under the scoreboard) — against the built game server, killed by its PID after
+  const online = [['ui-online-lobby', W, false], ['ui-online-lobby-portrait', { width: 390, height: 844 }, true], ['ui-online-away', W, false], ['ui-online-away-portrait', { width: 390, height: 844 }, true]]
+    .filter(([n]) => !ONLY || `${n}${Q === 'high' ? '' : `-${Q}`}`.includes(ONLY))
+  if (online.length) {
+    const game = spawn(process.execPath, ['dist-server/index.js'], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ROOT: 'dist' }, stdio: ['ignore', 'pipe', 'inherit'] })
+    try {
+      const gport = await new Promise((ok, fail) => {
+        let out = ''
+        game.stdout.on('data', (d) => { out += d; const m = /http:\/\/[\d.]+:(\d+)/.exec(out); if (m) ok(m[1]) })
+        game.once('exit', (c) => fail(new Error(`game server exited (${c})`)))
+      })
+      const named = (name) => `localStorage.setItem('billard-settings', JSON.stringify({ names: [${JSON.stringify(name)}, ''], lang: 'de' }))`
+      for (const [name, size, touch] of online) {
+        const file = join(OUT, `${name}${Q === 'high' ? '' : `-${Q}`}.png`)
+        const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: touch ? 2 : 1, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
+        const a = await ctx.newPage()
+        await a.addInitScript(named('Ada'))
+        await a.goto(`http://127.0.0.1:${gport}/?debug=1&online=create&table=pool&q=${Q}&cam=aim`)
+        await a.waitForFunction(() => window.__billard?.state().ready && window.__billard.online()?.code, null, { timeout: 30000 })
+        if (name.includes('away')) {
+          const code = await a.evaluate(() => window.__billard.online().code)
+          const ctxB = await browser.newContext({ viewport: { width: 800, height: 600 } })
+          const b = await ctxB.newPage()
+          await b.addInitScript(named('Bo'))
+          await b.goto(`http://127.0.0.1:${gport}/?debug=1&online=join&room=${code}&q=low`)
+          await a.waitForFunction(() => window.__billard.online()?.session, null, { timeout: 30000 })
+          await b.waitForFunction(() => window.__billard?.online()?.session, null, { timeout: 30000 })
+          await ctxB.close()
+          await a.waitForFunction(() => window.__billard.game().online.line, null, { timeout: 10000 })
+          await a.waitForTimeout(14000)
+        }
+        await a.waitForFunction(() => window.__balls?.unpainted() === 0 && window.__billard.state().settled, null, { timeout: 30000 })
+        await a.waitForTimeout(800)
+        await a.screenshot({ path: file })
+        shots.push(file)
+        console.log(name)
+        await ctx.close()
+      }
+    } finally {
+      game.kill()
+    }
+  }
 } finally {
   await browser.close()
   server.close()

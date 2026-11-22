@@ -18,7 +18,7 @@
 | 4 | Szene „dunkler Club“, Tische, Kugeln, Licht, Nachbearbeitung, Qualitätsstufen, Kameras | fertig |
 | 5 | Bedienung, Hilfslinien, Oberfläche, Ton, Kamera im Spielablauf | fertig |
 | 6 | Computergegner in vier Stärken | fertig |
-| 7 | Online-Duell mit Raumcode, Server rechnet nach | offen |
+| 7 | Online-Duell mit Raumcode, Server rechnet nach | fertig |
 | 8 | PWA, Handy-Leistung, Deploy auf billard.celox.io | offen |
 
 ## Starten
@@ -26,6 +26,12 @@
 ```bash
 npm install
 npm run dev        # Spiel im Browser, z. B. http://localhost:5173/?table=snooker
+```
+
+Fürs Online-Spiel braucht es den Server, der das gebaute Spiel und die Räume ausliefert:
+
+```bash
+npm run server     # baut Spiel und Server, dann http://127.0.0.1:4279/
 ```
 
 Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche URL-Parameter: `table=pool|snooker` (startet sofort zu zweit), `ai=0|1|2|3` (dazu: Spieler 2 ist der Computer in dieser Stärke), `q=low|medium|high|ultra` (fest statt automatisch), `cam=aim|top|tv`, `demo=break`.
@@ -36,6 +42,14 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Im Startmenü unter „Modus“: „Zu zweit“ (abwechselnd am selben Gerät), „Gegen Computer“ oder „Training“.
 - Gegen den Computer wählt „Stärke“ zwischen Anfänger, Amateur, Fortgeschritten und Profi. Der Anfänger verfehlt oft und spielt ohne Plan, der Amateur trifft die einfachen Bälle und kennt Sicherheitsstöße, der Fortgeschrittene achtet auf die Lage des Spielballs, der Profi trifft fast alles und denkt einen Stoß voraus. Menü und Stärke merkt sich das Spiel.
 - Man selbst ist Spieler 1 und stößt im ersten Spiel an, „Nochmal“ wechselt den Anstoß. Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tisch und der Tisch nimmt keine Eingabe an; das Pausenmenü hält ihn an.
+
+**Online spielen**
+- Startmenü → Modus „Online“ → „Raum erstellen“ (Spiel vorher wählen). Es erscheint ein Raumcode aus sechs Zeichen und ein Link; „Link kopieren“ legt ihn in die Zwischenablage. Der Link öffnet beim Gegner das Menü auf „Beitreten“ mit dem Code; man kann den Code auch selbst unter „Beitreten“ eintippen.
+- Sobald beide im Raum sind, beginnt das Spiel; wer den Raum erstellt hat, stößt an. Ist der Gegner am Stoß, steht „<Name> ist am Zug“ über dem Tisch und der Tisch nimmt keine Eingabe an.
+- Stoßuhr: 60 Sekunden je Stoß, 30 je Entscheidung, sichtbar unter der Anzeigetafel, ab 10 Sekunden als „Noch 10 s“. Läuft sie ab, stößt der Server einen einfachen Stoß für den Spieler; nach dreimal in Folge hat dieser aufgegeben.
+- Verbindung weg: der Raum wartet 60 Sekunden („<Name> ist weg – wartet noch 45 s“), die Uhr des Weggegangenen steht so lange. Neu laden im selben Tab bringt einen auf den eigenen Platz zurück. Nach 60 Sekunden hat der Weggebliebene aufgegeben.
+- Am Ende: „Nochmal“ fragt den Gegner nach einem weiteren Spiel (es beginnt, wenn beide wollen, mit gewechseltem Anstoß); „Menü“ verlässt den Raum. Während eines laufenden Spiels heißt das Verlassen Aufgeben.
+- Der Server rechnet jeden Stoß nach; weicht das Bild im Browser ab, übernimmt der Browser den Stand des Servers.
 
 **Zielen und Stoßen**
 - Zielen: übers Tuch ziehen (Maus) oder wischen (Touch). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
@@ -71,7 +85,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 npm test                  # Vitest: Physik, Regeln, Spielschicht, Client-Logik
 npm run typecheck
 npm run e2e:determinism   # Node und Chromium rechnen bitgleich
-npm run e2e               # Browser-Prüfungen; --counter beweist, dass jede Prüfung anschlägt
+npm run e2e               # Browser-Prüfungen (auch zwei Browser im Online-Duell); --counter beweist, dass jede Prüfung anschlägt
 npm run shots             # Screenshots nach temp/shots/
 npm run perf              # Bildrate je Qualitätsstufe
 ```
@@ -81,6 +95,8 @@ npm run perf              # Bildrate je Qualitätsstufe
 - `shared/sim` – Physik ohne DOM und ohne Zufall, nur `+ − × ÷` und `sqrt`, damit Browser und Server bitgleich rechnen
 - `shared/rules` – 8-Ball und Snooker als reine Funktionen über die Ereignisliste eines Stoßes
 - `shared/game` – Spielschicht für Client, KI und Server; fehlerhafte Eingaben werden mit Grund abgewiesen
+- `shared/net` – Nachrichten zwischen Browser und Server, ihre Prüfung und die Raumcodes
+- `server/` – Node: liefert das gebaute Spiel aus und führt die Räume (Züge prüfen, Stoßuhr, Weggehen, Rückkehr)
 - `client/` – Vite + Three.js: Tisch, Kugeln, Licht, Nachbearbeitung, Kameras
 - `docs/superpowers/` – Design, Pläne je Schritt und die dabei getroffenen Entscheidungen
 

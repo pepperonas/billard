@@ -116,6 +116,12 @@ export interface RoomsOptions {
   seed: () => number
   /** Clock lengths; the end-to-end test uses short ones. */
   clockMs?: { shot: number; decide: number }
+  /**
+   * Debug only (the end-to-end check of the hash comparison): after every stroke a player sent, the server's game is
+   * changed where no simulation can follow (its seed), so the broadcast hash differs from every client's replay and
+   * the clients must adopt the server's state.
+   */
+  desync?: boolean
 }
 
 /** All rooms of the server. Connections are passed in; nothing here touches the network. */
@@ -182,16 +188,20 @@ export class Rooms {
   }
 
   private create(conn: Conn, kind: GameKind, name: string): void {
+    const owner = addressKey(conn.ip)
+    // the limits first, so a refused create costs nothing (the room the connection sits in stays as it is); a waiting
+    // room of its own that the create replaces frees its place
+    const old = this.where.get(conn)?.room
+    const frees = old && !old.seats[1] ? 1 : 0
+    const mine = (this.owned.get(owner) ?? 0) - (frees && old!.owner === owner ? 1 : 0)
+    if (this.rooms.size - frees >= MAX_ROOMS || mine >= MAX_ROOMS_PER_ADDRESS) return conn.send({ t: 'error', reason: 'tooMany' })
     // One room per connection: a waiting one is replaced, a running one is left (a forfeit).
     this.detach(conn)
-    const owner = addressKey(conn.ip)
-    const mine = this.owned.get(owner) ?? 0
-    if (this.rooms.size >= MAX_ROOMS || mine >= MAX_ROOMS_PER_ADDRESS) return conn.send({ t: 'error', reason: 'tooMany' })
     let code = makeCode(this.opts.random)
     while (this.rooms.has(code)) code = makeCode(this.opts.random)
     const room = new Room(code, kind, this.seat(conn, name), owner, this.now())
     this.rooms.set(code, room)
-    this.owned.set(owner, mine + 1)
+    this.owned.set(owner, (this.owned.get(owner) ?? 0) + 1)
     this.where.set(conn, { room, seat: 0 })
     this.sendRoom(room, 0)
   }
@@ -231,6 +241,11 @@ export class Rooms {
     const names = room.names()
     for (const seat of [0, 1] as const) {
       room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now) })
+    }
+    // a seat that is away (dropped before the second player joined, or before the rematch began): the other is told
+    for (const seat of [0, 1] as const) {
+      const s = room.seats[seat]
+      if (s && !s.conn && s.awaySince !== null) room.seats[other(seat)]?.conn?.send({ t: 'away', seat, until: s.awaySince + AWAY_MS })
     }
   }
 
@@ -292,18 +307,34 @@ export class Rooms {
     return null
   }
 
+  /**
+   * The seat's clock ran out but the tick has not played its move yet: it is played now, before anything the seat sends
+   * (a move that came too late must not beat the clock by the width of a tick). True if it was.
+   */
+  private expiredNow(room: Room, seat: Player): boolean {
+    if (!room.game || room.over) return false
+    const c = room.clockMsg(this.now())
+    if (!c || c.seat !== seat || c.leftMs > 0) return false
+    this.expire(room, seat)
+    return true
+  }
+
   private shot(room: Room, seat: Player, shotNo: number, input: PlayInput): void {
     const conn = room.seats[seat]!.conn!
+    if (this.expiredNow(room, seat)) return conn.send({ t: 'error', reason: this.refuse(room, seat, shotNo) ?? 'staleShot' })
     const why = this.refuse(room, seat, shotNo)
     if (why) return conn.send({ t: 'error', reason: why })
     const res = this.tryPlay(room, input)
     if (res !== true) return conn.send({ t: 'error', reason: res })
     room.seats[seat]!.missed = 0
+    // debug: a game the clients cannot reproduce (see RoomsOptions.desync)
+    if (this.opts.desync && room.game!.rules.phase !== 'over') room.game!.seed = (room.game!.seed + 1) >>> 0
     this.moved(room, { t: 'shot', shotNo, seat, input, auto: false })
   }
 
   private decision(room: Room, seat: Player, shotNo: number, option: Option): void {
     const conn = room.seats[seat]!.conn!
+    if (this.expiredNow(room, seat)) return conn.send({ t: 'error', reason: this.refuse(room, seat, shotNo) ?? 'staleShot' })
     const why = this.refuse(room, seat, shotNo)
     if (why) return conn.send({ t: 'error', reason: why })
     const res = this.tryDecide(room, option)
@@ -375,6 +406,9 @@ export class Rooms {
 
   private rematch(room: Room, seat: Player): void {
     if (!room.over || !room.seats[1]) return room.seats[seat]!.conn?.send({ t: 'error', reason: 'badMessage' })
+    // the other player has left the room: nobody to play the next frame with
+    const o = room.seats[other(seat)]!
+    if (!o.conn && o.awaySince === null) return room.seats[seat]!.conn?.send({ t: 'left', seat: other(seat) })
     if (room.votes[seat]) return
     room.votes[seat] = true
     if (room.votes[other(seat)]) return this.startFrame(room, other(room.first))
@@ -393,6 +427,11 @@ export class Rooms {
     s.awaySince = null
     if (!room.seats[1]) return this.remove(room)
     if (room.game && !room.over) this.forfeit(room, seat)
+    else {
+      // after the frame: the other player learns it, and a rematch asked for meanwhile cannot happen
+      room.votes = [false, false]
+      room.seats[other(seat)]?.conn?.send({ t: 'left', seat })
+    }
     if (!room.seats[0].conn && !room.seats[1].conn) this.remove(room)
   }
 

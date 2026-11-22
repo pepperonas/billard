@@ -2,7 +2,7 @@
 // real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>].
 // `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
 // proves the checks can see what they claim to check. The run exits non-zero if any check gives the wrong answer.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
@@ -29,8 +29,10 @@ function browserPath() {
 }
 
 if (!process.argv.includes('--no-build')) {
-  const b = spawnSync('npm', ['run', 'build'], { stdio: 'inherit' })
-  if (b.status !== 0) process.exit(b.status ?? 1)
+  for (const script of ['build', 'build:server']) {
+    const b = spawnSync('npm', ['run', script], { stdio: 'inherit' })
+    if (b.status !== 0) process.exit(b.status ?? 1)
+  }
 }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/plain' }
 const server = createServer((req, res) => {
@@ -67,14 +69,38 @@ const assert = (ok, msg) => {
   if (!ok) throw new Error(msg)
 }
 
+/**
+ * The built game server (`node dist-server/index.js`, serving dist/ and the duel at /ws) for the online checks, one per
+ * set of arguments, started when first needed on a free port and killed by its PID at the end.
+ */
+const gameServers = new Map()
+function gameServer(args = []) {
+  const key = args.join(' ')
+  if (!gameServers.has(key)) {
+    const child = spawn(process.execPath, ['dist-server/index.js', ...args], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ROOT: 'dist' }, stdio: ['ignore', 'pipe', 'inherit'] })
+    const port = new Promise((ok, fail) => {
+      let out = ''
+      child.stdout.on('data', (d) => {
+        out += d
+        const m = /http:\/\/[\d.]+:(\d+)/.exec(out)
+        if (m) ok(Number(m[1]))
+      })
+      child.once('exit', (c) => fail(new Error(`game server exited (${c})`)))
+      setTimeout(() => fail(new Error('game server did not start within 15 s')), 15_000)
+    })
+    gameServers.set(key, { child, base: port.then((p) => `http://127.0.0.1:${p}/`) })
+  }
+  return gameServers.get(key).base
+}
+
 /** Opens the game (debug hooks on) and waits until the table and the ball numbers are there. `init` = broken variant. */
-async function open(ctx, query, init = null, place = true) {
+async function open(ctx, query, init = null, place = true, base = BASE) {
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  if (init) await page.addInitScript(init)
-  await page.goto(`${BASE}?debug=1&${query}`)
+  if (init) for (const i of [init].flat()) await page.addInitScript(i)
+  await page.goto(`${base}?debug=1&${query}`)
   await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
   // ball in hand at the start (break / D): the checks aim from the suggested spot (step 5 has a real placement UI)
   // (two frames later the camera is back from the top view the placement used)
@@ -945,8 +971,9 @@ await check('snooker: the nomination bar appears when a colour is on (not on a r
 })
 
 // The touch targets are measured as a phone sees them: coarse pointer (touch), 390×844 held upright.
-await check('390×844 phone: start menu and scoreboard stay inside the window, touch targets at least 44 px', 'portrait:', async (ctx) => {
-  const { page } = await open(ctx, '', null, false)
+await check('390×844 phone: start menu (also online), lobby and scoreboard stay inside the window, touch targets at least 44 px', 'portrait:', async (ctx) => {
+  // the game server serves the page here: the online menu opens a real room for the lobby
+  const { page } = await open(ctx, '', null, false, await gameServer())
   // broken: the Play button shrinks below a finger
   if (COUNTER) await page.addStyleTag({ content: '#menu-play{min-height:0 !important;height:24px !important;padding:0 !important}' })
   const measure = (sel) => page.evaluate((sel) => {
@@ -965,6 +992,25 @@ await check('390×844 phone: start menu and scoreboard stay inside the window, t
   assert(await page.evaluate(() => [0, 1, 2, 3].every((l) => document.getElementById(`menu-level-${l}`)?.closest('label')?.getClientRects().length > 0)), 'portrait: the strength segment is not shown')
   assert(m.small.length === 0, `portrait: menu touch targets under 44 px: ${m.small.join(', ')}`)
   assert(m.page <= 0 && m.right <= 0.5 && m.left <= 0.5, `portrait: the menu runs out of the window ${JSON.stringify(m)}`)
+  // online: the room choice, then „Beitreten“ with its code field
+  await page.click('label:has(#menu-mode-online)')
+  await page.click('label:has(#menu-room-join)')
+  await page.waitForTimeout(200)
+  const mo = await measure('#modal-root, #modal-root *')
+  assert(await page.evaluate(() => !!document.getElementById('room-code')?.getClientRects().length && !!document.getElementById('menu-room-create')?.closest('label')?.getClientRects().length), 'portrait: the online menu does not show the room choice and the code field')
+  assert(mo.small.length === 0, `portrait: online menu touch targets under 44 px: ${mo.small.join(', ')}`)
+  assert(mo.page <= 0 && mo.right <= 0.5 && mo.left <= 0.5, `portrait: the online menu runs out of the window ${JSON.stringify(mo)}`)
+  // „Raum erstellen“: the lobby with the code, the link and its buttons
+  await page.click('label:has(#menu-room-create)')
+  await page.click('#menu-play')
+  await page.waitForSelector('#lobby-copy', { timeout: 10_000 })
+  await page.waitForTimeout(400)
+  const lo = await measure('#modal-root, #modal-root *')
+  assert(lo.small.length === 0, `portrait: lobby touch targets under 44 px: ${lo.small.join(', ')}`)
+  assert(lo.page <= 0 && lo.right <= 0.5 && lo.left <= 0.5 && lo.bottom <= 0.5, `portrait: the lobby runs out of the window ${JSON.stringify(lo)}`)
+  await page.click('#lobby-cancel')
+  await page.waitForFunction(() => window.__billard.game().menu && !!document.getElementById('menu-play'), null, { timeout: 10_000 })
+  await page.click('label:has(#menu-mode-ai)')
   await page.click('#menu-play')
   await page.waitForTimeout(400)
   const h = await measure('#hud, #hud *, #prompt, #prompt *, #actions, #actions *, #spin-ui, #spin-ui *')
@@ -1189,8 +1235,205 @@ await check('the pause menu opened while the computer thinks holds its stroke ba
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 
+// --- 7. online (step 7 / task 5): two browser contexts against the built game server ------------------------------
+
+/**
+ * Init script: records every message the page's WebSocket sends (`__wsOut`) and receives (`__wsIn`), parsed. The
+ * connection sets `onmessage`, so the property is wrapped (as the worker tap does).
+ */
+const wsTap = `(${(() => {
+  window.__wsOut = []
+  window.__wsIn = []
+  const send = WebSocket.prototype.send
+  WebSocket.prototype.send = function (d) {
+    try { window.__wsOut.push(JSON.parse(d)) } catch { /* not ours */ }
+    return send.call(this, d)
+  }
+  const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')
+  Object.defineProperty(WebSocket.prototype, 'onmessage', {
+    configurable: true,
+    get() { return desc.get.call(this) },
+    set(fn) {
+      desc.set.call(this, fn && ((e) => {
+        try { window.__wsIn.push(JSON.parse(e.data)) } catch { /* not JSON */ }
+        return fn(e)
+      }))
+    },
+  })
+}).toString()})()`
+const online = (page) => page.evaluate(() => window.__billard.online())
+/** The hash the server broadcast with its last move (shot or decision) to this page. */
+const serverHash = (page) => page.evaluate(() => window.__wsIn.filter((m) => (m.t === 'shot' || m.t === 'decided') && typeof m.hash === 'string').at(-1)?.hash ?? null)
+/** Waits until the page sits in a started online frame (its own seat, the server's game). */
+const seated = (page, ms = 15_000) => page.waitForFunction(() => { const o = window.__billard?.online(); return !!o && o.session && o.started && window.__billard.state().ready }, null, { timeout: ms })
+/** Both pages at rest on the same stroke number (nothing playing, no stroke on its way). */
+async function bothAtRest(a, b, shotNo, ms = 30_000) {
+  const rest = (n) => { const s = window.__billard.state(); const o = window.__billard.online(); return !!o && o.shotNo >= n && !s.playing && !s.aim?.striking }
+  await Promise.all([a.waitForFunction(rest, shotNo, { timeout: ms }), b.waitForFunction(rest, shotNo, { timeout: ms })])
+  await a.waitForTimeout(300)
+}
+/** A room: A creates it (`?online=create`), B joins it (`?online=join`); both seated. `initA` / `initB`: extra init scripts. */
+async function room(base, ctxA, ctxB, o = {}) {
+  const A = await open(ctxA, `online=create&table=${o.table ?? 'pool'}${o.qa ?? ''}`, [wsTap, ...(o.initA ?? [])], false, base)
+  await A.page.waitForFunction(() => window.__billard.online()?.code, null, { timeout: 15_000 })
+  const code = (await online(A.page)).code
+  const B = await open(ctxB, `online=join&room=${code}${o.qb ?? ''}`, [wsTap, ...(o.initB ?? [])], false, base)
+  await Promise.all([seated(A.page), seated(B.page)])
+  return { a: A.page, b: B.page, code, errors: [...A.errors, ...B.errors] }
+}
+const ONLINE_CTX = { viewport: { width: 1280, height: 800 } }
+
+// A creates an 8-ball room from the menu, B opens A's link (the menu on „Beitreten“ with the code), A breaks by the
+// pull gesture, B sees the stroke play; both end on the server's hash and show the same player at the table. The
+// server runs with `--desync` (debug): its game drifts from every client's replay after each stroke, so the clients
+// must notice the mismatch and adopt the server's state. Broken (--counter): `&nohash=1`, the hashes are never compared.
+await check('online: a room from the menu, B joins by the link; A breaks, B sees it; both end on the server\'s hash and turn', "not on the server's hash", async (ctx) => {
+  const base = await gameServer(['--desync'])
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { page: a, errors } = await open(ctx, COUNTER ? 'nohash=1' : '', wsTap, false, base)
+    await a.click('label:has(#menu-game-8ball)')
+    await a.click('label:has(#menu-mode-online)')
+    await a.click('label:has(#menu-room-create)')
+    await a.fill('#name-0', 'Ada')
+    assert((await a.textContent('#menu-play')).trim().length > 0 && !(await a.isVisible('#room-code')), 'the code field shows for „Raum erstellen“')
+    await a.click('#menu-play')
+    await a.waitForSelector('#lobby-link', { timeout: 10_000 })
+    const link = await a.inputValue('#lobby-link')
+    const code = (await online(a)).code
+    assert(link.endsWith(`?room=${code}`) && (await a.textContent('#lobby-text')).includes(code), `the lobby does not show the code and its link: ${link}`)
+    const { page: b, errors: eb } = await open(ctxB, `room=${code}${COUNTER ? '&nohash=1' : ''}`, wsTap, false, base)
+    const g0 = await game(b)
+    assert(g0.menu && (await b.inputValue('#room-code')) === code && (await b.isVisible('#room-code')), `the link did not open „Beitreten“ with the code: ${JSON.stringify(g0)}`)
+    await b.fill('#name-0', 'Bo')
+    await b.click('#menu-play')
+    await Promise.all([seated(a), seated(b)])
+    await a.waitForTimeout(400)
+    const [oa, ob] = [await online(a), await online(b)]
+    assert(oa.seat === 0 && ob.seat === 1 && oa.hash === ob.hash && oa.shotNo === 0, `both do not see the same start: ${JSON.stringify([oa, ob])}`)
+    assert((await game(a)).online.dialog === null, 'the lobby is still open after the start')
+    assert((await game(b)).hud.players.map((p) => p.name).join() === 'Ada,Bo', `B's scoreboard does not name both: ${JSON.stringify((await game(b)).hud)}`)
+    // B watches for the opponent's stroke playing
+    await b.evaluate(() => { window.__sawPlay = false; setInterval(() => { if (window.__billard.state().playing) window.__sawPlay = true }, 30) })
+    await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+    await pullStroke(a, 0.35)
+    await bothAtRest(a, b, 1)
+    assert(await b.evaluate(() => window.__sawPlay), 'B never saw the stroke play')
+    const [fa, fb, sa, sb] = [await online(a), await online(b), await serverHash(a), await serverHash(b)]
+    console.log(`  after the break: shotNo ${fa.shotNo}/${fb.shotNo}, mismatches A ${fa.mismatches} B ${fb.mismatches}`)
+    assert(sa && fa.hash === sa && fb.hash === sb && sa === sb, `not on the server's hash (A on it: ${fa.hash === sa}, B on it: ${fb.hash === sb}, both got the same: ${sa === sb})`)
+    assert(fa.mismatches >= 1 && fb.mismatches >= 1, `the server's drift went unnoticed (mismatches ${fa.mismatches}/${fb.mismatches})`)
+    const [ga, gb] = [await game(a), await game(b)]
+    assert(activePlayer(ga) === activePlayer(gb) && activePlayer(ga) >= 0, `the scoreboards disagree about the turn: ${activePlayer(ga)} / ${activePlayer(gb)}`)
+    assert([...errors, ...eb].length === 0, `console errors: ${[...errors, ...eb].join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
+// B reloads mid-game: it resumes its seat from the tab's sessionStorage (no menu) with the same game; A sees the away
+// line with its countdown and then „B ist zurück“. Broken (--counter): the stored room is wiped before the reload.
+await check('online: B reloads mid-game and resumes its seat; A sees the away line, then "back"', 'did not resume', async (ctx) => {
+  const base = await gameServer()
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { page: a, errors } = await open(ctx, 'online=create&table=pool', wsTap, false, base)
+    await a.waitForFunction(() => window.__billard.online()?.code, null, { timeout: 15_000 })
+    const code = (await online(a)).code
+    const { page: b } = await open(ctxB, `room=${code}`, wsTap, false, base)
+    await b.click('#menu-play')
+    await Promise.all([seated(a), seated(b)])
+    await a.evaluate(() => window.__billard.aim({ place: 'auto', dir: { x: 1, y: 0.01 } }) && window.__billard.shoot(0.3))
+    await bothAtRest(a, b, 1)
+    const before = await online(a)
+    await a.evaluate(() => {
+      window.__lines = []
+      window.__banners = []
+      setInterval(() => {
+        const l = window.__billard.game().online.line
+        if (l && window.__lines.at(-1) !== l) window.__lines.push(l)
+        const ban = document.getElementById('banner')
+        if (ban.classList.contains('show') && window.__banners.at(-1) !== ban.textContent) window.__banners.push(ban.textContent)
+      }, 40)
+    })
+    if (COUNTER) await b.evaluate(() => sessionStorage.removeItem('billard-room'))
+    await b.reload()
+    await b.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
+    await seated(b, 15_000).catch(() => {})
+    const ob = await online(b)
+    assert(ob?.session && ob.seat === 1 && ob.hash === before.hash && !(await game(b)).menu, `B did not resume: ${JSON.stringify({ online: ob, menu: (await game(b)).menu })}`)
+    await a.waitForFunction(() => window.__banners.some((t) => /zurück|is back/.test(t)), null, { timeout: 10_000 }).catch(() => {})
+    const { lines, banners } = await a.evaluate(() => ({ lines: window.__lines, banners: window.__banners }))
+    console.log(`  A saw: ${JSON.stringify(lines)} then ${JSON.stringify(banners)}`)
+    assert(lines.some((l) => /ist weg – wartet noch \d+ s|left – waiting \d+ s more/.test(l)), `A never showed the away line: ${JSON.stringify(lines)}`)
+    assert(banners.some((t) => /ist zurück|is back/.test(t)), `A never showed "back": ${JSON.stringify(banners)}`)
+    assert((await game(a)).online.line === null, `the away line stays after B is back: ${(await game(a)).online.line}`)
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
+// the page not on turn takes no input: B (the opponent places the break) puts the cue ball down by the debug hook, pulls
+// on it and holds Space — no `shot` leaves B's socket and B starts no stroke. Broken (--counter): `&ailock=0`.
+await check('online: input out of turn — no shot leaves the socket, no stroke starts', 'out of turn', async (ctx) => {
+  const base = await gameServer()
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { a, b, errors } = await room(base, ctx, ctxB, { qb: COUNTER ? '&ailock=0' : '' })
+    await b.evaluate(() => { window.__struck = false; setInterval(() => { if (window.__billard.state().aim?.striking) window.__struck = true }, 20) })
+    await b.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+    await b.evaluate(() => window.__billard.aim({ place: 'auto', dir: { x: 1, y: 0.01 } }))
+    await b.waitForTimeout(300)
+    if ((await state(b)).cue) await pullStroke(b, 0.3)
+    await b.waitForTimeout(300)
+    await b.keyboard.down('Space')
+    await b.waitForTimeout(1000)
+    await b.keyboard.up('Space')
+    await b.waitForTimeout(800)
+    const { shots, struck } = await b.evaluate(() => ({ shots: window.__wsOut.filter((m) => m.t === 'shot').length, struck: window.__struck }))
+    assert(shots === 0 && !struck, `out of turn: B ${struck ? 'started a stroke' : ''}${shots ? `, ${shots} shot(s) left the socket` : ''}`)
+    assert((await online(a)).shotNo === 0, 'the game moved')
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
+// the shot clock: with a 3 s clock (`--clock-ms=3000`) nobody moves; the clock shows its warning, runs out, the server
+// plays the auto move, and both pages end on the same game. Broken (--counter): the normal 60 s clock (no auto move).
+await check('online: the shot clock runs out, the server moves for the player, both pages show it', 'no auto move', async (ctx) => {
+  const base = await gameServer(COUNTER ? [] : ['--clock-ms=3000'])
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { a, b, errors } = await room(base, ctx, ctxB)
+    await a.evaluate(() => {
+      window.__clocks = []
+      setInterval(() => { const c = window.__billard.game().online.clock; if (c && window.__clocks.at(-1) !== c) window.__clocks.push(c) }, 40)
+    })
+    await b.waitForFunction(() => window.__wsIn.some((m) => m.t === 'shot' && m.auto), null, { timeout: 12_000 }).catch(() => {
+      throw new Error('no auto move within 12 s')
+    })
+    // the frame goes on by clock until a seat misses three in a row (a forfeit): both pages end on the same game
+    const over = () => { const o = window.__billard.online(); const s = window.__billard.state(); return !!o?.over && !s.playing && !s.aim?.striking }
+    await Promise.all([a.waitForFunction(over, null, { timeout: 60_000 }), b.waitForFunction(over, null, { timeout: 60_000 })])
+    await a.waitForTimeout(500)
+    const [oa, ob] = [await online(a), await online(b)]
+    const clocks = await a.evaluate(() => window.__clocks)
+    console.log(`  clock texts ${JSON.stringify(clocks.slice(0, 4))}; ended at shotNo ${oa.shotNo}/${ob.shotNo}, over ${JSON.stringify(oa.over)}`)
+    assert(oa.shotNo >= 1 && oa.hash === ob.hash && JSON.stringify(oa.over) === JSON.stringify(ob.over), `the pages disagree after the auto moves: ${JSON.stringify([oa, ob])}`)
+    assert(clocks.some((c) => /^(Noch \d+ s|\d+ s left)$/.test(c)), `the clock never showed its warning: ${JSON.stringify(clocks)}`)
+    assert((await game(a)).online.dialog === 'over' || (await game(a)).modals.length > 0, 'no end dialog after the forfeit')
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
 await browser.close()
 server.close()
+for (const { child } of gameServers.values()) child.kill()
 let wrong = 0
 for (const [name, ok, msg, ms, caught] of results) {
   const good = COUNTER ? !ok && msg.includes(caught) : ok

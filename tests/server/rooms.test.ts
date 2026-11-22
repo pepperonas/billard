@@ -31,10 +31,10 @@ class FakeConn implements Conn {
 const SEED = 1
 let t = 0
 
-function rooms(o: { clockMs?: { shot: number; decide: number }; seed?: () => number } = {}) {
+function rooms(o: { clockMs?: { shot: number; decide: number }; seed?: () => number; desync?: boolean } = {}) {
   t = 1_000_000
   let n = 0
-  return new Rooms({ now: () => t, random: rng(7), token: () => `tok${++n}`, seed: o.seed ?? (() => SEED), clockMs: o.clockMs })
+  return new Rooms({ now: () => t, random: rng(7), token: () => `tok${++n}`, seed: o.seed ?? (() => SEED), clockMs: o.clockMs, desync: o.desync })
 }
 
 /** Moves the fake clock forward, ticking every 250 ms as the server does. */
@@ -531,5 +531,107 @@ describe('rooms: tick budget', () => {
     expect(autos()).toBe(MAX_EXPIRIES_PER_TICK)
     r.tick()
     expect(autos()).toBe(MAX_EXPIRIES_PER_TICK + 3)
+  })
+})
+
+describe('rooms: task 5 fixes', () => {
+  it('a create refused by the limits costs nothing: the running room of the connection is not left', () => {
+    const { r, a, b, room } = pair()
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS - 1; i++) r.message(new FakeConn('203.0.113.1'), { t: 'create', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', kind: '8ball', name: '' })
+    expect(a.errors()).toEqual(['tooMany'])
+    expect(b.of('over')).toEqual([])
+    expect(room.seats[0].conn).toBe(a)
+    r.message(a, { t: 'shot', shotNo: 0, input: breakInput() })
+    expect(b.last('shot')!.seat).toBe(0)
+  })
+
+  it('at the limit a create still replaces the own waiting room (it frees its place)', () => {
+    const r = rooms()
+    const a = new FakeConn('203.0.113.9')
+    r.message(a, { t: 'create', kind: '8ball', name: '' })
+    const first = a.last('room')!.code
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS - 1; i++) r.message(new FakeConn('203.0.113.9'), { t: 'create', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', kind: 'snooker', name: '' })
+    expect(a.errors()).toEqual([])
+    expect(r.room(first)).toBeUndefined()
+    expect(a.last('room')!.kind).toBe('snooker')
+  })
+
+  it('joining a room whose creator is away tells the joiner (away with the deadline)', () => {
+    const r = rooms()
+    const a = new FakeConn('203.0.113.1')
+    const b = new FakeConn('198.51.100.2')
+    r.message(a, { t: 'create', kind: '8ball', name: 'Anna' })
+    const code = a.last('room')!.code
+    r.closed(a)
+    const since = t
+    advance(r, 5000)
+    r.message(b, { t: 'join', code, name: 'Bo' })
+    expect(b.last('start')).toBeDefined()
+    expect(b.last('away')).toEqual({ t: 'away', seat: 0, until: since + AWAY_MS })
+  })
+
+  it('a rematch that starts while a seat is away tells the other seat', () => {
+    const { r, a, b, room } = pair()
+    room.game!.rules = { ...room.game!.rules, phase: 'over', winner: 0 } as Game['rules']
+    r.message(a, { t: 'rematch' })
+    r.closed(a)
+    const since = t
+    const from = b.msgs.length
+    r.message(b, { t: 'rematch' })
+    expect(b.of('start').length).toBe(2)
+    // after the new frame's start (the client resets its away state on start)
+    const after = b.msgs.slice(from)
+    const s = after.findIndex((m) => m.t === 'start')
+    expect(after.slice(s + 1)).toContainEqual({ t: 'away', seat: 0, until: since + AWAY_MS })
+  })
+
+  it('a leave after the frame is over tells the other seat (left) and drops a pending rematch request', () => {
+    const { r, a, b, room } = pair()
+    room.game!.rules = { ...room.game!.rules, phase: 'over', winner: 0 } as Game['rules']
+    r.message(b, { t: 'rematch' })
+    expect(a.last('rematch')).toEqual({ t: 'rematch', seat: 1 })
+    r.message(b, { t: 'leave' })
+    expect(a.last('left')).toEqual({ t: 'left', seat: 1 })
+    expect(room.votes).toEqual([false, false])
+    r.message(a, { t: 'rematch' })
+    expect(a.of('start').length).toBe(1)
+    expect(a.last('left')).toEqual({ t: 'left', seat: 1 })
+  })
+
+  it('a shot that arrives after the clock ran out but before the tick: the auto move is played, the shot refused', () => {
+    const { r, a, b, room } = pair()
+    t += SHOT_MS
+    r.message(a, { t: 'shot', shotNo: 0, input: breakInput() })
+    expect(a.errors()).toEqual(['staleShot'])
+    const auto = b.last('shot')!
+    expect(auto.auto).toBe(true)
+    expect(b.of('shot').length).toBe(1)
+    expect(room.game!.shotNo).toBe(1)
+    expect(auto.hash).toBe(gameHash(room.game!))
+  })
+
+  it('the race the other way: the tick plays the auto move first, the late shot with the old shotNo gets staleShot, the game unchanged', () => {
+    const { r, a, b, room } = pair()
+    advance(r, SHOT_MS)
+    expect(b.last('shot')!.auto).toBe(true)
+    const h = gameHash(room.game!)
+    r.message(a, { t: 'shot', shotNo: 0, input: breakInput() })
+    expect(a.errors()).toEqual(['staleShot'])
+    expect(gameHash(room.game!)).toBe(h)
+    expect(b.of('shot').length).toBe(1)
+  })
+
+  it('debug desync: the broadcast hash is the hash of a game the clients cannot reproduce; the state carries that game', () => {
+    const { r, a, b, room } = pair(rooms({ desync: true }))
+    r.message(a, { t: 'shot', shotNo: 0, input: breakInput() })
+    const m = b.last('shot')!
+    const local = newGame('8ball', SEED, 0)
+    play(local, m.input)
+    expect(m.hash).not.toBe(gameHash(local))
+    expect(m.hash).toBe(gameHash(room.game!))
+    r.message(b, { t: 'sync' })
+    expect(gameHash(b.last('state')!.game)).toBe(m.hash)
   })
 })

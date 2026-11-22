@@ -52,6 +52,8 @@ export interface StartOptions {
   clockMs?: { shot: number; decide: number }
   /** Ping interval; only tests change it. */
   heartbeatMs?: number
+  /** Debug only: the server's game drifts from the clients' after every stroke (see RoomsOptions.desync). */
+  desync?: boolean
 }
 
 /** Serves the built game from `root` and the duel at /ws. */
@@ -62,6 +64,7 @@ export function start(o: StartOptions): Promise<Running> {
     token: () => randomBytes(16).toString('hex'),
     seed: () => randomInt(0, 2 ** 32),
     clockMs: o.clockMs,
+    desync: o.desync,
   })
   const root = resolve(o.root)
   const ipOf = (remote: string | undefined, header: string | string[] | undefined) =>
@@ -96,7 +99,12 @@ export function start(o: StartOptions): Promise<Running> {
     createReadStream(file).on('error', () => res.destroy()).pipe(res)
   })
 
+  // a listen error must reach `start`'s promise: registered before the websocket server, which re-emits the http
+  // server's errors on itself (and would throw there with nobody listening)
+  let listenFailed: ((e: unknown) => void) | null = null
+  http.once('error', (e) => listenFailed?.(e))
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MESSAGE })
+  wss.on('error', () => {})
   const alive = new WeakMap<WebSocket, boolean>()
   const perIp = new Map<string, number>()
   wss.on('connection', (ws, req) => {
@@ -123,8 +131,8 @@ export function start(o: StartOptions): Promise<Running> {
       }
       if (++count > MAX_RATE) return ws.close(1008, 'rate')
       if (binary) return
-      const m = parseClient(data.toString())
       try {
+        const m = parseClient(data.toString())
         if (m) rooms.message(conn, m)
         else conn.send({ t: 'error', reason: 'badMessage' })
       } catch (err) {
@@ -140,28 +148,40 @@ export function start(o: StartOptions): Promise<Running> {
     })
   })
 
-  // Connections that stopped answering are terminated, which counts as a drop for their seat.
-  const heartbeat = setInterval(() => {
-    for (const ws of wss.clients) {
-      if (!alive.get(ws)) {
-        ws.terminate()
-        continue
+  /** Started once the server listens (a failed listen leaves nothing running). */
+  let heartbeat: ReturnType<typeof setInterval> | undefined
+  let ticker: ReturnType<typeof setInterval> | undefined
+  const run = () => {
+    // Connections that stopped answering are terminated, which counts as a drop for their seat.
+    heartbeat = setInterval(() => {
+      for (const ws of wss.clients) {
+        if (!alive.get(ws)) {
+          ws.terminate()
+          continue
+        }
+        alive.set(ws, false)
+        ws.ping()
       }
-      alive.set(ws, false)
-      ws.ping()
-    }
-  }, o.heartbeatMs ?? HEARTBEAT_MS)
-  const ticker = setInterval(() => {
-    try {
-      rooms.tick()
-    } catch (err) {
-      console.error('tick failed', err)
-    }
-  }, TICK_MS)
+    }, o.heartbeatMs ?? HEARTBEAT_MS)
+    ticker = setInterval(() => {
+      try {
+        rooms.tick()
+      } catch (err) {
+        console.error('tick failed', err)
+      }
+    }, TICK_MS)
+  }
 
   return new Promise((ok, fail) => {
-    http.once('error', fail)
+    listenFailed = (e) => {
+      clearInterval(heartbeat)
+      clearInterval(ticker)
+      wss.close()
+      fail(e)
+    }
     http.listen(o.port, o.host ?? '127.0.0.1', () => {
+      listenFailed = null
+      run()
       const a = http.address()
       ok({
         port: typeof a === 'object' && a ? a.port : o.port,
@@ -180,16 +200,34 @@ export function start(o: StartOptions): Promise<Running> {
   })
 }
 
-// Run directly: `node dist-server/index.js [--clock-ms=<n>]` (PORT, HOST, ROOT, TRUST_PROXY from the environment).
-if (process.argv[1] && /index\.(js|ts)$/.test(process.argv[1]) && process.env.VITEST === undefined) {
-  const host = process.env.HOST ?? '127.0.0.1'
-  const arg = process.argv.find((a) => a.startsWith('--clock-ms='))
+/** The server as the command line starts it: argv `--clock-ms=<n>`, `--desync` (debug); PORT, HOST, ROOT, TRUST_PROXY from `env`. */
+export function main(argv: readonly string[], env: Record<string, string | undefined>): Promise<Running> {
+  const host = env.HOST ?? '127.0.0.1'
+  const arg = argv.find((a) => a.startsWith('--clock-ms='))
   const ms = arg ? Number(arg.slice('--clock-ms='.length)) : NaN
-  void start({
-    port: Number(process.env.PORT ?? 4279),
+  return start({
+    port: Number(env.PORT ?? 4279),
     host,
-    root: process.env.ROOT ?? 'dist',
-    trustProxy: process.env.TRUST_PROXY === '1',
+    root: env.ROOT ?? 'dist',
+    trustProxy: env.TRUST_PROXY === '1',
     clockMs: Number.isFinite(ms) && ms > 0 ? { shot: ms, decide: ms } : undefined,
-  }).then((s) => console.log(`pool server on http://${host}:${s.port}`))
+    desync: argv.includes('--desync'),
+  }).then((s) => {
+    console.log(`pool server on http://${host}:${s.port}`)
+    return s
+  })
 }
+
+/** `main`, and on failure (a taken port, a missing root) a log line and exit code 1. */
+export function runEntry(argv: readonly string[], env: Record<string, string | undefined>, exit: (code: number) => void = (c) => process.exit(c)): Promise<void> {
+  return main(argv, env).then(
+    () => {},
+    (err: unknown) => {
+      console.error('pool server failed to start', err)
+      exit(1)
+    },
+  )
+}
+
+// Run directly: `node dist-server/index.js [--clock-ms=<n>] [--desync]` (PORT, HOST, ROOT, TRUST_PROXY from the environment).
+if (process.argv[1] && /index\.(js|ts)$/.test(process.argv[1]) && process.env.VITEST === undefined) void runEntry(process.argv, process.env)

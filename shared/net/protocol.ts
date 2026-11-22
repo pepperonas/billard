@@ -48,6 +48,8 @@ export type ServerMsg =
   | { t: 'over'; winner: Player; forfeit: boolean }
   /** A request to the other player. */
   | { t: 'rematch'; seat: Player }
+  /** The other player left the room after the frame was over (no rematch with them any more). */
+  | { t: 'left'; seat: Player }
   | { t: 'error'; reason: NetError }
 
 const OPTION_LIST = [

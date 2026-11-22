@@ -494,3 +494,125 @@ describe('AiTurn with a remote move source', () => {
     expect(ai.opponentThinking).toBe(false)
   })
 })
+
+describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash check off)', () => {
+  /** A fresh online game over fake sockets with hand-run clocks. */
+  function fresh(storage = memoryStorage()) {
+    const f = fakeConnection(storage)
+    const clk = { now: 0, wall: 1_000_000 }
+    const online = new OnlineGame(f.conn, { runner: new SyncRunner(), setTimeout: f.timers.setTimeout, clearTimeout: f.timers.clearTimeout, now: () => clk.now, wallNow: () => clk.wall })
+    return { ...f, online, clk }
+  }
+
+  it('a join refused with noRoom is not sent again (no loop); the refusal is kept for the page', () => {
+    const { online, last } = fresh()
+    online.begin({ t: 'join', code: 'BBBBBB', name: '' })
+    last().open()
+    last().deliver({ t: 'error', reason: 'noRoom' })
+    expect(last().msgs()).toEqual([{ t: 'join', code: 'BBBBBB', name: '' }])
+    expect(online.refused).toBe('noRoom')
+    expect(online.gone).toBe(false)
+  })
+
+  it('a refused resume (before the frame began) sends the page\'s wish once; roomFull on it is kept', () => {
+    const { online, last } = fresh(memoryStorage({ [ROOM_KEY]: JSON.stringify({ code: 'BBBBBB', token: 't1' }) }))
+    online.begin({ t: 'join', code: 'BBBBBB', name: 'Bo' })
+    last().open()
+    expect(last().msgs()).toEqual([{ t: 'resume', code: 'BBBBBB', token: 't1' }])
+    last().deliver({ t: 'error', reason: 'badToken' })
+    expect(last().msgs().at(-1)).toEqual({ t: 'join', code: 'BBBBBB', name: 'Bo' })
+    expect(online.refused).toBeNull()
+    last().deliver({ t: 'error', reason: 'roomFull' })
+    expect(last().msgs()).toHaveLength(2)
+    expect(online.refused).toBe('roomFull')
+  })
+
+  it('`left` of the other seat: kept, a pending rematch request dropped', () => {
+    const { online, sock } = seated(0)
+    sock().deliver({ t: 'over', winner: 0, forfeit: false })
+    sock().deliver({ t: 'rematch', seat: 1 })
+    expect(online.rematchAsked).toBe(true)
+    sock().deliver({ t: 'left', seat: 1 })
+    expect(online.opponentLeft).toBe(true)
+    expect(online.rematchAsked).toBe(false)
+  })
+
+  it('a new frame forgets away and left; an away after its start counts again', () => {
+    const { online, sock, g } = seated(0)
+    sock().deliver({ t: 'away', seat: 1, until: 5 })
+    sock().deliver({ t: 'start', game: wire(g), names: ['Ann', 'Bo'], seat: 0, clock: null })
+    expect(online.opponentAway).toBeNull()
+    sock().deliver({ t: 'away', seat: 1, until: 7 })
+    expect(online.opponentAway).toEqual({ until: 7 })
+  })
+
+  it('the clock counts down from its receipt; it stands still while its player is away, and goes on when back', () => {
+    const { online, last, clk } = fresh()
+    online.begin({ t: 'create', kind: '8ball', name: '' })
+    last().open()
+    last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa', kind: '8ball' })
+    last().deliver({ t: 'start', game: wire(newGame('8ball', 7, 1)), names: ['A', 'B'], seat: 0, clock: { seat: 1, kind: 'shot', leftMs: 60_000 } })
+    expect(online.clockLeft()).toBe(60_000)
+    expect(online.clockFull).toBe(60_000)
+    clk.now += 20_000
+    expect(online.clockLeft()).toBe(40_000)
+    last().deliver({ t: 'away', seat: 1, until: clk.wall + 60_000 })
+    clk.now += 15_000
+    expect(online.clockLeft()).toBe(40_000)
+    last().deliver({ t: 'back', seat: 1 })
+    clk.now += 5_000
+    expect(online.clockLeft()).toBe(35_000)
+    clk.now += 99_000
+    expect(online.clockLeft()).toBe(0)
+  })
+
+  it('the away countdown: from `until` against the wall clock at receipt, counted down locally, never below 0 or above 60 s', () => {
+    const { online, sock } = seated(0)
+    expect(online.awayLeft()).toBeNull()
+    // seated() has no injected clocks: drive them through a fresh instance instead
+    const f = fresh()
+    f.online.begin({ t: 'create', kind: '8ball', name: '' })
+    f.last().open()
+    f.last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa', kind: '8ball' })
+    f.last().deliver({ t: 'away', seat: 1, until: f.clk.wall + 45_000 })
+    expect(f.online.awayLeft()).toBe(45_000)
+    f.clk.now += 10_000
+    expect(f.online.awayLeft()).toBe(35_000)
+    f.clk.now += 60_000
+    expect(f.online.awayLeft()).toBe(0)
+    f.last().deliver({ t: 'away', seat: 1, until: f.clk.wall + 10 * 60_000 })
+    expect(f.online.awayLeft()).toBe(60_000)
+    f.last().deliver({ t: 'back', seat: 1 })
+    expect(f.online.awayLeft()).toBeNull()
+    void sock
+  })
+
+  it('with the hash check off (debug), a mismatch is not noticed: the local game stays, no warning, no sync', async () => {
+    const f = fakeConnection()
+    const warn = vi.fn()
+    const online = new OnlineGame(f.conn, { runner: new SyncRunner(), warn, setTimeout: f.timers.setTimeout, clearTimeout: f.timers.clearTimeout, checkHash: false })
+    const g = newGame('8ball', 7, 0)
+    f.last().open()
+    f.last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa11', kind: g.kind })
+    f.last().deliver({ t: 'start', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
+    const input = breakInput(g)
+    const p = online.run(online.game!, input)
+    const { msg, after } = serverShot(g, input, 0)
+    f.last().deliver({ ...msg, hash: 'not-the-hash' } as ServerMsg)
+    const out = await p
+    expect(gameHash(out.game)).toBe(gameHash(after))
+    expect(warn).not.toHaveBeenCalled()
+    expect(f.last().msgs().filter((m) => m.t === 'sync')).toEqual([])
+  })
+})
+
+describe('OnlineGame.hasMoveFor', () => {
+  it('true once the server sent the move of that position (the frame over by a forfeit still plays it here)', () => {
+    const { online, sock, g } = seated(0)
+    const after = wire(g)
+    after.rules = { ...after.rules, turn: 1 } as Game['rules']
+    expect(online.hasMoveFor(after)).toBe(false)
+    sock().deliver({ t: 'shot', shotNo: 0, seat: 1, input: breakInput(g), hash: 'h', auto: true, clock: null })
+    expect(online.hasMoveFor(after)).toBe(true)
+  })
+})

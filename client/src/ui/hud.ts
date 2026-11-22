@@ -101,7 +101,7 @@ export function createScoreboard(root: HTMLElement): { render(m: HudModel | null
     }
     const card = (p: PlayerView, i: number): HTMLElement => {
       const el = document.createElement('div')
-      el.className = `sb-player p${i}${p.active ? ' active' : ''}`
+      el.className = `sb-player p${i}${p.active ? ' active' : ''}${m.over?.winner === i ? ' win' : ''}`
       const name = document.createElement('span')
       name.className = 'sb-name'
       name.textContent = p.name

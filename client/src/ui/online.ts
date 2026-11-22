@@ -1,0 +1,22 @@
+import { tf } from '../i18n.ts'
+
+/** The shot clock turns into a warning from this much time left. */
+export const CLOCK_WARN_MS = 10_000
+
+/** The shot clock as shown: whole seconds (rounded up), the bar's fill (0–1 of `fullMs`), the warning and its text. */
+export function clockView(leftMs: number | null, fullMs: number): { secs: number; frac: number; warn: boolean; text: string } | null {
+  if (leftMs === null) return null
+  const left = Math.max(0, leftMs)
+  const secs = Math.ceil(left / 1000)
+  const warn = left <= CLOCK_WARN_MS
+  return { secs, frac: fullMs > 0 ? Math.min(1, left / fullMs) : 0, warn, text: tf(warn ? 'online.clockWarn' : 'online.clock', { n: secs }) }
+}
+
+/** „Bo ist weg – wartet noch 45 s“: the seconds the room still waits for the dropped player, rounded up. */
+export const awayText = (name: string, leftMs: number): string => tf('online.away', { name, n: Math.ceil(Math.max(0, leftMs) / 1000) })
+
+/** The address to send to the other player: this page (origin and path) with `?room=CODE` and nothing else. */
+export function roomLink(page: string, code: string): string {
+  const u = new URL(page)
+  return `${u.origin}${u.pathname}?room=${code}`
+}

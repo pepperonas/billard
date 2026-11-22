@@ -19,6 +19,7 @@ export type OnlineEvent =
   | { t: 'away' }
   | { t: 'back' }
   | { t: 'rematch'; seat: Player }
+  | { t: 'left' }
   | { t: 'error'; reason: NetError }
   | { t: 'status'; status: ConnStatus }
   /** The room is gone (`noRoom` / `badToken` after the frame began): every wait ended, the room forgotten. */
@@ -36,6 +37,10 @@ type Answer = { t: 'shot'; move: ServerMove & { kind: 'shot' } } | { t: 'state';
 export const SERVER_WAIT_MS = 10_000
 /** … and after this many timeouts ends as `lost` (the stroke is not shown; the next `state` is adopted at rest). */
 export const SERVER_WAIT_TRIES = 3
+/** How long the server waits for a dropped player (server/rooms.ts AWAY_MS): the away countdown never shows more. */
+export const AWAY_MAX_MS = 60_000
+/** A fresh shot / decision clock when only a resumed state tells its rest (server/rooms.ts SHOT_MS, DECIDE_MS). */
+const CLOCK_FULL = { shot: 60_000, decide: 30_000 } as const
 /** Errors about the room, not about a move: no `sync` for them. */
 const ROOM_ERRORS: ReadonlySet<string> = new Set(['noRoom', 'roomFull', 'badToken', 'tooMany', 'badMessage'])
 /** Errors that mean the room is gone (after the frame began): every wait ends, the room is forgotten. */
@@ -76,7 +81,21 @@ export class OnlineGame implements ShotRunner {
   mismatches = 0
   /** The room is gone (refused resume after the frame began): the table is locked, nothing more is sent. */
   gone = false
+  /** The page's create / join was refused before a frame began (the code unknown, the room full, too many rooms). */
+  refused: 'noRoom' | 'roomFull' | 'tooMany' | 'badToken' | null = null
+  /** The other player left the room after the frame (no rematch with them). */
+  opponentLeft = false
+  /** The clock's length when it started (its bar's full width). */
+  clockFull = 0
   readonly opponent: AiThinker
+  /** When the clock was received (the page's monotonic time) and whether it stands still (its player away). */
+  private clockAt = 0
+  private clockPaused = false
+  /** The away countdown: what was left at receipt and when (the page's monotonic time). */
+  private awayLeftMs = 0
+  private awayAt = 0
+  /** A resume went out on this socket and is not answered yet: a refusal then means „send the page's wish instead“. */
+  private resumePending = false
 
   /** The server's moves by position; positions below `floor` are past and dropped (a late duplicate is ignored). */
   private moves = new Map<string, ServerMove>()
@@ -96,6 +115,9 @@ export class OnlineGame implements ShotRunner {
   private readonly warn: (...a: unknown[]) => void
   private readonly setT: (fn: () => void, ms: number) => unknown
   private readonly clearT: (h: unknown) => void
+  private readonly now: () => number
+  private readonly wallNow: () => number
+  private readonly checkHash: boolean
 
   constructor(
     readonly conn: Connection,
@@ -104,16 +126,29 @@ export class OnlineGame implements ShotRunner {
       warn?: (...a: unknown[]) => void
       setTimeout?: (fn: () => void, ms: number) => unknown
       clearTimeout?: (h: unknown) => void
+      /** Monotonic ms (the countdowns); default `performance.now`. */
+      now?: () => number
+      /** Wall clock ms, compared with the server's `away.until`; default `Date.now`. */
+      wallNow?: () => number
+      /** Debug only (`&nohash=1`, the e2e counter variant): false never compares the hashes. */
+      checkHash?: boolean
     },
   ) {
     this.runner = o.runner
+    this.now = o.now ?? (() => performance.now())
+    this.wallNow = o.wallNow ?? (() => Date.now())
+    this.checkHash = o.checkHash ?? true
     this.warn = o.warn ?? ((...a) => console.warn(...a))
     this.setT = o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms))
     this.clearT = o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>))
     this.offs.push(conn.on((m) => this.message(m)))
     this.offs.push(
       conn.onStatus((s) => {
-        if (s === 'open' && this.intent && !conn.room) conn.send(this.intent)
+        // the connection sent `resume` on this open if it holds a room; otherwise the page's wish goes out
+        if (s === 'open') {
+          this.resumePending = conn.room !== null
+          if (this.intent && !conn.room) conn.send(this.intent)
+        }
         this.emit({ t: 'status', status: s })
       }),
     )
@@ -128,9 +163,40 @@ export class OnlineGame implements ShotRunner {
     }
   }
 
+  /** The shot clock's time left now (ms), standing still while its player is away; null without a clock. */
+  clockLeft(): number | null {
+    const c = this.clock
+    if (!c) return null
+    return this.clockPaused ? c.leftMs : Math.max(0, c.leftMs - (this.now() - this.clockAt))
+  }
+
+  /** How long the room still waits for the dropped opponent (ms), counted down from the receipt; null if not away. */
+  awayLeft(): number | null {
+    if (!this.opponentAway) return null
+    return Math.max(0, this.awayLeftMs - (this.now() - this.awayAt))
+  }
+
+  private setClock(c: Clock, fresh: boolean): void {
+    this.clock = c
+    this.clockAt = this.now()
+    // a clock of a player who is away stands still on the server
+    this.clockPaused = !!c && c.seat !== this.seat && this.opponentAway !== null
+    if (c) this.clockFull = fresh ? c.leftMs : Math.max(c.leftMs, CLOCK_FULL[c.kind])
+  }
+
   /** Server moves kept for positions not reached yet (debug, tests). */
   get buffered(): number {
     return this.moves.size
+  }
+
+  /** The server already sent the move for this position (an opponent's stroke not played back here yet). */
+  hasMoveFor(game: Game): boolean {
+    return this.moves.has(keyOfGame(game))
+  }
+
+  /** The code the page asked to join (null for a create), for the menu after a refusal. */
+  get intentCode(): string | null {
+    return this.intent?.t === 'join' ? this.intent.code : null
   }
 
   get status(): ConnStatus {
@@ -284,7 +350,7 @@ export class OnlineGame implements ShotRunner {
   private async check(local: RunOut | { error: unknown }, m: ServerMove & { kind: 'shot' }): Promise<RunOut> {
     if (!('error' in local) && local.result.ok) {
       const h = gameHash(local.game)
-      if (h === m.hash) {
+      if (h === m.hash || !this.checkHash) {
         this.passed(local.game.shotNo)
         return local
       }
@@ -314,7 +380,7 @@ export class OnlineGame implements ShotRunner {
 
   private compareDecision(m: ServerMove, local: string): void {
     this.decided.delete(posKey(m.shotNo, 'decide'))
-    if (local === m.hash) return
+    if (local === m.hash || !this.checkHash) return
     // the server decided for this seat itself (the clock ran out) and chose otherwise: not a divergence, just adopt it
     if (m.auto && m.seat === this.seat) this.conn.send({ t: 'sync' })
     else this.mismatch(local, m.hash, m.shotNo)
@@ -409,17 +475,19 @@ export class OnlineGame implements ShotRunner {
     }
   }
 
-  private adoptState(game: Game, names: [string, string], seat: Player, clock: Clock): void {
+  private adoptState(game: Game, names: [string, string], seat: Player, clock: Clock, fresh: boolean): void {
     this.game = game
     this.names = names
     this.seat = seat
-    this.clock = clock
+    this.setClock(clock, fresh)
     if (game.rules.phase === 'over' && game.rules.winner !== null && !this.over) this.over = { winner: game.rules.winner, forfeit: false }
   }
 
   private message(m: ServerMsg): void {
     switch (m.t) {
       case 'room':
+        this.resumePending = false
+        this.refused = null
         this.code = m.code
         this.seat = m.seat
         this.kind = m.kind
@@ -433,16 +501,21 @@ export class OnlineGame implements ShotRunner {
         this.floor = 0
         this.over = null
         this.rematchAsked = false
+        // a new frame: away and left are of the old one (an away that still holds follows the start)
+        this.opponentAway = null
+        this.opponentLeft = false
+        this.refused = null
         this.started = true
         this.kind = m.game.kind
-        this.adoptState(m.game, m.names, m.seat, m.clock)
+        this.adoptState(m.game, m.names, m.seat, m.clock, true)
         this.emit({ t: 'start', game: m.game })
         return
       }
       case 'state': {
+        this.resumePending = false
         this.started = true
         this.kind = m.game.kind
-        this.adoptState(m.game, m.names, m.seat, m.clock)
+        this.adoptState(m.game, m.names, m.seat, m.clock, false)
         if (this.ownAnswer) return this.ownAnswer.resolve({ t: 'state', game: m.game })
         if (this.stateWaiters.size) {
           for (const r of [...this.stateWaiters]) r(m.game)
@@ -454,7 +527,7 @@ export class OnlineGame implements ShotRunner {
       }
       case 'shot':
       case 'decided': {
-        this.clock = m.clock
+        this.setClock(m.clock, true)
         const mv: ServerMove =
           m.t === 'shot'
             ? { kind: 'shot', shotNo: m.shotNo, seat: m.seat, input: m.input, hash: m.hash, auto: m.auto }
@@ -465,11 +538,28 @@ export class OnlineGame implements ShotRunner {
         return
       }
       case 'away':
-        if (m.seat !== this.seat) this.opponentAway = { until: m.until }
+        if (m.seat !== this.seat) {
+          // the server's deadline against this page's wall clock (an offset between the two only skews the countdown)
+          this.awayLeftMs = Math.min(AWAY_MAX_MS, Math.max(0, m.until - this.wallNow()))
+          this.awayAt = this.now()
+          // the opponent's clock stands still while they are away
+          const left = this.clockLeft()
+          if (this.clock && this.clock.seat === m.seat && left !== null) {
+            this.clock = { ...this.clock, leftMs: left }
+            this.clockPaused = true
+          }
+          this.opponentAway = { until: m.until }
+        }
         this.emit({ t: 'away' })
         return
       case 'back':
-        if (m.seat !== this.seat) this.opponentAway = null
+        if (m.seat !== this.seat) {
+          this.opponentAway = null
+          if (this.clockPaused) {
+            this.clockPaused = false
+            this.clockAt = this.now()
+          }
+        }
         this.emit({ t: 'back' })
         return
       case 'over':
@@ -481,11 +571,25 @@ export class OnlineGame implements ShotRunner {
         if (m.seat !== this.seat) this.rematchAsked = true
         this.emit({ t: 'rematch', seat: m.seat })
         return
+      case 'left':
+        if (m.seat !== this.seat) {
+          this.opponentLeft = true
+          this.rematchAsked = false
+        }
+        this.emit({ t: 'left' })
+        return
       case 'error':
         if (GONE.has(m.reason)) {
-          // a refused resume before the frame began: the page's own wish (create / join) goes out instead; after it, the room is gone
-          if (!this.started && this.intent) this.conn.send(this.intent)
-          else if (this.started) this.roomGone()
+          // a refused resume before the frame began: the page's own wish (create / join) goes out instead — once; the
+          // wish itself refused is kept for the page (sending it again would loop); after the frame began, the room is gone
+          if (!this.started) {
+            if (this.resumePending && this.intent) {
+              this.resumePending = false
+              this.conn.send(this.intent)
+            } else this.refused = m.reason as 'noRoom' | 'badToken'
+          } else this.roomGone()
+        } else if (!this.started && !this.code && (m.reason === 'roomFull' || m.reason === 'tooMany')) {
+          this.refused = m.reason
         } else if (!ROOM_ERRORS.has(m.reason)) {
           // about some move (maybe the stroke in flight, maybe not — errors carry no request): the server's position is
           // fetched; a stroke in flight keeps waiting for its answer or the state, and reports this reason if refused

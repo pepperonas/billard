@@ -9,9 +9,9 @@ const read = (q: string) => {
 
 describe('URL parameters', () => {
   it('valid values pass without a warning', () => {
-    expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, ai: null, online: null, warnings: [] })
+    expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, ai: null, online: null, room: null, warnings: [] })
     expect(read('demo=jump&freeze=0')).toMatchObject({ kind: 'pool', demo: 'jump', freezeAt: 0, warnings: [] })
-    expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, ai: null, online: null, warnings: [] })
+    expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, ai: null, online: null, room: null, warnings: [] })
   })
 
   it('freeze must be a finite number ≥ 0, else it is dropped with a warning', () => {
@@ -49,4 +49,10 @@ describe('URL parameters', () => {
       expect(read(q), q).toMatchObject({ online: null, warnings: [expect.stringMatching(/room|online/)] })
     expect(read('online=join').direct).toBe(false)
   })
+  it('room=<CODE> alone (the link to a room): the start menu opens with "Beitreten" and that code; a bad code is dropped with a warning', () => {
+    expect(read('room=abc234')).toMatchObject({ room: 'ABC234', online: null, direct: false, warnings: [] })
+    expect(read('room=ABC0EF')).toMatchObject({ room: null, direct: false, warnings: [expect.stringMatching(/room/)] })
+    expect(read('online=join&room=abc234')).toMatchObject({ room: null, online: { intent: 'join', code: 'ABC234' } })
+  })
 })
+

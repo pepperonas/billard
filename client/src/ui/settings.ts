@@ -12,8 +12,8 @@ import type { AiLevel } from '../../../shared/ai/index.ts'
  * throws or takes the others with it.
  */
 export type QualitySetting = 'auto' | Quality
-/** The start menu's mode: two players, against the computer (the person is player 0), or training. */
-export const MENU_MODES = ['match', 'ai', 'training'] as const
+/** The start menu's mode: two players, against the computer (the person is player 0), training, or online (a room on the server). */
+export const MENU_MODES = ['match', 'ai', 'training', 'online'] as const
 export type MenuMode = (typeof MENU_MODES)[number]
 /** The computer's strengths: beginner, amateur, advanced, pro. */
 export const AI_LEVELS: readonly AiLevel[] = [0, 1, 2, 3]

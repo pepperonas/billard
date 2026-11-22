@@ -4,22 +4,38 @@ import { openModal, type Modal } from './dialogs.ts'
 import { attr, prop, txt } from './retext.ts'
 import { AI_LEVELS, cleanName, NAME_MAX, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
+import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
 
 /**
  * What the start menu sets up: the game, the mode (two players, against the computer, training), the players' names as
  * typed ("" = the default name) and the computer's strength (used in mode `ai`; the person is player 0 then).
  */
 export type Mode = MenuMode
-export type MenuChoice = { kind: GameKind; mode: Mode; names: [string, string]; level: AiLevel }
+/** Online: create a room for the chosen game, or join one by its code. */
+export type RoomAction = 'create' | 'join'
+export type MenuChoice = { kind: GameKind; mode: Mode; names: [string, string]; level: AiLevel; online?: { action: RoomAction; code: string } }
 
-/** Which parts of the menu a mode shows: the names, the second name field, the strength segment, the training help. */
-export function menuShows(mode: Mode): { names: boolean; name1: boolean; level: boolean; help: boolean } {
-  return { names: mode !== 'training', name1: mode === 'match', level: mode === 'ai', help: mode === 'training' }
+/**
+ * Which parts of the menu a mode shows: the names, the second name field, the strength segment, the training help, the
+ * room choice (online) and the code field (online, „Beitreten“ only).
+ */
+export function menuShows(mode: Mode, action: RoomAction = 'create'): { names: boolean; name1: boolean; level: boolean; help: boolean; room: boolean; code: boolean } {
+  return { names: mode !== 'training', name1: mode === 'match', level: mode === 'ai', help: mode === 'training', room: mode === 'online', code: mode === 'online' && action === 'join' }
 }
 
-/** The choice "Play" hands on: the typed names cleaned; against the computer the second name stays as it was (hidden). */
-export function finishChoice(c: MenuChoice, typed: [string, string]): MenuChoice {
-  return { ...c, names: [cleanName(typed[0]), c.mode === 'ai' ? c.names[1] : cleanName(typed[1])] }
+/** A room code as typed: upper case, only the code's alphabet (no 0/O, 1/I/L), at most 6 characters. */
+export function cleanCode(s: string): string {
+  return Array.from(s.toUpperCase()).filter((c) => CODE_ALPHABET.includes(c)).slice(0, CODE_LENGTH).join('')
+}
+
+/**
+ * The choice "Play" hands on: the typed names cleaned; against the computer and online the second name stays as it was
+ * (hidden: online the opponent brings their own); online the code as typed, cleaned.
+ */
+export function finishChoice(c: MenuChoice, typed: [string, string], code = c.online?.code ?? ''): MenuChoice {
+  const out: MenuChoice = { ...c, names: [cleanName(typed[0]), c.mode === 'ai' || c.mode === 'online' ? c.names[1] : cleanName(typed[1])] }
+  if (c.online) out.online = { action: c.online.action, code: cleanCode(code) }
+  return out
 }
 
 /** The name shown for player i: the typed one, or "Spieler 1" / "Player 1" in the current language. */
@@ -53,7 +69,8 @@ function segment<T extends string>(legend: Key, name: string, values: readonly [
  * language change in place, so the choices and the typed names stay.
  */
 export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play(c: MenuChoice): void; settings(): void }): Modal {
-  const c: MenuChoice = { ...o.choice, names: [...o.choice.names] }
+  const c: MenuChoice = { ...o.choice, names: [...o.choice.names], online: { action: o.choice.online?.action ?? 'create', code: o.choice.online?.code ?? '' } }
+  const room = c.online!
   const body = document.createElement('div')
   body.className = 'menu-body'
   const tag = txt(document.createElement('p'), () => t('menu.tagline'))
@@ -91,12 +108,46 @@ export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play
     c.level = Number(l) as AiLevel
   })
   levels.classList.add('levels')
+  // online: create a room or join one by its code (typed in upper case, only the code's letters and digits)
+  const roomSeg = segment('online.room', 'menu-room', [['create', 'online.create'], ['join', 'online.join']], room.action, (a) => {
+    room.action = a
+    showMode()
+    if (a === 'join') codeInput.focus()
+  })
+  roomSeg.classList.add('room')
+  const codeField = document.createElement('label')
+  codeField.className = 'name-field code-field'
+  const codeInput = document.createElement('input')
+  codeInput.type = 'text'
+  codeInput.id = 'room-code'
+  codeInput.maxLength = CODE_LENGTH
+  codeInput.autocomplete = 'off'
+  codeInput.spellcheck = false
+  codeInput.inputMode = 'text'
+  codeInput.autocapitalize = 'characters'
+  prop(codeInput, 'placeholder', () => t('online.code'))
+  attr(codeInput, 'aria-label', () => t('online.code'))
+  codeInput.value = cleanCode(room.code)
+  codeInput.addEventListener('input', () => {
+    const v = cleanCode(codeInput.value)
+    if (v !== codeInput.value) codeInput.value = v
+    codeInput.removeAttribute('aria-invalid')
+  })
+  codeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') play()
+  })
+  codeField.append(codeInput)
+  const playLabel = () => (c.mode === 'online' ? t(room.action === 'join' ? 'online.join' : 'online.create') : t('menu.play'))
   const showMode = () => {
-    const v = menuShows(c.mode)
+    const v = menuShows(c.mode, room.action)
     names.classList.toggle('gone', !v.names)
     fields[1]!.classList.toggle('gone', !v.name1)
     levels.classList.toggle('gone', !v.level)
     help.classList.toggle('gone', !v.help)
+    roomSeg.classList.toggle('gone', !v.room)
+    codeField.classList.toggle('gone', !v.code)
+    const btn = document.getElementById('menu-play')
+    if (btn) btn.textContent = playLabel()
   }
   body.append(
     tag,
@@ -104,18 +155,25 @@ export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play
       c.kind = k
       o.kind(k)
     }),
-    segment('menu.mode', 'menu-mode', [['match', 'menu.match'], ['ai', 'menu.ai'], ['training', 'menu.training']], c.mode, (m) => {
+    segment('menu.mode', 'menu-mode', [['match', 'menu.match'], ['ai', 'menu.ai'], ['training', 'menu.training'], ['online', 'menu.online']], c.mode, (m) => {
       c.mode = m
       showMode()
     }),
     levels,
+    roomSeg,
+    codeField,
     names,
     help,
   )
-  showMode()
   let m: Modal | null = null
   function play(): void {
-    const done = finishChoice(c, [inputs[0]!.value, inputs[1]!.value])
+    const done = finishChoice(c, [inputs[0]!.value, inputs[1]!.value], codeInput.value)
+    // a code has all its characters, or „Beitreten“ stays here with the field marked
+    if (done.mode === 'online' && done.online!.action === 'join' && done.online!.code.length !== CODE_LENGTH) {
+      codeInput.setAttribute('aria-invalid', 'true')
+      codeInput.focus()
+      return
+    }
     m?.close()
     o.play(done)
   }
@@ -125,16 +183,17 @@ export function startMenu(o: { choice: MenuChoice; kind(k: GameKind): void; play
     body,
     dismissible: false,
     buttons: [
-      { label: () => t('menu.play'), primary: true, id: 'menu-play', onClick: play },
+      { label: playLabel, primary: true, id: 'menu-play', onClick: play },
       { label: () => t('menu.settings'), id: 'menu-settings', onClick: o.settings },
     ],
-    focus: () => document.getElementById('menu-play'),
+    focus: () => (c.mode === 'online' && room.action === 'join' && codeInput.value.length !== CODE_LENGTH ? codeInput : document.getElementById('menu-play')),
   })
+  showMode()
   return m
 }
 
-/** The pause menu (Escape or the menu button): resume (also Escape), settings, a new game, the main menu. */
-export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void; main(): void }): Modal {
+/** The pause menu (Escape or the menu button): resume (also Escape), settings, a new game (not online), the main menu. */
+export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void; main(): void; online?: boolean }): Modal {
   let m: Modal | null = null
   const close = (f: () => void) => () => {
     m?.close()
@@ -148,8 +207,8 @@ export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void
     buttons: [
       { label: () => t('menu.resume'), primary: true, id: 'pause-resume', onClick: close(o.resume) },
       { label: () => t('menu.settings'), id: 'pause-settings', onClick: o.settings },
-      { label: () => t('menu.newGame'), id: 'pause-new', onClick: close(o.newGame) },
-      { label: () => t('menu.main'), id: 'pause-main', onClick: close(o.main) },
+      ...(o.online ? [] : [{ label: () => t('menu.newGame'), id: 'pause-new', onClick: close(o.newGame) }]),
+      { label: () => t(o.online ? 'online.leave' : 'menu.main'), id: 'pause-main', onClick: close(o.main) },
     ],
   })
   return m
