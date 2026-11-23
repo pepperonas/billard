@@ -6,10 +6,10 @@ import { injectPrecache, precachePlan, PRECACHE_MAX } from '../../tools/sw-preca
 import { levelMedia } from '../../client/src/render/media'
 
 const ROOT = join(__dirname, '../..')
-const SHELL = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-180.png', 'datenschutz.html', 'assets/index-AbCd1234.js', 'assets/index-AbCd1234.css', 'assets/three-Xy_z9876.js', 'assets/worker-QwEr5678.js', 'assets/ai-worker-Zx-c1234.js', 'assets/LICENSES.md']
+const SHELL = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-180.png', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'favicon.ico', 'datenschutz.html', 'assets/index-AbCd1234.js', 'assets/index-AbCd1234.css', 'assets/three-Xy_z9876.js', 'assets/worker-QwEr5678.js', 'assets/ai-worker-Zx-c1234.js', 'assets/LICENSES.md']
 /** Every media file of every level, as the asset build ships them. */
 const ALL_MEDIA = [...new Set(['low', 'medium', 'high', 'ultra'].flatMap((q) => levelMedia(q as 'low')))]
-const NOT_GAME = ['og.png', 'robots.txt', 'sitemap.xml']
+const NOT_GAME = ['og.jpg', 'robots.txt', 'sitemap.xml']
 const ALL = [...SHELL, ...ALL_MEDIA, ...NOT_GAME]
 const bytes = (overrides: Record<string, string> = {}) => (f: string) => Buffer.from(overrides[f] ?? 'content of ' + f)
 
@@ -45,7 +45,7 @@ describe('precachePlan', () => {
     const renamed = precachePlan(ALL.map((f) => (f === 'assets/index-AbCd1234.js' ? 'assets/index-NeWw0000.js' : f)), bytes())
     expect(/VERSION = '([0-9a-f]+)'/.exec(injectPrecache(sw, renamed.list, renamed.content))![1]).not.toBe(base)
     // the link preview image is no part of the game
-    expect(version(bytes({ 'og.png': 'changed' }))).toBe(base)
+    expect(version(bytes({ 'og.jpg': 'changed' }))).toBe(base)
   })
 
   it('injectPrecache fills both placeholders, sorted', () => {

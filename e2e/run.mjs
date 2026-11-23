@@ -1630,9 +1630,10 @@ await check('pwa: update — build B deployed over A: the toast shows only at re
 
 // legal and link preview (step 8 / task 4), against the production server (its content types): the start menu's footer
 // links the privacy page (same site, with its stylesheet and a way back) and the imprint on celox.io (new tab);
-// robots.txt and sitemap.xml are served; the page names og.png, which is a 1200×630 PNG.
+// robots.txt and sitemap.xml are served; the page names og.jpg, a 1200×630 JPEG of at most 300 KB (WhatsApp drops
+// larger previews), and favicon.ico is served as an icon.
 // Broken (--counter): the footer is removed from the start menu.
-await check('legal: the start menu links privacy and imprint; the privacy page, robots.txt, sitemap.xml and og.png are served', 'legal:', async (ctx) => {
+await check('legal: the start menu links privacy and imprint; the privacy page, robots.txt, sitemap.xml, og.jpg and favicon.ico are served', 'legal:', async (ctx) => {
   const base = await gameServer()
   // (observed from the document's start: the module builds the menu before DOMContentLoaded)
   const hide = () => new MutationObserver(() => document.querySelector('.menu-legal')?.remove()).observe(document, { childList: true, subtree: true })
@@ -1654,12 +1655,21 @@ await check('legal: the start menu links privacy and imprint; the privacy page, 
   assert(robots.ok() && /^text\/plain/.test(robots.headers()['content-type']) && (await robots.text()).includes('Sitemap: https://billard.celox.io/sitemap.xml'), `legal: robots.txt ${robots.status()} ${robots.headers()['content-type']}`)
   const map = await page.request.get(base + 'sitemap.xml')
   assert(map.ok() && /^application\/xml/.test(map.headers()['content-type']) && (await map.text()).includes('<loc>https://billard.celox.io/</loc>') && (await map.text()).includes('<loc>https://billard.celox.io/datenschutz.html</loc>'), `legal: sitemap.xml ${map.status()} ${map.headers()['content-type']}`)
-  const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:card"]')?.content, canonical: document.querySelector('link[rel="canonical"]')?.href }))
-  assert(meta.og === 'https://billard.celox.io/og.png' && meta.tw === 'summary_large_image' && meta.canonical === 'https://billard.celox.io/', `legal: link preview meta ${JSON.stringify(meta)}`)
-  const og = await page.request.get(base + 'og.png')
-  const png = og.ok() ? await og.body() : Buffer.alloc(0)
-  const size = png.length > 24 ? [png.readUInt32BE(16), png.readUInt32BE(20)] : []
-  assert(og.headers()['content-type'] === 'image/png' && size.join('×') === '1200×630', `legal: og.png ${og.status()} ${og.headers()['content-type']} ${size.join('×')}`)
+  const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:card"]')?.content, twImage: document.querySelector('meta[name="twitter:image"]')?.content, canonical: document.querySelector('link[rel="canonical"]')?.href }))
+  assert(meta.og === 'https://billard.celox.io/og.jpg' && meta.tw === 'summary_large_image' && meta.twImage === meta.og && meta.canonical === 'https://billard.celox.io/', `legal: link preview meta ${JSON.stringify(meta)}`)
+  const og = await page.request.get(base + 'og.jpg')
+  const jpg = og.ok() ? await og.body() : Buffer.alloc(0)
+  // the frame size from the JPEG's start-of-frame segment (SOF0–SOF2)
+  let size = []
+  for (let i = 2; i + 9 < jpg.length && jpg[i] === 0xff; i += 2 + jpg.readUInt16BE(i + 2)) {
+    if (jpg[i + 1] >= 0xc0 && jpg[i + 1] <= 0xc2) {
+      size = [jpg.readUInt16BE(i + 7), jpg.readUInt16BE(i + 5)]
+      break
+    }
+  }
+  assert(og.headers()['content-type'] === 'image/jpeg' && size.join('×') === '1200×630' && jpg.length <= 300 * 1024, `legal: og.jpg ${og.status()} ${og.headers()['content-type']} ${size.join('×')} ${jpg.length} bytes`)
+  const ico = await page.request.get(base + 'favicon.ico')
+  assert(ico.ok() && ico.headers()['content-type'] === 'image/x-icon' && (await ico.body()).readUInt16LE(2) === 1, `legal: favicon.ico ${ico.status()} ${ico.headers()['content-type']}`)
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 

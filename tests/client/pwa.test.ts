@@ -212,6 +212,52 @@ describe('installable app: manifest and icons', () => {
     expect(html).toContain('<title>Billard</title>')
     expect(html).toMatch(/<link rel="manifest" href="\.\/manifest\.webmanifest"/)
     expect(html).toMatch(/rel="apple-touch-icon" href="\.\/icon-180\.png"/)
-    expect(html).toMatch(/rel="icon" href="\.\/icon\.svg"/)
+    expect(html).toMatch(/rel="icon" href="\.\/favicon\.svg"/)
   })
 })
+
+describe('browser tab icons and the link preview', () => {
+  const PUB = join(__dirname, '../../client/public')
+  const html = readFileSync(join(__dirname, '../../client/index.html'), 'utf8')
+  const png = (f: string) => readFileSync(join(PUB, f))
+  const meta = (attr: 'property' | 'name', key: string) => new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, '\\$&')}" content="([^"]*)"`).exec(html)?.[1]
+
+  it('favicon.svg is linked first, then the PNG sizes and favicon.ico; the files exist in their sizes', () => {
+    const icons = [...html.matchAll(/<link rel="icon" href="([^"]+)"[^>]*>/g)].map((m) => m[0])
+    expect(icons[0]).toMatch(/href="\.\/favicon\.svg" type="image\/svg\+xml"/)
+    expect(icons).toContainEqual(expect.stringMatching(/href="\.\/favicon-32\.png" type="image\/png" sizes="32x32"/))
+    expect(icons).toContainEqual(expect.stringMatching(/href="\.\/favicon-16\.png" type="image\/png" sizes="16x16"/))
+    expect(icons).toContainEqual(expect.stringMatching(/href="\.\/favicon\.ico" sizes="16x16 32x32 48x48"/))
+    for (const [f, n] of [['favicon-16.png', 16], ['favicon-32.png', 32]] as const) expect([png(f).readUInt32BE(16), png(f).readUInt32BE(20)], f).toEqual([n, n])
+    expect(readFileSync(join(PUB, 'favicon.svg'), 'utf8')).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 64 64">/)
+  })
+
+  it('favicon.ico holds 16, 32 and 48 px PNGs', () => {
+    const ico = png('favicon.ico')
+    expect([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)]).toEqual([0, 1, 3])
+    const sizes = [0, 1, 2].map((i) => {
+      const e = 6 + 16 * i
+      const data = ico.subarray(ico.readUInt32LE(e + 12), ico.readUInt32LE(e + 12) + ico.readUInt32LE(e + 8))
+      expect(data.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+      expect([data.readUInt32BE(16), data.readUInt32BE(20)]).toEqual([ico[e], ico[e + 1]])
+      return ico[e]
+    })
+    expect(sizes).toEqual([16, 32, 48])
+  })
+
+  it('the share meta point at og.jpg (1200×630 JPEG) with German alt text, site name and locale', () => {
+    expect(meta('property', 'og:image')).toBe('https://billard.celox.io/og.jpg')
+    expect(meta('property', 'og:image:secure_url')).toBe('https://billard.celox.io/og.jpg')
+    expect(meta('property', 'og:image:type')).toBe('image/jpeg')
+    expect([meta('property', 'og:image:width'), meta('property', 'og:image:height')]).toEqual(['1200', '630'])
+    expect(meta('property', 'og:image:alt')).toMatch(/Billard/)
+    expect(meta('property', 'og:site_name')).toBe('Billard')
+    expect(meta('property', 'og:locale')).toBe('de_DE')
+    expect(meta('property', 'og:title')).toBe('Billard – 8-Ball & Snooker')
+    expect(meta('property', 'og:description')!.length).toBeLessThanOrEqual(110)
+    expect(meta('name', 'twitter:card')).toBe('summary_large_image')
+    expect(meta('name', 'twitter:image')).toBe('https://billard.celox.io/og.jpg')
+    expect(html).not.toContain('og.png')
+  })
+})
+

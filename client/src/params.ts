@@ -13,7 +13,7 @@ import { CODE_ALPHABET, CODE_LENGTH } from '../../shared/net/index.ts'
  *   Without `table` (and without a fixed view or a demo) the page opens with the start menu; with it the game of that
  *   table starts at once (two players, default names) — the old links and every script keep working (`direct`).
  */
-export const VIEWS = ['top', 'angle', 'pocket', 'middle', 'rail', 'rack', 'wide', 'film'] as const
+export const VIEWS = ['top', 'angle', 'pocket', 'middle', 'rail', 'rack', 'wide', 'film', 'og'] as const
 export type View = (typeof VIEWS)[number]
 export type Demo = 'break' | 'jump'
 /** The aim guide level: off, the cue ball's line, or the line with the ghost ball and the after-hit directions. */

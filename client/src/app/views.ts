@@ -26,6 +26,12 @@ export function placeView(camera: PerspectiveCamera, table: Table, kind: 'pool' 
     const fx = kind === 'pool' ? table.length / 4 + 0.08 : table.length / 4 + 0.12
     camera.position.set(fx - 0.52, 0.2, 0.3)
     look(fx, 0.02, 0)
+  } else if (view === 'og') {
+    // the link preview (tools/og.mjs): straight down the table at the rack from above the head side, the rack
+    // centred and in the upper half, so a square centre crop keeps it and the title below
+    const fx = table.length / 4
+    camera.position.set(fx - 0.42, 0.36, 0)
+    look(fx + 0.02, 0, 0)
   } else if (view === 'film') {
     // the spectator view at a lower pitch, below the lamp: its glowing underside across the top of the frame
     camera.position.set(-table.length * 0.95, 0.62, table.width * 1.3)

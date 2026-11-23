@@ -85,6 +85,8 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Im Browser „Zum Startbildschirm hinzufügen“ bzw. „Installieren“ – das Spiel startet dann im Vollbild.
 - Nach dem ersten Besuch laufen „Gegen Computer“, „Zu zweit“ und „Training“ auch ohne Netz; „Online“ ist dann ausgegraut.
 - Neue Versionen lädt die App im Hintergrund; ein Hinweis „Neue Version – neu laden“ erscheint erst, wenn gerade kein Stoß läuft. Neu geladen wird nur per Klick.
+- Icons: `node tools/icons.mjs` zeichnet App-Icon (8-Ball auf Filz-Kachel) und Tab-Icon (`favicon.svg`, `favicon-16/32.png`, `favicon.ico` mit 16/32/48 – die Kugel füllt das Feld, bei 16 px ist die 8 pixelgenau gesetzt) und rendert sie mit Chromium.
+- Link-Vorschau (WhatsApp, Telegram, iMessage, Slack, Mail …): `og.jpg` (1200×630, ~120 KB) rendert `npm run build` aus dem Spiel selbst (Blick auf das aufgebaute Dreieck, `?view=og`). Kugeln und Schriftzug „Billard“ liegen im mittleren Quadrat, weil WhatsApp Chat-Vorschauen quadratisch beschneidet; Vorschau des Quadrats: `node tools/og.mjs --out temp/og.jpg --square temp/og-square-preview.jpg`.
 - Datenschutz: keine Cookies, kein Tracking, keine externen Anfragen. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher gehalten, solange der Raum besteht (Details: `datenschutz.html` im Spiel). Impressum: celox.io.
 
 ## Ausrollen

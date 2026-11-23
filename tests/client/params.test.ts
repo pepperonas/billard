@@ -10,6 +10,7 @@ const read = (q: string) => {
 describe('URL parameters', () => {
   it('valid values pass without a warning', () => {
     expect(read('table=snooker&view=film&demo=break&freeze=1.25')).toEqual({ kind: 'snooker', view: 'film', demo: 'break', freezeAt: 1.25, guides: 'ghost', guidesGiven: false, direct: true, ai: null, online: null, room: null, warnings: [] })
+    expect(read('table=pool&view=og')).toMatchObject({ kind: 'pool', view: 'og', warnings: [] })
     expect(read('demo=jump&freeze=0')).toMatchObject({ kind: 'pool', demo: 'jump', freezeAt: 0, warnings: [] })
     expect(read('')).toEqual({ kind: 'pool', view: null, demo: null, freezeAt: null, guides: 'ghost', guidesGiven: false, direct: false, ai: null, online: null, room: null, warnings: [] })
   })
