@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAudio } from '../../client/src/audio/engine.ts'
 import { Mixer } from '../../client/src/audio/mixer.ts'
 
+/** The mixer's gains in creation order (trim comes first). */
+const BUS = { trim: 0, master: 1, voices: 2, roll: 3, room: 4 } as const
+
 /** A context whose gains record their level; every other node is an inert stand-in. */
-function rig(ambience?: boolean, ignoreAmbience = false) {
+/** `lazy`: setTargetAtTime only schedules (like the real thing), the value stays until the ramp runs. */
+function rig(ambience?: boolean, ignoreAmbience = false, lazy = false) {
   const gains: { value: number; tau: number }[] = []
   let oscillators = 0
   const inert: any = () => inert
@@ -21,7 +25,7 @@ function rig(ambience?: boolean, ignoreAmbience = false) {
             return () => {
               const g = { value: 1, tau: 0 }
               gains.push(g)
-              return { gain: { get value() { return g.value }, set value(v: number) { g.value = v }, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime(v: number, _at: number, tau: number) { g.value = v; g.tau = tau } }, connect: (n: unknown) => n }
+              return { gain: { get value() { return g.value }, set value(v: number) { g.value = v }, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime(v: number, _at: number, tau: number) { if (!lazy) g.value = v; g.tau = tau } }, connect: (n: unknown) => n }
             }
           if (k === 'createOscillator') return () => (oscillators++, node())
           if (k === 'createBuffer') return (_c: number, n: number) => ({ duration: n / 8000, getChannelData: () => new Float32Array(n) })
@@ -36,7 +40,7 @@ function rig(ambience?: boolean, ignoreAmbience = false) {
   const win = { AudioContext: FakeCtx, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, addEventListener() {}, removeEventListener() {} }
   const audio = createAudio({ table: () => 'pool', volume: 1, on: true, ambience, ignoreAmbience, win: win as never })
   // the mixer builds trim, master, voices, roll, room in this order (the room is the fifth gain)
-  return { audio, room: () => gains[4]!, gain: (i: number) => gains[i]!, oscillators: () => oscillators }
+  return { audio, room: () => gains[BUS.room]!, gain: (name: keyof typeof BUS) => gains[BUS[name]]!, oscillators: () => oscillators }
 }
 
 describe('background sounds (ambience)', () => {
@@ -97,6 +101,12 @@ describe('background sounds (ambience)', () => {
     expect(r.audio.state().ambience).toBe(true)
   })
 
+  it('a start with the setting off: the room gain is 0 at once, not faded from 1 (a real ramp has not run yet)', () => {
+    const r = rig(false, false, true)
+    r.audio.unlockNow()
+    expect(r.room().value).toBe(0)
+  })
+
   it('a start with the setting off: no room, no clink; the other buses are untouched', () => {
     const r = rig(false)
     r.audio.unlockNow()
@@ -109,10 +119,10 @@ describe('background sounds (ambience)', () => {
   it('the voices and roll buses (balls, cue, ball return) are not touched by the switch', () => {
     const r = rig()
     r.audio.unlockNow()
-    const roll = r.gain(3).value
+    const roll = r.gain('roll').value
     r.audio.setAmbience(false)
-    expect(r.gain(2).value).toBe(1) // voices
-    expect(r.gain(3).value).toBe(roll) // roll bus keeps its own level
+    expect(r.gain('voices').value).toBe(1) // voices
+    expect(r.gain('roll').value).toBe(roll) // roll bus keeps its own level
   })
 
   it('Mixer.setAmbience moves only the room gain', () => {

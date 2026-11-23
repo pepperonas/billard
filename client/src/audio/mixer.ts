@@ -68,7 +68,8 @@ export class Mixer {
   }
 
   /** The background sounds on or off: only the room bus, faded over about 0.2 s (3 time constants), never a click. */
-  setAmbience(on: boolean, at = this.ctx.currentTime): void {
+  setAmbience(on: boolean, at = this.ctx.currentTime, immediate = false): void {
+    if (immediate) this.room.gain.value = on ? 1 : 0 // at context creation: a scheduled fade would let the room sound for its first 0.1–0.2 s
     this.room.gain.cancelScheduledValues(at)
     this.room.gain.setTargetAtTime(on ? 1 : 0, at, AMBIENCE_FADE / 3)
   }

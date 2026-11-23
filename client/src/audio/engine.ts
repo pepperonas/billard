@@ -423,9 +423,9 @@ export function createAudio(o: AudioDeps) {
     const mix = new Mixer(ctx)
     synth = new Synth(ctx, mix, makeNoise(ctx))
     synth.startRoll()
+    mix.setAmbience(ambience, undefined, true) // before startRoom: the room never sounds while the setting is off
     synth.startRoom()
     mix.setLevel(volume, on)
-    mix.setAmbience(ambience)
     void ctx.resume()
     if (win.document.hidden) void ctx.suspend()
     scheduleClink()
