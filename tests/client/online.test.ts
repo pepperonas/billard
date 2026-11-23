@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { gameHash, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
+import { decide, gameHash, newGame, play, type Game, type PlayInput } from '../../shared/game/index.ts'
 import type { ServerMsg } from '../../shared/net/index.ts'
 import { OnlineGame, SERVER_WAIT_MS } from '../../client/src/net/online.ts'
 import { ShotController, SyncRunner, type ShotRunner } from '../../client/src/game/controller.ts'
@@ -8,6 +8,7 @@ import { AiTurn } from '../../client/src/game/ai-turn.ts'
 import { fakeConnection, memoryStorage, type FakeSocket } from '../helpers/net-fakes.ts'
 import { ROOM_KEY } from '../../client/src/net/connection.ts'
 import { AdoptQueue, shouldAdopt } from '../../client/src/net/adopt.ts'
+import { staleDecision } from '../../client/src/app/decision-dialog.ts'
 
 const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve()
@@ -617,6 +618,25 @@ describe('OnlineGame.hasMoveFor', () => {
   })
 })
 
+describe('OnlineGame: a frame ended by a forfeit still plays the strokes sent before it', () => {
+  it('`over` after the opponent\'s last stroke: the opponent source and the replay still get it, the page ends on the server\'s game', async () => {
+    // the shot-clock e2e check: seat 0 misses by the clock, the server's auto moves and then `over` arrive while this
+    // page still plays an earlier stroke — the page replays them afterwards and ends on the server's last hash
+    const { online, g, sock } = seated(1)
+    const input = breakInput(g)
+    const { msg, after } = serverShot(g, input, 0)
+    sock().deliver({ ...msg, auto: true } as ServerMsg)
+    sock().deliver({ t: 'over', winner: 1, forfeit: true })
+    expect(online.hasMoveFor(online.game!)).toBe(true)
+    const move = await online.opponent.think(online.game!, 0, 0)
+    expect(move).toEqual({ kind: 'shot', input, sims: 0 })
+    const out = await online.run(online.game!, input)
+    expect(out.result.ok).toBe(true)
+    expect(gameHash(out.game)).toBe(gameHash(after))
+    expect(sock().msgs().filter((m) => m.t === 'sync')).toEqual([])
+  })
+})
+
 describe('OnlineGame: final fixes', () => {
   it('a `state` then `over` (a resume after a forfeit, the rules still running): over kept, no clock, the opponent wait ended', async () => {
     const { online, g, sock } = seated(1)
@@ -704,5 +724,37 @@ describe('OnlineGame: final fixes', () => {
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
     sock().deliver({ t: 'state', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
     expect((await p).result).toEqual({ ok: false, reason: 'tooFast' })
+  })
+})
+
+describe('the decision dialog after the server decided for this seat', () => {
+  it('an own-seat auto decision, its state adopted: the dialog shown for the decision is stale; the frame over too', () => {
+    // the shot-clock e2e check (`no end dialog on A`): A's decision clock ran out, the server decided (`decided`, auto),
+    // A asked for the state and adopted it — the decision dialog stayed open over a table no longer in a decision,
+    // and blocked the end dialog after the forfeit
+    const g = newGame('8ball', 7, 0)
+    g.rules = { ...g.rules, phase: 'decision', options: ['acceptTable', 'reRack'], turn: 0 } as Game['rules']
+    const { online, sock } = seated(0, g)
+    const ctl = new ShotController('8ball', 7, new SyncRunner(), 0)
+    ctl.adopt(wire(online.game!))
+    expect(ctl.phase).toBe('decide')
+    const shownAt = ctl.game.shotNo
+    const view = () => ({ decide: ctl.phase === 'decide', shotNo: ctl.game.shotNo, over: online.over !== null })
+    expect(staleDecision(shownAt, view())).toBe(false)
+    const after = wire(g)
+    expect(decide(after, 'acceptTable')).toEqual({ ok: true })
+    sock().deliver({ t: 'decided', shotNo: 0, seat: 0, option: 'acceptTable', hash: gameHash(after), auto: true, clock: null })
+    expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
+    const states: Game[] = []
+    online.on((e) => void (e.t === 'state' && states.push(e.game)))
+    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', 'Bo'], seat: 0, clock: { seat: 0, kind: 'shot', leftMs: 3000 } })
+    expect(ctl.adopt(wire(states[0]!))).toBe(true)
+    expect(staleDecision(shownAt, view())).toBe(true)
+    // a decision still open when the frame ends (a forfeit): stale as well
+    const { online: o2, sock: s2 } = seated(0, g)
+    s2().deliver({ t: 'over', winner: 1, forfeit: true })
+    expect(staleDecision(0, { decide: true, shotNo: 0, over: o2.over !== null })).toBe(true)
+    // another decision position: stale (its options are other ones)
+    expect(staleDecision(0, { decide: true, shotNo: 2, over: false })).toBe(true)
   })
 })

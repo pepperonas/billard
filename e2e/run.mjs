@@ -1449,16 +1449,20 @@ await check('online: the shot clock runs out, the server moves for the player, b
     await b.waitForFunction(() => window.__wsIn.some((m) => m.t === 'shot' && m.auto), null, { timeout: 12_000 }).catch(() => {
       throw new Error('no auto move within 12 s')
     })
-    // the frame goes on by clock until a seat misses three in a row (a forfeit): both pages end on the same game
-    const over = () => { const o = window.__billard.online(); const s = window.__billard.state(); return !!o?.over && !s.playing && !s.aim?.striking }
-    await Promise.all([a.waitForFunction(over, null, { timeout: 60_000 }), b.waitForFunction(over, null, { timeout: 60_000 })])
-    await a.waitForTimeout(500)
+    // the frame goes on by clock until a seat misses three in a row (a forfeit). `over` alone is not the end of the
+    // page's frame: the opponent's last strokes, sent before it, are still replayed here (the opponent source aims and
+    // pulls 1.2 s before each — no stroke on its way, nothing playing), and the end dialog opens only once every move the
+    // server sent has been played (flow.ts, `hasMoveFor`). So each page is read when its end dialog is open.
+    const ended = () => { const o = window.__billard.online(); const s = window.__billard.state(); return !!o?.over && window.__billard.game().online.dialog === 'over' && !s.playing && !s.aim?.striking }
+    const endOf = (p, who) => p.waitForFunction(ended, null, { timeout: 60_000 }).catch(() => { throw new Error(`no end dialog on ${who} after the forfeit`) })
+    await Promise.all([endOf(a, 'A'), endOf(b, 'B')])
     const [oa, ob] = [await online(a), await online(b)]
+    const [ha, hb] = [await serverHash(a), await serverHash(b)]
     const clocks = await a.evaluate(() => window.__clocks)
     console.log(`  clock texts ${JSON.stringify(clocks.slice(0, 4))}; ended at shotNo ${oa.shotNo}/${ob.shotNo}, over ${JSON.stringify(oa.over)}`)
     assert(oa.shotNo >= 1 && oa.hash === ob.hash && JSON.stringify(oa.over) === JSON.stringify(ob.over), `the pages disagree after the auto moves: ${JSON.stringify([oa, ob])}`)
+    assert(oa.hash === ha && ob.hash === hb, `a page ended off the server's last move: ${JSON.stringify({ a: oa.hash, server: ha, b: ob.hash, serverB: hb })}`)
     assert(clocks.some((c) => /^(Noch \d+ s|\d+ s left)$/.test(c)), `the clock never showed its warning: ${JSON.stringify(clocks)}`)
-    assert((await game(a)).online.dialog === 'over' || (await game(a)).modals.length > 0, 'no end dialog after the forfeit')
     assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
   } finally {
     await ctxB.close()

@@ -16,6 +16,7 @@ import type { AiLevel } from '../../../shared/ai/index.ts'
 import type { OnlineGame } from '../net/online.ts'
 import { roomLink } from '../ui/online.ts'
 import { createOnlineHud } from './online-hud.ts'
+import { staleDecision } from './decision-dialog.ts'
 
 export interface FlowDeps {
   session: () => Session
@@ -73,6 +74,8 @@ export function createFlow(d: FlowDeps) {
   let lastSession: Session | null = null
   let dialog: Modal | null = null
   let dialogFor: 'decide' | 'over' | 'lobby' | 'refused' | 'gone' | null = null
+  /** The stroke number the decision dialog was opened at. */
+  let decideAt = 0
   /** The end dialog's online line (forfeit, rematch, the opponent left) and the text it shows. */
   let overNote: HTMLElement | null = null
   let overNoteText = ''
@@ -301,11 +304,20 @@ export function createFlow(d: FlowDeps) {
       // online the frame can also end by a forfeit (the rules are not over then): the end dialog comes from the room
       const ended = on?.over && model ? { winner: on.over.winner, name: model.players[on.over.winner]!.name } : (model?.over ?? null)
       if (!menu && s.mode !== 'training' && s.shots instanceof ShotController) {
-        if (phase === 'decide' && dialogFor !== 'decide' && !modalOpen() && !s.aiOwns()) {
+        // an open decision dialog the table has left without it (online: the server decided for this seat when its
+        // clock ran out, and the page adopted that state) or whose frame ended: it would offer a choice that no longer
+        // exists and hold back the end dialog
+        if (dialogFor === 'decide' && dialog && staleDecision(decideAt, { decide: phase === 'decide', shotNo: g.shotNo, over: !!on?.over })) {
+          dialog.close()
+          dialog = null
+          dialogFor = null
+        }
+        if (phase === 'decide' && dialogFor !== 'decide' && !modalOpen() && !s.aiOwns() && !on?.over) {
           const r = g.rules
           const who = names[r.turn]
           announcer.say(tf('announce.decide', { name: who }))
           dialogFor = 'decide'
+          decideAt = g.shotNo
           dialog = decisionDialog(who, r.options as (EightOption | SnookerOption)[], (o) => {
             dialog = null
             dialogFor = null
