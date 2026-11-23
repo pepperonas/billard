@@ -1,6 +1,6 @@
 # Billard
 
-8-Ball und Snooker im Browser: eigene, deterministische Billard-Physik, Regeln nach WPA und WPBSA und eine Three.js-Szene in einem dunklen Club. Geplant ist die Veröffentlichung unter `billard.celox.io`, noch ist das Spiel aber nicht ausgerollt.
+8-Ball und Snooker im Browser: eigene, deterministische Billard-Physik, Regeln nach WPA und WPBSA und eine Three.js-Szene in einem dunklen Club. Live unter **https://billard.celox.io** – gegen den Computer, zu zweit an einem Gerät oder online mit Raumcode. Lässt sich als App installieren und läuft offline gegen den Computer.
 
 ![Pool im dunklen Club](docs/screenshots/pool-film-ultra.png)
 
@@ -19,7 +19,7 @@
 | 5 | Bedienung, Hilfslinien, Oberfläche, Ton, Kamera im Spielablauf | fertig |
 | 6 | Computergegner in vier Stärken | fertig |
 | 7 | Online-Duell mit Raumcode, Server rechnet nach | fertig |
-| 8 | PWA, Handy-Leistung, Deploy auf billard.celox.io | offen |
+| 8 | PWA, Handy-Leistung, Deploy auf billard.celox.io | fertig (live seit 2026-11-23) |
 
 ## Starten
 
@@ -79,6 +79,22 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 **Einstellungen und Ton**
 - Pausenmenü → Einstellungen: Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, Lautstärke, Sprache (Deutsch/Englisch). Gespeichert im Browser.
 - Der Ton wird erzeugt, nicht geladen, und startet erst nach der ersten Eingabe.
+
+## Als App und offline
+
+- Im Browser „Zum Startbildschirm hinzufügen“ bzw. „Installieren“ – das Spiel startet dann im Vollbild.
+- Nach dem ersten Besuch laufen „Gegen Computer“, „Zu zweit“ und „Training“ auch ohne Netz; „Online“ ist dann ausgegraut.
+- Neue Versionen lädt die App im Hintergrund; ein Hinweis „Neue Version – neu laden“ erscheint erst, wenn gerade kein Stoß läuft. Neu geladen wird nur per Klick.
+- Datenschutz: keine Cookies, kein Tracking, keine externen Anfragen. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher gehalten, solange der Raum besteht (Details: `datenschutz.html` im Spiel). Impressum: celox.io.
+
+## Ausrollen
+
+```bash
+deploy/deploy.sh          # sauberer Stand auf main == origin/main: testen, bauen, nach /opt/billard kopieren, Dienst neu starten
+deploy/deploy.sh setup    # nur beim ersten Mal: Nutzer, systemd-Dienst und nginx-vHost (läuft certbot gerade, bricht es ab)
+```
+
+Ein Node-Prozess (`billard.service`, 127.0.0.1:4279) liefert Spiel und Duell-Server; nginx (`billard.celox.io`, Wildcard-Zertifikat) vermittelt nur. Kein Zustand auf der Platte, also nichts zu sichern – ein Neustart beendet laufende Online-Räume. Die Bundles der vorigen Version bleiben einen Deploy lang liegen, damit offene Tabs weiterlaufen.
 
 ## Prüfen
 
