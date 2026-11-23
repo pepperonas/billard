@@ -175,13 +175,19 @@ describe('deploy: deploy.sh', () => {
     expect(after.slice(0, after.indexOf('nginx -t'))).not.toMatch(/reload|systemctl/)
   })
 
-  it('ships only what runs: bundles first without deleting, then the rest with delete-after and delay-updates', () => {
+  it('ships only what runs: bundles, then the server and its restart, the pages last (a new page never meets the old server)', () => {
     const assets = script.indexOf('rsync -az --delay-updates dist/assets/ "$HOST:$DIR/dist/assets/"')
-    const rest = script.indexOf('rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"')
     const server = script.indexOf('rsync -az --delete-after --delay-updates dist-server "$HOST:$DIR/"')
+    const restart = script.indexOf('systemctl restart billard')
+    const health = script.indexOf("echo 'billard answers'")
+    const rest = script.indexOf('rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"')
     expect(assets).toBeGreaterThan(0)
-    expect(rest).toBeGreaterThan(assets) // the new index.html only after the bundles it names
-    expect(server).toBeGreaterThan(0)
+    expect(server).toBeGreaterThan(assets)
+    expect(restart).toBeGreaterThan(server)
+    expect(health).toBeGreaterThan(restart)
+    expect(rest).toBeGreaterThan(health) // index.html, sw.js, manifest only once the new server answers
+    // the pages are readable for the service once they are there
+    expect(script.slice(rest)).toContain('chown -R root:billard $DIR/dist && chmod -R u=rwX,g=rX,o= $DIR/dist')
     expect(script).not.toMatch(/rsync[^\n]* --delete(?!-after)/)
     expect(script).not.toMatch(/rsync[^\n]*--delete-after(?![^\n]*--delay-updates)/)
   })
@@ -209,7 +215,10 @@ describe('deploy: deploy.sh', () => {
 
   it('health: after the restart polls the server for up to 10 s on the VPS, else prints the journal and fails', () => {
     const restart = script.indexOf('systemctl restart billard')
-    const poll = script.indexOf('curl -fsS -o /dev/null http://127.0.0.1:4279/')
+    // one of the new bundles: on a first deploy index.html arrives only after the health check
+    const poll = script.indexOf("curl -fsS -o /dev/null 'http://127.0.0.1:4279/assets/$PROBE'")
+    expect(script).toMatch(/^PROBE=\$\(head -n 1 "\$LIST"\)$/m)
+    expect(script.indexOf('PROBE=')).toBeLessThan(restart)
     expect(restart).toBeGreaterThan(0)
     expect(poll).toBeGreaterThan(restart)
     expect(script).toMatch(/for i in \\?\$\(seq 1 20\)/)

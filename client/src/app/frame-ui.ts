@@ -5,6 +5,7 @@ import type { createFlow } from './flow.ts'
 import type { createHud } from './hud.ts'
 import type { Session } from './session.ts'
 import type { TableScene } from './table-scene.ts'
+import { isBreakPlacement } from '../ui/hint.ts'
 
 export interface FrameUiDeps {
   camera: PerspectiveCamera
@@ -46,7 +47,7 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   d.hud.frame({
     // the aiming hint gives way to a prompt, except the reminder that the placed cue ball can still be moved
     hint: s.canAim() && !d.flow.promptShown() && !menu,
-    repick: { movable: s.canReplace() && !d.flow.promptShown(), situation: `${s.kind}:${s.shots.game.seed}:${s.shots.game.shotNo}`, shotNo: s.shots.game.shotNo },
+    repick: { movable: s.canReplace() && !d.flow.promptShown(), situation: `${s.kind}:${s.shots.game.seed}:${s.shots.game.shotNo}`, breakPlacement: isBreakPlacement(s.shots.game) },
     training: s.mode === 'training' && !menu,
     undo: s.undoable() > 0,
     replace: s.canReplace() && !menu,

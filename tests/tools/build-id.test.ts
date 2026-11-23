@@ -14,11 +14,17 @@ describe('the build version (client and server are built with the same one)', ()
     expect(() => buildId({ BILLARD_BUILD: 'E2E A' })).toThrow()
     expect(() => buildId({ BILLARD_BUILD: 'x'.repeat(33) })).toThrow()
   })
-  it('otherwise <git short hash>-<content hash>, the same for two builds of the same tree, in the protocol\'s format', () => {
+  it('otherwise the content hash alone (no git hash: a docs-only commit keeps the version), the same for two builds', () => {
     const a = buildId({})
     expect(a).toMatch(FORMAT)
-    expect(a).toMatch(/^[0-9a-f]{7,12}-[0-9a-f]{8}$|^nogit-[0-9a-f]{8}$/)
+    expect(a).toMatch(/^[0-9a-f]{8}$/)
+    expect(a).toBe(contentHash(process.cwd()))
     expect(buildId({})).toBe(a)
+    // the same tree in another place (another commit, no git at all) is the same version
+    const root = mkdtempSync(join(tmpdir(), 'build-id-'))
+    mkdirSync(join(root, 'shared'))
+    writeFileSync(join(root, 'shared/a.ts'), 'one')
+    expect(buildId({}, root)).toBe(contentHash(root))
   })
   it('the content hash covers shared/, server/ and client/src/: any change there is another version', () => {
     const root = mkdtempSync(join(tmpdir(), 'build-id-'))

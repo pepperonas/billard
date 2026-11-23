@@ -1,4 +1,4 @@
-import { eightRulesOf, gameHash, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../../../shared/game/index.ts'
+import { eightRulesOf, gameHash, RERACK_OPTIONS, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../../../shared/game/index.ts'
 import type { AiLevel, AiMove } from '../../../shared/ai/index.ts'
 import type { Clock, NetError, Option, ServerMsg } from '../../../shared/net/index.ts'
 import type { PotEntry } from '../../../shared/game/index.ts'
@@ -47,9 +47,10 @@ const CLOCK_FULL = { shot: 60_000, decide: 30_000 } as const
 const ROOM_ERRORS: ReadonlySet<string> = new Set(['noRoom', 'roomFull', 'badToken', 'tooMany', 'badMessage', 'version'])
 /**
  * A hello (create / join / resume) answered `badMessage`: a server older than this page (the deploy's switch window,
- * the old process still running, which does not know `v`). The hello is sent once more after this long.
+ * the old process still running, which does not know `v`). The hello is sent again after these waits (3, 6, 12 s);
+ * refused once more after the last, the page shows the reload message.
  */
-export const UPDATE_RETRY_MS = 3000
+export const UPDATE_RETRY_MS: readonly number[] = [3000, 6000, 12000]
 /** Errors that mean the room is gone (after the frame began): every wait ends, the room is forgotten. */
 const GONE: ReadonlySet<string> = new Set(['noRoom', 'badToken'])
 
@@ -96,7 +97,7 @@ export class OnlineGame implements ShotRunner {
   opponentLeft = false
   /**
    * The server is another build: `updating` — a hello was refused as `badMessage` (an older server still running during
-   * a deploy), retried once after UPDATE_RETRY_MS; `reload` — the server said `version` (or the retry failed too): the
+   * a deploy), retried after each wait of UPDATE_RETRY_MS; `reload` — the server said `version` (or every retry failed too): the
    * page must be reloaded, nothing more is played. null while the versions agree.
    */
   versionState: 'updating' | 'reload' | null = null
@@ -112,8 +113,8 @@ export class OnlineGame implements ShotRunner {
   private resumePending = false
   /** The page's create / join went out and is not answered yet. */
   private helloOut = false
-  /** The one retry after a `badMessage` hello is used up. */
-  private retried = false
+  /** Retries after a `badMessage` hello used so far (reset when a hello is answered). */
+  private retries = 0
   private retryTimer: unknown = null
   /** The pots list of the last `start` / `state`, with the position it belongs to (the trays of a reload). */
   private lastPots: { shotNo: number; list: PotEntry[] | null } | null = null
@@ -279,7 +280,18 @@ export class OnlineGame implements ShotRunner {
   /** Sends an own decision; false when the socket is down (then it must not be applied locally: the resume state follows). */
   decide(shotNo: number, option: Option): boolean {
     if (this.gone || this.versionState === 'reload') return false
-    return this.conn.send({ t: 'decide', shotNo, option })
+    const sent = this.conn.send({ t: 'decide', shotNo, option })
+    if (sent) this.reracked(shotNo, option)
+    return sent
+  }
+
+  /**
+   * A re-rack keeps `shotNo`, so a `start` / `state` of that same position (a reload or resync while the decision was
+   * open) still holds the pots of the old rack: the trays of the new rack are empty.
+   */
+  private reracked(shotNo: number, option: Option): void {
+    // a late duplicate of an older position must not wipe the list of a newer one
+    if (RERACK_OPTIONS.includes(option) && shotNo >= (this.lastPots?.shotNo ?? 0)) this.lastPots = { shotNo, list: [] }
   }
 
   /** The local game after a decision at `shotNo` has hash `local`: compared with the server's when both are there. */
@@ -550,6 +562,7 @@ export class OnlineGame implements ShotRunner {
       // the hello was answered: the server speaks this page's version
       this.helloOut = false
       if (this.versionState === 'updating') this.versionState = null
+      this.retries = 0
       if (this.retryTimer !== null) this.clearT(this.retryTimer)
       this.retryTimer = null
     }
@@ -610,6 +623,7 @@ export class OnlineGame implements ShotRunner {
           m.t === 'shot'
             ? { kind: 'shot', shotNo: m.shotNo, seat: m.seat, input: m.input, hash: m.hash, auto: m.auto }
             : { kind: 'decide', shotNo: m.shotNo, seat: m.seat, option: m.option, hash: m.hash, auto: m.auto }
+        if (mv.kind === 'decide') this.reracked(mv.shotNo, mv.option)
         const own = this.ownAnswer
         if (mv.kind === 'shot' && own && mv.seat === this.seat && mv.shotNo === own.shotNo) return own.resolve({ t: 'shot', move: mv })
         this.take(mv)
@@ -655,11 +669,12 @@ export class OnlineGame implements ShotRunner {
           // a hello the server could not read: an older server during a deploy — once more in a moment, then reload
           this.helloOut = false
           this.resumePending = false
-          if (this.retried) this.outdated()
+          const wait = UPDATE_RETRY_MS[this.retries]
+          if (wait === undefined) this.outdated()
           else {
-            this.retried = true
+            this.retries++
             this.versionState = 'updating'
-            this.retryTimer = this.setT(() => this.retryHello(), UPDATE_RETRY_MS)
+            this.retryTimer = this.setT(() => this.retryHello(), wait)
           }
         } else if (GONE.has(m.reason)) {
           this.helloOut = false

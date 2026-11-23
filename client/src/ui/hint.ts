@@ -1,3 +1,4 @@
+import type { Game } from '../../../shared/game/index.ts'
 import type { Key } from '../i18n.ts'
 
 /**
@@ -52,6 +53,14 @@ export const REPICK_KEY = 'billard-repick-seen'
 /** Own ball-in-hand situations in which the pill is shown. */
 export const REPICK_SHOWN = 2
 
+/**
+ * The ball in hand is the break placement: an 8-ball frame in its `break` phase (the first break, and the re-break after
+ * a re-rack decision, which keeps `shotNo`), a snooker frame before its first stroke.
+ */
+export function isBreakPlacement(g: Pick<Game, 'rules' | 'shotNo'>): boolean {
+  return g.rules.kind === '8ball' ? g.rules.phase === 'break' : g.shotNo === 0
+}
+
 export class RepickMemory {
   seen: number
   /** The situation the pill is shown for now (a game's `shotNo` key), or null. */
@@ -69,13 +78,14 @@ export class RepickMemory {
   }
   /**
    * Whether the pill shows now. `movable`: the person's placed cue ball can still be picked up; `situation`: a key of
-   * the ball-in-hand situation (game and stroke number); `shotNo`: 0 = the frame's break placement. A new situation
-   * is counted once, when it is first seen movable; `always` (debug counter) ignores the break and the count.
+   * the ball-in-hand situation (game and stroke number); `breakPlacement`: the frame's break placement
+   * (`isBreakPlacement`: also a re-break after a re-rack). A new situation is counted once, when it is first seen
+   * movable; `always` (debug counter) ignores the break and the count.
    */
-  want(o: { movable: boolean; situation: string; shotNo: number; always?: boolean }): boolean {
+  want(o: { movable: boolean; situation: string; breakPlacement: boolean; always?: boolean }): boolean {
     if (!o.movable) return false
     if (o.always) return true
-    if (o.shotNo === 0) return false
+    if (o.breakPlacement) return false
     if (o.situation !== this.judged) {
       this.judged = o.situation
       this.showing = null

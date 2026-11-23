@@ -8,7 +8,7 @@ export const CODE_LENGTH = 6
 /** Longest accepted display name, in characters. */
 export const NAME_MAX = 20
 const TOKEN_MAX = 64
-/** Longest build version a client may send (`v`): `<git short hash>-<content hash>`, or a label such as "dev". */
+/** Longest build version a client may send (`v`): its content hash (tools/build-id.ts), or a label such as "dev". */
 export const VERSION_MAX = 32
 const VERSION_RE = /^[0-9a-z.-]+$/
 

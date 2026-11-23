@@ -121,7 +121,7 @@ export function createHud(o: HudOptions) {
      * again". Nothing changes while a stroke starts and runs (`busy`): any layout change in those frames cost a
      * 70–110 ms frame; showing and hiding goes through `visibility` (class `off`), never `display`.
      */
-    frame(s: { hint: boolean; repick?: { movable: boolean; situation: string; shotNo: number }; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
+    frame(s: { hint: boolean; repick?: { movable: boolean; situation: string; breakPlacement: boolean }; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
       if (dirty) update()
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)

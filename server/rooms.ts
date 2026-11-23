@@ -1,5 +1,5 @@
 import { aiMove } from '../shared/ai/index.ts'
-import { decide, gameHash, newGame, play, potsOf, RERACK_OPTIONS, type EightRules, type Game, type GameKind, type PlayInput, type Player, type PotEntry } from '../shared/game/index.ts'
+import { decide, gameHash, newGame, play, potsOf, RERACK_OPTIONS, trimPots, type EightRules, type Game, type GameKind, type PlayInput, type Player, type PotEntry } from '../shared/game/index.ts'
 import { makeCode, type ClientMsg, type Clock, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
 import { roomKey } from './address.ts'
 import { BUILD } from './version.ts'
@@ -403,7 +403,10 @@ export class Rooms {
       const r = play(g, input)
       if (!r.ok) return r.reason
       const ids = potsOf(r.events)
-      if (ids.length) room.pots.push({ shotNo, shooter, ids, foul: r.verdict.foul !== null })
+      if (ids.length) {
+        room.pots.push({ shotNo, shooter, ids, foul: r.verdict.foul !== null })
+        trimPots(room.pots)
+      }
       return true
     } catch (err) {
       console.error(`room ${room.code}: stroke ${room.game!.shotNo} failed`, err)

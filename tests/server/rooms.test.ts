@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { aiMove } from '../../shared/ai/index.ts'
-import { decide, eightRulesOf, gameHash, newGame, play, potsOf, rng, type EightState, type Game, type Player } from '../../shared/game/index.ts'
+import { decide, eightRulesOf, gameHash, newGame, play, POTS_MAX, potsOf, rng, type EightState, type Game, type Player } from '../../shared/game/index.ts'
+import { PotLog } from '../../client/src/game/tray.ts'
 import { makeCode, type ClientMsg, type ServerMsg } from '../../shared/net/index.ts'
 import {
   AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MIN_SHOT_GAP_MS, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, MAX_EXPIRIES_PER_TICK, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
@@ -1029,6 +1030,18 @@ describe('rooms: the frame\'s pots (the trays of a page that reloaded)', () => {
     r.message(b, { t: 'rematch' })
     expect(room.pots).toEqual([])
     expect(a.last('start')!.pots).toEqual([])
+  })
+  it('keeps at most POTS_MAX entries, as the client\'s log does: the oldest go', () => {
+    const seed = pottingSeed()
+    const { r, a, room } = pair(rooms({ seed: () => seed }))
+    const old = Array.from({ length: POTS_MAX }, (_, i) => ({ shotNo: -POTS_MAX + i, shooter: 0 as const, ids: [9], foul: false }))
+    room.pots.push(...old)
+    r.message(a, { t: 'shot', shotNo: 0, input: aiMoveShot(newGame('8ball', seed, 0), seed) })
+    expect(a.errors()).toEqual([])
+    expect(room.pots.length).toBe(POTS_MAX)
+    expect(room.pots[0]).toEqual(old[1])
+    expect(room.pots.at(-1)!.shotNo).toBe(0)
+    expect(PotLog.MAX).toBe(POTS_MAX)
   })
   it('a resume mid-frame gets the list in its state', () => {
     const seed = pottingSeed()

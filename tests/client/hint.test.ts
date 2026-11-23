@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { promptFor } from '../../client/src/ui/table-ui.ts'
-import { HINT_KEY, HINT_STROKES, HintMemory, hintShown, readHintStrokes, CONTROLS_HELP, REPICK_KEY, REPICK_SHOWN, RepickMemory } from '../../client/src/ui/hint.ts'
+import { HINT_KEY, HINT_STROKES, HintMemory, hintShown, readHintStrokes, CONTROLS_HELP, REPICK_KEY, REPICK_SHOWN, RepickMemory, isBreakPlacement } from '../../client/src/ui/hint.ts'
 import { setLang, t } from '../../client/src/i18n.ts'
+import { newGame, type Game } from '../../shared/game/index.ts'
 
 /** A storage stub (a Map), or one whose every call throws (private mode, blocked storage). */
 const store = (init: Record<string, string> = {}) => {
@@ -74,7 +75,7 @@ describe('the move-the-cue-ball pill (compact, first two own ball-in-hand situat
     const m = new Map<string, string>()
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }
   }
-  const at = (shotNo: number, movable = true) => ({ movable, situation: `8ball:1:${shotNo}`, shotNo })
+  const at = (shotNo: number, movable = true) => ({ movable, situation: `8ball:1:${shotNo}`, breakPlacement: shotNo === 0 })
   it('never at the break placement (shotNo 0), and that does not count', () => {
     const s = mem()
     const r = new RepickMemory(s)
@@ -108,6 +109,24 @@ describe('the move-the-cue-ball pill (compact, first two own ball-in-hand situat
     g.m.set(REPICK_KEY, 'x')
     expect(new RepickMemory(g).seen).toBe(0)
     expect(new RepickMemory(null).want(at(2))).toBe(true)
+  })
+  it('a re-break after an 8-ball re-rack is a break placement too (shotNo kept), and does not count', () => {
+    const g = newGame('8ball', 1, 0)
+    expect(isBreakPlacement(g)).toBe(true)
+    g.shotNo = 3
+    g.rules = { ...g.rules, phase: 'break', ballInHand: 'kitchen' } as Game['rules']
+    expect(isBreakPlacement(g)).toBe(true)
+    const r = new RepickMemory(mem())
+    expect(r.want({ movable: true, situation: '8ball:1:3', breakPlacement: isBreakPlacement(g) })).toBe(false)
+    expect(r.seen).toBe(0)
+    // an ordinary ball in hand later in the frame is not
+    g.rules = { ...g.rules, phase: 'open', ballInHand: 'anywhere' } as Game['rules']
+    expect(isBreakPlacement(g)).toBe(false)
+    // snooker: only before the first stroke (the D after a scratch is not the break)
+    const s = newGame('snooker', 1, 0)
+    expect(isBreakPlacement(s)).toBe(true)
+    s.shotNo = 4
+    expect(isBreakPlacement(s)).toBe(false)
   })
   it('the debug counter shows it always, the break too', () => {
     const r = new RepickMemory(mem())

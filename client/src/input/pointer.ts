@@ -278,5 +278,17 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
   }
   on(window, 'pointerup', (e) => end(e, false))
   on(window, 'pointercancel', (e) => end(e, true))
+  // The window lost focus (another app, an alert, a tab switch mid-drag): the pointer's up may never reach this page.
+  // Every pointer is let go as by pointercancel, so a re-pick drag does not keep the camera hold and the safe area frozen.
+  on(window, 'blur', () => {
+    clearPress()
+    const held = drag
+    drag = null
+    pts.clear()
+    if (!held) return
+    if (held.kind === 'place') d.place?.(null, 'cancel')
+    else if (held.kind === 'move') d.moveBall?.(held.ball, null, 'cancel')
+    else if (held.kind === 'pull') d.cancel()
+  })
   return { active: () => drag !== null }
 }

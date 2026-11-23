@@ -118,8 +118,39 @@ describe('pointer: a placed cue ball in hand is picked up again', () => {
     const down = (x: number, y: number, e: Partial<Ev> = {}) => canvas.dispatchEvent(ev('pointerdown', x, y, e))
     const move = (x: number, y: number) => win.dispatchEvent(ev('pointermove', x, y))
     const up = (x: number, y: number) => win.dispatchEvent(ev('pointerup', x, y))
-    return { log, down, move, up }
+    const blur = () => win.dispatchEvent(new Event('blur'))
+    return { log, down, move, up, blur }
   }
+
+  it('a window blur during a re-pick drag cancels it as pointercancel does; a later up does nothing', () => {
+    const p = setup()
+    p.down(100, 100)
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
+    p.move(160, 120)
+    p.blur()
+    expect(p.log).toEqual(['pull', 'cancel', 'repick', 'place-down@100', 'place-move@160', 'place-cancel@null'])
+    p.up(170, 130)
+    p.move(180, 130)
+    expect(p.log.at(-1)).toBe('place-cancel@null')
+  })
+  it('a blur during a pending press drops the press: no pick-up fires later', () => {
+    const p = setup()
+    p.down(100, 100)
+    p.blur()
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
+    expect(p.log).not.toContain('repick')
+    expect(p.log.at(-1)).toBe('cancel')
+    // the dropped press's timer does not pick up early during the next press (its own long press still counts)
+    p.log.length = 0
+    p.down(100, 100)
+    vi.advanceTimersByTime(300)
+    p.blur()
+    p.down(100, 100)
+    vi.advanceTimersByTime(REPICK_PRESS_MS - 300 + 10)
+    expect(p.log).not.toContain('repick')
+    vi.advanceTimersByTime(300)
+    expect(p.log).toContain('repick')
+  })
 
   it('a long press on the cue ball drops the pull, picks the ball up, the drag moves it and the release places it', () => {
     const p = setup()

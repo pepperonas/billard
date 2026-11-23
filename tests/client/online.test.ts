@@ -804,19 +804,44 @@ describe('OnlineGame: the build version and the server\'s pots', () => {
     expect((await p).result).toEqual({ ok: false, reason: 'lost' })
   })
 
-  it('badMessage on create / join / resume: the server is updating — one retry after 3 s, then the reload message', () => {
+  it('badMessage on create / join / resume: the server is updating — retries after 3, 6 and 12 s, then the reload message', () => {
     const { online, last, timers } = fresh()
     online.begin({ t: 'create', kind: '8ball', name: '' })
     last().open()
-    last().deliver({ t: 'error', reason: 'badMessage' })
-    expect(online.versionState).toBe('updating')
-    expect(timers.delays()).toContain(3000)
-    timers.fire()
-    expect(last().msgs()).toEqual([{ t: 'create', v: 'dev', kind: '8ball', name: '' }, { t: 'create', v: 'dev', kind: '8ball', name: '' }])
+    const hello = { t: 'create', v: 'dev', kind: '8ball', name: '' }
+    for (const [i, wait] of [3000, 6000, 12000].entries()) {
+      last().deliver({ t: 'error', reason: 'badMessage' })
+      expect(online.versionState).toBe('updating')
+      expect(timers.delays()).toEqual([wait])
+      timers.fire()
+      expect(last().msgs()).toEqual(Array(i + 2).fill(hello))
+    }
     last().deliver({ t: 'error', reason: 'badMessage' })
     expect(online.versionState).toBe('reload')
+    expect(timers.delays()).toEqual([])
     timers.fire()
-    expect(last().msgs()).toHaveLength(2)
+    expect(last().msgs()).toHaveLength(4)
+  })
+
+  it('an answered hello resets the retries: a later deploy gets all three again', () => {
+    const { online, last, timers } = fresh()
+    online.begin({ t: 'create', kind: '8ball', name: '' })
+    last().open()
+    for (const wait of [3000, 6000]) {
+      last().deliver({ t: 'error', reason: 'badMessage' })
+      expect(timers.delays()).toEqual([wait])
+      timers.fire()
+    }
+    last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa11', kind: '8ball' })
+    expect(online.versionState).toBeNull()
+    // the next deploy: the socket drops, the resume meets the old server again
+    last().drop()
+    timers.fire()
+    last().open()
+    expect(last().msgs().at(-1)).toMatchObject({ t: 'resume', code: 'ABCDEF' })
+    last().deliver({ t: 'error', reason: 'badMessage' })
+    expect(online.versionState).toBe('updating')
+    expect(timers.delays()).toEqual([3000])
   })
 
   it('the retry answered: the updating notice goes', () => {
@@ -856,5 +881,33 @@ describe('OnlineGame: the build version and the server\'s pots', () => {
       f.sock().deliver({ t: 'state', pots: [ok, bad], game: g, names: ['Ann', ''], seat: 0, clock: null } as unknown as ServerMsg)
       expect(f.online.potsFor(3), JSON.stringify(bad)).toBeUndefined()
     }
+  })
+
+  it('a re-rack (sent or decided) empties the pots of its position: an old start / state there held the old rack', () => {
+    const g = newGame('8ball', 7, 0)
+    g.rules = { ...g.rules, phase: 'decision', options: ['acceptTable', 'reRack'], turn: 0 } as Game['rules']
+    g.shotNo = 1
+    const old = [{ shotNo: 0, shooter: 0 as const, ids: [3, 9], foul: true }]
+    // own decision, sent
+    const a = seated(0, g)
+    a.sock().deliver({ t: 'state', pots: old, game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
+    expect(a.online.potsFor(1)).toEqual(old)
+    expect(a.online.decide(1, 'acceptTable')).toBe(true)
+    expect(a.online.potsFor(1)).toEqual(old)
+    expect(a.online.decide(1, 'reRack')).toBe(true)
+    expect(a.online.potsFor(1)).toEqual([])
+    // the opponent's decision, arriving as `decided`
+    const b = seated(1, g)
+    b.sock().deliver({ t: 'state', pots: old, game: wire(g), names: ['Ann', ''], seat: 1, clock: null })
+    const after = wire(g)
+    expect(decide(after, 'reRack')).toEqual({ ok: true })
+    b.sock().deliver({ t: 'decided', shotNo: 1, seat: 0, option: 'reRack', hash: gameHash(after), auto: false, clock: null })
+    expect(b.online.potsFor(1)).toEqual([])
+    // a late duplicate of an older position does not wipe a newer list
+    const g5 = wire(g)
+    g5.shotNo = 5
+    b.sock().deliver({ t: 'state', pots: old, game: g5, names: ['Ann', ''], seat: 1, clock: null })
+    b.sock().deliver({ t: 'decided', shotNo: 1, seat: 0, option: 'reRack', hash: gameHash(after), auto: false, clock: null })
+    expect(b.online.potsFor(5)).toEqual(old)
   })
 })

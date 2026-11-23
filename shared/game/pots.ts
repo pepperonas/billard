@@ -8,6 +8,17 @@ import type { SimEvent } from '../sim/simulate.ts'
  */
 export type PotEntry = { shotNo: number; shooter: Player; ids: number[]; foul: boolean }
 
+/**
+ * The most strokes a pots list keeps (the client's `PotLog` and the server's room list alike): older ones are dropped.
+ * A frame never comes near it; it bounds memory and the size of `start` / `state` against a frame that never ends.
+ */
+export const POTS_MAX = 400
+
+/** Drops the oldest entries beyond POTS_MAX, in place. */
+export function trimPots<T>(list: T[]): void {
+  if (list.length > POTS_MAX) list.splice(0, list.length - POTS_MAX)
+}
+
 /** Decisions that rack anew: what was potted before belongs to nobody any more (the trays start afresh). */
 export const RERACK_OPTIONS: readonly string[] = ['reRack', 'reBreakSelf', 'reBreakOpponent']
 

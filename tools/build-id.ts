@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -9,10 +8,13 @@ import { join, relative, sep } from 'node:path'
  * cached by the service worker never plays against a newer server, nor a new page against the old process during a
  * deploy's switch window.
  *
- * `BILLARD_BUILD` if set (the e2e update check labels its two builds), else `<git short hash>-<content hash>`: the hash
- * of every file under shared/, server/ and client/src/, so two builds of the same tree agree (the deploy builds client
- * and server one after the other) and an uncommitted change is another version. Must match the protocol's format
- * (shared/net/protocol.ts: ≤ 32 characters of [0-9a-z.-]).
+ * `BILLARD_BUILD` if set (the e2e update check labels its two builds), else the content hash alone: the hash of every
+ * file under shared/, server/ and client/src/ — the code that decides what client and server say to each other. Two
+ * builds of the same tree agree (the deploy builds client and server one after the other), an uncommitted change is
+ * another version, and a commit that changes nothing there (docs, tests, deploy files) is the same version: open pages
+ * keep playing. No git hash for that reason. The service worker has its own version (tools/sw-precache.ts): a new
+ * shell is offered by its update toast, it does not make a page incompatible with the server. Must match the
+ * protocol's format (shared/net/protocol.ts: ≤ 32 characters of [0-9a-z.-]).
  */
 export function buildId(env: Record<string, string | undefined> = process.env, root = process.cwd()): string {
   const label = env.BILLARD_BUILD
@@ -20,13 +22,7 @@ export function buildId(env: Record<string, string | undefined> = process.env, r
     if (!/^[0-9a-z.-]{1,32}$/.test(label)) throw new Error(`BILLARD_BUILD must be 1–32 characters of [0-9a-z.-]: ${JSON.stringify(label)}`)
     return label
   }
-  let git = 'nogit'
-  try {
-    git = execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  } catch {
-    /* no git (a source archive): the content hash alone */
-  }
-  return `${git}-${contentHash(root)}`
+  return contentHash(root)
 }
 
 /** The trees whose code decides what client and server say to each other and how a stroke plays. */

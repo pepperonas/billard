@@ -51,8 +51,11 @@ echo "+ rsync -az package.json package-lock.json $HOST:$DIR/.next/" >&2
 rsync -az package.json package-lock.json "$HOST:$DIR/.next/"
 remote "cd $DIR/.next && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null"
 
-# Only what runs. The bundles first and without --delete: a page or tab still on the previous release loads its chunks
-# (deploy/prune-assets.sh removes what is older than that afterwards). Then the rest, the new index.html last-but-one;
+# Only what runs, in an order that never lets a new page meet the old server (it would refuse the new version):
+# 1. the bundles, without --delete: a page or tab still on the previous release loads its chunks, and the new ones
+#    wait unused (deploy/prune-assets.sh removes what is older than that at the end);
+# 2. the server, its staged dependencies swapped in, restart, wait until it answers;
+# 3. only then the rest of dist/ (index.html, sw.js, manifest, ...): the new pages arrive when the new server runs.
 # --delete-after --delay-updates: nothing disappears and nothing is half-written while files arrive.
 # rsync creates only the last directory of the target: on the first deploy dist/ does not exist yet.
 remote "mkdir -p $DIR/dist/assets"
@@ -62,16 +65,21 @@ LIST=$(mktemp)
 trap 'rm -f "$LIST"' EXIT
 (cd dist/assets && find . -type f | sed 's|^\./||' | LC_ALL=C sort) > "$LIST"
 copy "$LIST" "$DIR/assets.new"
-echo "+ rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ $HOST:$DIR/dist/" >&2
-rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"
+# The health check asks the new server for one of the new bundles: index.html is not there yet on a first deploy.
+PROBE=$(head -n 1 "$LIST")
 echo "+ rsync -az --delete-after --delay-updates dist-server $HOST:$DIR/" >&2
 rsync -az --delete-after --delay-updates dist-server "$HOST:$DIR/"
-remote "bash -s -- $DIR" < deploy/prune-assets.sh
 
 # Swap in the staged dependencies, lock the files down, restart and wait for the server to answer.
 remote "cd $DIR && mv .next/package.json .next/package-lock.json . && rm -rf node_modules.old && { [ ! -d node_modules ] || mv node_modules node_modules.old; } && mv .next/node_modules node_modules && rm -rf .next node_modules.old"
 remote "chown -R root:billard $DIR && chmod -R u=rwX,g=rX,o= $DIR"
-remote "systemctl restart billard; for i in \$(seq 1 20); do if curl -fsS -o /dev/null http://127.0.0.1:4279/; then echo 'billard answers'; exit 0; fi; sleep 0.5; done; echo 'billard does not answer after 10 s' >&2; journalctl -u billard -n 30 --no-pager; exit 1"
+remote "systemctl restart billard; for i in \$(seq 1 20); do if curl -fsS -o /dev/null 'http://127.0.0.1:4279/assets/$PROBE'; then echo 'billard answers'; exit 0; fi; sleep 0.5; done; echo 'billard does not answer after 10 s' >&2; journalctl -u billard -n 30 --no-pager; exit 1"
+
+# The new server answers: now the pages that speak its version, then lock them down too and prune the old bundles.
+echo "+ rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ $HOST:$DIR/dist/" >&2
+rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"
+remote "chown -R root:billard $DIR/dist && chmod -R u=rwX,g=rX,o= $DIR/dist"
+remote "bash -s -- $DIR" < deploy/prune-assets.sh
 if [[ "${1:-}" == "setup" ]]; then
   remote "$CERTBOT_GUARD; nginx -t && systemctl reload nginx"
 fi

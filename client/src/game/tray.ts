@@ -1,4 +1,4 @@
-import { potsOf, type Game, type Player, type PotEntry } from '../../../shared/game/index.ts'
+import { POTS_MAX, potsOf, trimPots, type Game, type Player, type PotEntry } from '../../../shared/game/index.ts'
 
 export { potsOf }
 
@@ -35,7 +35,7 @@ export type TrayStroke = Pick<PotEntry, 'shooter' | 'ids' | 'foul'>
 export class PotLog {
   private list: PotStroke[] = []
   private whole = true
-  static readonly MAX = 400
+  static readonly MAX = POTS_MAX
   get strokes(): readonly PotStroke[] {
     return this.list
   }
@@ -47,7 +47,7 @@ export class PotLog {
   add(s: PotEntry): void {
     if (this.list.some((x) => x.shotNo === s.shotNo)) return
     this.list.push({ shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul })
-    if (this.list.length > PotLog.MAX) this.list.splice(0, this.list.length - PotLog.MAX)
+    trimPots(this.list)
   }
   /**
    * The server's list of the frame (online `start` / `state`): it replaces the log and makes it complete. The page's own
@@ -55,7 +55,7 @@ export class PotLog {
    */
   seed(list: readonly PotEntry[]): void {
     this.list = list.map((s) => ({ shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul })).sort((a, b) => a.shotNo - b.shotNo)
-    if (this.list.length > PotLog.MAX) this.list.splice(0, this.list.length - PotLog.MAX)
+    trimPots(this.list)
     this.whole = true
   }
   /** A new frame (or a re-rack): empty and complete. */
