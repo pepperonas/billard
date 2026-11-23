@@ -570,7 +570,6 @@ await check('snooker: a ball potted into a near corner lies deep in the net, see
   await camera(page, 'tv')
   await page.waitForTimeout(400)
   const r = await discShare(page, 19, [195, 265])
-  if (process.env.POCKET_SHOT) await page.screenshot({ path: `${process.env.POCKET_SHOT}/snooker-net-check.png` })
   console.log(`  snooker: ${(r.share * 100).toFixed(0)} % of the potted ball's ${r.pixels} disc pixels show blue (mean rgb ${r.mean})`)
   assert(r.pixels >= 40, `potted ball not seen in the net: its disc is only ${r.pixels} px`)
   assert(r.share >= 0.15, `potted ball not seen in the net: ${(r.share * 100).toFixed(1)} % of its disc shows its colour`)
@@ -2704,15 +2703,15 @@ await check('online return: after a reload the ball return shows the break\'s ba
     assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
     await bothAtRest(a, b, 1)
     // the potted object balls (the cue ball can come back to the table): what the game says
-    const potted = (await state(b)).balls.filter((x) => x.potted).map((x) => x.id)
+    const potted = (await state(b)).balls.filter((x) => x.potted && x.id !== 0).map((x) => x.id)
     assert(potted.length > 0, 'the break potted nothing: the check needs a pot')
     await b.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 5000 }).catch(() => {})
-    const rb = (await state(b)).returned
+    const rb = (await state(b)).returned.filter((id) => id !== 0) // object balls: after a reload the cue ball's place comes from the server's list, which has none
     assert(rb.length === potted.length && potted.every((id) => rb.includes(id)), `B's return does not show the potted balls: ${JSON.stringify(rb)} vs ${JSON.stringify(potted)}`)
     await a.reload()
     await seated(a)
     await a.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 5000 }).catch(() => {})
-    const ra = (await state(a)).returned
+    const ra = (await state(a)).returned.filter((id) => id !== 0)
     assert(JSON.stringify(ra) === JSON.stringify(rb), `after the reload A's return differs from B's: ${JSON.stringify(ra)} vs ${JSON.stringify(rb)}`)
     assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
   } finally {
