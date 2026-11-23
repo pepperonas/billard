@@ -4,6 +4,7 @@
 // Headless Chromium paces requestAnimationFrame at the display rate (60 Hz here), so 60 fps is the ceiling it can show;
 // the p90 frame time says how close a level runs to that ceiling. --uncapped lifts the cap to show the headroom.
 // Also: --levels=high,low  --table=snooker  --extra='&msaa=0'  --seconds=5
+// --pad (with --interactive): a scripted standard pad stays connected and idle (the controller's per-frame cost).
 // --interactive: the played game instead of the demo (step-5 criterion: cue, guides and UI cost ≤ 1 ms per frame on
 // `high`). `?table=…&q=high&cam=aim&guides=ghost`, HUD on, sound unlocked by one key press, then (a) idle aiming frames
 // and (b) a full-power break (from the tv camera, the same in every build), with the frame times of its first 0.5 s and
@@ -276,6 +277,11 @@ async function interactiveRun(p) {
       const s0 = performance.now()
       try { cb(t) } finally { acc += performance.now() - s0 }
     })
+  })
+  // --pad: a standard pad connected and idle for the whole run (the controller's per-frame cost: one poll, the router)
+  if (process.argv.includes('--pad')) await page.addInitScript(() => {
+    const pad = { id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e)', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) }
+    Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [pad, null, null, null] })
   })
   if (process.argv.includes('--loaf')) await page.addInitScript(() => {
     window.__loaf = []

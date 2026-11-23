@@ -25,9 +25,9 @@ const dirOf = (k: Key): PadButton => (k.endsWith('~') ? (k.slice(0, -1) as Dir) 
 
 const btn = (p: PadLike, i: number) => p.buttons[i]?.pressed ?? false
 
-/** What one pad holds now. */
-function heldOn(p: PadLike): Set<Key> {
-  const s = new Set<Key>()
+/** What one pad holds now, written into `s` (cleared first; reused, no allocation per frame). */
+function heldOn(p: PadLike, s: Set<Key>): Set<Key> {
+  s.clear()
   for (const [b, i] of BUTTONS) if (btn(p, i)) s.add(b)
   for (const [d, i] of DPAD) if (btn(p, i)) s.add(d)
   const x = p.axes[0] ?? 0
@@ -49,35 +49,50 @@ type PadKey = PadLike & { id?: string; index?: number }
  */
 export class PadEdges {
   private held = new Set<Key>()
+  /** The set `held` is rebuilt into each update (swapped with `held`): no new Set per frame while a pad is connected. */
+  private all = new Set<Key>()
+  private readonly seen = new Set<string | number>()
+  private readonly fired = new Set<Key>()
   private readonly next = new Map<Key, number>()
   private readonly swallowed = new Set<Key>()
   private readonly perPad = new Map<string | number, Set<Key>>()
+  /** Per-pad sets no longer in use (a pad that left), and the scratch set the next pad is read into. */
+  private readonly spare: Set<Key>[] = []
   /** The id of the pad on which a button went down last ('' before any). */
   lastId = ''
-  /** Directions of the last update that came from the left stick only. */
-  viaStick = new Set<Dir>()
+  /** Directions of the last update that came from the left stick only (reused: read it within the same frame). */
+  readonly viaStick = new Set<Dir>()
 
   update(pads: readonly PadKey[], now: number): PadButton[] {
     // no pad and nothing held: nothing can fire (no allocation per frame without a controller)
     if (pads.length === 0 && this.held.size === 0 && this.perPad.size === 0) {
-      if (this.viaStick.size) this.viaStick = new Set()
+      this.viaStick.clear()
       return NONE
     }
-    const all = new Set<Key>()
-    const seen = new Set<string | number>()
-    pads.forEach((p, i) => {
+    const all = this.all
+    all.clear()
+    const seen = this.seen
+    seen.clear()
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i]!
       const k = p.index ?? i
       seen.add(k)
-      const h = heldOn(p)
+      const h = heldOn(p, this.spare.pop() ?? new Set<Key>())
       const before = this.perPad.get(k)
       for (const b of h) {
         all.add(b)
         if (!before?.has(b)) this.lastId = p.id ?? ''
       }
+      if (before) this.spare.push(before)
       this.perPad.set(k, h)
-    })
-    for (const k of [...this.perPad.keys()]) if (!seen.has(k)) this.perPad.delete(k)
-    const fired = new Set<Key>()
+    }
+    for (const [k, set] of this.perPad)
+      if (!seen.has(k)) {
+        this.perPad.delete(k)
+        this.spare.push(set)
+      }
+    const fired = this.fired
+    fired.clear()
     for (const b of KEYS) {
       if (!all.has(b)) {
         this.swallowed.delete(b)
@@ -97,9 +112,11 @@ export class PadEdges {
         }
       }
     }
+    this.all = this.held
     this.held = all
+    this.viaStick.clear()
+    if (fired.size === 0) return NONE
     const out: PadButton[] = []
-    this.viaStick = new Set()
     for (const b of fired) {
       const o = dirOf(b)
       if (out.includes(o)) continue
@@ -115,7 +132,8 @@ export class PadEdges {
   }
 }
 
-const NONE: PadButton[] = []
+/** Nothing fired (shared, frozen: a caller cannot fill it). */
+const NONE: PadButton[] = Object.freeze([]) as unknown as PadButton[]
 
 export type Rect = { left: number; top: number; width: number; height: number }
 

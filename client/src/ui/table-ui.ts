@@ -86,7 +86,11 @@ export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement },
       b.append(name)
       b.setAttribute('aria-pressed', String(n.chosen === id))
       b.setAttribute('aria-label', tf('nominate.ball', { ball: ballName(id) }))
-      b.addEventListener('click', () => actions.nominate(id))
+      // a pointer click leaves no focus on the colour (the pad's A would otherwise nominate instead of pulling)
+      b.addEventListener('click', (e) => {
+        actions.nominate(id)
+        if (e.detail > 0) b.blur()
+      })
       bar.append(b)
     }
   }

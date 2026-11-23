@@ -19,7 +19,8 @@ import { dismissTop, topModal } from '../ui/dialogs.ts'
  * (activate, place, skip) is not a pull until it is let go: a dialog's A never becomes a stroke.
  */
 export type PadContext = 'off' | 'modal' | 'replay' | 'call' | 'place' | 'table'
-export type FocusScope = 'modal' | 'call' | 'nominate'
+/** `call`: the hotspots, `table`: the nomination bar — both with the table's own buttons (bottom left) and the update toast. */
+export type FocusScope = 'modal' | 'call' | 'table'
 
 /** The pad moves the cue ball in hand at this rate at full deflection (m/s); LB (fine) a quarter of it. */
 export const PLACE_RATE = 0.5
@@ -43,9 +44,9 @@ export interface PadEnv {
   move(scope: FocusScope, dir: Dir): void
   activate(scope: FocusScope): void
   back(scope: FocusScope): void
-  /** The nomination bar is shown. */
-  nominating(): boolean
-  /** The focus sits on a nomination colour. */
+  /** Something at the table takes the pad's focus: the nomination bar, a bottom-left button, the update toast. */
+  tableTargets(): boolean
+  /** The focus sits on one of them. */
   focused(): boolean
   /** Drops a pull in progress without a stroke (its pad left). */
   cancelPull(): void
@@ -62,6 +63,8 @@ export class PadRouter {
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
+  /** `state()`'s object, rebuilt only when a field changes (the HUD asks every resting frame). */
+  private st: { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean } | null = null
 
   /** `vendor`: the glyphs forced whatever pad is pressed (debug `&padvendor=`, the e2e counter variant). */
   constructor(
@@ -97,9 +100,10 @@ export class PadRouter {
         this.env.placeBy(s.x * k, -s.y * k)
       }
     }
-    // the D-pad moves the focus in the call and steps the ball while placing: no zoom there (the arrows do not zoom either)
+    // the D-pad moves the focus in the call (and at the table while a table button has it), steps the ball while placing,
+    // skips a replay: no zoom there (the arrows do not zoom either)
     const pull = intents.pull && !this.aUsed
-    const zoom = ctx === 'call' || ctx === 'place' ? 0 : intents.zoom
+    const zoom = ctx === 'call' || ctx === 'place' || ctx === 'replay' || (ctx === 'table' && intents.zoom !== 0 && this.env.focused()) ? 0 : intents.zoom
     // nothing masked: the pads' own intents (no new object per frame)
     this.out = pull === intents.pull && zoom === intents.zoom ? intents : { ...intents, pull, zoom }
     this.prevPull = this.out.pull
@@ -112,6 +116,8 @@ export class PadRouter {
     const stick = dir !== null && this.edges.viaStick.has(dir)
     if (ctx === 'off') return
     if (ctx === 'replay') {
+      // the stick may still be off centre from aiming: only a button or the D-pad skips
+      if (stick) return
       if (b === 'a') this.aUsed = true
       e.skipReplay()
       return
@@ -146,12 +152,14 @@ export class PadRouter {
       }
       return
     }
-    // table: only the D-pad's ←/→ reaches the nomination bar (the stick aims, ↑/↓ zoom)
-    if ((dir === 'left' || dir === 'right') && !stick && e.nominating()) e.move('nominate', dir)
-    else if (b === 'a' && e.focused()) {
+    // table: the D-pad's ←/→ reaches the nomination bar, the bottom-left buttons and the toast (the stick aims, ↑/↓
+    // zoom); once one has the focus every D-pad direction moves it. A activates only a focused one, else it is the pull.
+    const has = e.focused()
+    if (dir && !stick && (has || ((dir === 'left' || dir === 'right') && e.tableTargets()))) e.move('table', dir)
+    else if (b === 'a' && has) {
       this.aUsed = true
-      e.activate('nominate')
-    } else if (b === 'b' && e.focused()) e.back('nominate')
+      e.activate('table')
+    } else if (b === 'b' && has) e.back('table')
   }
 
   /** The pads' aim intents for the session: an A the UI used is no pull, the D-pad does not zoom during the call. */
@@ -161,7 +169,9 @@ export class PadRouter {
 
   /** `used`: a pad button or direction was pressed on this page (the hint then names the pad's glyphs). */
   state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean } {
-    return { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx, used: this.lastButton !== null }
+    const st = this.st
+    if (st && st.vendor === this.vendor && st.lastButton === this.lastButton && st.context === this.ctx) return st
+    return (this.st = { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx, used: this.lastButton !== null })
   }
 }
 
@@ -193,6 +203,9 @@ export interface PadUiDeps {
 
 const SPOTS = '#pocket-spots'
 const NOMS = '#prompt .nominate'
+/** The table's buttons beside the bar and the hotspots: bottom left (undo, re-rack, move the ball, call again), the toast. */
+const TABLE_BTNS = '#actions button, #update-toast'
+const TABLE_ROOTS = `${NOMS}, #actions, #update-toast`
 
 /** Shown and usable: laid out, not `visibility: hidden` (class `off`), not disabled. */
 function usable(el: HTMLElement): boolean {
@@ -208,8 +221,8 @@ function candidates(scope: FocusScope): HTMLElement[] {
     return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea')].filter(usable)
   }
   const root = document.querySelector<HTMLElement>(scope === 'call' ? SPOTS : NOMS)
-  if (!root || root.classList.contains('off') || root.classList.contains('gone')) return []
-  return [...root.querySelectorAll<HTMLElement>('button')].filter(usable)
+  const own = !root || root.classList.contains('off') || root.classList.contains('gone') ? [] : [...root.querySelectorAll<HTMLElement>('button')]
+  return [...own, ...document.querySelectorAll<HTMLElement>(TABLE_BTNS)].filter(usable)
 }
 
 function focusEl(el: HTMLElement): void {
@@ -288,16 +301,16 @@ export function createPadUi(d: PadUiDeps): PadRouter {
         return
       }
       if (cur instanceof HTMLButtonElement || (cur instanceof HTMLInputElement && (cur.type === 'radio' || cur.type === 'checkbox'))) cur.click()
-      // a nomination leaves the bar: the next A is the pull
-      if (scope === 'nominate') (document.activeElement as HTMLElement | null)?.blur()
+      // a nomination or a table button leaves the focus: the next A is the pull
+      if (scope === 'table') (document.activeElement as HTMLElement | null)?.blur()
     },
     back(scope) {
       if (scope === 'modal') return void dismissTop()
       active(scope)?.blur()
     },
-    nominating: () => candidates('nominate').length > 0,
-    // a cheap test first: every table A asks this, and `active` reads the style of every colour button
-    focused: () => !!(document.activeElement as HTMLElement | null)?.closest?.(NOMS) && active('nominate') !== null,
+    tableTargets: () => candidates('table').length > 0,
+    // a cheap test first: every table A asks this, and `active` reads the style of every candidate
+    focused: () => !!(document.activeElement as HTMLElement | null)?.closest?.(TABLE_ROOTS) && active('table') !== null,
     cancelPull: () => d.session().cancelPull(),
   }
   return new PadRouter(env, d.vendor ? { vendor: d.vendor } : {})

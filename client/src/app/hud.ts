@@ -23,6 +23,8 @@ export interface HudOptions {
   replay: () => void
   /** A stroke starts or runs: `update` then waits for the first quiet frame (no DOM change mid-stroke). */
   busy?: () => boolean
+  /** A pull is held: the first pad press must not rewrite the hint under it (a layout change mid-pull). */
+  pulling?: () => boolean
   /** Debug (`&hintstay=1`): own strokes are not counted, the hint stays on a phone (the e2e counter variant). */
   hintStay?: boolean
   /** Debug (`&repickpill=1`): the move-the-ball pill shows on every ball in hand, the break too (the e2e counter variant). */
@@ -134,7 +136,7 @@ export function createHud(o: HudOptions) {
      */
     frame(s: { hint: boolean; repick?: { movable: boolean; situation: string; breakPlacement: boolean }; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
-      if (dirty || padNow() !== padKey) update()
+      if (dirty || (padNow() !== padKey && !o.pulling?.())) update()
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
       // the replay button keeps its place in the bar (visibility only, never display)
       if (replayBtn.classList.contains('off') === s.replay) replayBtn.classList.toggle('off', !s.replay)

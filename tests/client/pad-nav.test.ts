@@ -158,7 +158,7 @@ function env(ctx: PadContext = 'table') {
     move: (scope, dir) => log.push(`move ${scope} ${dir}`),
     activate: (scope) => log.push(`activate ${scope}`),
     back: (scope) => log.push(`back ${scope}`),
-    nominating: () => context === 'table',
+    tableTargets: () => context === 'table',
     focused: () => nomFocused,
     cancelPull: () => log.push('cancelPull'),
   }
@@ -287,19 +287,43 @@ describe('PadRouter', () => {
     expect(e.log).toEqual([])
     e.set([press(pad(), 15)])
     r.frame(10)
-    expect(e.log).toEqual(['move nominate right'])
+    expect(e.log).toEqual(['move table right'])
     e.nom(true)
     e.set([press(pad(), 0)])
     r.frame(20)
-    expect(e.log.at(-1)).toBe('activate nominate')
+    expect(e.log.at(-1)).toBe('activate table')
     expect(r.intents().pull).toBe(false)
   })
-  it('a replay: any press skips it and does nothing else', () => {
+  it('a table button with the focus: every D-pad direction moves it and the D-pad does not zoom; A activates it', () => {
+    const e = env('table')
+    const r = new PadRouter(e)
+    e.nom(true)
+    e.set([press(pad(), 13)])
+    r.frame(0)
+    expect(e.log).toEqual(['move table down'])
+    expect(r.intents().zoom).toBe(0)
+    e.nom(false)
+    e.set([pad()])
+    r.frame(10)
+    e.set([press(pad(), 13)])
+    r.frame(20)
+    // nothing focused: ↓ zooms as before, no focus move
+    expect(e.log).toEqual(['move table down'])
+    expect(r.intents().zoom).not.toBe(0)
+  })
+  it('a replay: any press skips it and does nothing else; the stick alone does not skip, the D-pad does not zoom', () => {
     const e = env('replay')
     const r = new PadRouter(e)
-    e.set([press(pad(), 2)])
+    e.set([stick(pad(), 0.9, 0)])
     r.frame(0)
+    expect(e.log).toEqual([])
+    e.set([press(pad(), 13)])
+    r.frame(10)
     expect(e.log).toEqual(['skip'])
+    expect(r.intents().zoom).toBe(0)
+    e.set([press(pad(), 2)])
+    r.frame(20)
+    expect(e.log).toEqual(['skip', 'skip'])
   })
   it('a pad that leaves while its A is held cancels the pull (no stroke from a lost controller)', () => {
     const e = env('table')
@@ -317,5 +341,13 @@ describe('PadRouter', () => {
     e.set([press(pad(0, 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)'), 3)])
     r.frame(0)
     expect(r.state()).toEqual({ vendor: 'playstation', lastButton: 'y', context: 'table', used: true })
+    // nothing changed: the same object (the HUD asks every resting frame)
+    r.frame(10)
+    expect(r.state()).toBe(r.state())
+    const before = r.state()
+    e.set([press(pad(0, 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)'), 2)])
+    r.frame(20)
+    expect(r.state()).not.toBe(before)
+    expect(r.state().lastButton).toBe('x')
   })
 })

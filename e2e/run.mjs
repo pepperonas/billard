@@ -1912,7 +1912,7 @@ await check('controller: the foul decision by D-pad + A; B does not dismiss it; 
   const options = await page.evaluate(() => [...document.querySelectorAll('#modal-root .decide [data-option]')].map((b) => b.dataset.option))
   const got = await padSeek(page, 'down', (f) => f?.option === 'putBack', options.length + 2) || await padSeek(page, 'up', (f) => f?.option === 'putBack', options.length + 2)
   assert(got, `pad decision: focus never reached put-back (${JSON.stringify(await focusInfo(page))})`)
-  const bad = seen.filter((s) => s.id && (s.id.startsWith('decoy') || !s.inTop || s.vis !== 'visible'))
+  const bad = seen.filter((s) => s.id.startsWith('decoy') || !s.inTop || s.vis !== 'visible')
   assert(bad.length === 0, `pad decision: focus left the dialog or landed on a hidden button ${JSON.stringify(bad)}`)
   await padTap(page, 'a')
   await page.waitForTimeout(200)
@@ -1924,9 +1924,8 @@ await check('controller: the foul decision by D-pad + A; B does not dismiss it; 
   assert((await state(page)).shots === 1, 'pad decision: the A became a stroke')
 })
 
-// The 8-ball call by pad (the D-pad does not zoom), and the snooker nomination by the D-pad's ←/→ + A.
-// Broken: `&nopadfocus=1`.
-await check('controller: the 8-ball call and the snooker nomination by D-pad + A', 'pad call: no pocket called', async (ctx) => {
+// The 8-ball call by pad. Broken: `&nopadfocus=1`.
+await check('controller: the 8-ball call by D-pad + A', 'pad call: no pocket called', async (ctx) => {
   const { page } = await open(ctx, `table=pool${COUNTER ? '&nopadfocus=1' : ''}`, padStub(XBOX_ID))
   await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
   await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7]))
@@ -1936,54 +1935,98 @@ await check('controller: the 8-ball call and the snooker nomination by D-pad + A
   const f = await page.evaluate(() => document.activeElement?.classList.contains('pocket-spot') ? document.activeElement.textContent : null)
   await padTap(page, 'a')
   await page.waitForTimeout(200)
-  let g = await game(page)
+  const g = await game(page)
   assert(g.call !== null && g.phase !== 'call', `pad call: no pocket called (focus ${f}, ${JSON.stringify({ call: g.call, phase: g.phase })})`)
-  assert((await state(page)).aim?.pull === 0 || !(await state(page)).aim?.pull, 'pad call: the A became a pull')
-  // snooker: a colour on, the D-pad's → reaches the bar, A nominates
-  const p2 = await ctx.newPage()
-  await p2.addInitScript(padStub(XBOX_ID))
-  await p2.goto(`${BASE}?debug=1&table=snooker${COUNTER ? '&nopadfocus=1' : ''}`)
-  await p2.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
-  await p2.evaluate(() => window.__billard.aim({ place: 'auto' }))
-  await p2.evaluate(() => window.__billard.flow.rules({ on: 'colour', ballInHand: 'none' }))
-  await p2.waitForTimeout(300)
-  await padTap(p2, 'right')
-  await padTap(p2, 'right')
-  await padTap(p2, 'a')
-  await p2.waitForTimeout(200)
-  g = await game(p2)
-  assert(g.nomination >= 16 && g.nomination <= 21, `pad call: no colour nominated (${g.nomination})`)
-  assert((await state(p2)).shots === 0, 'pad call: the nominating A struck')
+  assert(!(await state(page)).aim?.pull, 'pad call: the A became a pull')
 })
 
-// The glyphs follow the pad: a Sony pad's help card and hint say ✕, an Xbox pad's A. Broken: `&padvendor=xbox`.
+// The snooker nomination: with a colour on, the D-pad's → reaches the bar, A nominates and does not strike.
+// Broken: `&nopadfocus=1`.
+await check('controller: the snooker nomination by D-pad + A', 'pad nomination: no colour nominated', async (ctx) => {
+  const { page } = await open(ctx, `table=snooker${COUNTER ? '&nopadfocus=1' : ''}`, padStub(XBOX_ID))
+  await page.evaluate(() => window.__billard.flow.rules({ on: 'colour', ballInHand: 'none' }))
+  await page.waitForTimeout(300)
+  await padTap(page, 'right')
+  await padTap(page, 'right')
+  await padTap(page, 'a')
+  await page.waitForTimeout(200)
+  const g = await game(page)
+  assert(g.nomination >= 16 && g.nomination <= 21, `pad nomination: no colour nominated (${g.nomination})`)
+  assert((await state(page)).shots === 0, 'pad nomination: the nominating A struck')
+})
+
+// The table's own buttons by pad: in training, after a stroke the D-pad's → reaches „Undo“ and A takes the stroke
+// back (A is no pull there). Broken: `&nopadfocus=1`.
+await check('controller: training — D-pad to „Undo“, A takes the stroke back', 'pad undo: focus never reached Undo', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&nopadfocus=1' : ''}`, padStub(XBOX_ID))
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 20_000 })
+  const before = await state(page)
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 20_000 })
+  await page.waitForFunction(() => !window.__billard.state().playing && window.__billard.state().settled && !document.getElementById('undo-btn').disabled, null, { timeout: 30_000 })
+  const after = await state(page)
+  assert(moved(before, after).length >= 1, 'pad undo: the stroke moved nothing')
+  assert(await padSeek(page, 'right', (f) => f?.id === 'undo-btn', 6), `pad undo: focus never reached Undo (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForTimeout(400)
+  const back = await state(page)
+  assert(moved(before, back).length === 0, `pad undo: A did not undo (${moved(before, back).length} balls off their place)`)
+  assert(!back.aim?.pull && back.shots === after.shots, 'pad undo: the A became a pull or a stroke')
+})
+
+// The glyphs follow the pad: a Sony pad's help card and hint say ✕, an Xbox pad's A; the pad pressed last decides (a
+// Sony pad, then an Xbox one: A). The first pad press is a held A: the hint is not rewritten under the pull.
+// Broken: `&padvendor=` the other vendor.
+/** Start → pause menu → D-pad to „Bedienung“ → A: the help's controller section, then B B back to the table. */
+async function padHelp(page) {
+  await padTap(page, 'start')
+  await page.waitForFunction(() => document.getElementById('pause-controls'), null, { timeout: 5000 })
+  assert(await padSeek(page, 'down', (f) => f?.id === 'pause-controls'), `glyphs: „Bedienung“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForFunction(() => document.querySelector('.controls-help .pad-help'), null, { timeout: 5000 })
+  const help = await page.evaluate(() => { const u = document.querySelector('.controls-help .pad-help'); return { text: u.textContent, title: u.previousElementSibling.textContent, vendor: u.dataset.vendor } })
+  await padTap(page, 'b')
+  await padTap(page, 'b')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .modal'), null, { timeout: 5000 })
+  return help
+}
+const helpShows = (vendor, help) => {
+  const hasA = /(^|[\s(])A([\s,)]|$)/.test(help.text)
+  return vendor === 'playstation' ? help.text.includes('✕') && !hasA && help.title.includes('PlayStation') : hasA && !help.text.includes('✕') && help.title.includes('Xbox')
+}
 for (const [vendor, id, glyph] of [['playstation', PS_ID, '✕'], ['xbox', XBOX_ID, 'A']])
   await check(`controller glyphs (${vendor}): the controls help and the hint line name ${glyph}`, 'glyphs: the help card does not show', async (ctx) => {
     const { page } = await open(ctx, `table=pool${COUNTER ? `&padvendor=${vendor === 'xbox' ? 'playstation' : 'xbox'}` : ''}`, padStub(id))
-    await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
-    // Start: the pause menu; the D-pad to „Bedienung“, A opens it
-    await padTap(page, 'start')
-    await page.waitForFunction(() => document.getElementById('pause-controls'), null, { timeout: 5000 })
-    assert(await padSeek(page, 'down', (f) => f?.id === 'pause-controls'), `glyphs: „Bedienung“ not reached (${JSON.stringify(await focusInfo(page))})`)
-    await padTap(page, 'a')
-    await page.waitForFunction(() => document.querySelector('.controls-help .pad-help'), null, { timeout: 5000 })
-    const help = await page.evaluate(() => { const u = document.querySelector('.controls-help .pad-help'); return { text: u.textContent, title: u.previousElementSibling.textContent, vendor: u.dataset.vendor } })
-    const hasA = /(^|[\s(])A([\s,)]|$)/.test(help.text)
-    const ok = vendor === 'playstation' ? help.text.includes('✕') && !hasA && help.title.includes('PlayStation') : hasA && !help.text.includes('✕') && help.title.includes('Xbox')
-    assert(ok, `glyphs: the help card does not show ${glyph}: ${JSON.stringify(help)}`)
-    // B closes the help and the pause menu: the hint line names the pad
-    await padTap(page, 'b')
-    await padTap(page, 'b')
-    await page.waitForFunction(() => !document.querySelector('#modal-root .modal'), null, { timeout: 5000 })
+    // training: the held A below strikes without a rule dialog
+    await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+    await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 20_000 })
+    const mouseHint = await page.evaluate(() => document.getElementById('hint').textContent)
+    await padHold(page, 'a', true)
+    await page.waitForFunction(() => window.__billard.state().aim?.pull > 0, null, { timeout: 3000 })
+    await page.waitForTimeout(150)
+    const midPull = await page.evaluate(() => document.getElementById('hint').textContent)
+    await padHold(page, 'a', false)
+    assert(midPull === mouseHint, `glyphs: the hint was rewritten during the pull (${JSON.stringify([mouseHint, midPull])})`)
+    await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 5000 })
+    await page.waitForFunction(() => !window.__billard.state().playing && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 30_000 })
+    const help = await padHelp(page)
+    assert(helpShows(vendor, help), `glyphs: the help card does not show ${glyph}: ${JSON.stringify(help)}`)
     await page.waitForTimeout(300)
     const hint = await page.evaluate(() => document.getElementById('hint').textContent)
     assert(hint.includes(glyph) && hint.includes(vendor === 'playstation' ? 'Options' : 'Menu'), `glyphs: the hint line does not name the pad: ${hint}`)
+    if (vendor === 'playstation') {
+      // the same slot now an Xbox pad, pressed: its glyphs win
+      await page.evaluate((x) => { window.__pad.id = x }, XBOX_ID)
+      const h2 = await padHelp(page)
+      assert(helpShows('xbox', h2), `glyphs: after the Xbox pad was pressed the help still shows ${JSON.stringify(h2)}`)
+    }
   })
 
 // the computer's turn locks the person's input: a pull on the cue ball and a held Space strike nothing. The computer's
 // worker never answers here (it thinks for ever and stays on turn), so any stroke in this check is a person's.
 // Broken (--counter): `&ailock=0` lifts the lock.
-await check("computer's turn: a pull on the cue ball and a held Space make no stroke of the person", "the person struck during the computer's turn: pull, space", async (ctx) => {
+await check("computer's turn: a pull on the cue ball, a held Space and a held pad A make no stroke of the person", "the person struck during the computer's turn: pull, space", async (ctx) => {
   const silence = () => {
     const post = Worker.prototype.postMessage
     Worker.prototype.postMessage = function (msg, ...rest) {
@@ -1993,7 +2036,7 @@ await check("computer's turn: a pull on the cue ball and a held Space make no st
   }
   /** A fresh page with the computer on turn (thinking for ever); `act` tries a person's stroke; true if one started. */
   const tryStroke = async (act) => {
-    const { page } = await open(ctx, `table=pool&ai=3${COUNTER ? '&ailock=0' : ''}`, silence)
+    const { page } = await open(ctx, `table=pool&ai=3${COUNTER ? '&ailock=0' : ''}`, [silence, padStub(XBOX_ID)])
     await page.evaluate(() => window.__billard.flow.rules({ turn: 1 }))
     await page.waitForFunction(() => window.__billard.state().ai?.active && window.__billard.state().ai.thinking && window.__billard.state().phase === 'aim', null, { timeout: 5000 })
     await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
@@ -2012,6 +2055,12 @@ await check("computer's turn: a pull on the cue ball and a held Space make no st
     await page.waitForTimeout(1000)
     await page.keyboard.up('Space')
   })) failed.push('space')
+  // a pad's A held for a second (the pad plays only for the person)
+  if (await tryStroke(async (page) => {
+    await padHold(page, 'a', true)
+    await page.waitForTimeout(1000)
+    await padHold(page, 'a', false)
+  })) failed.push('pad')
   assert(failed.length === 0, `the person struck during the computer's turn: ${failed.join(', ')}`)
 })
 

@@ -46,7 +46,7 @@ describe('PadRouter vendor', () => {
   })
   const env = (pads: () => PadLike[]): PadEnv => ({
     poll: () => pollGamepads(pads()), context: () => 'modal', pause() {}, cycleCam() {}, replay() {}, skipReplay() {}, repick() {},
-    placeBy() {}, placeHere() {}, move() {}, activate() {}, back() {}, nominating: () => false, focused: () => false, cancelPull() {},
+    placeBy() {}, placeHere() {}, move() {}, activate() {}, back() {}, tableTargets: () => false, focused: () => false, cancelPull() {},
   })
   it('names the vendor of the pad pressed last and whether a pad was used; a forced vendor wins', () => {
     let p = [pad('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', false)]

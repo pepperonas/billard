@@ -94,7 +94,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 | Ball in Hand neu setzen | R1 | RB |
 
 - Menüs und Dialoge: Steuerkreuz oder linker Stick wählt das nächste Element in dieser Richtung, ✕/A bestätigt, ○/B oder Options/Menu geht zurück. ←/→ auf einem Umschalter (etwa Spiel, Modus, Regeln) oder einem Schieber wirkt wie mit der Tastatur. Die Entscheidung nach einem Foul lässt sich nicht wegdrücken, nur wählen. Gehaltene Richtungen wiederholen nach 400 ms alle 120 ms.
-- Ansage (8-Ball): Steuerkreuz wählt die Tasche, ✕/A sagt sie an. Farbwahl (Snooker): Steuerkreuz ←/→ springt in die Farbleiste, ✕/A wählt die Farbe; sonst bleibt ✕/A das Ausholen.
+- Ansage (8-Ball): Steuerkreuz wählt die Tasche, ✕/A sagt sie an. Farbwahl (Snooker): Steuerkreuz ←/→ springt in die Farbleiste, ✕/A wählt die Farbe. Ebenso erreicht Steuerkreuz ←/→ die Knöpfe unten links („Zurück“ und „Aufstellen“ im Training, „Ball neu setzen“, „Nochmal ansagen“) und den Hinweis auf eine neue Version; ✕/A drückt den gewählten Knopf. Ohne gewählten Knopf bleibt ✕/A das Ausholen.
 - Ein ✕/A, das einen Dialog bedient, wird nie zum Stoß, auch wenn der Dialog dabei schließt; reißt die Verbindung eines Controllers mitten im Ausholen ab, entfällt der Stoß.
 
 **Regeln (8-Ball)**
