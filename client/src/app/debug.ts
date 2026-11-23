@@ -6,6 +6,7 @@ import { tableCorners, type CameraRig, type CamMode } from '../render/camera.ts'
 import type { LevelSwap } from '../render/levels.ts'
 import type { Post } from '../render/post.ts'
 import type { Quality } from '../render/quality.ts'
+import { fromThree } from '../render/coords.ts'
 import { ballOnScreen } from '../render/picking.ts'
 import { tableStats } from '../render/table.ts'
 import type { Stage } from './stage.ts'
@@ -146,7 +147,7 @@ export function installDebug(d: DebugDeps): Debug {
         ai: d.ai(),
         sim: d.sim(),
         phase: (d.game() as { phase?: string } | null)?.phase ?? null,
-        balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted, out: b.out })),
+        balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, z: b.z, potted: b.potted, out: b.out })),
       }),
       cornersOnScreen: () => {
         const r = d.canvas.getBoundingClientRect()
@@ -177,6 +178,15 @@ export function installDebug(d: DebugDeps): Debug {
         const q = c.clone().project(d.camera)
         const e = c.clone().addScaledVector(new Vector3().setFromMatrixColumn(d.camera.matrixWorld, 0), d.table().R).project(d.camera)
         return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height, r: Math.abs(e.x - q.x) * 0.5 * r.width, visible: m.visible }
+      },
+      /** Where ball `id`'s mesh is drawn now in sim space (x, y on the cloth, z = height of its bottom above the cloth). */
+      meshSim: (id: number) => {
+        const m = d.scene.getObjectByName(`ball-${id}`)
+        if (!m) return null
+        m.updateWorldMatrix(true, false)
+        const c = m.getWorldPosition(new Vector3())
+        const s = fromThree(c, d.table().R)
+        return { x: s.p.x, y: s.p.y, z: s.z, visible: m.visible }
       },
       /** The placement ring now (`{ p, state: 'hint' | 'ok' | 'bad', zone }`) or null. */
       marker: () => d.session().marker(),

@@ -81,6 +81,8 @@ export interface SessionDeps {
   keepStroke?: boolean
   /** Debug only (`&oldcam=1`): the old stroke camera (cue start and first object ball, set at playback start, no hold). */
   oldCam?: boolean
+  /** Debug only (`&norepick=1`): a placed cue ball in hand cannot be picked up again (the e2e counter variant). */
+  noRepick?: boolean
   /** Debug only (`&replaypreview=1`): the ball-in-hand preview also shows during a replay (the e2e check's broken variant). */
   replayPreview?: boolean
   /**
@@ -183,6 +185,8 @@ export function createSession(d: SessionDeps) {
   }
   let gesture: PullGesture | null = null
   let keyPulling = false
+  /** The cue ball in hand was picked up again by a pointer drag that is still on (the camera stays as it was). */
+  let dragRepick = false
   let resetHeld = false
   let needFresh = false
   let pointer: { active(): boolean } | null = null
@@ -249,8 +253,11 @@ export function createSession(d: SessionDeps) {
 
   /** The zone of the cue ball in hand. */
   const zone = (): Zone | null => shots.zone
-  /** Entering the place phase: the cue ball waits on its suggested spot (Enter or a tap places it). */
-  function suggest(): void {
+  /**
+   * Entering the place phase: the cue ball waits on its suggested spot (Enter or a tap places it). `prefer` = where it
+   * was placed before it was picked up again: it waits there, so the keys and a drag go on from it.
+   */
+  function suggest(prefer: Vec2 | null = null): void {
     const z = zone()
     if (phase() !== 'place' || !z) return
     // the computer's ball in hand: no suggestion for the person, the cue ball appears where the computer places it
@@ -259,8 +266,28 @@ export function createSession(d: SessionDeps) {
       return
     }
     const w = shots.game.world
-    const p = freeSpot(w, z)
+    const p = prefer && placeOk(w, z, prefer) ? prefer : freeSpot(w, z)
     preview = p ? { id: 0, p, ok: true, from: 'place' } : null
+  }
+  /**
+   * The person may pick the placed cue ball up again: ball in hand placed, not struck yet (aim, call or nomination),
+   * their turn, nothing over the table and no pull in progress. A placement is final only when the stroke is released.
+   */
+  const repickable = (): boolean =>
+    !d.noRepick &&
+    interactive && !locked() && strike === null && replay === null && shots.placement !== null && (phase() === 'aim' || phase() === 'call' || phase() === 'nominate') && !d.lost() && !d.blocked()
+  // (the button's visibility follows `repickable` only: hiding it while a pull is held changed the layout at every pull,
+  // and a layout change while the table renders is the 50–85 ms frame of step 5)
+  const canRepick = (): boolean => repickable() && gesture === null && !keyPulling
+  /** Takes the placed cue ball back into the hand; it waits where it lay (a drag, the keys or Enter put it again). */
+  function repick(): boolean {
+    if (!canRepick()) return false
+    const was = shots.placement
+    if (!shots.unplace()) return false
+    atRest(snap.t)
+    suggest(was)
+    newAim()
+    return true
   }
   if (interactive) {
     suggest()
@@ -433,6 +460,7 @@ export function createSession(d: SessionDeps) {
   // --- placing by hand ------------------------------------------------------------------------------------------------
   /** Puts the cue ball in hand at `p` (pointer or keys): previewed while valid, placed on release / Enter. */
   function placeAt(p: Vec2 | null, stage: 'down' | 'move' | 'up' | 'cancel'): void {
+    if (stage === 'up' || stage === 'cancel') dragRepick = false
     if (stage === 'cancel') {
       suggest()
       changed()
@@ -673,6 +701,15 @@ export function createSession(d: SessionDeps) {
         cancel: () => pull.cancel(),
         placing,
         place: placeAt,
+        canRepick,
+        repick: () => {
+          // a cue ball picked up by a drag stays in the camera it was picked up in until it is let go
+          // (from the 8-ball call that is the top view already: it stays)
+          const fromCall = phase() === 'call'
+          const ok = repick()
+          if (ok && !fromCall) dragRepick = true
+          return ok
+        },
         canMove: () => training && strike === null && phase() !== 'running' && !d.lost() && !d.blocked(),
         ballAt,
         moveBall: moveAt,
@@ -700,6 +737,12 @@ export function createSession(d: SessionDeps) {
             needFresh = true // Space held on: not the start of a pull
             e.preventDefault()
           }
+          return
+        }
+        // key M picks the placed cue ball up again (the arrows then move it, Enter puts it)
+        if ((e.key === 'm' || e.key === 'M') && !e.repeat && canRepick()) {
+          repick()
+          e.preventDefault()
           return
         }
         if (/^[1-6]$/.test(e.key) && shots instanceof ShotController && needsCall(shots.game) && !e.repeat) {
@@ -863,6 +906,8 @@ export function createSession(d: SessionDeps) {
     },
     canAim,
     placing,
+    /** The place phase wants the top view: placing, except while a drag that picked the cue ball up again is on. */
+    placeView: () => placing() && !dragRepick,
     /** The computer is on turn (the person's input on the table is locked; the flow opens no dialog for it). */
     aiOwns: aiOn,
     /** The computer waits for its search („Computer denkt …“ on the prompt line). */
@@ -905,12 +950,9 @@ export function createSession(d: SessionDeps) {
     },
     /** Takes a placed cue ball back into the hand (to place it anew). */
     replace(): void {
-      if (strike || locked() || !shots.unplace()) return
-      atRest(snap.t)
-      suggest()
-      newAim()
+      repick()
     },
-    canReplace: () => interactive && !locked() && strike === null && shots.placement !== null && (phase() === 'aim' || phase() === 'nominate'),
+    canReplace: repickable,
     /** The 8-ball call is open (the camera shows the top view, the pockets carry hotspots). */
     calling: () => interactive && strike === null && phase() === 'call' && !d.lost() && !d.blocked() && !locked(),
     /** A call was made and can be taken back ("call again"). */

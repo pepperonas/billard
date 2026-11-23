@@ -1162,6 +1162,163 @@ await check('ball in hand: placing by dragging on the cloth, a spot outside the 
   assert(s.phase !== 'place' && !cue.potted && Math.hypot(cue.x + 0.85, cue.y - 0.15) < 0.01, `placement broken: the drag did not place the cue ball (phase ${s.phase}, cue ${JSON.stringify(cue)})`)
 })
 
+// --- ball in hand: never in the air, and movable again until the stroke (round 2 / task 6) ----------------------------
+/**
+ * Two players: the breaker jumps the cue ball off the table (it leaves 30+ cm above the cloth), the opponent accepts
+ * the table with Enter and has ball in hand. Returns once the place phase rests in the top view.
+ */
+async function scratchInTheAir(page) {
+  assert(await page.evaluate(() => window.__billard.aim({ place: 'auto', dir: { x: 0, y: 1 }, elev: 1.2, a: 0, b: 0 })), 'could not aim the jump')
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  assert(await page.evaluate(() => window.__billard.shoot(0.35)), 'the jump stroke was refused')
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
+  const lost = (await state(page)).balls.find((b) => b.id === 0)
+  assert(lost.potted && lost.z > 0.1, `the cue ball was not lost in the air (${JSON.stringify(lost)})`)
+  await page.waitForFunction(() => window.__billard.state().phase === 'decide' && window.__billard.game().modals.length > 0, null, { timeout: 10_000 })
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Enter') // the first option: play on / accept the table
+  await page.waitForFunction(() => window.__billard.state().phase === 'place' && window.__billard.state().settledMode === 'top', null, { timeout: 15_000 })
+}
+const at = (page, x, y) => page.evaluate(([x, y]) => window.__billard.screenOf(x, y), [x, y])
+/** A mouse drag from screen point `from` to `to` in 8 steps; `hold` ms still before moving (a long press). */
+async function mouseDrag(page, from, to, hold = 0) {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  if (hold) await page.waitForTimeout(hold)
+  for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8)
+  await page.mouse.up()
+  await page.waitForTimeout(250)
+}
+/** The same with one finger (touch events through CDP: real touches, not mouse emulation). */
+async function touchDrag(page, from, to, hold = 0) {
+  const cdp = await page.context().newCDPSession(page)
+  const pt = (p) => [{ x: p.x, y: p.y, id: 1 }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from) })
+  if (hold) await page.waitForTimeout(hold)
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt({ x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 }) })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(250)
+}
+const cueNow = async (page) => (await state(page)).balls.find((b) => b.id === 0)
+/** The replace button's centre if it is shown, else null. */
+const replaceBtn = (page) => page.evaluate(() => {
+  const b = document.getElementById('replace-btn')
+  const r = b.getBoundingClientRect()
+  return getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).display !== 'none' && !b.closest('.off') && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null
+})
+
+await check('ball in hand after the cue ball jumped off the table: placed, it rests on the cloth (drawn at z = 0) in the aim and tv cameras', 'cue ball floats', async (ctx) => {
+  // broken: the placed cue ball keeps the height it was lost at (debug &floatcue=1)
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&floatcue=1' : ''}`, null, false)
+  await scratchInTheAir(page)
+  await mouseDrag(page, await at(page, -0.695, 0), await at(page, -0.9, 0.05))
+  const s = await state(page)
+  assert(s.phase === 'aim', `the drag did not place the cue ball (phase ${s.phase})`)
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
+  for (const cam of ['aim', 'tv']) {
+    if (cam === 'tv') await camera(page, 'tv')
+    const cue = await cueNow(page)
+    const mesh = await page.evaluate(() => window.__billard.meshSim(0))
+    await page.screenshot({ path: `temp/place/e2e-placed-${cam}${COUNTER ? '-counter' : ''}.png` }).catch(() => {})
+    assert(Math.abs(cue.z) < 1e-9 && mesh.visible && Math.abs(mesh.z) < 1e-4 && Math.hypot(mesh.x - cue.x, mesh.y - cue.y) < 1e-4, `${cam}: cue ball floats — snapshot z ${cue.z.toFixed(3)} m, drawn at z ${mesh.z.toFixed(3)} m`)
+  }
+})
+
+await check('ball in hand (1440, mouse): the placed cue ball is moved again and again until the stroke — long-press drag, M + arrows + Enter, the button; the stroke starts from the last spot', 'cannot move it again', async (ctx) => {
+  // broken: a placed cue ball cannot be picked up again (debug &norepick=1)
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&norepick=1' : ''}`, tapWorker, false, BASE)
+  await scratchInTheAir(page)
+  await mouseDrag(page, await at(page, -0.695, 0), await at(page, -0.9, 0.05))
+  assert((await state(page)).phase === 'aim', 'the first drag did not place the cue ball')
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
+  // twice: a long press on the cue ball picks it up, the drag moves it (in the aim camera)
+  for (const y of [0.15, -0.1]) {
+    const before = await cueNow(page)
+    await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+    const from = (await state(page)).cue
+    await mouseDrag(page, from, await at(page, -0.95, y), 650)
+    const after = await cueNow(page)
+    const s = await state(page)
+    assert(s.shots === 1, `cannot move it again: the long press struck instead (${s.shots} strokes)`)
+    assert(s.phase === 'aim' && Math.hypot(after.x - before.x, after.y - before.y) > 0.03, `cannot move it again: a long-press drag left the cue ball at ${JSON.stringify(before)} (now ${JSON.stringify(after)}, phase ${s.phase})`)
+  }
+  // twice: key M picks it up where it lies, the arrows move it, Enter puts it
+  for (let i = 0; i < 2; i++) {
+    const before = await cueNow(page)
+    await page.keyboard.press('m')
+    await page.waitForTimeout(100)
+    const ph = (await state(page)).phase
+    assert(ph === 'place', `cannot move it again: key M left the phase at ${ph}`)
+    for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    const after = await cueNow(page)
+    assert((await state(page)).phase === 'aim' && after.x > before.x + 0.005 && Math.abs(after.y - before.y) < 1e-9, `cannot move it again: M + arrows + Enter moved it from ${JSON.stringify(before)} to ${JSON.stringify(after)}`)
+  }
+  // twice: the button takes it back into the hand (it waits where it lay), Enter puts it
+  for (let i = 0; i < 2; i++) {
+    const b = await replaceBtn(page)
+    assert(b, 'cannot move it again: no "Move cue ball" button after placing')
+    const before = await cueNow(page)
+    await page.mouse.click(b.x, b.y)
+    await page.waitForTimeout(150)
+    const mk = await page.evaluate(() => window.__billard.marker())
+    assert((await state(page)).phase === 'place' && mk && Math.hypot(mk.p.x - before.x, mk.p.y - before.y) < 1e-9, `cannot move it again: the button did not pick it up where it lay (${JSON.stringify(mk)})`)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+  }
+  // the stroke: from the last spot
+  const last = await cueNow(page)
+  await page.waitForFunction(() => window.__billard.state().phase === 'aim' && window.__billard.state().settled, null, { timeout: 10_000 })
+  await pullStroke(page, 0.2)
+  await page.waitForFunction(() => window.__billard.state().shots === 2, null, { timeout: 20_000 })
+  const sent = await page.evaluate(() => window.__sent.at(-1))
+  assert(sent?.input?.place && Math.hypot(sent.input.place.x - last.x, sent.input.place.y - last.y) < 1e-9, `the stroke did not start from the last spot: sent ${JSON.stringify(sent?.input?.place)}, shown ${JSON.stringify(last)}`)
+}, { width: 1440, height: 900 })
+
+await check('ball in hand (390×844, touch, snooker D): the placed cue ball is moved again by a long-press drag and by the button, any number of times', 'cannot move it again (touch)', async (ctx) => {
+  const { page } = await open(ctx, `table=snooker${COUNTER ? '&norepick=1' : ''}`, null, false)
+  await scratchInTheAir(page)
+  await touchDrag(page, await at(page, -1.1675, 0.08), await at(page, -1.15, 0.12))
+  assert((await state(page)).phase === 'aim', 'the first touch drag did not place the cue ball in the D')
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim' && window.__billard.state().settled, null, { timeout: 10_000 })
+  for (const y of [0.0, 0.16]) {
+    const before = await cueNow(page)
+    await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+    const from = (await state(page)).cue
+    // a short sideways drag in the aim camera: the ball stays inside the D
+    await touchDrag(page, from, { x: from.x + (y === 0 ? -20 : 20), y: from.y }, 650)
+    const after = await cueNow(page)
+    const s = await state(page)
+    assert(s.shots === 1 && Math.hypot(after.x - before.x, after.y - before.y) > 0.01, `cannot move it again (touch): a long-press drag left the cue ball at ${JSON.stringify(before)} (now ${JSON.stringify(after)}, phase ${s.phase}, ${s.shots} strokes)`)
+    assert(s.phase === 'aim', `cannot move it again (touch): the long-press drag did not put it down (phase ${s.phase})`)
+  }
+  for (let i = 0; i < 2; i++) {
+    const b = await replaceBtn(page)
+    assert(b && b.w >= 44 && b.h >= 44, `cannot move it again (touch): no ≥ 44 px "Move cue ball" button (${JSON.stringify(b)})`)
+    await page.touchscreen.tap(b.x, b.y)
+    await page.waitForFunction(() => window.__billard.state().phase === 'place' && window.__billard.state().settledMode === 'top', null, { timeout: 10_000 })
+    const mk = await page.evaluate(() => window.__billard.marker())
+    const goal = { x: -1.12, y: -0.05 + 0.1 * i }
+    await touchDrag(page, await at(page, mk.p.x, mk.p.y), await at(page, goal.x, goal.y))
+    const c = await cueNow(page)
+    assert((await state(page)).phase === 'aim' && Math.hypot(c.x - goal.x, c.y - goal.y) < 0.03, `cannot move it again (touch): after the button the drag did not place it at ${JSON.stringify(goal)} (${JSON.stringify(c)})`)
+  }
+}, PHONE_VP, ...PHONE_EXTRA)
+
+await check('8-ball call with ball in hand: a drag on the placed cue ball moves it at once (the call waits)', 'not movable during the call', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&norepick=1' : ''}`, null, false)
+  await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'anywhere' }, [1, 2, 3, 4, 5, 6, 7]))
+  assert(await page.evaluate(() => window.__billard.aim({ place: { x: -0.8, y: 0 } })), 'could not place the cue ball')
+  await page.waitForFunction(() => window.__billard.state().phase === 'call' && window.__billard.state().settledMode === 'top', null, { timeout: 10_000 })
+  await mouseDrag(page, await at(page, -0.8, 0), await at(page, -0.6, 0.2))
+  const c = await cueNow(page)
+  // (within 4 cm: the top view of the call and of the placement frame the prompt differently, the camera eases between them)
+  assert((await state(page)).phase === 'call' && Math.hypot(c.x + 0.6, c.y - 0.2) < 0.04, `not movable during the call: the cue ball is at ${JSON.stringify(c)} (phase ${(await state(page)).phase})`)
+  assert(await replaceBtn(page), 'not movable during the call: no "Move cue ball" button')
+})
+
 await check('training: a stroke, then "Undo" puts the balls back where they were', 'training undo broken', async (ctx) => {
   // broken: clicks on the undo button never arrive
   const { page } = await open(ctx, 'table=pool', COUNTER ? () => document.addEventListener('click', (e) => e.target?.closest?.('#undo-btn') && e.stopImmediatePropagation(), true) : null, false)

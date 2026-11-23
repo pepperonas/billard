@@ -9,7 +9,9 @@ import { pullOf } from './aim.ts'
  * sideways drag, in the overview cameras round the cue ball on the cloth. Shift (or a two-finger drag) turns finely
  * (1/10). Two fingers that move apart or together are a pinch: reserved for zoom, not consumed here.
  * With ball in hand (`placing`) a press/drag/release on the cloth places the cue ball instead. In training a ball can
- * be moved: Alt + drag, or a long press (LONG_PRESS_MS without moving) on it. `signal` unbinds everything.
+ * be moved: Alt + drag, or a long press (LONG_PRESS_MS without moving) on it. A placed cue ball in hand can be picked
+ * up again until the stroke (`canRepick`): Alt + drag or a long press on it (the press on it is the pull otherwise);
+ * where no cue is up (the 8-ball call) a drag on it moves it at once. `signal` unbinds everything.
  */
 
 /** Half the smallest touch target (CSS px). */
@@ -70,6 +72,10 @@ export interface PointerDeps {
   /** The ball under a screen point (within the touch target), or null. */
   ballAt?(p: Px): number | null
   moveBall?(id: number, p: Vec2 | null, stage: 'down' | 'move' | 'up' | 'cancel'): void
+  /** Ball in hand placed and not struck yet: the cue ball can be picked up again. */
+  canRepick?(): boolean
+  /** Takes the placed cue ball back into the hand (then `placing` is true); false if refused. */
+  repick?(): boolean
 }
 
 /** A press held this long without moving (ms) on a ball picks it up (training). */
@@ -90,6 +96,13 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
   let drag: Drag | null = null
   /** A pending long press: the pointer, where it went down, the ball under it and its timer. */
   let press: { id: number; at: Px; ball: number; timer: number } | null = null
+  /** Starts a placement drag of the picked-up cue ball for pointer `id` at screen point `at`. */
+  const repickDrag = (id: number, at: Px): boolean => {
+    if (!d.repick?.()) return false
+    drag = { kind: 'place', id }
+    d.place?.(d.cloth({ clientX: at.x, clientY: at.y }), 'down')
+    return true
+  }
   const clearPress = () => {
     if (press) clearTimeout(press.timer)
     press = null
@@ -121,7 +134,18 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       d.place?.(d.cloth(e), 'down')
       return
     }
-    const ball = !drag && d.canMove?.() ? (d.ballAt?.(p) ?? null) : null
+    // ball in hand placed: a press on the cue ball may pick it up again
+    const c0 = d.canRepick?.() && !drag ? d.cueBall() : null
+    const onCueBall = c0 !== null && grabsBall(Math.hypot(p.x - c0.x, p.y - c0.y), c0.r)
+    if (onCueBall && (e.altKey || !d.canAim())) {
+      // Alt + drag, or no cue up to pull (the 8-ball call): the drag moves the cue ball at once
+      pts.set(e.pointerId, p)
+      canvas.setPointerCapture?.(e.pointerId)
+      e.preventDefault()
+      if (!repickDrag(e.pointerId, p)) pts.delete(e.pointerId)
+      return
+    }
+    const ball = !drag && d.canMove?.() ? (d.ballAt?.(p) ?? null) : onCueBall ? 0 : null
     if (ball !== null && e.altKey) {
       // training: Alt + drag picks the ball up at once
       pts.set(e.pointerId, p)
@@ -154,7 +178,8 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       d.beginPull(ax.pxPerM)
     } else drag = { kind: 'turn', id: e.pointerId, last: p, lastCloth: d.cloth(e) }
     if (ball !== null) {
-      // training: a long press without moving picks the ball up (the drag it started is dropped)
+      // training: a long press without moving picks the ball up (the drag it started is dropped); ball in hand: the
+      // long press on the placed cue ball picks it up again
       const id = e.pointerId
       press = {
         id,
@@ -162,9 +187,17 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
         ball,
         timer: window.setTimeout(() => {
           if (!press || press.id !== id || !drag || drag.kind === 'two' || drag.id !== id) return
+          const at = pts.get(id) ?? press.at
+          if (onCueBall && !d.canMove?.()) {
+            // ball in hand: the long press picks the placed cue ball up again; the pull it started is dropped first
+            // (a pull in progress refuses the pick-up)
+            press = null
+            if (drag.kind === 'pull') d.cancel()
+            if (!d.canRepick?.() || !repickDrag(id, at)) drag = null
+            return
+          }
           if (drag.kind === 'pull') d.cancel()
           drag = { kind: 'move', id, ball: press.ball }
-          const at = pts.get(id) ?? press.at
           press = null
           d.moveBall?.(ball, d.cloth({ clientX: at.x, clientY: at.y }), 'down')
         }, LONG_PRESS_MS),

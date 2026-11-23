@@ -2,7 +2,7 @@ import { copyWorld, newGame, rackPool, rackSnooker, rng, type Game, type GameKin
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordTraining, type Snapshot } from '../playback.ts'
 import type { TrainInput } from '../sim/protocol.ts'
-import { freeSpot, placeOk } from './placement.ts'
+import { freeSpot, placeOk, restBalls } from './placement.ts'
 import { lastShotOf, SETTLE_AFTER, type LastShot, type StrikeResult } from './controller.ts'
 
 /** What a training stroke gives back: the world after it, the world just before it (cue ball placed), events, snapshots. */
@@ -245,11 +245,7 @@ export class TrainingController {
   }
 
   private restSnapshot(): Snapshot {
-    const p = this.placed
-    const balls = this.game.world.balls.map((b) => {
-      const at = b.id === CUE && p ? p : b.p
-      return Object.freeze({ id: b.id, x: at.x, y: at.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.id === CUE && p ? false : b.potted, out: false })
-    })
-    return { t: 0, balls: Object.freeze(balls) as Snapshot['balls'] }
+    return { t: 0, balls: restBalls(this.game.world, this.placed) }
   }
+
 }

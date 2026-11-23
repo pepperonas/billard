@@ -18,6 +18,7 @@ import { createWarmer } from './app/warm.ts'
 import { noteBar } from './app/notes.ts'
 import { SyncRunner } from './game/controller.ts'
 import { SyncTrainer } from './game/training.ts'
+import { placementDebug } from './game/placement.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
 import { AiRunner, browserAiWorker } from './sim/ai-runner.ts'
 import type { AiLevel } from '../../shared/ai/index.ts'
@@ -48,6 +49,7 @@ const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
 // debug `&oldpocket=1`: the deep pocket bags before round 2 (the e2e check's broken variant), before any table is built
 useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
+placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
@@ -181,6 +183,7 @@ const host = createGameHost({
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
+    noRepick: params.get('debug') === '1' && params.get('norepick') === '1',
     sound: audio.sink,
     ...(mode === 'online' && online?.seat != null
       ? {

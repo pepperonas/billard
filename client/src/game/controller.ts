@@ -15,7 +15,7 @@ import {
 } from '../../../shared/game/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
-import { placeOk } from './placement.ts'
+import { placeOk, restBalls } from './placement.ts'
 import { isClose, slowWindow, stopTime, type Moment, type SlowWindow } from './replay.ts'
 import { PotLog, potsOf } from './tray.ts'
 import type { Shot } from '../../../shared/game/index.ts'
@@ -355,13 +355,9 @@ export class ShotController {
   }
 
   private restSnapshot(): Snapshot {
-    const p = this.game.rules.ballInHand !== 'none' ? this.placed : null
-    const balls = this.game.world.balls.map((b) => {
-      const at = b.id === CUE && p ? p : b.p
-      return Object.freeze({ id: b.id, x: at.x, y: at.y, z: b.z, wx: 0, wy: 0, wz: 0, potted: b.id === CUE && p ? false : b.potted, out: false })
-    })
-    return { t: 0, balls: Object.freeze(balls) as Snapshot['balls'] }
+    return { t: 0, balls: restBalls(this.game.world, this.game.rules.ballInHand !== 'none' ? this.placed : null) }
   }
+
 }
 
 /**

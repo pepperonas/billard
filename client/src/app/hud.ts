@@ -81,6 +81,7 @@ export function createHud(o: HudOptions) {
     text(rerackBtn, t('hud.rerack'))
     attr(rerackBtn, 'title', t('hud.rerackHelp'))
     text(replaceBtn, t('hud.replace'))
+    attr(replaceBtn, 'title', t('hud.replaceHelp'))
     text(recallBtn, t('call.change'))
     const aimHint = t(coarse ? 'hint.aimTouch' : 'hint.aim')
     text(hint, `${aimHint} ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])}${coarse ? '' : ' (G)'}`)

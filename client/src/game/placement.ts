@@ -1,10 +1,14 @@
 import { baulkX, inD, inKitchen, placementFree, poolSpots, type World } from '../../../shared/game/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
+import type { Snapshot } from '../playback.ts'
 
 /** Where a ball may be put by hand: `anywhere` on the cloth, behind the head string (`kitchen`) or in the D. */
 export type Zone = 'anywhere' | 'kitchen' | 'd'
 
 const CUE = 0
+
+/** Debug only (`&floatcue=1`): the placed cue ball keeps the height it was lost at (the e2e check's broken variant). */
+export const placementDebug = { floatCue: false }
 
 /**
  * Whether ball `id` may be put at `p` by hand: a finite point inside the zone, on the cloth (the ball's whole
@@ -63,4 +67,19 @@ export function pocketOrder(w: World): number[] {
   const far = idx.filter((i) => pk[i]!.c.y > 0).sort((a, b) => pk[a]!.c.x - pk[b]!.c.x)
   const near = idx.filter((i) => pk[i]!.c.y < 0).sort((a, b) => pk[a]!.c.x - pk[b]!.c.x)
   return [...far, ...near]
+}
+
+/**
+ * The rest picture of the table with the cue ball in hand put at `placed` (null: nothing placed): every ball where the
+ * world has it, the placed cue ball on the cloth (z = 0, not potted). The world keeps a cue ball in hand at the height
+ * it was lost at (a ball that jumped off the table: several decimetres up), so its `z` must never be carried over.
+ * The list and its balls are frozen (shared between calls).
+ */
+export function restBalls(w: World, placed: Vec2 | null): Snapshot['balls'] {
+  const balls = w.balls.map((b) => {
+    const put = b.id === CUE && placed !== null
+    const at = put ? placed : b.p
+    return Object.freeze({ id: b.id, x: at.x, y: at.y, z: put && !placementDebug.floatCue ? 0 : b.z, wx: 0, wy: 0, wz: 0, potted: put ? false : b.potted, out: false })
+  })
+  return Object.freeze(balls) as Snapshot['balls']
 }
