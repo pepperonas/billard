@@ -54,6 +54,8 @@ remote "cd $DIR/.next && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 # Only what runs. The bundles first and without --delete: a page or tab still on the previous release loads its chunks
 # (deploy/prune-assets.sh removes what is older than that afterwards). Then the rest, the new index.html last-but-one;
 # --delete-after --delay-updates: nothing disappears and nothing is half-written while files arrive.
+# rsync creates only the last directory of the target: on the first deploy dist/ does not exist yet.
+remote "mkdir -p $DIR/dist/assets"
 echo "+ rsync -az --delay-updates dist/assets/ $HOST:$DIR/dist/assets/" >&2
 rsync -az --delay-updates dist/assets/ "$HOST:$DIR/dist/assets/"
 LIST=$(mktemp)
