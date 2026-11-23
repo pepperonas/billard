@@ -10,9 +10,11 @@ import {
   poseFor,
   projectPose,
   SPRING,
+  tableCorners,
   SPRING_RETURN,
   SPRING_STROKE,
   STROKE_PITCH,
+  STROKE_VMAX,
   strokeBox,
   strokeBoxPose,
   type Box,
@@ -115,17 +117,30 @@ describe('strokeBoxPose (box → pose)', () => {
     expect(Math.abs(view.x)).toBeGreaterThan(0.999) // along the long axis
     for (const q of projectPose(p, aspect, corners(t, b))) expect(Math.abs(q.x)).toBeLessThanOrEqual(1)
   })
-  it(`a box over ${OVERVIEW_SHARE * 100} % of the table: the tv overview (whole table, no lean)`, () => {
+  it(`a box over ${OVERVIEW_SHARE * 100} % of the table: the overview (every rail corner in the free part, from behind the stroke)`, () => {
     for (const t of tables)
       for (const aspect of ASPECTS) {
+        const safe: Safe = { top: 0.15, bottom: aspect < 1 ? 0.17 : 0, left: 0, right: 0 }
         const big: Box = { x0: -0.45 * t.length, y0: -0.4 * t.width, x1: 0.45 * t.length, y1: 0.4 * t.width }
-        const p = strokeBoxPose(t, aspect, big, dir, 0)
-        const tv = poseFor('tv', t, aspect, {})
-        expect(p.pos.distanceTo(tv.pos)).toBeLessThan(1e-9)
-        // just under the share: the fitted pose, not the overview
+        const bigger: Box = { x0: -0.5 * t.length, y0: -0.5 * t.width, x1: 0.5 * t.length, y1: 0.5 * t.width }
+        const p = strokeBoxPose(t, aspect, big, dir, 0, safe)
+        // seen from behind the stroke (held upright: possibly along the long axis), not from the tv camera's side
+        const view = p.look.clone().sub(p.pos).setY(0).normalize()
+        const d3 = new THREE.Vector3(dir.x, 0, -dir.y).normalize()
+        expect(Math.max(view.dot(d3), aspect < 1 ? Math.abs(view.x) : -1)).toBeGreaterThan(0.99)
+        // the whole table, whatever the box: the same pose for any box over the share
+        expect(p.pos.distanceTo(strokeBoxPose(t, aspect, bigger, dir, 0, safe).pos)).toBeLessThan(1e-9)
+        for (const q of projectPose(p, aspect, tableCorners(t))) {
+          expect(q.z).toBeLessThan(1)
+          expect(Math.abs(q.x)).toBeLessThanOrEqual(1)
+          const fy = (1 - q.y) / 2
+          expect(fy).toBeGreaterThanOrEqual(safe.top - 1e-6)
+          expect(fy).toBeLessThanOrEqual(1 - safe.bottom + 1e-6)
+        }
+        // just under the share: the fitted box pose, not the overview
         const a = Math.sqrt(0.55)
         const under: Box = { x0: -a * t.length / 2, y0: -a * t.width / 2, x1: a * t.length / 2, y1: a * t.width / 2 }
-        expect(strokeBoxPose(t, aspect, under, dir, 0).pos.distanceTo(tv.pos)).toBeGreaterThan(0.01)
+        expect(strokeBoxPose(t, aspect, under, dir, 0, safe).pos.distanceTo(p.pos)).toBeGreaterThan(0.01)
       }
   })
   it('the user zoom does not change the stroke pose (it applies to the aim pose only)', () => {
@@ -217,6 +232,29 @@ describe('CameraRig: into the stroke fast, hold, back slowly', () => {
     }
     expect(peak(true)).toBeLessThan(0.6 * peak(false))
   })
+  it('the hold may end before the stroke pose is dropped (slow motion at the end): the return is still slow', () => {
+    const peak = (hold: boolean) => {
+      const { cam, rig } = make()
+      rig.strokeBox(box, dir)
+      for (let i = 0; i < 240; i++) rig.update(1 / 60)
+      // the hold runs out with the stroke pose still the goal (shotDone comes later in real time)
+      if (hold) rig.hold(0.1)
+      for (let i = 0; i < 30; i++) rig.update(1 / 60)
+      expect(rig.holding).toBe(false)
+      rig.stroke(null)
+      rig.aim({ x: 0.7, y: 0.3 }, { x: -1, y: 0 })
+      let prev = cam.position.clone()
+      let v = 0
+      for (let i = 0; i < 600; i++) {
+        rig.update(1 / 60)
+        v = Math.max(v, cam.position.distanceTo(prev) * 60)
+        prev = cam.position.clone()
+      }
+      // and once back, the next glide is normal again
+      return v
+    }
+    expect(peak(true)).toBeLessThan(0.6 * peak(false))
+  })
   it('a mode change (the player picks another camera) ends the hold at once', () => {
     const { rig } = make()
     rig.hold(CAM_HOLD)
@@ -237,6 +275,63 @@ describe('CameraRig: into the stroke fast, hold, back slowly', () => {
     }
     for (let i = 0; i < 2; i++) rig.update(1 / 60)
     expect(cam.position.distanceTo(poseFor('aim', t, 16 / 9, { cue: { x: -0.6, y: 0 }, dir }).pos)).toBeLessThan(1e-9)
+  })
+})
+
+describe('into the stroke pose: fast, but never a whip', () => {
+  const t = tables[0]!
+  const aspect = 390 / 844
+  const safe: Safe = { top: 0.2, bottom: 0.17, left: 0, right: 0 }
+  const peakInto = (b: Box, d: { x: number; y: number }, cue: { x: number; y: number }) => {
+    const cam = new THREE.PerspectiveCamera()
+    const rig = new CameraRig(cam, () => false)
+    rig.fit(t, aspect)
+    rig.safe(safe)
+    rig.aim(cue, d)
+    rig.update(0)
+    rig.strokeBox(b, d)
+    const goal = strokeBoxPose(t, aspect, b, d, 0, safe).pos
+    const d0 = cam.position.distanceTo(goal)
+    let prev = cam.position.clone()
+    let v = 0
+    let t95 = Infinity
+    let back = 0
+    let last = d0
+    for (let i = 1; i <= 600; i++) {
+      rig.update(1 / 120)
+      v = Math.max(v, cam.position.distanceTo(prev) * 120)
+      const dd = cam.position.distanceTo(goal)
+      back = Math.max(back, dd - last) // moving away from the goal again: an overshoot
+      last = dd
+      prev = cam.position.clone()
+      if (t95 === Infinity && cam.position.distanceTo(goal) < 0.05 * d0) t95 = i / 120
+    }
+    return { v, d0, t95, back, end: last }
+  }
+  it(`390 px, a long stroke (the overview): peak camera speed ≤ ${STROKE_VMAX} m/s, 95 % of the way within 2 s, no overshoot`, () => {
+    // the e2e 'long' stroke: ball 1 down the table, the cue ball after it
+    const r = peakInto({ x0: -0.7, y0: -0.5, x1: 1.2, y1: 0.55 }, { x: 0.95, y: 0.317 }, { x: -0.7, y: -0.35 })
+    process.stderr.write(`\noverview at 390: ${r.d0.toFixed(2)} m, peak ${r.v.toFixed(2)} m/s, 95 % after ${r.t95.toFixed(2)} s\n`)
+    expect(r.v).toBeLessThanOrEqual(STROKE_VMAX * 1.02)
+    expect(r.t95).toBeLessThan(2)
+    expect(r.back).toBeLessThan(1e-6) // no overshoot after the steady glide
+    expect(r.end).toBeLessThan(1e-3)
+  })
+  it('a short box keeps the fast stroke spring (4× SPRING)', () => {
+    const { cam, rig } = (() => {
+      const cam = new THREE.PerspectiveCamera()
+      const rig = new CameraRig(cam, () => false)
+      rig.fit(t, 16 / 9)
+      rig.aim({ x: -0.2, y: 0.1 }, { x: 1, y: 0 })
+      rig.update(0)
+      return { cam, rig }
+    })()
+    const b: Box = { x0: -0.2, y0: 0.0, x1: 0.3, y1: 0.12 }
+    rig.strokeBox(b, { x: 1, y: 0 })
+    const goal = strokeBoxPose(t, 16 / 9, b, { x: 1, y: 0 }, 0).pos
+    const d0 = cam.position.distanceTo(goal)
+    for (let i = 0; i < 30; i++) rig.update(1 / 120) // 0.25 s
+    expect(cam.position.distanceTo(goal)).toBeLessThan(0.1 * d0) // SPRING_STROKE: e^-4.5 (1 + 4.5) ≈ 6 % left
   })
 })
 

@@ -298,7 +298,7 @@ const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
-  play: () => ({ stroking: rig.stroking, holding: rig.holding, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
+  play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,

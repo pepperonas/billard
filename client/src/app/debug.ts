@@ -146,7 +146,7 @@ export function installDebug(d: DebugDeps): Debug {
         ai: d.ai(),
         sim: d.sim(),
         phase: (d.game() as { phase?: string } | null)?.phase ?? null,
-        balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted })),
+        balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, potted: b.potted, out: b.out })),
       }),
       cornersOnScreen: () => {
         const r = d.canvas.getBoundingClientRect()

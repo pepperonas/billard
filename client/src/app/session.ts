@@ -1005,6 +1005,7 @@ export function createSession(d: SessionDeps) {
         if (strike.t < STRIKE_TIME || !strike.ready) return { step: dt, played: false }
         strike = null
         playT = 0
+        lastPosT = 0 // the playback clock starts again: the tv lean's speed is measured from here
         strikes++
         // the camera the player chose stays: the aim camera frames the stroke (set when its result came), tv follows
         // the balls, top stays; it holds once the balls rest. Slow motion round the stroke's close moment (none with

@@ -838,20 +838,24 @@ await check('a new game mid-stroke leaves no stroke pose on the camera', 'stroke
  * Logs every frame (rAF): each ball that moved since the frame before, and whether its sim position projects inside
  * the window (`__billard.screenOf`); the rail corners on screen (the camera's pose); strokes so far.
  */
+// (a ball flying off the table is not counted: it leaves the table by definition)
 const STROKE_LOG = `(() => {
   const log = []; window.__strokeLog = log; let prev = null
   const tick = () => {
     const b = window.__billard; const s = b.state(); const W = innerWidth, H = innerHeight
+    // visible = inside the part of the window the HUD leaves free (the rig's safe area), not under the scoreboard / spin panel
+    const sf = s.safe || { top: 0, bottom: 0, left: 0, right: 0 }
+    const x0 = sf.left * W, x1 = W - sf.right * W, y0 = sf.top * H, y1 = H - sf.bottom * H
     const now = {}; const mov = []
     for (const x of s.balls) { now[x.id] = x; const q = prev && prev[x.id]
-      if (q && !x.potted && !q.potted && Math.hypot(x.x - q.x, x.y - q.y) > 1e-5) { const p = b.screenOf(x.x, x.y); mov.push([x.id, p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H]) } }
+      if (q && !x.potted && !q.potted && !x.out && Math.hypot(x.x - q.x, x.y - q.y) > 1e-5) { const p = b.screenOf(x.x, x.y); mov.push([x.id, p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1]) } }
     prev = now
     log.push({ t: performance.now(), shots: s.shots, mov, c: b.cornersOnScreen().corners, think: s.ai ? s.ai.thinkT : 0, playing: s.playing })
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
 })()`
-/** Per ball: the share of its moving frames (from stroke `from` on) it was on screen; the worst ball; the camera drift (px) in the 0.75 s after the last ball rested. */
+/** Per ball: the share of its moving frames (from stroke `from` on) it was on screen (in the HUD-free part); the worst ball; the camera drift (px) in the 0.75 s after the last ball rested. */
 async function strokeSeen(page, from) {
   const log = (await page.evaluate(() => window.__strokeLog)).filter((e) => e.shots >= from)
   const per = new Map()

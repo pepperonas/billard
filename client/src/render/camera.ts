@@ -26,6 +26,8 @@ export const SPRING = 4.5
 export const SPRING_STROKE = 4 * SPRING
 /** Back from a stroke (after the hold) 2× slower: a calm return, no swing (a phone camera reached 8 m/s). */
 export const SPRING_RETURN = SPRING / 2
+/** Into the stroke pose the camera never moves faster than this (m/s, peak): a long way (the overview) gets a slower spring. */
+export const STROKE_VMAX = 6
 /** The camera holds still this long (s) after the last ball rests, so the player sees where the balls stopped. */
 export const CAM_HOLD = 0.8
 /** A box of moving balls over this share of the table's area: the stroke is framed by the tv overview instead. */
@@ -277,20 +279,29 @@ const NO_SAFE: Safe = { top: 0, bottom: 0, left: 0, right: 0 }
  * of the image the HUD leaves free, seen from behind the stroke (`dir`) at least STROKE_PITCH steep. The user's zoom does
  * not apply (it would break the fit). On a phone held upright the camera may look along the table's long axis instead,
  * when that frames the box much closer (a stroke across a narrow picture would put the camera metres high). A box over
- * OVERVIEW_SHARE of the table: the tv overview (the whole table, no lean).
+ * OVERVIEW_SHARE of the table: the overview — the whole table (its rail tops) framed the same way, an oblique view from
+ * behind the stroke. Not the tv pose itself: that one stands across the table and, held upright, 9–10 m from the aim
+ * camera, a flight that at a calm speed (STROKE_VMAX) would leave the first moving balls out of the picture.
  */
+/** The box covers more than OVERVIEW_SHARE of the table's area: the stroke pose frames the whole table. */
+export function isOverview(t: Table, box: Box): boolean {
+  return ((box.x1 - box.x0) * (box.y1 - box.y0)) / (t.length * t.width) > OVERVIEW_SHARE
+}
+
 export function strokeBoxPose(t: Table, aspect: number, box: Box, dir: Vec2, elev: number, safe?: Safe): Pose {
-  if (((box.x1 - box.x0) * (box.y1 - box.y0)) / (t.length * t.width) > OVERVIEW_SHARE) return poseFor('tv', t, aspect, { safe })
+  const whole = isOverview(t, box)
   const fov = MAX_FOV
   const s = t.length / 2.54
   const pad = t.R
-  const pts = [
-    [box.x0 - pad, box.y0 - pad],
-    [box.x1 + pad, box.y0 - pad],
-    [box.x1 + pad, box.y1 + pad],
-    [box.x0 - pad, box.y1 + pad],
-  ].map(([x, y]) => new THREE.Vector3(x, t.R, -y!))
-  const look = new THREE.Vector3((box.x0 + box.x1) / 2, 0, -(box.y0 + box.y1) / 2)
+  const pts = whole
+    ? tableCorners(t)
+    : [
+        [box.x0 - pad, box.y0 - pad],
+        [box.x1 + pad, box.y0 - pad],
+        [box.x1 + pad, box.y1 + pad],
+        [box.x0 - pad, box.y1 + pad],
+      ].map(([x, y]) => new THREE.Vector3(x, t.R, -y!))
+  const look = whole ? new THREE.Vector3() : new THREE.Vector3((box.x0 + box.x1) / 2, 0, -(box.y0 + box.y1) / 2)
   const pitch = Math.max(STROKE_PITCH * deg, AIM_PITCH * deg, Math.asin(Math.min(Math.max(elev, 0), 0.99)) + AIM_ABOVE_CUE * deg)
   const up = new THREE.Vector3(0, 1, 0)
   const l = Math.hypot(dir.x, dir.y) || 1
@@ -342,7 +353,10 @@ export class CameraRig {
   private v = new Array<number>(N).fill(0)
   private goal: Pose | null = null
   private readonly zooms: Record<CamMode, number> = { aim: 1, top: 1, tv: 1 }
-  /** The spring rate off a stroke: SPRING, or SPRING_RETURN on the way back after a hold (until it settles). */
+  /**
+   * The spring rate off a stroke: SPRING, or SPRING_RETURN from the end of a hold until the camera has settled on a goal
+   * that is not a stroke pose (a hold can end before the stroke pose is dropped: slow motion near the end of a stroke).
+   */
   private rate = SPRING
   /** The goal frozen while the camera holds after a stroke, and the seconds left. */
   private held: { g: number[]; left: number } | null = null
@@ -461,6 +475,11 @@ export class CameraRig {
     this.ctx.safe = s ?? undefined
   }
 
+  /** The HUD's share of the image as last measured, or null. */
+  get safeArea(): Safe | null {
+    return this.ctx.safe ? { ...this.ctx.safe } : null
+  }
+
   /**
    * The poses the cameras can take in play from here (top, tv, the aim camera behind and over a stroke), for the
    * warm-up (app/warm.ts): what they see is compiled before it is first shown.
@@ -510,11 +529,26 @@ export class CameraRig {
     this.goal = this.poseHook ? this.poseHook(this.mode, pose) : pose
     const held = this.held
     const g = held ? held.g : flat(this.goal)
-    const w = this.mode === 'aim' && this.ctx.stroke && 'box' in this.ctx.stroke && !held ? SPRING_STROKE : this.rate
+    const boxPose = this.mode === 'aim' && this.ctx.stroke !== undefined && 'box' in this.ctx.stroke && !held
+    const w = boxPose ? SPRING_STROKE : this.rate
     if (!this.x || still) {
       this.x = g
       this.v.fill(0)
-    } else for (let i = 0; i < N; i++) [this.x[i], this.v[i]] = springStep(this.x[i]!, this.v[i]!, g[i]!, h, w)
+    } else {
+      const was = this.x.slice()
+      for (let i = 0; i < N; i++) [this.x[i], this.v[i]] = springStep(this.x[i]!, this.v[i]!, g[i]!, h, w)
+      // into the stroke pose: fast, but the camera (and its look point) never moves faster than STROKE_VMAX — a long way
+      // (the overview, metres away) is a steady glide, not a whip. All components scaled alike: the view stays coherent
+      if (boxPose && h > 0) {
+        const step = Math.max(Math.hypot(this.x[0]! - was[0]!, this.x[1]! - was[1]!, this.x[2]! - was[2]!), Math.hypot(this.x[3]! - was[3]!, this.x[4]! - was[4]!, this.x[5]! - was[5]!))
+        const f = (STROKE_VMAX * h) / step
+        if (f < 1)
+          for (let i = 0; i < N; i++) {
+            this.x[i] = was[i]! + (this.x[i]! - was[i]!) * f
+            this.v[i] = (this.x[i]! - was[i]!) / h
+          }
+      }
+    }
     if (held) {
       held.left -= Math.max(dt, 0)
       if (held.left <= 1e-9) {
@@ -524,7 +558,7 @@ export class CameraRig {
     }
     const x = this.x
     this.settled = !held && x.every((xi, i) => Math.abs(xi - g[i]!) < 1e-4 && Math.abs(this.v[i]!) < 1e-3)
-    if (this.settled) this.rate = SPRING
+    if (this.settled && !this.ctx.stroke) this.rate = SPRING
     this.settledMode = this.settled ? this.mode : null
     const up = new THREE.Vector3(x[6], x[7], x[8])
     if (up.lengthSq() < 1e-8) up.set(0, 1, 0)
