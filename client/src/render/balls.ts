@@ -114,6 +114,32 @@ export function dropPose(p: DropPath, t: number): Pose {
   return { x: c.x - p.dir.x * off, y: c.y - p.dir.y * off, z, opacity: 1, visible: true }
 }
 
+/**
+ * A further ball in the same pocket rests STACK_RISE radii higher per ball before it (a full diameter: never
+ * overlapping) and STACK_SHIFT radii towards the table, so it shows beside the one below; the shift is capped so the ball
+ * still passes the throat (radius r) on its shifted axis. From the third on they share a place.
+ */
+const STACK_RISE = 2
+const STACK_SHIFT = 0.6
+const STACK_MAX = 2
+
+/**
+ * Where the n-th ball (0 = the first) potted into pocket `pk` in one stroke comes to rest: its axis `c` (shifted towards
+ * the table), its rest height, and the pocket's inner radius measured from that shifted axis (so the wall clamp in
+ * `dropPose` keeps it inside the real bag).
+ */
+export function stackSlot(kind: GameKind | 'pool' | 'snooker', pk: { c: Vec2; r: number }, R: number, n: number): { c: Vec2; rest: number; radius: (z: number) => number } {
+  const k = Math.min(n, STACK_MAX)
+  const table = kind === 'snooker' ? 'snooker' : 'pool'
+  const l = Math.hypot(pk.c.x, pk.c.y) || 1
+  const shift = Math.max(0, Math.min(k * STACK_SHIFT * R, pk.r - R - 0.001))
+  return {
+    c: { x: pk.c.x - (pk.c.x / l) * shift, y: pk.c.y - (pk.c.y / l) * shift },
+    rest: pocketRest(table, pk.r, R) + k * STACK_RISE * R,
+    radius: (z) => pocketRadius(table, pk.r, z) - shift,
+  }
+}
+
 /** A gap in snapshot time longer than this (s) is a jump (a skipped replay), not a frame (a frame steps at most MAX_DT 0.1 s). */
 const JUMP = 0.25
 
@@ -271,6 +297,8 @@ export class BallSet {
   private readonly shadows: THREE.InstancedMesh
   private readonly fade: THREE.InstancedBufferAttribute
   private readonly holes = new Map<number, Vec2[]>()
+  /** Balls sent into each pocket since the last reset (a stroke's playback): the stacking order. */
+  private inPocket: number[] = []
   private lastT = -Infinity
   private readonly m = new THREE.Matrix4()
   private readonly placeholder: THREE.DataTexture
@@ -380,6 +408,7 @@ export class BallSet {
    */
   carry(from: BallSet): void {
     this.lastT = from.lastT
+    this.inPocket = [...from.inPocket]
     for (const [id, st] of this.states) {
       const o = from.states.get(id)
       if (!o) continue
@@ -400,6 +429,7 @@ export class BallSet {
   /** Forget all animation state: the next snapshot is shown as it is (a potted ball is simply hidden). */
   reset(): void {
     this.lastT = -Infinity
+    this.inPocket = []
     for (const s of this.states.values()) {
       s.phase = 'gone'
       s.prev = null
@@ -451,10 +481,16 @@ export class BallSet {
         const h = t - st.prev.t
         st.vel = { x: (b.x - st.prev.x) / h, y: (b.y - st.prev.y) / h, z: (b.z - st.prev.z) / h }
       }
-      // seen potted with no time passed since it was on the table (a ball-in-hand preview withdrawn at rest) or after
-      // a jump in time (a replay skipped to the rest): no animation, the ball is where it ended (in the bag, or gone)
+      // seen potted with no time passed since it was on the table: a ball-in-hand preview withdrawn at rest — the ball
+      // is in the hand, not in a pocket: hidden. After a jump in time (a replay skipped to the rest): no animation, the
+      // ball is where it ended (in the bag, or gone)
       const gap = st.prev ? t - st.prev.t : 0
-      st.anim = gap < 1e-6 || gap > JUMP ? Infinity : 0
+      if (gap < 1e-6) {
+        st.phase = 'gone'
+        this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+        return
+      }
+      st.anim = gap > JUMP ? Infinity : 0
       if (b.out) {
         st.phase = 'fly'
         st.fly = flight({ x: b.x, y: b.y, z: b.z, vx: st.vel.x, vy: st.vel.y, vz: st.vel.z }, this.surface, tableDims(this.table).floor)
@@ -463,7 +499,12 @@ export class BallSet {
         const k = this.nearestPocket(b)
         const pk = this.table.pockets[k]!
         const kind = this.table.kind
-        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), pk.c, this.hole(k), this.R, (z) => pocketRadius(kind, pk.r, z), pocketRest(kind, pk.r, this.R))
+        // the n-th ball in this pocket in this stroke rests on the ones before it, a little towards the table, so each
+        // stays visible (no two in the same place); its walls are measured from its own, shifted axis
+        const n = this.inPocket[k] ?? 0
+        this.inPocket[k] = n + 1
+        const s = stackSlot(kind, pk, this.R, n)
+        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), s.c, this.hole(k), this.R, s.radius, s.rest)
       }
     } else st.anim += dt
     if (st.phase === 'drop' && st.drop) {

@@ -52,6 +52,17 @@ describe('tray model', () => {
     expect(trayModel(g, log)[0]).toEqual([{ id: 3, on: true }])
   })
 
+  it('8-ball open table: a ball belongs to the last stroke that potted it (re-racked, then potted by the other player)', () => {
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...g.rules, phase: 'open', ballInHand: 'none' } as Game['rules']
+    ball(g, 11).potted = true
+    const log = [
+      { shooter: 0 as const, ids: [11], foul: false },
+      { shooter: 1 as const, ids: [11], foul: false },
+    ]
+    expect(trayModel(g, log)).toEqual([[], [{ id: 11, on: true }]])
+  })
+
   it('8-ball open table: the 8 (spotted after the break) and the cue ball never show', () => {
     const g = newGame('8ball', 1, 0)
     g.rules = { ...g.rules, phase: 'open', ballInHand: 'none' } as Game['rules']
@@ -106,5 +117,18 @@ describe('tray model', () => {
     const log = [{ shooter: 0 as const, ids: [21, 16, 18], foul: false }]
     expect(trayModel(g, log)[0].map((x) => x.id)).toEqual([16, 18, 21])
     expect(trayModel(g, log)[1]).toEqual([])
+  })
+})
+
+describe('the shot controller\'s pot log', () => {
+  it('a re-rack decision clears it (the trays start afresh); another decision does not', async () => {
+    const { ShotController, SyncRunner } = await import('../../client/src/game/controller.ts')
+    for (const [option, cleared] of [['reRack', true], ['reBreakSelf', true], ['reBreakOpponent', true], ['acceptTable', false]] as const) {
+      const c = new ShotController('8ball', 1, new SyncRunner(), 0)
+      c.pots.add(0, [9], false)
+      c.game.rules = { ...c.game.rules, phase: 'decision', options: [option] } as Game['rules']
+      expect(c.decide(option).ok, option).toBe(true)
+      expect(c.pots.strokes.length, option).toBe(cleared ? 0 : 1)
+    }
   })
 })

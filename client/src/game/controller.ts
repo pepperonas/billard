@@ -63,6 +63,8 @@ export class SyncRunner implements ShotRunner {
 }
 
 const CUE = 0
+/** Decisions that rack the balls anew. */
+const RERACK: readonly string[] = ['reRack', 'reBreakSelf', 'reBreakOpponent']
 
 /** Seconds the end of a shot stays as it was before the rest position (with a cue ball in hand) is shown. */
 export const SETTLE_AFTER = 0.5
@@ -252,6 +254,8 @@ export class ShotController {
     if (this.running) return { ok: false, reason: 'busy' }
     const r = decide(this.game, o)
     if (r.ok) {
+      // a new rack: what was potted before belongs to nobody any more (the trays start afresh)
+      if (RERACK.includes(o)) this.pots.clear()
       this.clearChoices()
       this.emit()
     }

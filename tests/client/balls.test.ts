@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { BallSet, ballLook, dropPath, dropPose, fallTime, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
+import { BallSet, ballLook, dropPath, dropPose, fallTime, stackSlot, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
 import { BALL_TEX, NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
 import { dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableSides } from '../../client/src/render/table-geom.ts'
 
@@ -219,6 +219,27 @@ describe('pocket drop', () => {
     expect(squeezed).toBe(true)
   })
 
+  it('a stacked ball (second in its pocket) on a hand-made slow path stays inside the real bag: its walls are measured from its shifted axis', () => {
+    const t = makeTable('pool')
+    const pk = t.pockets[0]!
+    const hole = dropHole(t, tableSides(t), 0, 24)
+    const l = Math.hypot(pk.c.x, pk.c.y)
+    const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
+    for (const n of [1, 2]) {
+      const s = stackSlot('pool', pk, t.R, n)
+      const slow = { ...dropPath(p0, 0, 1, s.c, hole, t.R, s.radius, s.rest), speed: 0.03, tEdge: 0 }
+      for (let k = 0; k <= 300; k++) {
+        const q = dropPose(slow, (k / 300) * 0.4)
+        const off = Math.hypot(q.x - pk.c.x, q.y - pk.c.y)
+        for (const h of [0, 0.5, 1, 1.5, 2]) {
+          const z = q.z + h * t.R
+          const half = Math.sqrt(Math.max(0, t.R * t.R - (z - q.z - t.R) ** 2))
+          expect(off + half, `n ${n} k ${k} h ${h}`).toBeLessThanOrEqual(pocketRadius('pool', pk.r, z) + 1e-9)
+        }
+      }
+    }
+  })
+
   it('a slow ball still gets there in a short time (minimum speed)', () => {
     const t = makeTable('pool')
     const pk = t.pockets[4]!
@@ -324,19 +345,64 @@ describe('BallSet', () => {
     set.dispose()
   })
 
-  it('a ball found potted after a jump in time (a skipped replay) or with no time passing is shown at rest at once', () => {
+  it('a ball found potted after a jump in time (a skipped replay) is shown at rest at once', () => {
     const c = t.pockets[4]!.c
     const rest = pocketRest('pool', t.pockets[4]!.r, t.R)
     const y0 = c.y - Math.sign(c.y) * t.pockets[4]!.r * 0.95
-    for (const [t1, label] of [[2.5, 'jump'], [1, 'no time']] as const) {
-      const set = new BallSet('8ball', t.R, 'low', t, () => null)
-      set.update({ t: 1, balls: [{ id: 3, x: c.x - 0.3, y: 0, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0.016)
-      set.update({ t: t1, balls: [{ id: 3, x: c.x, y: y0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0.016)
-      expect(set.mesh(3)!.visible, label).toBe(true)
-      expect(set.mesh(3)!.position.y, label).toBeCloseTo(rest + t.R, 9)
-      set.dispose()
-    }
+    const set = new BallSet('8ball', t.R, 'low', t, () => null)
+    set.update({ t: 1, balls: [{ id: 3, x: c.x - 0.3, y: 0, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0.016)
+    set.update({ t: 2.5, balls: [{ id: 3, x: c.x, y: y0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0.016)
+    expect(set.mesh(3)!.visible).toBe(true)
+    expect(set.mesh(3)!.position.y).toBeCloseTo(rest + t.R, 9)
+    set.dispose()
   })
+
+  it('a ball-in-hand preview withdrawn at rest (potted again with no time passed) is hidden, not parked in a pocket', () => {
+    const c = t.pockets[2]!.c
+    const set = new BallSet('8ball', t.R, 'low', t, () => null)
+    // the cue ball shown at its suggested spot (the preview), then back in the hand: potted, same rest time
+    set.update({ t: 4, balls: [{ id: 0, x: -0.6, y: 0.1, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0.016)
+    for (let k = 0; k < 20; k++) {
+      set.update({ t: 4, balls: [{ id: 0, x: c.x - 0.01, y: c.y - 0.01, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0.016)
+      expect(set.mesh(0)!.visible, `frame ${k}`).toBe(false)
+    }
+    set.dispose()
+  })
+
+  for (const kind of ['pool', 'snooker'] as const)
+    it(`${kind}: two balls in one pocket in one stroke both stay visible, touching, not overlapping, inside the bag`, () => {
+      const tb = makeTable(kind)
+      const pk = tb.pockets[0]!
+      const set = new BallSet(kind === 'pool' ? '8ball' : 'snooker', tb.R, 'low', tb, () => null)
+      const l = Math.hypot(pk.c.x, pk.c.y)
+      const at = (d: number) => ({ x: pk.c.x - (pk.c.x / l) * d, y: pk.c.y - (pk.c.y / l) * d })
+      const ball = (id: number, d: number, potted: boolean) => ({ id, ...at(d), z: 0, wx: 0, wy: 0, wz: 0, potted, out: false })
+      set.update({ t: 0, balls: [ball(3, pk.r + 0.03, false), ball(5, pk.r + 0.08, false)] }, 0)
+      set.update({ t: 0.02, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r + 0.06, false)] }, 0.02)
+      set.update({ t: 0.04, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r * 0.95, true)] }, 0.02)
+      // inside the bag (measured from the pocket's real axis) on every frame of the way down and at rest
+      const inside = (m: THREE.Vector3, label: string) => {
+        const off = Math.hypot(m.x - pk.c.x, -m.z - pk.c.y)
+        for (const h of [-1, -0.5, 0, 0.5, 1]) {
+          const z = m.y + h * tb.R
+          expect(off + Math.sqrt(tb.R * tb.R - (h * tb.R) ** 2), label).toBeLessThanOrEqual(pocketRadius(kind, pk.r, z) + 1e-9)
+        }
+      }
+      for (let k = 0; k < 80; k++) {
+        set.update({ t: 0.06 + k * 0.004, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r * 0.95, true)] }, 0.004)
+        inside(set.mesh(3)!.position, `3 frame ${k}`)
+        inside(set.mesh(5)!.position, `5 frame ${k}`)
+      }
+      for (let k = 0; k < 80; k++) set.update({ t: 0.38 + k * 0.016, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r * 0.95, true)] }, 0.016)
+      const a = set.mesh(3)!.position
+      const b = set.mesh(5)!.position
+      expect(set.mesh(3)!.visible && set.mesh(5)!.visible).toBe(true)
+      expect(a.distanceTo(b)).toBeGreaterThan(1.95 * tb.R)
+      expect(a.distanceTo(b)).toBeLessThan(2.2 * tb.R)
+      inside(a, 'rest 3')
+      inside(b, 'rest 5')
+      set.dispose()
+    })
 
   it('a new set (level swap, context restore) takes over orientations and a running drop from the old one', () => {
     const a = new BallSet('8ball', t.R, 'low', t, () => null, null)

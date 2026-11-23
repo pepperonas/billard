@@ -8,7 +8,7 @@ import type { SimEvent } from '../../../shared/sim/index.ts'
  *
  * - 8-ball with a group: the group's seven balls, then the 8; potted ones filled (`on`), the rest dimmed — from the
  *   table, whoever potted them.
- * - 8-ball without a group (the open table): what that player potted and is still down, filled (the 8 and the cue ball
+ * - 8-ball without a group (the open table): what that player potted last and is still down, filled (the 8 and the cue ball
  *   never: the 8 is spotted after the break). Each player is judged by his own state, so a rule variant that gives
  *   only one player a group still shows both rightly.
  * - Snooker: the reds as one icon with a count, then each colour with its count, from the strokes without a foul (a
@@ -49,12 +49,14 @@ export function trayModel(g: Game, log: readonly PotStroke[]): Tray {
   const r = g.rules
   if (r.kind === '8ball') {
     const down = new Set(g.world.balls.filter((b) => b.potted).map((b) => b.id))
+    const last = new Map<number, Player>()
+    for (const s of log) for (const id of s.ids) last.set(id, s.shooter)
     const tray = (p: Player): TrayBall[] => {
       const group = r.groups[p]
       if (group) return [...(group === 'solids' ? SOLIDS : STRIPES), 8].map((id) => ({ id, on: down.has(id) }))
-      const mine = new Set<number>()
-      for (const s of log) if (s.shooter === p) for (const id of s.ids) if (id !== 0 && id !== 8 && down.has(id)) mine.add(id)
-      return [...mine].sort((a, b) => a - b).map((id) => ({ id, on: true }))
+      // a ball belongs to the LAST stroke that potted it (a re-racked ball potted again by the other player moves over)
+      const mine = [...last].filter(([id, who]) => who === p && id !== 0 && id !== 8 && down.has(id)).map(([id]) => id)
+      return mine.sort((a, b) => a - b).map((id) => ({ id, on: true }))
     }
     return [tray(0), tray(1)]
   }

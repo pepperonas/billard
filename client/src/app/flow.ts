@@ -2,13 +2,13 @@ import type { PerspectiveCamera } from 'three'
 import type { EightOption, Game, GameKind, PlayResult, SnookerOption } from '../../../shared/game/index.ts'
 import type { Table } from '../../../shared/sim/index.ts'
 import { ShotController } from '../game/controller.ts'
+import { potsOf } from '../game/tray.ts'
 import { foulText, noteText, onLang, t, tf } from '../i18n.ts'
 import { toThree } from '../render/coords.ts'
 import { toScreen } from '../render/picking.ts'
 import { createAnnouncer, createBanner } from '../ui/announce.ts'
 import { closeAll, decisionDialog, gameOverDialog, lobbyDialog, messageDialog, modalOpen, openModal, type Modal } from '../ui/dialogs.ts'
-import { ballIcon, breakNote, createScoreboard, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
-import { potsOf } from '../game/tray.ts'
+import { ballIcon, breakNote, createScoreboard, groupPl, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
 import { displayName, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
 import { cleanName, saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
 import { createTableUi, promptFor } from '../ui/table-ui.ts'
@@ -302,7 +302,7 @@ export function createFlow(d: FlowDeps) {
         const who = turnChange(lastModel, model)
         if (who) announcer.say(tf('announce.turn', { name: who }))
         const groups = model.players.findIndex((p, i) => p.group && !lastModel?.players[i]?.group)
-        if (lastModel && groups >= 0) announcer.say(tf('announce.groups', { name: model.players[groups]!.name, group: t(model.players[groups]!.group === 'solids' ? 'hud.solids' : 'hud.stripes') }))
+        if (lastModel && groups >= 0) announcer.say(tf('announce.groups', { name: model.players[groups]!.name, group: groupPl(model.players[groups]!.group!) }))
         if (model.over && !lastModel?.over) announcer.say(tf('announce.over', { name: model.over.name }))
         lastModel = model
       }

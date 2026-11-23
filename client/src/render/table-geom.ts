@@ -410,13 +410,14 @@ export function rayExit(c: Vec2, dir: Vec2, poly: Vec2[]): Vec2 {
  * (pool: an open net, snooker: a deeper leather pocket ending in a net) follows `bag` down to its lowest point. Shared
  * by the pocket meshes (table.ts) and the pot animation, which lets a potted ball come to rest inside it (balls.ts).
  */
-export function pocketBag(kind: Table['kind']): { bottom: number; bag: [number, number][] } {
-  const bottom = kind === 'pool' ? -0.032 : -0.075
-  const bag: [number, number][] = kind === 'pool'
-    ? [[1, bottom], [1.08, bottom - 0.035], [1.02, bottom - 0.08], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]]
-    : [[1, bottom], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]]
-  return { bottom, bag }
+export function pocketBag(kind: Table['kind']): { readonly bottom: number; readonly bag: readonly (readonly [number, number])[] } {
+  return BAGS[kind]
 }
+// one constant per kind (read every frame for a falling or resting ball: no allocation)
+const BAGS = {
+  pool: { bottom: -0.032, bag: [[1, -0.032], [1.08, -0.067], [1.02, -0.112], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]] },
+  snooker: { bottom: -0.075, bag: [[1, -0.075], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]] },
+} as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
 
 /** Where the lining starts below the cloth wrap (m): above it the ball is still over the hole edge, no wall. */
 export const LINING_TOP = -0.014

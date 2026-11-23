@@ -56,10 +56,13 @@ export function breakNote(v: Verdict<EightState> | Verdict<SnookerState>, potted
   if (!solids && !stripes) return null
   const what = solids && stripes ? t('break.both') : solids ? t(solids > 1 ? 'break.solids' : 'break.solid') : t(stripes > 1 ? 'break.stripes' : 'break.stripe')
   const group = st.groups[st.turn]
-  const g = group ? t(group === 'solids' ? 'hud.solids' : 'hud.stripes') : ''
+  const g = group ? groupPl(group) : ''
   const next = other !== null ? (group ? tf('break.groupName', { name: other, group: g }) : tf('break.openName', { name: other })) : group ? tf('break.group', { group: g }) : t('break.open')
   return `${what} – ${next}`
 }
+
+/** A group as the object of a sentence: „die Halben“ / "stripes" (`hud.solids`/`hud.stripes` are the labels). */
+export const groupPl = (g: Group): string => t(g === 'solids' ? 'hud.solidsPl' : 'hud.stripesPl')
 
 /** The computer's name with its strength: „Computer (Profi)“ / "Computer (Pro)". */
 export const aiName = (level: AiLevel): string => tf('ai.name', { level: t(`ai.level${level}`) })

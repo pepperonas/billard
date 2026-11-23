@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { newGame, type Game } from '../../shared/game/index.ts'
-import { breakNote, hudModel, playerNames, turnChange } from '../../client/src/ui/hud.ts'
+import { breakNote, groupPl, hudModel, playerNames, turnChange } from '../../client/src/ui/hud.ts'
 import type { EightState, Verdict } from '../../shared/game/index.ts'
-import { setLang } from '../../client/src/i18n.ts'
+import { setLang, tf } from '../../client/src/i18n.ts'
 
 const ball = (g: Game, id: number) => g.world.balls.find((b) => b.id === id)!
 const names: [string, string] = ['Ada', 'Bo']
@@ -108,7 +108,13 @@ describe('break note', () => {
   it('names the computer or the opponent instead of „du“; a group given on the break (pub variant) is said', () => {
     setLang('de')
     expect(breakNote(open(1), [11], 'Computer (Profi)')).toBe('Halbe versenkt – Tisch bleibt offen, Computer (Profi) ist weiter am Zug')
-    expect(breakNote(open(0, ['stripes', 'solids']), [11])).toBe('Halbe versenkt – du spielst die Halbe, weiter am Zug')
+    expect(breakNote(open(1, ['stripes', 'solids']), [2], 'Bo')).toBe('Volle versenkt – Bo spielt die Vollen, weiter am Zug')
+    expect(tf('announce.groups', { name: 'Bo', group: groupPl('stripes') })).toBe('Bo spielt die Halben.')
+    setLang('en')
+    expect(breakNote(open(0, ['stripes', 'solids']), [11])).toBe('Stripe potted – you play Stripes, your turn again')
+    expect(tf('announce.groups', { name: 'Bo', group: groupPl('solids') })).toBe('Bo plays Solids.')
+    setLang('de')
+    expect(breakNote(open(0, ['stripes', 'solids']), [11])).toBe('Halbe versenkt – du spielst die Halben, weiter am Zug')
   })
   it('nothing for a foul, an illegal break, a break without pots, a later stroke or snooker', () => {
     expect(breakNote({ ...open(0), foul: 'cueBallPotted', continues: false }, [11])).toBeNull()
