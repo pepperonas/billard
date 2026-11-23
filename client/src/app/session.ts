@@ -8,7 +8,7 @@ import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-tur
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
 import type { GuideData } from '../render/guides.ts'
 import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '../game/controller.ts'
-import { PlayClock, Replay, slowMoment } from '../game/replay.ts'
+import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { Aim, aimToShot, CANCEL_PULL, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
@@ -346,7 +346,7 @@ export function createSession(d: SessionDeps) {
   function startReplay(): boolean {
     const l = last()
     if (!l || !canReplay()) return false
-    replay = new Replay(l.playback, slowMoment(l.close, reduced()))
+    replay = new Replay(l.playback, reduced() ? null : l.slow)
     lastPos.clear()
     snap = replay.snapshot()
     d.setCam('tv')
@@ -983,7 +983,7 @@ export function createSession(d: SessionDeps) {
         // the camera the player chose stays: the aim camera rises behind the stroke (both balls in view), tv follows
         // the balls, top stays. Slow motion round the stroke's close moment (none with reduced motion)
         if (strokeAim) rig.stroke(strokeAim.from, strokeAim.to)
-        playClock = new PlayClock(slowMoment(shots.lastShot?.close ?? null, reduced()), reduced())
+        playClock = new PlayClock(shots.lastShot?.slow ?? null, reduced())
         changed()
       }
       const pb = demoPlayback ?? shots.playback
