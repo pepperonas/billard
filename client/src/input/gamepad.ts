@@ -42,7 +42,7 @@ export function pollGamepads(src: PadSource = browserPads): { intents: Intents; 
   try {
     list = typeof src === 'function' ? src() : src
   } catch {
-    return { intents: NO_INTENTS, pads: [] }
+    return NO_PADS
   }
   const pads: PadLike[] = []
   let intents = NO_INTENTS
@@ -51,8 +51,10 @@ export function pollGamepads(src: PadSource = browserPads): { intents: Intents; 
     pads.push(p)
     intents = mergeIntents(intents, padIntents(p))
   }
-  return { intents, pads }
+  return pads.length ? { intents, pads } : NO_PADS
 }
+/** The result without a pad, shared (no allocation per frame without a controller). */
+const NO_PADS: { intents: Intents; pads: PadLike[] } = Object.freeze({ intents: NO_INTENTS, pads: Object.freeze([]) as unknown as PadLike[] })
 
 /** The connected standard gamepads' intents, merged. */
 export function pollGamepad(): Intents {

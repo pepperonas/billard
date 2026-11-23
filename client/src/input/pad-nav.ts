@@ -58,6 +58,11 @@ export class PadEdges {
   viaStick = new Set<Dir>()
 
   update(pads: readonly PadKey[], now: number): PadButton[] {
+    // no pad and nothing held: nothing can fire (no allocation per frame without a controller)
+    if (pads.length === 0 && this.held.size === 0 && this.perPad.size === 0) {
+      if (this.viaStick.size) this.viaStick = new Set()
+      return NONE
+    }
     const all = new Set<Key>()
     const seen = new Set<string | number>()
     pads.forEach((p, i) => {
@@ -109,6 +114,8 @@ export class PadEdges {
     for (const b of this.held) this.swallowed.add(b)
   }
 }
+
+const NONE: PadButton[] = []
 
 export type Rect = { left: number; top: number; width: number; height: number }
 

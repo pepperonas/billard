@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { pollGamepads, type PadLike } from '../../client/src/input/gamepad.ts'
 import { PadEdges, padVendor, pickFocus, type PadButton } from '../../client/src/input/pad-nav.ts'
-import { PadRouter, type PadContext, type PadEnv } from '../../client/src/app/pad-ui.ts'
+import { PadRouter, PLACE_FINE, PLACE_STEP, type PadContext, type PadEnv } from '../../client/src/app/pad-ui.ts'
 import { NO_INTENTS } from '../../client/src/input/intents.ts'
 
 type Pad = PadLike & { id: string; index: number; connected: boolean }
@@ -251,6 +251,23 @@ describe('PadRouter', () => {
     e.ctx('table')
     r.frame(50)
     expect(r.intents().pull).toBe(false)
+  })
+  it('placing: the D-pad ↑/↓ steps the ball and does not zoom; LB held in the same frame makes the step fine', () => {
+    const e = env('place')
+    const steps: number[] = []
+    e.placeBy = (dx, dy) => void steps.push(Math.abs(dx) + Math.abs(dy))
+    const r = new PadRouter(e)
+    r.frame(0)
+    e.set([press(pad(), 12)])
+    r.frame(10)
+    expect(r.intents().zoom).toBe(0)
+    expect(steps).toEqual([PLACE_STEP])
+    e.set([pad()])
+    r.frame(20)
+    // LB and → go down in the same frame: the fine step at once (not the last frame's fine)
+    e.set([press(press(pad(), 4), 15)])
+    r.frame(30)
+    expect(steps.at(-1)).toBe(PLACE_FINE)
   })
   it('the call: directions move between the hotspots, A chooses, the D-pad does not zoom', () => {
     const e = env('call')

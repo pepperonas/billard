@@ -81,7 +81,7 @@ export class PadRouter {
     if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
     for (const b of presses) {
       this.lastButton = b
-      this.route(ctx, b)
+      this.route(ctx, b, intents.fine)
     }
     if (ctx === 'place' && dt > 0) {
       const s = leftStick(pads, dz)
@@ -91,12 +91,16 @@ export class PadRouter {
         this.env.placeBy(s.x * k, -s.y * k)
       }
     }
-    this.out = { ...intents, pull: intents.pull && !this.aUsed, zoom: ctx === 'call' ? 0 : intents.zoom }
+    // the D-pad moves the focus in the call and steps the ball while placing: no zoom there (the arrows do not zoom either)
+    const pull = intents.pull && !this.aUsed
+    const zoom = ctx === 'call' || ctx === 'place' ? 0 : intents.zoom
+    // nothing masked: the pads' own intents (no new object per frame)
+    this.out = pull === intents.pull && zoom === intents.zoom ? intents : { ...intents, pull, zoom }
     this.prevPull = this.out.pull
     this.prevCount = pads.length
   }
 
-  private route(ctx: PadContext, b: PadButton): void {
+  private route(ctx: PadContext, b: PadButton, fine: boolean): void {
     const e = this.env
     const dir = b === 'up' || b === 'down' || b === 'left' || b === 'right' ? b : null
     const stick = dir !== null && this.edges.viaStick.has(dir)
@@ -128,7 +132,6 @@ export class PadRouter {
       return
     }
     if (ctx === 'place') {
-      const fine = this.out.fine
       const st = fine ? PLACE_FINE : PLACE_STEP
       if (dir && !stick) e.placeBy(dir === 'left' ? -st : dir === 'right' ? st : 0, dir === 'up' ? st : dir === 'down' ? -st : 0)
       else if (b === 'a') {
@@ -280,7 +283,8 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       active(scope)?.blur()
     },
     nominating: () => candidates('nominate').length > 0,
-    focused: () => active('nominate') !== null,
+    // a cheap test first: every table A asks this, and `active` reads the style of every colour button
+    focused: () => !!(document.activeElement as HTMLElement | null)?.closest?.(NOMS) && active('nominate') !== null,
     cancelPull: () => d.session().cancelPull(),
   }
   return new PadRouter(env)
