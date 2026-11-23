@@ -4,6 +4,7 @@ import { setLang, t } from './i18n.ts'
 import { CAM_MODES } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
+import { useOldPockets } from './render/table-geom.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
@@ -45,6 +46,8 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
+// debug `&oldpocket=1`: the deep pocket bags before round 2 (the e2e check's broken variant), before any table is built
+useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
 import { BallSet, ballLook, dropPath, dropPose, fallTime, stackSlot, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
 import { BALL_TEX, NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
-import { dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableSides } from '../../client/src/render/table-geom.ts'
+import { dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableSides, useOldPockets } from '../../client/src/render/table-geom.ts'
 
 const pocketRadiusFn = (kind: 'pool' | 'snooker', r: number) => (z: number) => pocketRadius(kind, r, z)
 import type { Snapshot } from '../../client/src/playback.ts'
@@ -156,15 +156,16 @@ describe('pocket drop', () => {
       })
 
       it(`${kind} pocket ${p}: falls with real gravity (½·g·τ²), no fade`, () => {
-        for (const tau of [0.02, 0.05, 0.08, 0.12]) {
+        for (const tau of [0.02, 0.05, 0.08, 0.095]) {
+          expect(tau).toBeLessThan(fallTime(path))
           const s = dropPose(path, path.tEdge + tau)
           expect(s.z).toBeCloseTo(-0.5 * 9.81 * tau * tau, 9)
           expect(s.opacity).toBe(1)
           expect(s.visible).toBe(true)
         }
-        // the fall to the bag takes √(2·depth/g): 0.19 s (pool) / 0.21 s (snooker), not the old quarter-g 0.28 s
+        // the fall to the bag takes √(2·depth/g): ~0.11 s (pool) / ~0.10 s (snooker), not the old quarter-g 0.28 s
         expect(fallTime(path)).toBeCloseTo(Math.sqrt((-2 * rest) / 9.81), 9)
-        expect(fallTime(path)).toBeLessThan(0.22)
+        expect(fallTime(path)).toBeLessThan(0.12)
       })
 
       it(`${kind} pocket ${p}: comes to rest in the bag and stays there, visible`, () => {
@@ -175,8 +176,13 @@ describe('pocket drop', () => {
           expect(s).toMatchObject({ z: rest, opacity: 1, visible: true })
           expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThan(1e-9)
         }
-        // deep: below the leather, not hanging just under the cloth
-        expect(rest).toBeLessThan(pocketBag(kind).bottom - 2 * R)
+        // in the net cup below the leather (it does not float in the throat), with its top about level with the cloth
+        // (round 2: deeper, the slate edge and the rail hide it from the top and tv cameras)
+        expect(rest).toBeLessThan(pocketBag(kind).bottom - 0.01)
+        expect(rest + 2 * R).toBeGreaterThan(-0.01)
+        expect(rest + 2 * R).toBeLessThan(0.005)
+        // it lies on the bag, not below its lowest point (within the 0.2 mm search step)
+        expect(rest).toBeGreaterThan(pocketBag(kind).bag.at(-1)![1] - 0.0002 - 1e-9)
       })
 
       it(`${kind} pocket ${p}: the ball never pokes through the lining or the bag`, () => {
@@ -238,6 +244,32 @@ describe('pocket drop', () => {
         }
       }
     }
+  })
+
+  it('a second ball in the same pocket lies on the first (touching, not cutting into it); the third shares its place', () => {
+    for (const kind of ['pool', 'snooker'] as const) {
+      const t = makeTable(kind)
+      for (const pk of [t.pockets[0]!, t.pockets[4]!]) {
+        const a = stackSlot(kind, pk, t.R, 0)
+        const b = stackSlot(kind, pk, t.R, 1)
+        const d = Math.hypot(b.c.x - a.c.x, b.c.y - a.c.y, b.rest - a.rest)
+        expect(d).toBeCloseTo(2 * t.R, 9)
+        expect(b.rest).toBeGreaterThan(a.rest)
+        expect(stackSlot(kind, pk, t.R, 2)).toMatchObject({ c: b.c, rest: b.rest })
+      }
+    }
+  })
+
+  it('debug &oldpocket=1 switches to the deep pre-round-2 bags (the e2e broken variant)', () => {
+    const t = makeTable('pool')
+    const shallow = pocketRest('pool', t.pockets[0]!.r, t.R)
+    useOldPockets(true)
+    try {
+      expect(pocketRest('pool', t.pockets[0]!.r, t.R)).toBeLessThan(-0.17)
+    } finally {
+      useOldPockets(false)
+    }
+    expect(pocketRest('pool', t.pockets[0]!.r, t.R)).toBe(shallow)
   })
 
   it('a slow ball still gets there in a short time (minimum speed)', () => {

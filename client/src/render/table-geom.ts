@@ -407,17 +407,34 @@ export function rayExit(c: Vec2, dir: Vec2, poly: Vec2[]): Vec2 {
 /**
  * The pocket below the cloth, as a lathe profile round the pocket centre `c` (radius as a multiple of the capture
  * radius `r`, height z below the cloth): the leather lining ends in a round throat of radius r at `bottom`, the bag
- * (pool: an open net, snooker: a deeper leather pocket ending in a net) follows `bag` down to its lowest point. Shared
- * by the pocket meshes (table.ts) and the pot animation, which lets a potted ball come to rest inside it (balls.ts).
+ * follows `bag` down to its lowest point. Shared by the pocket meshes (table.ts) and the pot animation, which lets a
+ * potted ball come to rest inside it (balls.ts).
+ *
+ * The bag is a shallow cup (a drop pocket): a potted ball falls freely into it and rests with its top about level
+ * with the cloth, so it stays in view. Measured with a ball on each pocket's axis (round 2, task 1): the old deep bag
+ * (ball bottom 18–21 cm below the cloth) hid it from the top camera behind the slate edge and from the tv camera
+ * behind the rail; the tv camera sees a far pocket's ball on ≥ 20 % of its disc only while its bottom is above about
+ * −6 cm (pool) / −5.5 cm (snooker), the top camera from about −11 cm (pool corners) / −9 cm (snooker corners).
  */
 export function pocketBag(kind: Table['kind']): { readonly bottom: number; readonly bag: readonly (readonly [number, number])[] } {
-  return BAGS[kind]
+  return (oldPockets ? OLD_BAGS : BAGS)[kind]
 }
-// one constant per kind (read every frame for a falling or resting ball: no allocation)
+// one constant per kind (read every frame for a falling or resting ball: no allocation). Pool: a short leather drop
+// into a net cup; snooker: the leather throat ends a little lower, into a dark net cup.
 const BAGS = {
+  pool: { bottom: -0.032, bag: [[1, -0.032], [1.03, -0.04], [0.9, -0.048], [0.65, -0.053], [0.35, -0.0555], [0.04, -0.0565]] },
+  snooker: { bottom: -0.034, bag: [[1, -0.034], [1.03, -0.04], [0.9, -0.045], [0.65, -0.048], [0.35, -0.0495], [0.04, -0.0505]] },
+} as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
+// the deep bags before round 2 (debug `&oldpocket=1`: the e2e check's broken variant)
+const OLD_BAGS = {
   pool: { bottom: -0.032, bag: [[1, -0.032], [1.08, -0.067], [1.02, -0.112], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]] },
   snooker: { bottom: -0.075, bag: [[1, -0.075], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
+let oldPockets = false
+/** Debug only (`&oldpocket=1`, set before any table is built): the deep pre-round-2 bags. */
+export function useOldPockets(on: boolean): void {
+  oldPockets = on
+}
 
 /** Where the lining starts below the cloth wrap (m): above it the ball is still over the hole edge, no wall. */
 export const LINING_TOP = -0.014

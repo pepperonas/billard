@@ -454,8 +454,8 @@ const FITTING = { pool: 0.004, snooker: 0.002 } as const
 /**
  * A pocket: the cloth rolled over the front edge of the drop hole, a leather lining from the rail opening and the
  * shelf into a round throat at the capture radius, a rounded leather roll along the rim at the back, and the bag
- * below (pool: a net right under a short leather drop, visible from playing angles; snooker: a deeper leather
- * pocket ending in a dark net).
+ * below: a shallow net cup under the leather drop (pool: light cord, snooker: dark), where a potted ball rests in
+ * view (table-geom.ts `pocketBag`).
  */
 function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, sides: Side[], p: number, dt: ReturnType<typeof detail>): void {
   const hole = dropHole(t, sides, p, dt.arc)

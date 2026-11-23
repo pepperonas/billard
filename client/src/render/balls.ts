@@ -85,7 +85,7 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
   return { p0, z0, dir, dist, speed: v, tEdge: edge / v, R, radius, rest: Math.min(rest, z0) }
 }
 
-/** Time of the free fall from the hole edge to the bag: √(2·depth/g) (pool ~0.19 s, snooker ~0.21 s). */
+/** Time of the free fall from the hole edge to the bag: √(2·depth/g) (pool ~0.11 s, snooker ~0.10 s). */
 export function fallTime(p: DropPath): number {
   return Math.sqrt((2 * (p.z0 - p.rest)) / G)
 }
@@ -115,13 +115,12 @@ export function dropPose(p: DropPath, t: number): Pose {
 }
 
 /**
- * A further ball in the same pocket rests STACK_RISE radii higher per ball before it (a full diameter: never
- * overlapping) and STACK_SHIFT radii towards the table, so it shows beside the one below; the shift is capped so the ball
- * still passes the throat (radius r) on its shifted axis. From the third on they share a place.
+ * A further ball in the same pocket (one stroke) lies on the first: STACK_SHIFT radii towards the table (capped so it
+ * still passes the throat on its shifted axis) and as high as touching the first ball needs (√(4R² − shift²) above it;
+ * the shallow cup puts that about at the cloth, so it sits in the mouth). From the third on they share its place.
  */
-const STACK_RISE = 2
 const STACK_SHIFT = 0.6
-const STACK_MAX = 2
+const STACK_MAX = 1
 
 /**
  * Where the n-th ball (0 = the first) potted into pocket `pk` in one stroke comes to rest: its axis `c` (shifted towards
@@ -133,9 +132,10 @@ export function stackSlot(kind: GameKind | 'pool' | 'snooker', pk: { c: Vec2; r:
   const table = kind === 'snooker' ? 'snooker' : 'pool'
   const l = Math.hypot(pk.c.x, pk.c.y) || 1
   const shift = Math.max(0, Math.min(k * STACK_SHIFT * R, pk.r - R - 0.001))
+  const base = pocketRest(table, pk.r, R)
   return {
     c: { x: pk.c.x - (pk.c.x / l) * shift, y: pk.c.y - (pk.c.y / l) * shift },
-    rest: pocketRest(table, pk.r, R) + k * STACK_RISE * R,
+    rest: k === 0 ? base : base + Math.sqrt(4 * R * R - shift * shift),
     radius: (z) => pocketRadius(table, pk.r, z) - shift,
   }
 }

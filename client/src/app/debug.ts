@@ -164,6 +164,20 @@ export function installDebug(d: DebugDeps): Debug {
       move: (id: number, p: { x: number; y: number }) => d.session().debugMove(id, p),
       /** Where a ball resting at sim point (x, y) shows on screen (CSS px): pointer checks aim at table spots. */
       screenOf: (x: number, y: number) => ballOnScreen(d.canvas, d.camera, d.table().R, { x, y }),
+      /**
+       * Where ball `id`'s mesh (or the object named `id`) is drawn now (CSS px, its real position: also deep in a
+       * pocket) and its radius there.
+       */
+      meshOnScreen: (id: number | string) => {
+        const m = d.scene.getObjectByName(typeof id === 'number' ? `ball-${id}` : id)
+        if (!m) return null
+        m.updateWorldMatrix(true, false)
+        const c = m.getWorldPosition(new Vector3())
+        const r = d.canvas.getBoundingClientRect()
+        const q = c.clone().project(d.camera)
+        const e = c.clone().addScaledVector(new Vector3().setFromMatrixColumn(d.camera.matrixWorld, 0), d.table().R).project(d.camera)
+        return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height, r: Math.abs(e.x - q.x) * 0.5 * r.width, visible: m.visible }
+      },
       /** The placement ring now (`{ p, state: 'hint' | 'ok' | 'bad', zone }`) or null. */
       marker: () => d.session().marker(),
       /** Distance from the camera to its look point (zoom checks). */
