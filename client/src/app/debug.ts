@@ -56,7 +56,7 @@ export interface DebugDeps {
   /** Flow hooks: start a game, prepare a decision / the end, open the settings. */
   flow: Record<string, unknown>
   /** Starts a game as the menu would (`ai`: against the computer at `level`, default 1). */
-  setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'ai' | 'training', level?: AiLevel) => void
+  setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'ai' | 'training', level?: AiLevel, eightRules?: 'wpa' | 'pub') => void
   /** The sound: its state (unlocked, context state, voices, master level) and the last stroke rendered offline. */
   audio: { state: () => unknown; renderLast: () => Promise<unknown>; renderDemo: () => Promise<unknown> }
   /** Online: the room (status, code, seat, names, clock, the end, mismatches) and the game's hash and shotNo; null offline. */

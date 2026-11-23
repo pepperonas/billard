@@ -277,3 +277,13 @@ describe('ShotController breaker', () => {
     expect(c.game.rules.turn).toBe(1)
   })
 })
+
+describe('ShotController: 8-ball rules', () => {
+  it('a pub game keeps its rules through "again" (reset); the default is WPA (no variant field)', () => {
+    const c = new ShotController('8ball', 1, new SyncRunner(), 0, 'pub')
+    expect(c.game.rules).toMatchObject({ variant: 'pub' })
+    c.reset(5)
+    expect(c.game.rules).toMatchObject({ variant: 'pub' })
+    expect('variant' in new ShotController('8ball', 1, new SyncRunner()).game.rules).toBe(false)
+  })
+})

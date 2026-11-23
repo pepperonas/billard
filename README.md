@@ -70,6 +70,12 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß, `0` setzt Effet und Erhöhung zurück. `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
 - Gamepad (Standardbelegung): linker Stick zielen, rechter Stick Effet, LT/RT Erhöhung, A halten = ausholen, LB fein, rechten Stick drücken (R3) = Effet und Erhöhung zurücksetzen, Steuerkreuz hoch/runter Zoom.
 
+**Regeln (8-Ball)**
+- Im Startmenü unter „Regeln“: „Offiziell (WPA)“ oder „Kneipe“. Die Wahl gilt zu zweit, gegen den Computer und online (dort wählt, wer den Raum erstellt; der Gegner sieht sie beim Start, im Pausenmenü und – bei Kneipe – auf der Anzeigetafel). Das Spiel merkt sie sich.
+- Offiziell (WPA): nach dem Anstoß bleibt der Tisch immer offen; die Gruppe bekommt, wer danach die erste Kugel einer Gruppe korrekt versenkt. Fällt die 8 beim Anstoß, wird sie neu aufgesetzt oder neu aufgebaut.
+- Kneipe: nur der Anstoß ist anders. Versenkt ein gültiger Anstoß ohne Foul nur Volle oder nur Halbe, gehört diese Gruppe dem Anstoßenden und er bleibt am Tisch; Kugeln beider Gruppen lassen den Tisch offen. Die 8 beim Anstoß ohne Foul gewinnt sofort, mit Foul (etwa der Spielball fällt mit) verliert sie sofort.
+- Alles andere gilt in beiden Varianten gleich, auch die Ansage der Tasche für die 8.
+
 **Regeln am Tisch**
 - Ball in Hand: den Spielball auf dem Tuch an seinen Platz ziehen (oder Pfeiltasten, dann `Enter`). Erlaubt ist je nach Lage der ganze Tisch, das Kopffeld (8-Ball, Break) oder das D (Snooker). Ein roter Ring zeigt einen ungültigen Platz, der nicht übernommen wird.
 - Ansage (8-Ball): ist die 8 dran, wechselt die Kamera nach oben und die Taschen tragen die Nummern 1–6 – antippen oder Taste drücken.

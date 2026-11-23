@@ -1,4 +1,4 @@
-import type { GameKind } from '../../../shared/game/index.ts'
+import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { createSession, type Mode, type Session, type SessionDeps } from './session.ts'
 import { buildTableScene, disposeTableScene, type SceneDeps, type TableScene } from './table-scene.ts'
 import type { Quality } from '../render/quality.ts'
@@ -12,13 +12,15 @@ export function createGameHost(o: {
   scene: SceneDeps
   kind: GameKind
   level: Quality
-  session: (ts: TableScene, mode: Mode, seed: number) => Omit<SessionDeps, never>
+  session: (ts: TableScene, mode: Mode, seed: number, eightRules: EightRules) => Omit<SessionDeps, never>
   /** After a new session went live (balls reset, camera and sizes). */
   started: (tableChanged: boolean) => void
 }) {
   let ts = buildTableScene(o.scene, o.kind, o.level)
   let seed = 1
-  let session: Session = createSession(o.session(ts, 'match', seed))
+  /** The 8-ball rules of the games set up here; kept until a game names others ("again" plays the same rules). */
+  let rules: EightRules = 'wpa'
+  let session: Session = createSession(o.session(ts, 'match', seed, rules))
   return {
     get ts(): TableScene {
       return ts
@@ -26,7 +28,12 @@ export function createGameHost(o: {
     get session(): Session {
       return session
     },
-    setGame(kind: GameKind, mode: Mode): void {
+    /** The 8-ball rules the current (and the next "again") game is set up with. */
+    get eightRules(): EightRules {
+      return rules
+    },
+    setGame(kind: GameKind, mode: Mode, eightRules: EightRules = rules): void {
+      rules = eightRules
       const changed = kind !== ts.kind
       if (changed) {
         const old = ts
@@ -35,7 +42,7 @@ export function createGameHost(o: {
       }
       session.dispose()
       seed = (seed + 1) >>> 0
-      session = createSession(o.session(ts, mode, seed))
+      session = createSession(o.session(ts, mode, seed, rules))
       ts.levels.current.balls.reset()
       ts.levels.current.balls.update(session.snap, 0)
       o.started(changed)

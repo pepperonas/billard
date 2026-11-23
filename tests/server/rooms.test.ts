@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aiMove } from '../../shared/ai/index.ts'
-import { decide, gameHash, newGame, play, rng, type Game, type Player } from '../../shared/game/index.ts'
+import { decide, eightRulesOf, gameHash, newGame, play, rng, type EightState, type Game, type Player } from '../../shared/game/index.ts'
 import { makeCode, type ClientMsg, type ServerMsg } from '../../shared/net/index.ts'
 import {
   AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MIN_SHOT_GAP_MS, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, MAX_EXPIRIES_PER_TICK, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
@@ -529,7 +529,9 @@ describe('rooms: leave and rematch', () => {
 /** Replays every broadcast stroke/decision on a local game and checks its hash; returns the local game. */
 function follow(c: FakeConn, from: number): { game: Game; checked: number } {
   const start = c.of('start').at(-1)!
-  const game = newGame(start.game.kind, start.game.seed, start.game.rules.turn)
+  // the client takes the variant from the server's start
+  const eightRules = start.game.rules.kind === '8ball' ? eightRulesOf(start.game.rules) : undefined
+  const game = newGame(start.game.kind, start.game.seed, start.game.rules.turn, { eightRules })
   let checked = 0
   for (const m of c.msgs.slice(from)) {
     if (m.t === 'shot') {
@@ -859,5 +861,72 @@ describe('rooms: final fixes', () => {
     const d = new FakeConn('2001:db8:8::1')
     r.message(d, { t: 'create', kind: '8ball', name: '' })
     expect(d.errors()).toEqual([])
+  })
+})
+
+describe('rooms: 8-ball rule variant', () => {
+  const pubPair = (eightRules?: 'wpa' | 'pub') => {
+    const r = rooms()
+    const a = new FakeConn('203.0.113.1')
+    const b = new FakeConn('198.51.100.2')
+    r.message(a, eightRules ? { t: 'create', kind: '8ball', name: 'Anna', eightRules } : { t: 'create', kind: '8ball', name: 'Anna' })
+    const code = a.last('room')!.code
+    r.message(b, { t: 'join', code, name: 'Bo' })
+    return { r, a, b, code }
+  }
+  /** A break of seat 0 on seed 1 that pots stripes only (found by search; the WPA table stays open with it). */
+  const oneGroupBreak = () => {
+    const L = newGame('8ball', SEED, 0).world.table.length
+    return { shot: { dir: { x: 1, y: -0.02 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: { x: -L / 4 - 0.1, y: 0.1 } }
+  }
+  it('create with pub: room and start carry it to both, the game is built with it', () => {
+    const { a, b } = pubPair('pub')
+    for (const c of [a, b]) {
+      expect(c.last('room')).toMatchObject({ kind: '8ball', eightRules: 'pub' })
+      const s = c.last('start')!
+      expect(s.eightRules).toBe('pub')
+      expect((s.game.rules as EightState).variant).toBe('pub')
+      expect(gameHash(s.game)).toBe(gameHash(newGame('8ball', SEED, 0, { eightRules: 'pub' })))
+    }
+  })
+  it('without eightRules: WPA, the start game is the plain WPA game (hash unchanged)', () => {
+    const { a } = pubPair()
+    expect(a.last('room')!.eightRules).toBe('wpa')
+    expect(a.last('start')!.eightRules).toBe('wpa')
+    expect(gameHash(a.last('start')!.game)).toBe(gameHash(newGame('8ball', SEED, 0)))
+  })
+  it('snooker rooms carry no 8-ball rules', () => {
+    const r = rooms()
+    const a = new FakeConn()
+    const b = new FakeConn('198.51.100.2')
+    r.message(a, { t: 'create', kind: 'snooker', name: '', eightRules: 'pub' })
+    r.message(b, { t: 'join', code: a.last('room')!.code, name: '' })
+    expect(a.last('room')!.eightRules).toBeUndefined()
+    expect(a.last('start')!.eightRules).toBeUndefined()
+    expect(gameHash(a.last('start')!.game)).toBe(gameHash(newGame('snooker', SEED, 0)))
+  })
+  it('a break that pots one group assigns it, and both clients replay to the same hash', () => {
+    const { r, a, b } = pubPair('pub')
+    const from = a.msgs.length
+    r.message(a, { t: 'shot', shotNo: 0, input: oneGroupBreak() })
+    expect(a.errors()).toEqual([])
+    for (const c of [a, b]) {
+      const { game, checked } = follow(c, c === a ? from : 0)
+      expect(checked).toBe(1)
+      expect(game.rules).toMatchObject({ phase: 'groups', groups: ['stripes', 'solids'], turn: 0, variant: 'pub' })
+    }
+    expect(a.last('shot')!.hash).toBe(b.last('shot')!.hash)
+  })
+  it('the rematch keeps the variant', () => {
+    const { r, a, b, code } = pubPair('pub')
+    const room = r.room(code)!
+    room.game!.rules = { ...(room.game!.rules as EightState), phase: 'over', winner: 1 }
+    room.overAt = t
+    r.message(a, { t: 'rematch' })
+    r.message(b, { t: 'rematch' })
+    expect(a.of('start')).toHaveLength(2)
+    const s = a.last('start')!
+    expect(s.eightRules).toBe('pub')
+    expect((s.game.rules as EightState).variant).toBe('pub')
   })
 })

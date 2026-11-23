@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideEight, judgeEight, newEight, type EightOption, type EightState } from '../../shared/rules/eightball.ts'
+import { decideEight, eightRulesOf, judgeEight, newEight, type EightOption, type EightState } from '../../shared/rules/eightball.ts'
 import { placementFree } from '../../shared/rules/geometry.ts'
 import { poolSpots } from '../../shared/rules/spots.ts'
 import type { ShotFacts } from '../../shared/rules/types.ts'
@@ -338,5 +338,75 @@ describe('Fix-Welle Schritt 3', () => {
     expect(noCall.state).toMatchObject({ phase: 'over', winner: 1 })
     // with group balls left the 8 first is still a foul on the open table
     expect(judge(open(), facts({ firstHit: 8 }), [3, 8]).foul).toBe('wrongBallFirst')
+  })
+})
+
+describe('Kneipenregeln (pub)', () => {
+  const pub = newEight(0, 'pub')
+  it('WPA bleibt ohne Feld (Hash unverändert), Kneipe trägt variant: pub', () => {
+    expect('variant' in newEight(0)).toBe(false)
+    expect('variant' in newEight(0, 'wpa')).toBe(false)
+    expect(pub.variant).toBe('pub')
+    expect(eightRulesOf(newEight(0))).toBe('wpa')
+    expect(eightRulesOf(pub)).toBe('pub')
+  })
+  it('nur Volle versenkt: der Stoßende bekommt die Vollen und bleibt dran', () => {
+    const v = judge(pub, facts({ firstHit: 1, railBallsOnBreak: 2, potted: [{ id: 3, pocket: 0 }, { id: 5, pocket: 2 }] }))
+    expect(v.foul).toBeNull()
+    expect(v.continues).toBe(true)
+    expect(v.notes).toEqual(expect.arrayContaining(['legalBreak', 'groupAssigned']))
+    expect(v.state).toMatchObject({ phase: 'groups', turn: 0, ballInHand: 'none', groups: ['solids', 'stripes'], variant: 'pub' })
+  })
+  it('nur Halbe versenkt (Spieler 1 bricht): er bekommt die Halben', () => {
+    const v = judge(newEight(1, 'pub'), facts({ firstHit: 1, potted: [{ id: 12, pocket: 4 }] }))
+    expect(v.continues).toBe(true)
+    expect(v.state).toMatchObject({ phase: 'groups', turn: 1, groups: ['solids', 'stripes'] })
+  })
+  it('beide Gruppen versenkt: Tisch bleibt offen, Breaker bleibt dran', () => {
+    const v = judge(pub, facts({ firstHit: 1, potted: [{ id: 3, pocket: 0 }, { id: 11, pocket: 1 }] }))
+    expect(v.foul).toBeNull()
+    expect(v.continues).toBe(true)
+    expect(v.notes).not.toContain('groupAssigned')
+    expect(v.state).toMatchObject({ phase: 'open', turn: 0, groups: [null, null] })
+  })
+  it('Gruppe mit Scratch versenkt: Foul, keine Gruppe (wie WPA)', () => {
+    const v = judge(pub, facts({ firstHit: 1, railBallsOnBreak: 4, potted: [{ id: 5, pocket: 2 }], cueGone: true }))
+    expect(v.foul).toBe('cueBallPotted')
+    expect(v.state).toMatchObject({ phase: 'open', turn: 1, ballInHand: 'kitchen', groups: [null, null] })
+  })
+  it('8 auf dem Break ohne Foul: der Stoßende gewinnt', () => {
+    const v = judge(pub, facts({ firstHit: 1, potted: [{ id: 8, pocket: 1 }] }))
+    expect(v.foul).toBeNull()
+    expect(v.continues).toBe(false)
+    expect(v.notes).toEqual(expect.arrayContaining(['legalBreak', 'eightOnBreak', 'won']))
+    expect(v.placements).toEqual([])
+    expect(v.state).toMatchObject({ phase: 'over', winner: 0, ballInHand: 'none', options: [] })
+  })
+  it('8 und eine Gruppe auf dem Break ohne Foul: Sieg', () => {
+    const v = judge(pub, facts({ firstHit: 1, potted: [{ id: 3, pocket: 0 }, { id: 8, pocket: 1 }] }))
+    expect(v.state).toMatchObject({ phase: 'over', winner: 0 })
+  })
+  it('8 auf dem Break mit Foul: der Stoßende verliert', () => {
+    const v = judge(pub, facts({ firstHit: 1, potted: [{ id: 8, pocket: 1 }], cueGone: true }))
+    expect(v.foul).toBe('eightOnFoul')
+    expect(v.notes).toEqual(expect.arrayContaining(['eightOnBreak', 'lost']))
+    expect(v.state).toMatchObject({ phase: 'over', winner: 1 })
+  })
+  it('8 auf dem Break vom Tisch: wie WPA (Foul, 8 auf den Fußpunkt, Gegner wählt)', () => {
+    const v = judge(pub, facts({ firstHit: 1, railBallsOnBreak: 6, offTable: [8] }))
+    expect(v.foul).toBe('objectBallOffTable')
+    expect(v.state).toMatchObject({ phase: 'decision', turn: 1, options: ['acceptTable', 'bihKitchen'], variant: 'pub' })
+  })
+  it('illegaler Break, leerer Break, späteres Spiel: wie WPA, die Variante bleibt erhalten', () => {
+    const wpa = newEight(0)
+    for (const f of [facts({ firstHit: 1, railBallsOnBreak: 2 }), facts({ firstHit: 1, railBallsOnBreak: 5 })]) {
+      const a = judge(wpa, f)
+      const b = judge(pub, f)
+      expect({ ...b.state, variant: undefined }).toEqual({ ...a.state, variant: undefined })
+      expect(b.state.variant).toBe('pub')
+    }
+    const g = { ...groups(), variant: 'pub' as const }
+    expect(judge(g, facts({ firstHit: 8, potted: [{ id: 8, pocket: 2 }] }), [8, 9]).state).toMatchObject({ phase: 'over', winner: 1 })
+    expect(decideEight({ ...pub, phase: 'decision', options: ['reRack'] }, 'reRack').variant).toBe('pub')
   })
 })

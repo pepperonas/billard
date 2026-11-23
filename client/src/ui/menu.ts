@@ -1,8 +1,8 @@
-import type { GameKind } from '../../../shared/game/index.ts'
+import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { openModal, type Modal } from './dialogs.ts'
 import { attr, prop, txt } from './retext.ts'
-import { AI_LEVELS, cleanName, NAME_MAX, type MenuMode } from './settings.ts'
+import { AI_LEVELS, cleanName, EIGHT_RULES, NAME_MAX, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
 
@@ -13,7 +13,14 @@ import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
 export type Mode = MenuMode
 /** Online: create a room for the chosen game, or join one by its code. */
 export type RoomAction = 'create' | 'join'
-export type MenuChoice = { kind: GameKind; mode: Mode; names: [string, string]; level: AiLevel; online?: { action: RoomAction; code: string } }
+export type MenuChoice = { kind: GameKind; mode: Mode; names: [string, string]; level: AiLevel; online?: { action: RoomAction; code: string }; eightRules?: EightRules }
+
+/**
+ * The 8-ball rules segment („Regeln: Offiziell (WPA) / Kneipe“): only for 8-ball, not in training (no rules there) and
+ * not when joining a room (the creator picks; the joiner gets the room's rules).
+ */
+export const rulesShown = (kind: GameKind, mode: Mode, action: RoomAction = 'create'): boolean =>
+  kind === '8ball' && mode !== 'training' && !(mode === 'online' && action === 'join')
 
 /**
  * Which parts of the menu a mode shows: the names, the second name field, the strength segment, the training help, the
@@ -120,6 +127,10 @@ export function startMenu(o: {
     c.level = Number(l) as AiLevel
   })
   levels.classList.add('levels')
+  const rulesSeg = segment('menu.rules', 'menu-rules', EIGHT_RULES.map((r) => [r, r === 'pub' ? 'rules.pub' : 'rules.wpa'] as [EightRules, Key]), c.eightRules ?? 'wpa', (r) => {
+    c.eightRules = r
+  })
+  rulesSeg.classList.add('rules')
   // online: create a room or join one by its code (typed in upper case, only the code's letters and digits)
   const roomSeg = segment('online.room', 'menu-room', [['create', 'online.create'], ['join', 'online.join']], room.action, (a) => {
     room.action = a
@@ -158,6 +169,7 @@ export function startMenu(o: {
     help.classList.toggle('gone', !v.help)
     roomSeg.classList.toggle('gone', !v.room)
     codeField.classList.toggle('gone', !v.code)
+    rulesSeg.classList.toggle('gone', !rulesShown(c.kind, c.mode, room.action))
     const btn = document.getElementById('menu-play')
     if (btn) btn.textContent = playLabel()
   }
@@ -187,8 +199,10 @@ export function startMenu(o: {
     segment('menu.game', 'menu-game', [['8ball', 'menu.eight'], ['snooker', 'menu.snooker']], c.kind, (k) => {
       c.kind = k
       o.kind(k)
+      showMode()
     }),
     modeSeg,
+    rulesSeg,
     offlineHint,
     levels,
     roomSeg,
@@ -251,8 +265,11 @@ function legalFooter(): HTMLElement {
   return foot
 }
 
-/** The pause menu (Escape or the menu button): resume (also Escape), settings, a new game (not online), the main menu. */
-export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void; main(): void; online?: boolean }): Modal {
+/**
+ * The pause menu (Escape or the menu button): resume (also Escape), settings, a new game (not online), the main menu.
+ * `rules`: the 8-ball rules played, as a line („Regeln: Offiziell (WPA)“); none for snooker and training.
+ */
+export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void; main(): void; online?: boolean; rules?: () => string }): Modal {
   let m: Modal | null = null
   const close = (f: () => void) => () => {
     m?.close()
@@ -261,6 +278,7 @@ export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void
   m = openModal({
     title: () => t('menu.paused'),
     className: 'menu pause',
+    ...(o.rules ? { body: o.rules } : {}),
     dismissible: true,
     onDismiss: o.resume,
     buttons: [

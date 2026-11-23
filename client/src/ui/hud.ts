@@ -1,4 +1,4 @@
-import { pointsRemaining, type EightState, type Game, type Group, type Player, type SnookerOn, type SnookerState, type Verdict } from '../../../shared/game/index.ts'
+import { eightRulesOf, pointsRemaining, type EightRules, type EightState, type Game, type Group, type Player, type SnookerOn, type SnookerState, type Verdict } from '../../../shared/game/index.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { ballLook } from '../render/balls.ts'
@@ -15,7 +15,8 @@ export type HudModel = {
   mode: 'match' | 'training'
   kind: Game['kind']
   players: [PlayerView, PlayerView]
-  eight?: { breakShot: boolean; open: boolean }
+  /** `rules`: the 8-ball rules (the scoreboard names the pub variant, WPA is the default and stays unnamed). */
+  eight?: { breakShot: boolean; open: boolean; rules: EightRules }
   snooker?: { breakPoints: number; remaining: number; on: SnookerOn; freeBall: boolean }
   ballInHand: 'kitchen' | 'd' | 'anywhere' | null
   over: { winner: Player; name: string } | null
@@ -35,7 +36,7 @@ export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [st
     return { ...base, score: r.scores[p], tray: trays[p] }
   }
   const m: HudModel = { mode: 'match', kind: g.kind, players: [player(0), player(1)], ballInHand: r.ballInHand === 'none' ? null : r.ballInHand, over }
-  if (r.kind === '8ball') m.eight = { breakShot: r.phase === 'break', open: r.groups[0] === null }
+  if (r.kind === '8ball') m.eight = { breakShot: r.phase === 'break', open: r.groups[0] === null, rules: eightRulesOf(r) }
   else m.snooker = { breakPoints: r.breakPoints, remaining: pointsRemaining(r, g.world), on: r.on, freeBall: r.freeBall }
   return m
 }
@@ -214,6 +215,12 @@ export function createScoreboard(root: HTMLElement): { render(m: HudModel | null
       d.className = 'sb-state'
       d.textContent = m.eight.breakShot ? t('hud.breakShot') : m.eight.open ? t('hud.openTable') : ''
       mid.append(d)
+      if (m.eight.rules === 'pub') {
+        const r = document.createElement('div')
+        r.className = 'sb-rules'
+        r.textContent = t('rules.short.pub')
+        mid.append(r)
+      }
     }
     root.append(card(m.players[0], 0), mid, card(m.players[1], 1))
   }

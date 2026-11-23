@@ -2059,6 +2059,120 @@ await check('tray 390: after the potting break and with both groups (8 balls eac
   await check1('groups')
 }, PHONE_VP, ...PHONE_EXTRA)
 
+// --- the 8-ball rule variant „Offiziell (WPA) / Kneipe“ (polish task 6) ------------------------------------------------
+/** A click on the „Kneipe“ radio's label swallowed (the counter variant: the choice never reaches the menu). */
+const swallowPub = () => document.addEventListener('click', (e) => {
+  if (e.target instanceof Element && e.target.closest('label:has(#menu-rules-pub)')) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+}, true)
+
+// The phone sees the segment only for 8-ball, with finger-sized targets; „Kneipe“ and „Play“ start a pub game whose
+// scoreboard and pause menu name the rules, and the choice is kept. Broken (--counter): the click on „Kneipe“ is swallowed.
+await check('rules: „Kneipe“ from the start menu reaches the game; scoreboard and pause menu name it, the choice is kept (390×844)', 'pub rules did not reach the game', async (ctx) => {
+  const { page, errors } = await open(ctx, '', COUNTER ? swallowPub : null, false)
+  await page.click('label:has(#menu-game-8ball)')
+  await page.click('label:has(#menu-mode-match)')
+  const seg = () => page.evaluate(() => [...document.querySelectorAll('label:has(input[name=menu-rules])')].map((l) => {
+    const r = l.getBoundingClientRect()
+    return { shown: l.getClientRects().length > 0, w: r.width, h: r.height, right: r.right }
+  }))
+  const s8 = await seg()
+  assert(s8.length === 2 && s8.every((x) => x.shown && x.w >= 44 && x.h >= 44 && x.right <= 390), `rules segment not shown or too small for a finger: ${JSON.stringify(s8)}`)
+  await page.click('label:has(#menu-game-snooker)')
+  assert((await seg()).every((x) => !x.shown), 'the rules segment shows for snooker')
+  await page.click('label:has(#menu-game-8ball)')
+  await page.click('label:has(#menu-rules-pub)')
+  await page.click('#menu-play')
+  await page.waitForFunction(() => !window.__billard.game().menu && window.__billard.game().hud, null, { timeout: 10_000 })
+  const g = await game(page)
+  assert(g.hud?.eight?.rules === 'pub', `pub rules did not reach the game: ${JSON.stringify(g.hud?.eight)}`)
+  const sb = await page.evaluate(() => document.querySelector('#scoreboard .sb-rules')?.textContent ?? null)
+  assert(sb === 'Pub rules' || sb === 'Kneipenregeln', `the scoreboard does not name the pub rules: ${sb}`)
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('billard-settings') ?? '{}').eightRules)
+  assert(stored === 'pub', `the choice is not kept: ${stored}`)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#pause-resume', { timeout: 5000 })
+  const pauseText = await page.evaluate(() => document.querySelector('.menu.pause .modal-text')?.textContent ?? '')
+  assert(/Pub|Kneipe/.test(pauseText), `the pause menu does not name the rules: ${JSON.stringify(pauseText)}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, PHONE_VP, ...PHONE_EXTRA)
+
+// A scripted break through the debug hook (the same full-power break as the tray checks) in a pub game: it pots one
+// group, so the breaker gets it and stays on, and the note says so. Broken (--counter): the game is started with WPA.
+await check('rules: a pub break that pots one group gives the breaker that group, the note says so', 'pub break gave no group', async (ctx) => {
+  const { page, errors } = await open(ctx, 'table=pool')
+  await page.evaluate((r) => window.__billard.setGame('8ball', 'match', undefined, r), COUNTER ? 'wpa' : 'pub')
+  await page.waitForFunction(() => window.__billard.state().phase === 'place', null, { timeout: 10_000 })
+  await page.evaluate(() => {
+    window.__banners = []
+    const poll = () => {
+      const b = document.getElementById('banner')
+      if (b.classList.contains('show') && window.__banners.at(-1) !== b.textContent) window.__banners.push(b.textContent)
+      requestAnimationFrame(poll)
+    }
+    poll()
+    window.__billard.aim({ place: 'auto' })
+  })
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForFunction(() => window.__banners.length > 0, null, { timeout: 5000 }).catch(() => {})
+  const g = await game(page)
+  const banners = await page.evaluate(() => window.__banners)
+  console.log(`  after the break: groups ${JSON.stringify(g.hud.players.map((p) => p.group))}, banners ${JSON.stringify(banners)}`)
+  assert(g.hud.players[0].group && g.hud.players[0].active && !g.hud.eight.open, `pub break gave no group: ${JSON.stringify(g.hud)}`)
+  assert(banners.length === 1 && /(you play |du spielst die )/.test(banners[0]), `the break note does not name the group: ${JSON.stringify(banners)}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, { width: 1440, height: 900 })
+
+// Online: A creates a pub room from the menu; the lobby names the rules, the create carries them, B (joining by the
+// link, without a choice of its own) is told them by the server and sees them; A's break is checked against the server's
+// hash on both pages. Broken (--counter): A's click on „Kneipe“ is swallowed (the room is WPA).
+await check('online rules: A creates a pub room; lobby, server and B all play pub, both on the server\'s hash after the break', 'the room is not pub', async (ctx) => {
+  const base = await gameServer()
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { page: a, errors } = await open(ctx, '', COUNTER ? [wsTap, swallowPub] : wsTap, false, base)
+    await a.click('label:has(#menu-game-8ball)')
+    await a.click('label:has(#menu-mode-online)')
+    await a.click('label:has(#menu-room-create)')
+    await a.click('label:has(#menu-rules-pub)')
+    await a.click('#menu-play')
+    await a.waitForSelector('#lobby-link', { timeout: 10_000 })
+    const sent = await a.evaluate(() => window.__wsOut.find((m) => m.t === 'create'))
+    assert(sent?.eightRules === 'pub', `the room is not pub: create sent ${JSON.stringify(sent)}`)
+    const lobby = await a.textContent('#lobby-rules')
+    assert(/Pub|Kneipe/.test(lobby ?? ''), `the lobby does not name the rules: ${lobby}`)
+    const code = (await online(a)).code
+    const { page: b, errors: eb } = await open(ctxB, `room=${code}`, wsTap, false, base)
+    // the joiner has no rules choice (the creator picked)
+    assert(!(await b.isVisible('#menu-rules-pub')), 'the joiner is offered a rules choice')
+    await b.click('#menu-play')
+    await Promise.all([seated(a), seated(b)])
+    const startB = await b.evaluate(() => window.__wsIn.find((m) => m.t === 'start'))
+    // the scoreboard follows on the next frame after the start
+    const pubHud = () => window.__billard.game().hud?.eight?.rules === 'pub'
+    await Promise.all([a.waitForFunction(pubHud, null, { timeout: 5000 }), b.waitForFunction(pubHud, null, { timeout: 5000 })]).catch(() => {})
+    const [ga, gb] = [await game(a), await game(b)]
+    assert(startB?.eightRules === 'pub' && startB.game.rules.variant === 'pub', `the server did not start a pub game: ${JSON.stringify(startB?.game?.rules)}`)
+    assert(ga.hud?.eight?.rules === 'pub' && gb.hud?.eight?.rules === 'pub', `the pages do not play pub: ${ga.hud?.eight?.rules} / ${gb.hud?.eight?.rules}`)
+    const bannerB = await b.evaluate(() => window.__billard.game().banner)
+    assert(/Pub|Kneipe/.test(bannerB), `B is not told the rules: ${JSON.stringify(bannerB)}`)
+    await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+    await bothAtRest(a, b, 1)
+    const [fa, fb, sa, sb] = [await online(a), await online(b), await serverHash(a), await serverHash(b)]
+    assert(sa && fa.hash === sa && fb.hash === sb && fa.mismatches === 0 && fb.mismatches === 0, `the pages split from the server: ${JSON.stringify([fa.hash === sa, fb.hash === sb, fa.mismatches, fb.mismatches])}`)
+    assert(sa.includes('"variant":"pub"'), 'the server hash has no pub variant')
+    assert([...errors, ...eb].length === 0, `console errors: ${[...errors, ...eb].join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
 // --- the phone preset (plan ruling „Phone targets“; the full measurement is `npm run perf -- --mobile`) ----------------
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
 const PHONE = [{ width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE_UA }]

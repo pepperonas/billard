@@ -1,4 +1,4 @@
-import type { DecideReason, EightOption, Game, GameKind, PlayInput, PlayReason, Player, SnookerOption } from '../game/index.ts'
+import type { DecideReason, EightOption, EightRules, Game, GameKind, PlayInput, PlayReason, Player, SnookerOption } from '../game/index.ts'
 
 /** Larger messages are refused; nothing a client sends legitimately comes near. */
 export const MAX_MESSAGE = 4096
@@ -28,7 +28,8 @@ export type NetError =
 export type Option = EightOption | SnookerOption
 
 export type ClientMsg =
-  | { t: 'create'; kind: GameKind; name: string }
+  /** `eightRules`: the 8-ball rules the creator picked (absent = WPA; ignored for snooker). */
+  | { t: 'create'; kind: GameKind; name: string; eightRules?: EightRules }
   | { t: 'join'; code: string; name: string }
   | { t: 'resume'; code: string; token: string }
   | { t: 'shot'; shotNo: number; input: PlayInput }
@@ -39,8 +40,13 @@ export type ClientMsg =
   | { t: 'leave' }
 
 export type ServerMsg =
-  | { t: 'room'; code: string; seat: Player; token: string; kind: GameKind }
-  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock }
+  /** `eightRules`: the room's 8-ball rules (8-ball rooms only), so the joiner sees what is played. */
+  | { t: 'room'; code: string; seat: Player; token: string; kind: GameKind; eightRules?: EightRules }
+  /**
+   * `eightRules` (8-ball only) echoes the rules the server built `game` with; the game's rules state carries the same
+   * (`variant`), and that is what the client plays and hashes with — the server is the authority.
+   */
+  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock; eightRules?: EightRules }
   | { t: 'shot'; shotNo: number; seat: Player; input: PlayInput; hash: string; auto: boolean; clock: Clock }
   | { t: 'decided'; shotNo: number; seat: Player; option: Option; hash: string; auto: boolean; clock: Clock }
   /** Resume and resync. */
@@ -135,9 +141,15 @@ export function parseClient(raw: string): ClientMsg | null {
   }
   if (!isObj(m)) return null
   switch (m.t) {
-    case 'create':
-      if (!only(m, ['t', 'kind', 'name']) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
-      return { t: 'create', kind: m.kind, name: cleanName(m.name) }
+    case 'create': {
+      if (!only(m, ['t', 'kind', 'name', 'eightRules']) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
+      const out: ClientMsg = { t: 'create', kind: m.kind, name: cleanName(m.name) }
+      if (Object.hasOwn(m, 'eightRules')) {
+        if (m.eightRules !== 'wpa' && m.eightRules !== 'pub') return null
+        out.eightRules = m.eightRules
+      }
+      return out
+    }
     case 'join':
       if (!only(m, ['t', 'code', 'name']) || !validCode(m.code) || typeof m.name !== 'string') return null
       return { t: 'join', code: m.code, name: cleanName(m.name) }

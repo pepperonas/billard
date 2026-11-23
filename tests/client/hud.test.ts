@@ -12,11 +12,15 @@ describe('hud model', () => {
     const g = newGame('8ball', 1, 0)
     const m = hudModel({ mode: 'match', game: g, names })
     expect(m.players.map((p) => [p.name, p.active])).toEqual([['Ada', true], ['Bo', false]])
-    expect(m.eight).toEqual({ breakShot: true, open: true })
+    expect(m.eight).toEqual({ breakShot: true, open: true, rules: 'wpa' })
     expect(m.players[0].group).toBeNull()
     expect(m.players[0].tray).toEqual([])
     expect(m.ballInHand).toBe('kitchen')
     expect(m.over).toBeNull()
+  })
+  it('8-ball rules: the model names the variant (the scoreboard shows the pub rules)', () => {
+    expect(hudModel({ mode: 'match', game: newGame('8ball', 1, 0, { eightRules: 'pub' }), names }).eight?.rules).toBe('pub')
+    expect(hudModel({ mode: 'match', game: newGame('8ball', 1, 0), names }).eight?.rules).toBe('wpa')
   })
   it('8-ball groups: each player\'s tray is his group and the 8, potted ones filled', () => {
     const g = newGame('8ball', 1, 0)

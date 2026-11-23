@@ -6,7 +6,7 @@ import { simulate, type SimEvent } from '../sim/simulate.ts'
 import { makeTable } from '../sim/table.ts'
 import type { Vec2 } from '../sim/types.ts'
 import type { World } from '../sim/world.ts'
-import { decideEight, eightIsOn, judgeEight, newEight, type EightOption, type EightState } from '../rules/eightball.ts'
+import { decideEight, eightIsOn, judgeEight, newEight, type EightOption, type EightRules, type EightState } from '../rules/eightball.ts'
 import { factsFrom } from '../rules/facts.ts'
 import { inD, inKitchen, placementFree, respotOnAxis } from '../rules/geometry.ts'
 import { decideSnooker, judgeSnooker, newSnooker, type SnookerOption, type SnookerState } from '../rules/snooker.ts'
@@ -102,11 +102,18 @@ function applyPlacements(w: World, pl: Placement[]): void {
 /** Seed for a re-rack, from the game seed and the shot number (never the opening rack's seed for shotNo ≥ 1). */
 const rackSeed = (g: Game) => (g.seed + Math.imul(g.shotNo, 0x9e3779b9)) >>> 0
 
-export function newGame(kind: GameKind, seed: number, first: Player): Game {
+/** Options of a new game: `eightRules` = the 8-ball rules (WPA by default; ignored for snooker). */
+export type NewGameOptions = { eightRules?: EightRules }
+
+/**
+ * A new game. 8-ball with `eightRules: 'pub'` stores the variant in its rules state (`variant: 'pub'`), so `play`,
+ * `decide`, the AI's search and `gameHash` all see it; WPA stores nothing (its states and hashes are unchanged).
+ */
+export function newGame(kind: GameKind, seed: number, first: Player, opts: NewGameOptions = {}): Game {
   const s = seed >>> 0
   const table = makeTable(kind === '8ball' ? 'pool' : 'snooker')
   const balls = kind === '8ball' ? rackPool(table, rng(s)) : rackSnooker(table)
-  const rules = kind === '8ball' ? newEight(first) : newSnooker(first, s)
+  const rules = kind === '8ball' ? newEight(first, opts.eightRules === 'pub' ? 'pub' : 'wpa') : newSnooker(first, s)
   return { kind, world: { table, balls }, rules, seed: s, shotNo: 0, before: null }
 }
 

@@ -548,3 +548,34 @@ describe('Fix-Welle Schritt 3: Helfer', () => {
     expect(needsNomination(newGame('8ball', 1, 0).rules)).toBe(false)
   })
 })
+
+describe('Regelvariante 8-Ball (Kneipe)', () => {
+  const brk = (g: Game) => {
+    const L = g.world.table.length
+    return play(g, { shot: { dir: { x: 1, y: -0.02 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: { x: -L / 4 - 0.1, y: 0.1 } })
+  }
+  it('WPA ohne und mit expliziter Option: identischer Hash (kein neues Feld)', () => {
+    const a = newGame('8ball', 5, 0)
+    const b = newGame('8ball', 5, 0, { eightRules: 'wpa' })
+    expect(gameHash(b)).toBe(gameHash(a))
+    expect(gameHash(a)).not.toContain('variant')
+  })
+  it('Kneipe steht im Regelzustand und im Hash; Snooker ignoriert die Option', () => {
+    const p = newGame('8ball', 5, 0, { eightRules: 'pub' })
+    expect((p.rules as EightState).variant).toBe('pub')
+    expect(gameHash(p)).not.toBe(gameHash(newGame('8ball', 5, 0)))
+    expect(gameHash(newGame('snooker', 5, 0, { eightRules: 'pub' }))).toBe(gameHash(newGame('snooker', 5, 0)))
+  })
+  it('derselbe Break: WPA lässt den Tisch offen, Kneipe gibt die Halben (Gruppe aus dem Break)', () => {
+    const w = newGame('8ball', 1, 0)
+    const rw = brk(w)
+    if (!rw.ok) throw new Error(rw.reason)
+    expect(w.rules).toMatchObject({ phase: 'open', groups: [null, null], turn: 0 })
+    const p = newGame('8ball', 1, 0, { eightRules: 'pub' })
+    const rp = brk(p)
+    if (!rp.ok) throw new Error(rp.reason)
+    expect(rp.verdict.notes).toContain('groupAssigned')
+    expect(p.rules).toMatchObject({ phase: 'groups', groups: ['stripes', 'solids'], turn: 0, variant: 'pub' })
+    expect(hashWorld(p.world)).toBe(hashWorld(w.world))
+  })
+})

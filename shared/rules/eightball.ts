@@ -41,12 +41,26 @@ import type { FoulCode, NoteCode, Placement, Player, ShotFacts, Verdict } from '
  * - Placements are only ever made for the 8 (foot spot, then along the long axis). When the 8
  *   is pocketed on the break its foot-spot placement is emitted at once; on `reRack` the game
  *   layer re-racks anyway. A potted cue ball is put back by the game layer, not here.
+ *
+ * Rule variant „Kneipe“ (`variant: 'pub'`; absent = WPA, so a WPA state and its `gameHash` are unchanged). Only the
+ * break differs, everything else (including the call for the 8) is WPA:
+ * - legal break WITHOUT a foul that pots balls of ONE group only: the breaker gets that group and stays at the table
+ *   (`phase: 'groups'`, note `groupAssigned`); balls of both groups: the table stays open as in WPA;
+ * - the 8 potted on the break without a foul: the breaker wins (notes `legalBreak`, `eightOnBreak`, `won`);
+ * - the 8 potted on the break with any foul: the breaker loses (foul `eightOnFoul`, notes `eightOnBreak`, `lost`).
+ *   No placement then: the frame is over.
+ * - the 8 off the table on the break is not „potted“: WPA (foul, the 8 on the foot spot, the opponent decides).
+ * The variant is carried through every judgement and decision (spread of the state).
  */
 
 export type Group = 'solids' | 'stripes'
 export type EightOption = 'acceptTable' | 'reBreakSelf' | 'reBreakOpponent' | 'spotEightAndShoot' | 'reRack' | 'bihKitchen'
+/** The rules of an 8-ball frame: the WPA rules, or the pub variant (only the break differs, see above). */
+export type EightRules = 'wpa' | 'pub'
 export type EightState = {
   kind: '8ball'
+  /** Only present for the pub variant; absent = WPA (keeps WPA states, and their hashes, as they were). */
+  variant?: 'pub'
   turn: Player
   phase: 'break' | 'open' | 'groups' | 'decision' | 'over'
   groups: [Group | null, Group | null]
@@ -68,9 +82,14 @@ export function groupOf(id: number): Group | null {
 const other = (p: Player): Player => (p === 0 ? 1 : 0)
 const otherGroup = (g: Group): Group => (g === 'solids' ? 'stripes' : 'solids')
 
-export function newEight(first: Player): EightState {
-  return { kind: '8ball', turn: first, phase: 'break', groups: [null, null], ballInHand: 'kitchen', winner: null, options: [] }
+export function newEight(first: Player, rules: EightRules = 'wpa'): EightState {
+  const s: EightState = { kind: '8ball', turn: first, phase: 'break', groups: [null, null], ballInHand: 'kitchen', winner: null, options: [] }
+  if (rules === 'pub') s.variant = 'pub'
+  return s
 }
+
+/** The rules a frame is played with. */
+export const eightRulesOf = (s: EightState): EightRules => (s.variant === 'pub' ? 'pub' : 'wpa')
 
 /**
  * The 8 is the shooter's ball on: his group is cleared from `w`, or the table is open and no
@@ -121,6 +140,15 @@ function judgeBreak(s: EightState, f: ShotFacts, ctx: { before: World; after: Wo
   const placements: Placement[] = eightPotted || eightOff ? [spotEight(ctx.after)] : []
   const base = { ...s, groups: [null, null] as [null, null], winner: null }
 
+  if (eightPotted && s.variant === 'pub') {
+    // pub: the 8 on the break decides the frame at once
+    const won = foul === null
+    return {
+      state: { ...base, phase: 'over', winner: won ? me : opp, ballInHand: 'none', options: [] },
+      foul: won ? null : 'eightOnFoul', continues: false, placements: [],
+      notes: won ? ['legalBreak', 'eightOnBreak', 'won'] : ['eightOnBreak', 'lost'],
+    }
+  }
   if (eightPotted) {
     const notes: NoteCode[] = ['legalBreak', 'eightOnBreak']
     if (foul !== null)
@@ -149,6 +177,18 @@ function judgeBreak(s: EightState, f: ShotFacts, ctx: { before: World; after: Wo
       foul, continues: false, placements, notes: ['legalBreak'],
     }
   const continues = f.potted.length > 0
+  if (s.variant === 'pub') {
+    // pub: pots of one group only give the breaker that group
+    const gs = new Set(f.potted.map((p) => groupOf(p.id)).filter((g): g is Group => g !== null))
+    if (gs.size === 1) {
+      const g = [...gs][0]!
+      const groups: [Group, Group] = me === 0 ? [g, otherGroup(g)] : [otherGroup(g), g]
+      return {
+        state: { ...base, phase: 'groups', groups, turn: me, ballInHand: 'none', options: [] },
+        foul: null, continues: true, placements, notes: ['legalBreak', 'groupAssigned'],
+      }
+    }
+  }
   return {
     state: { ...base, phase: 'open', turn: continues ? me : opp, ballInHand: 'none', options: [] },
     foul: null, continues, placements, notes: ['legalBreak'],

@@ -3,6 +3,7 @@ import { txt } from './retext.ts'
 import { GUIDE_LEVELS, type GuideLevel } from '../params.ts'
 import { LEVELS, type Quality } from '../render/quality.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
+import type { EightRules } from '../../../shared/game/index.ts'
 
 /**
  * The player's settings, kept in `localStorage['billard-settings']`: graphics quality (automatic or a fixed level —
@@ -17,15 +18,17 @@ export const MENU_MODES = ['match', 'ai', 'training', 'online'] as const
 export type MenuMode = (typeof MENU_MODES)[number]
 /** The computer's strengths: beginner, amateur, advanced, pro. */
 export const AI_LEVELS: readonly AiLevel[] = [0, 1, 2, 3]
+/** The 8-ball rules: the official WPA rules or the pub variant (only the break differs). */
+export const EIGHT_RULES: readonly EightRules[] = ['wpa', 'pub']
 /**
  * `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters;
- * `mode` and `aiLevel`: the start menu's last choice (it opens with them again).
+ * `mode`, `aiLevel` and `eightRules` (the 8-ball rules): the start menu's last choice (it opens with them again).
  */
-export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel }
+export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules }
 export const NAME_MAX = 16
 export const SETTINGS_KEY = 'billard-settings'
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...LEVELS]
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1 }
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa' }
 
 /** A typed name, cleaned: whitespace collapsed, trimmed, at most NAME_MAX characters ("" stays ""). */
 export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
@@ -48,6 +51,7 @@ export function validSettings(raw: unknown, nav: string | undefined): Settings {
     names: Array.isArray(o.names) && o.names.length === 2 ? [cleanName(o.names[0]), cleanName(o.names[1])] : d.names,
     mode: pick(o.mode, MENU_MODES, d.mode),
     aiLevel: pick(o.aiLevel, AI_LEVELS, d.aiLevel),
+    eightRules: pick(o.eightRules, EIGHT_RULES, d.eightRules),
   }
 }
 

@@ -4,6 +4,7 @@ import {
   needsNomination,
   newGame,
   type DecideResult,
+  type EightRules,
   type EightOption,
   type Game,
   type GameKind,
@@ -102,8 +103,10 @@ export class ShotController {
     private readonly runner: ShotRunner,
     /** Who breaks (also after `reset`). */
     private readonly first: Player = 0,
+    /** The 8-ball rules (also after `reset`); ignored for snooker. */
+    private readonly eightRules: EightRules = 'wpa',
   ) {
-    this.game = newGame(kind, seed, first)
+    this.game = newGame(kind, seed, first, { eightRules })
   }
 
   get phase(): ShotPhase {
@@ -317,7 +320,7 @@ export class ShotController {
    * no playback, no placement, no call or nomination, the running flag down.
    */
   reset(seed: number): void {
-    this.game = newGame(this.game.kind, seed, this.first)
+    this.game = newGame(this.game.kind, seed, this.first, { eightRules: this.eightRules })
     this.running = false
     this.pb = null
     this.last = null

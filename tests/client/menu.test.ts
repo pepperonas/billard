@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanCode, finishChoice, menuShows, type MenuChoice } from '../../client/src/ui/menu.ts'
+import { cleanCode, finishChoice, menuShows, rulesShown, type MenuChoice } from '../../client/src/ui/menu.ts'
 
 describe('start menu', () => {
   it('two players: both name fields, no level segment', () => {
@@ -40,5 +40,20 @@ describe('start menu offline', () => {
     expect(modeWhenOffline('online', true)).toBe('match')
     expect(modeWhenOffline('online', false)).toBe('online')
     for (const m of ['match', 'ai', 'training'] as const) expect(modeWhenOffline(m, true)).toBe(m)
+  })
+})
+
+describe('start menu: 8-ball rules', () => {
+  it('the rules segment only for 8-ball, and not in training or when joining (the creator picks)', () => {
+    expect(rulesShown('8ball', 'match')).toBe(true)
+    expect(rulesShown('8ball', 'ai')).toBe(true)
+    expect(rulesShown('8ball', 'online', 'create')).toBe(true)
+    expect(rulesShown('8ball', 'online', 'join')).toBe(false)
+    expect(rulesShown('8ball', 'training')).toBe(false)
+    for (const m of ['match', 'ai', 'training', 'online'] as const) expect(rulesShown('snooker', m)).toBe(false)
+  })
+  it('the choice carries the rules through finishChoice', () => {
+    const c: MenuChoice = { kind: '8ball', mode: 'ai', names: ['', ''], level: 1, eightRules: 'pub' }
+    expect(finishChoice(c, ['Ada', '']).eightRules).toBe('pub')
   })
 })

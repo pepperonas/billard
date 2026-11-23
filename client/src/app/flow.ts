@@ -1,5 +1,5 @@
 import type { PerspectiveCamera } from 'three'
-import type { EightOption, Game, GameKind, PlayResult, SnookerOption } from '../../../shared/game/index.ts'
+import { eightRulesOf, type EightOption, type EightRules, type Game, type GameKind, type PlayResult, type SnookerOption } from '../../../shared/game/index.ts'
 import type { Table } from '../../../shared/sim/index.ts'
 import { ShotController } from '../game/controller.ts'
 import { potsOf } from '../game/tray.ts'
@@ -63,7 +63,7 @@ export function createFlow(d: FlowDeps) {
     const ai = d.session().aiState()
     return playerNames([displayName(settings.names[0], 0), displayName(settings.names[1], 1)], ai && { player: ai.player, level: ai.level })
   }
-  let choice: MenuChoice = { kind: '8ball', mode: settings.mode, names: [...settings.names], level: settings.aiLevel }
+  let choice: MenuChoice = { kind: '8ball', mode: settings.mode, names: [...settings.names], level: settings.aiLevel, eightRules: settings.eightRules }
   const announcer = createAnnouncer(document.getElementById('live')!)
   const banner = createBanner(document.getElementById('banner')!, announcer.say)
   const board = createScoreboard(document.getElementById('scoreboard')!)
@@ -119,9 +119,12 @@ export function createFlow(d: FlowDeps) {
     tableUi.refresh()
   })
 
+  /** „Regeln: Kneipe“ / "Rules: Pub". */
+  const rulesLine = (r: EightRules): string => tf('online.lobbyRules', { rules: t(r === 'pub' ? 'rules.pub' : 'rules.wpa') })
+
   /** The start menu; `join`: on „Online → Beitreten“ with that code (the link to a room, a refused join). */
   function openStart(kind: GameKind, join?: string): void {
-    choice = { ...choice, kind, names: [...settings.names], mode: join !== undefined ? 'online' : settings.mode, level: settings.aiLevel, online: join !== undefined ? { action: 'join', code: join } : { action: 'create', code: '' } }
+    choice = { ...choice, kind, names: [...settings.names], mode: join !== undefined ? 'online' : settings.mode, level: settings.aiLevel, eightRules: settings.eightRules, online: join !== undefined ? { action: 'join', code: join } : { action: 'create', code: '' } }
     startMenu({
       choice,
       net: d.net,
@@ -131,7 +134,7 @@ export function createFlow(d: FlowDeps) {
       },
       play: (c) => {
         choice = c
-        setSettings({ ...settings, names: c.names, mode: c.mode, aiLevel: c.level })
+        setSettings({ ...settings, names: c.names, mode: c.mode, aiLevel: c.level, eightRules: c.eightRules ?? settings.eightRules })
         lastModel = null
         d.start(c)
       },
@@ -142,8 +145,11 @@ export function createFlow(d: FlowDeps) {
   function pause(): void {
     if (d.hidden || d.menuOpen() || modalOpen()) return
     const room = d.room()
+    const s = d.session()
+    const r = s.mode !== 'training' && s.shots.game.rules.kind === '8ball' ? eightRulesOf(s.shots.game.rules) : null
     pauseMenu({
       online: room !== null,
+      ...(r ? { rules: () => rulesLine(r) } : {}),
       resume: () => {},
       settings: openSettings,
       newGame: () => {
@@ -192,6 +198,7 @@ export function createFlow(d: FlowDeps) {
       dialog = messageDialog(() => t('online.gone'), () => t('online.toMenu'), () => back(), 'online-ok')
     } else if (room.code && room.seat === 0 && !room.started && !room.refused && !room.gone && dialogFor === null && !modalOpen()) {
       dialogFor = 'lobby'
+      const lr = room.eightRules
       dialog = lobbyDialog(room.code, roomLink(location.href, room.code), () => {
         dialog = null
         dialogFor = null
@@ -199,7 +206,7 @@ export function createFlow(d: FlowDeps) {
         lastModel = null
         d.mainMenu()
         openStart(room.kind ?? choice.kind)
-      })
+      }, lr ? () => rulesLine(lr) : undefined)
     }
   }
   window.addEventListener('keydown', (e) => {
@@ -276,6 +283,12 @@ export function createFlow(d: FlowDeps) {
           dialog.close()
           dialog = null
           dialogFor = null
+        }
+        // online the joiner never saw the creator's choice: every new frame names the 8-ball rules it is played by
+        const gr = s.shots.game.rules
+        if (s.mode === 'online' && gr.kind === '8ball' && !d.hidden) {
+          lastBanner = rulesLine(eightRulesOf(gr))
+          banner.show(lastBanner, 'note')
         }
       }
       if (d.hidden || !s.interactive) {
@@ -442,11 +455,11 @@ export function createFlow(d: FlowDeps) {
     },
     debug: {
       /** Starts a game directly (as the start menu's "Play" would). */
-      start(kind: GameKind, mode: Mode, n?: [string, string], level?: AiLevel): void {
+      start(kind: GameKind, mode: Mode, n?: [string, string], level?: AiLevel, eightRules?: EightRules): void {
         closeAll()
         if (n) setSettings({ ...settings, names: [cleanName(n[0]), cleanName(n[1])] }, false)
         lastModel = null
-        d.start({ kind, mode, names: settings.names, level: level ?? settings.aiLevel })
+        d.start({ kind, mode, names: settings.names, level: level ?? settings.aiLevel, eightRules: eightRules ?? settings.eightRules })
       },
       /** Puts the game into a pending decision with these options (the dialog opens on the next frame). */
       decision(options: (EightOption | SnookerOption)[]): boolean {

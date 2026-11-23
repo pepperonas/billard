@@ -18,10 +18,11 @@ describe('settings', () => {
     expect(loadSettings(store(), '').lang).toBe('en')
     expect(DEFAULT_SETTINGS.guides).toBe('ghost')
     expect(DEFAULT_SETTINGS.quality).toBe('auto')
+    expect(DEFAULT_SETTINGS.eightRules).toBe('wpa')
   })
   it('round-trips what was saved', () => {
     const s = store()
-    const v: Settings = { quality: 'ultra', guides: 'line', volume: 0.35, sound: false, lang: 'en', names: ['Ada', ''], mode: 'ai', aiLevel: 3 }
+    const v: Settings = { quality: 'ultra', guides: 'line', volume: 0.35, sound: false, lang: 'en', names: ['Ada', ''], mode: 'ai', aiLevel: 3, eightRules: 'pub' }
     saveSettings(v, s)
     expect(JSON.parse(s.map.get(SETTINGS_KEY)!)).toEqual(v)
     expect(loadSettings(s, 'de')).toEqual(v)
@@ -30,7 +31,7 @@ describe('settings', () => {
     const bad = [
       ['quality', 'extreme'], ['quality', 3], ['guides', 'laser'], ['guides', null], ['volume', 2], ['volume', -0.1],
       ['volume', 'loud'], ['volume', Number.NaN], ['sound', 'yes'], ['sound', 1], ['lang', 'fr'], ['lang', {}],
-      ['aiLevel', 4], ['aiLevel', -1], ['aiLevel', '2'], ['aiLevel', 1.5], ['aiLevel', null], ['mode', 'cpu'], ['mode', 2],
+      ['aiLevel', 4], ['aiLevel', -1], ['aiLevel', '2'], ['aiLevel', 1.5], ['aiLevel', null], ['mode', 'cpu'], ['mode', 2], ['eightRules', 'PUB'], ['eightRules', 'kneipe'], ['eightRules', 1], ['eightRules', null],
     ] as const
     for (const [k, v] of bad) {
       const s = store({ [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, lang: 'en', guides: 'off', [k]: v }) })

@@ -1,5 +1,5 @@
 import { aiMove } from '../shared/ai/index.ts'
-import { decide, gameHash, newGame, play, type Game, type GameKind, type PlayInput, type Player } from '../shared/game/index.ts'
+import { decide, gameHash, newGame, play, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../shared/game/index.ts'
 import { makeCode, type ClientMsg, type Clock, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
 import { roomKey } from './address.ts'
 
@@ -94,6 +94,8 @@ export class Room {
     /** Address key of whoever opened it, for the limit per address. */
     readonly owner: string,
     now: number,
+    /** The 8-ball rules the creator picked (every frame of the room, the rematch too); ignored for snooker. */
+    readonly eightRules: EightRules = 'wpa',
   ) {
     this.seats = [first, null]
     this.created = now
@@ -118,6 +120,11 @@ export class Room {
 
   names(): [string, string] {
     return [this.seats[0].name, this.seats[1]?.name ?? '']
+  }
+
+  /** The rules to echo in `room` / `start`: 8-ball rooms only. */
+  get rulesMsg(): { eightRules?: EightRules } {
+    return this.kind === '8ball' ? { eightRules: this.eightRules } : {}
   }
 }
 
@@ -173,7 +180,7 @@ export class Rooms {
     if (at) at.room.lastActive = this.now()
     switch (m.t) {
       case 'create':
-        return this.create(conn, m.kind, m.name)
+        return this.create(conn, m.kind, m.name, m.eightRules ?? 'wpa')
       case 'join':
         return this.join(conn, m.code, m.name)
       case 'resume':
@@ -200,10 +207,10 @@ export class Rooms {
 
   private sendRoom(room: Room, seat: Player): void {
     const s = room.seats[seat]!
-    s.conn?.send({ t: 'room', code: room.code, seat, token: s.token, kind: room.kind })
+    s.conn?.send({ t: 'room', code: room.code, seat, token: s.token, kind: room.kind, ...room.rulesMsg })
   }
 
-  private create(conn: Conn, kind: GameKind, name: string): void {
+  private create(conn: Conn, kind: GameKind, name: string, eightRules: EightRules): void {
     const owner = roomKey(conn.ip)
     // the limits first, so a refused create costs nothing (the room the connection sits in stays as it is); a waiting
     // room of its own that the create replaces frees its place
@@ -215,7 +222,7 @@ export class Rooms {
     this.detach(conn)
     let code = makeCode(this.opts.random)
     while (this.rooms.has(code)) code = makeCode(this.opts.random)
-    const room = new Room(code, kind, this.seat(conn, name), owner, this.now())
+    const room = new Room(code, kind, this.seat(conn, name), owner, this.now(), kind === '8ball' ? eightRules : 'wpa')
     this.rooms.set(code, room)
     this.owned.set(owner, (this.owned.get(owner) ?? 0) + 1)
     this.where.set(conn, { room, seat: 0 })
@@ -248,7 +255,7 @@ export class Rooms {
   private startFrame(room: Room, first: Player): void {
     const now = this.now()
     room.first = first
-    room.game = newGame(room.kind, this.opts.seed(), first)
+    room.game = newGame(room.kind, this.opts.seed(), first, { eightRules: room.eightRules })
     room.overAt = null
     room.result = null
     room.lastShotAt = null
@@ -258,7 +265,7 @@ export class Rooms {
     this.restartClock(room)
     const names = room.names()
     for (const seat of [0, 1] as const) {
-      room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now) })
+      room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now), ...room.rulesMsg })
     }
     // a seat that is away (dropped before the second player joined, or before the rematch began): the other is told
     for (const seat of [0, 1] as const) {

@@ -205,7 +205,8 @@ export function gameOverDialog(winner: string, result: HTMLElement | null, again
  * else the link is selected for copying by hand) and „Abbrechen“ (leaves the room). Not dismissible: Escape must not
  * close a room someone is about to join.
  */
-export function lobbyDialog(code: string, link: string, cancel: () => void): Modal {
+/** `rules`: the room's 8-ball rules as a line („Regeln: Kneipe“); none for snooker. */
+export function lobbyDialog(code: string, link: string, cancel: () => void, rules?: () => string): Modal {
   const body = document.createElement('div')
   body.className = 'lobby-body'
   const p = document.createElement('p')
@@ -226,7 +227,15 @@ export function lobbyDialog(code: string, link: string, cancel: () => void): Mod
   attr(input, 'aria-label', () => t('online.link'))
   input.addEventListener('focus', () => input.select())
   field.append(input)
-  body.append(p, big, field)
+  body.append(p, big)
+  if (rules) {
+    const r = document.createElement('p')
+    r.className = 'modal-text lobby-rules'
+    r.id = 'lobby-rules'
+    txt(r, rules)
+    body.append(r)
+  }
+  body.append(field)
   let m: Modal | null = null
   let copied = false
   const copyBtn = (): HTMLElement | null => m?.el.querySelector('#lobby-copy') ?? null

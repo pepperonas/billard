@@ -30,7 +30,7 @@ import { loadSettings } from './ui/settings.ts'
 import { createAudio, renderDemoReport, renderStroke } from './audio/engine.ts'
 import { Connection, ROOM_KEY, type WebSocketLike } from './net/connection.ts'
 import { OnlineGame } from './net/online.ts'
-import { gameHash, type GameKind } from '../../shared/game/index.ts'
+import { eightRulesOf, gameHash, type EightRules, type GameKind } from '../../shared/game/index.ts'
 import { displayName } from './ui/menu.ts'
 import { createPwa } from './app/pwa.ts'
 import { txt } from './ui/retext.ts'
@@ -111,7 +111,7 @@ const checkHash = !(params.get('debug') === '1' && params.get('nohash') === '1')
  * Goes online: create a room or join one. `fresh` (the menu's „Raum erstellen“): a room this tab still holds is
  * forgotten first, so the new room is made instead of the old one resumed.
  */
-function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join'; code: string }, fresh = false, name = loadSettings().names[0] ?? ''): void {
+function goOnline(intent: { intent: 'create'; kind: GameKind; eightRules?: EightRules } | { intent: 'join'; code: string }, fresh = false, name = loadSettings().names[0] ?? ''): void {
   dropOnline()
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
   const conn = new Connection({
@@ -129,9 +129,14 @@ function goOnline(intent: { intent: 'create'; kind: GameKind } | { intent: 'join
     // a new frame, or a resumed one (a reload in a room: `state` without `start`)
     if (online !== room || !(e.t === 'start' || (e.t === 'state' && host.session.mode !== 'online'))) return
     menuUp = false
-    host.setGame(e.game.kind, 'online')
+    // the rules are the server's game's (the client never picks them for a room it plays in)
+    host.setGame(e.game.kind, 'online', e.game.rules.kind === '8ball' ? eightRulesOf(e.game.rules) : 'wpa')
   })
-  room.begin(intent.intent === 'create' ? { t: 'create', kind: intent.kind, name } : { t: 'join', code: intent.code, name })
+  room.begin(
+    intent.intent === 'create'
+      ? { t: 'create', kind: intent.kind, name, ...(intent.kind === '8ball' && intent.eightRules ? { eightRules: intent.eightRules } : {}) }
+      : { t: 'join', code: intent.code, name },
+  )
 }
 function dropOnline(): void {
   online?.close()
@@ -166,8 +171,8 @@ const host = createGameHost({
   scene: { renderer, scene, camera },
   kind: tableParam === 'pool' ? '8ball' : 'snooker',
   level: auto.level,
-  session: (t, mode, seed) => ({
-    canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, runner, demo, freezeAt,
+  session: (t, mode, seed, eightRules) => ({
+    canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
@@ -240,10 +245,10 @@ const flow = createFlow({
       // the table behind shows the game chosen; the frame starts once the room has its second player
       if (host.ts.kind !== c.kind || host.session.mode !== 'match') host.setGame(c.kind, 'match')
       const o = c.online ?? { action: 'create', code: '' }
-      goOnline(o.action === 'join' ? { intent: 'join', code: o.code } : { intent: 'create', kind: c.kind }, o.action === 'create', c.names[0])
+      goOnline(o.action === 'join' ? { intent: 'join', code: o.code } : { intent: 'create', kind: c.kind, eightRules: c.eightRules ?? 'wpa' }, o.action === 'create', c.names[0])
       return
     }
-    host.setGame(c.kind, c.mode === 'training' ? 'training' : 'match')
+    host.setGame(c.kind, c.mode === 'training' ? 'training' : 'match', c.eightRules ?? 'wpa')
   },
   preview(kind) {
     dropOnline()
@@ -310,7 +315,7 @@ const debug = installDebug({
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
-  game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level),
+  game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level, eightRules) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level, eightRules),
   pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: __BUILD__, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool'), renderDemo: renderDemoReport },
   online: () => {

@@ -1,4 +1,4 @@
-import { decide, gameHash, needsCall, needsNomination, newGame, play, type Game, type GameKind, type PlayInput } from '../../shared/game/index.ts'
+import { decide, gameHash, needsCall, needsNomination, newGame, play, type Game, type GameKind, type NewGameOptions, type PlayInput } from '../../shared/game/index.ts'
 import type { SnookerState } from '../../shared/game/index.ts'
 import { groupOf } from '../../shared/rules/eightball.ts'
 import { inD, inKitchen, placementFree } from '../../shared/rules/geometry.ts'
@@ -105,8 +105,8 @@ function botInput(g: Game, r: () => number, cue: Vec2): { input: PlayInput; aime
 
 export type Run = { hash: string; shots: number; decisions: number; over: boolean; winner: number | null; scores?: [number, number] }
 
-export function runGame(kind: GameKind, seed: number): Run {
-  const g = newGame(kind, seed, (seed & 1) as 0 | 1)
+export function runGame(kind: GameKind, seed: number, opts: NewGameOptions = {}): Run {
+  const g = newGame(kind, seed, (seed & 1) as 0 | 1, opts)
   const r = rng((seed * 7919 + (kind === 'snooker' ? 13 : 0)) >>> 0)
   let shots = 0
   let decisions = 0

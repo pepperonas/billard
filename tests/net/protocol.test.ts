@@ -8,6 +8,8 @@ describe('parseClient: round trips', () => {
   it('every client message kind', () => {
     roundTrip({ t: 'create', kind: '8ball', name: 'Anna' })
     roundTrip({ t: 'create', kind: 'snooker', name: '' })
+    roundTrip({ t: 'create', kind: '8ball', name: 'Anna', eightRules: 'pub' })
+    roundTrip({ t: 'create', kind: '8ball', name: 'Anna', eightRules: 'wpa' })
     roundTrip({ t: 'join', code: 'ABC234', name: 'Bo' })
     roundTrip({ t: 'resume', code: 'ABC234', token: 'abcDEF123_-xyz' })
     roundTrip({ t: 'shot', shotNo: 0, input: { shot } })
@@ -74,6 +76,12 @@ describe('parseClient: rejects', () => {
     bad('{"t":"create","kind":"darts","name":"a"}')
     bad('{"t":"create","kind":"8ball","name":5}')
     bad('{"t":"create","kind":"8ball"}')
+    // the 8-ball rules: only 'wpa' or 'pub', strictly
+    bad('{"t":"create","kind":"8ball","name":"a","eightRules":"PUB"}')
+    bad('{"t":"create","kind":"8ball","name":"a","eightRules":"kneipe"}')
+    bad('{"t":"create","kind":"8ball","name":"a","eightRules":null}')
+    bad('{"t":"create","kind":"8ball","name":"a","eightRules":1}')
+    bad('{"t":"create","kind":"8ball","name":"a","eightRules":["pub"]}')
   })
   it('missing shot fields', () => {
     bad(shotMsg('{"shot":{"dir":{"x":1,"y":0},"power":8,"a":0,"b":0}}'))

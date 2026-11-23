@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
-import { gameHash, needsCall, needsNomination, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
+import { gameHash, needsCall, needsNomination, type EightRules, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
 import type { OnlineGame } from '../net/online.ts'
 import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
@@ -100,6 +100,8 @@ export interface SessionDeps {
   aiBlock?: boolean
   /** Who breaks (match; default player 0). */
   first?: Player
+  /** The 8-ball rules of a match (default WPA); online the server's game brings its own. */
+  eightRules?: EightRules
   /** The sound: playback events (once per pass — live, and again in a replay), the cue tip (not in a replay), rolling. */
   sound?: SoundSink
 }
@@ -131,7 +133,7 @@ export function createSession(d: SessionDeps) {
   }
   const interactive = demoPlayback === null
   const training = d.mode === 'training'
-  const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0)
+  const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0, d.eightRules ?? 'wpa')
   const online = d.mode === 'online' ? (d.online ?? null) : null
   // online: the game is the server's (as started or resumed)
   if (online?.game && shots instanceof ShotController) shots.adopt(structuredClone(online.game))

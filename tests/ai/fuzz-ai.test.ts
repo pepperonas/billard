@@ -1,12 +1,12 @@
 import { appendFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { decide, gameHash, newGame, play, type GameKind } from '../../shared/game/index.ts'
+import { decide, gameHash, newGame, play, type GameKind, type NewGameOptions } from '../../shared/game/index.ts'
 import { aiMove, type AiLevel } from '../../shared/ai/index.ts'
 import { CAP } from '../helpers/fuzz-bot.ts'
 
 /** AI vs AI whole games through the public game API; `budget` overrides are not available via aiMove, so levels are real. */
-function runAi(kind: GameKind, seed: number, lv: [AiLevel, AiLevel]) {
-  const g = newGame(kind, seed, (seed & 1) as 0 | 1)
+function runAi(kind: GameKind, seed: number, lv: [AiLevel, AiLevel], opts: NewGameOptions = {}) {
+  const g = newGame(kind, seed, (seed & 1) as 0 | 1, opts)
   let shots = 0
   let decisions = 0
   let n = 0
@@ -22,7 +22,7 @@ function runAi(kind: GameKind, seed: number, lv: [AiLevel, AiLevel]) {
       shots++
     }
   }
-  return { hash: gameHash(g), shots, decisions, over: g.rules.phase === 'over' }
+  return { hash: gameHash(g), shots, decisions, over: g.rules.phase === 'over', rules: g.rules }
 }
 
 const MATCHUPS: [AiLevel, AiLevel][] = [[3, 0], [1, 2]]
@@ -57,4 +57,15 @@ describe('AI vs AI smoke', () => {
     }
     expect(moves).toBeGreaterThan(0)
   }, 120_000)
+})
+
+describe('AI vs AI, Kneipenregeln', () => {
+  // the AI judges through the game layer (play on copies): the variant of the game it plays is the one it searches with
+  for (const seed of [1, 2])
+    it(`8-ball pub, level 0 vs 0, seed ${seed}: ends within the cap, deterministic, the variant kept`, () => {
+      const a = runAi('8ball', seed, [0, 0], { eightRules: 'pub' })
+      expect(a.over).toBe(true)
+      expect(a.rules).toMatchObject({ variant: 'pub' })
+      expect(runAi('8ball', seed, [0, 0], { eightRules: 'pub' })).toEqual(a)
+    }, 600_000)
 })

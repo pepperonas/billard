@@ -69,6 +69,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 .sb-stat b { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 700; font-size: 14px; }
 .sb-stat.on b { color: var(--gold); }
 .sb-rem { font: 11px/1.2 system-ui, sans-serif; color: var(--ink-mute); white-space: nowrap; }
+.sb-rules { font: 11px/1.2 system-ui, sans-serif; color: var(--ink-mute); white-space: nowrap; }
 .sb-training { flex: 1; justify-content: center; display: flex; align-items: center; padding: 8px 18px; font: 700 13px/1 system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
 
 /* what the table waits for: the prompt line and the nomination bar (top centre, under the scoreboard) */
@@ -128,7 +129,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
   .sb-name { max-width: 100%; font-size: 14px; }
   .sb-score { font-size: 24px; }
   .sb-mid { min-width: 0; padding: 3px 8px; flex: none; }
-  .sb-rem { font-size: 10px; }
+  .sb-rem, .sb-rules { font-size: 10px; }
   .sb-group, .p1 .sb-group { flex-direction: column; align-items: inherit; gap: 4px; }
   .ball-icon { width: 12px; height: 12px; }
   .sb-tray { gap: 2px; min-height: 13px; }

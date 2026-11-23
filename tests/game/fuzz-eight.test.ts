@@ -12,3 +12,13 @@ describe('Fuzz 8-Ball: ganze Partien mit zufälligen Stößen', () => {
     expect(b).toEqual(a)
   })
 })
+
+describe('Fuzz 8-Ball Kneipenregeln', () => {
+  it.each([1, 2])('seed %i: endet, deterministisch, die Variante bleibt bis zum Ende', (seed) => {
+    const a = runGame('8ball', seed, { eightRules: 'pub' })
+    expect(a.over).toBe(true)
+    expect(a.winner === 0 || a.winner === 1).toBe(true)
+    expect(a.hash).toContain('"variant":"pub"')
+    expect(runGame('8ball', seed, { eightRules: 'pub' })).toEqual(a)
+  })
+})
