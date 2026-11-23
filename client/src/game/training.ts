@@ -1,9 +1,11 @@
-import { copyWorld, newGame, potsOf, rackPool, rackSnooker, rng, type Game, type GameKind, type PlayInput, type PotEntry, type SimEvent, type World } from '../../../shared/game/index.ts'
+import { copyWorld, newGame, potsOf, rackPool, rackSnooker, rng, type Game, type GameKind, type PlayInput, type SimEvent, type World } from '../../../shared/game/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordTraining, type Snapshot } from '../playback.ts'
 import type { TrainInput } from '../sim/protocol.ts'
 import { freeSpot, placeOk, restBalls } from './placement.ts'
 import { lastShotOf, SETTLE_AFTER, type LastShot, type StrikeResult } from './controller.ts'
+import { returnFacts } from './return-order.ts'
+import type { PotStroke } from './tray.ts'
 
 /** What a training stroke gives back: the world after it, the world just before it (cue ball placed), events, snapshots. */
 export type TrainResult = { world: World; before: World; events: SimEvent[]; snaps: Snapshot[] }
@@ -46,8 +48,8 @@ export class TrainingController {
   private rest: Snapshot | null = null
   private readonly history: World[] = []
   /** The pots list at each undo step (alongside `history`): undo and re-rack take the ball return back with the table. */
-  private readonly potHistory: PotEntry[][] = []
-  private potList: PotEntry[] = []
+  private readonly potHistory: PotStroke[][] = []
+  private potList: PotStroke[] = []
   /** Strokes since the controller was made (never reused, unlike `game.shotNo`, which undo does not wind back). */
   private strokes = 0
   private racks = 0
@@ -83,7 +85,7 @@ export class TrainingController {
   }
 
   /** What each stroke potted, in order (the ball return's order); follows the table through undo and re-rack. */
-  get pots(): readonly PotEntry[] {
+  get pots(): readonly PotStroke[] {
     return this.potList
   }
 
@@ -138,7 +140,8 @@ export class TrainingController {
     }
     this.remember(out.before)
     const ids = potsOf(out.events)
-    if (ids.length) this.potList = [...this.potList, { shotNo: this.strokes, shooter: 0, ids, foul: false }]
+    const facts = returnFacts(out.events)
+    if (facts.drop.length || facts.off.length) this.potList = [...this.potList, { shotNo: this.strokes, shooter: 0, ids, foul: false, ...facts }]
     this.strokes++
     this.game.world = out.world
     this.game.shotNo++

@@ -257,6 +257,9 @@ type Phase = 'table' | 'drop' | 'fly' | 'ret' | 'gone'
  */
 type Ret = { t: number; slot: number; from: P3 | null }
 type State = {
+  id: number
+  /** The return's list version (`BallSet.ver`) at which this potted ball had nothing left to do: settled in its slot, or hidden and unlisted. */
+  idle: number
   mesh: THREE.Mesh
   mat: THREE.MeshPhysicalMaterial
   phase: Phase
@@ -349,6 +352,8 @@ export class BallSet {
   private appended: number[] = []
   /** Per ball id: potted in the snapshot being shown (the slots count only these). */
   private potted: boolean[] = []
+  /** Bumped whenever a ball's slot may change (the list, a ball falling again or coming out, a potted flag): a resting ball whose `idle` equals it is skipped. */
+  private ver = 0
   /** Balls that set off into the trough since `takeStarts` (the sound's roll). */
   private starts = 0
   /** `prefers-reduced-motion`: a ball is in its slot at once. */
@@ -401,7 +406,7 @@ export class BallSet {
       mesh.visible = false
       this.group.add(mesh)
       this.order.push(id)
-      this.states.set(id, { mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null, ret: null, look })
+      this.states.set(id, { id, idle: -1, mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null, ret: null, look })
     }
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
     this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)
@@ -484,6 +489,7 @@ export class BallSet {
       st.drop = o.drop
       st.fly = o.fly
       st.ret = o.ret && { ...o.ret }
+      st.idle = -1
     }
   }
 
@@ -494,19 +500,28 @@ export class BallSet {
    */
   setReturn(ids: readonly number[]): void {
     if (!this.trough || noReturn) return
-    if (ids.length === this.given.length && ids.every((id, i) => id === this.given[i])) return
+    if (ids.length === this.given.length) {
+      let same = true
+      for (let i = 0; i < ids.length && same; i++) same = ids[i] === this.given[i]
+      if (same) return
+    }
     this.given = [...ids]
     this.base = [...ids]
     this.appended = []
+    this.ver++
   }
 
   /** The ids shown in the ball return, in slot order (debug). */
   get returned(): number[] {
     const out: number[] = []
-    for (const id of [...this.base, ...this.appended]) {
+    // base and appended never share an id (a ball falling again leaves both; one coming out joins appended only if
+    // neither lists it; setReturn empties appended), so no duplicate check is needed
+    const add = (id: number) => {
       const st = this.states.get(id)
-      if (st && st.phase === 'ret' && st.mesh.visible && !out.includes(id)) out.push(id)
+      if (st && st.phase === 'ret' && st.mesh.visible) out.push(id)
     }
+    for (const id of this.base) add(id)
+    for (const id of this.appended) add(id)
     return out
   }
 
@@ -520,11 +535,14 @@ export class BallSet {
   /** Slot of ball `id` in the return: its place among the listed balls potted now; -1 if it is not listed. */
   private slotOf(id: number): number {
     let k = 0
-    for (const list of [this.base, this.appended])
-      for (const x of list) {
-        if (x === id) return k
-        if (this.potted[x]) k++
-      }
+    for (const x of this.base) {
+      if (x === id) return k
+      if (this.potted[x]) k++
+    }
+    for (const x of this.appended) {
+      if (x === id) return k
+      if (this.potted[x]) k++
+    }
     return -1
   }
 
@@ -534,6 +552,7 @@ export class BallSet {
     this.inPocket = []
     this.base = [...this.given]
     this.appended = []
+    this.ver++
     for (const s of this.states.values()) {
       s.phase = 'gone'
       s.prev = null
@@ -548,7 +567,11 @@ export class BallSet {
   update(s: Snapshot, dt: number): void {
     // time moved back: a new shot or a looped playback, nothing carries over
     if (s.t < this.lastT - 1e-9) this.reset()
-    for (const b of s.balls) this.potted[b.id] = b.potted
+    for (const b of s.balls)
+      if (this.potted[b.id] !== b.potted) {
+        this.potted[b.id] = b.potted
+        this.ver++
+      }
     for (const b of s.balls) {
       const st = this.states.get(b.id)
       if (st) this.updateBall(st, b, s.t, dt)
@@ -581,6 +604,8 @@ export class BallSet {
       this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 1, visible: true })
       return
     }
+    // potted and nothing changed since it came to rest in its slot (or was hidden, unlisted): nothing to do
+    if ((st.phase === 'ret' || st.phase === 'gone') && st.idle === this.ver) return
     if (st.phase === 'table') {
       // potted since the last frame: from its capture position, with the velocity it came in with
       if (st.prev && t - st.prev.t > 1e-6) {
@@ -608,6 +633,7 @@ export class BallSet {
         const pk = this.table.pockets[this.nearestPocket(b)]!
         this.base = this.base.filter((x) => x !== b.id)
         this.appended = this.appended.filter((x) => x !== b.id)
+        this.ver++
         st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), pk.c, this.hole(this.nearestPocket(b)), this.R, (z) => pocketRadius('pool', pk.r, z), pocketRest('pool', pk.r, this.R))
       } else {
         st.phase = 'drop'
@@ -629,7 +655,10 @@ export class BallSet {
         st.phase = 'gone'
         st.drop = null
         if (!noReturn) {
-          if (!this.base.includes(b.id) && !this.appended.includes(b.id)) this.appended.push(b.id)
+          if (!this.base.includes(b.id) && !this.appended.includes(b.id)) {
+            this.appended.push(b.id)
+            this.ver++
+          }
           const slot = this.slotOf(b.id)
           st.phase = 'ret'
           st.ret = { t: st.anim - tHide, slot, from: null }
@@ -664,7 +693,10 @@ export class BallSet {
       st.phase = 'ret'
       st.ret = { t: Infinity, slot: this.slotOf(b.id), from: null }
       this.showReturn(st, dt, b)
-    } else this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+    } else {
+      this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+      st.idle = this.ver
+    }
   }
 
   /**
@@ -673,14 +705,14 @@ export class BallSet {
    */
   private showReturn(st: State, dt: number, b?: BallSnap): void {
     const tr = this.trough!
-    const id = Number(st.mesh.name.slice(5))
-    const slot = this.slotOf(id)
+    const slot = this.slotOf(st.id)
     const r = st.ret!
     if (slot < 0) {
       st.phase = 'gone'
       st.ret = null
       if (b) this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
       else st.mesh.visible = false
+      st.idle = this.ver
       return
     }
     const at = Math.min(slot, tr.slots.length - 1)
@@ -692,14 +724,17 @@ export class BallSet {
       r.slot = slot
     }
     let x: number, y: number, z: number
+    let settled: boolean
     if (r.from === null) {
       const p = returnPose(tr, at, r.t, this.reduced)
       x = p.x
       y = p.y
       z = p.z
+      settled = p.done
     } else {
       const s = tr.slots[at]!
       const u = this.reduced ? 1 : Math.min(1, r.t / SLIDE_TIME)
+      settled = u >= 1
       const f = 1 - (1 - u) * (1 - u)
       x = r.from.x + (s.x - r.from.x) * f
       y = r.from.y + (s.y - r.from.y) * f
@@ -714,6 +749,7 @@ export class BallSet {
       integrateSpin(st.mesh.quaternion, st.w, dt)
     }
     this.show(st, { x, y, z, opacity: 1, visible: true })
+    if (settled) st.idle = this.ver
   }
 
   /** Where ball mesh `st` is now, in sim space (centre x, y; bottom z). */

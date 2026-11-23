@@ -18,6 +18,7 @@ import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
 import { placeOk, restBalls } from './placement.ts'
 import { isClose, slowWindow, stopTime, type Moment, type SlowWindow } from './replay.ts'
+import { returnFacts } from './return-order.ts'
 import { PotLog, potsOf } from './tray.ts'
 import type { PotEntry, Shot } from '../../../shared/game/index.ts'
 import type { NetError } from '../../../shared/net/index.ts'
@@ -232,7 +233,7 @@ export class ShotController {
       return { ok: false, reason: 'failed' }
     }
     this.game = out.game
-    this.pots.add({ shotNo, shooter, ids: potsOf(out.result.events), foul: out.result.verdict.foul !== null })
+    this.pots.add({ shotNo, shooter, ids: potsOf(out.result.events), foul: out.result.verdict.foul !== null, ...returnFacts(out.result.events) })
     this.clearChoices()
     this.pb = pb
     this.last = lastShotOf(pb, out.result.events, this.game.world)

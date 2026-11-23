@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newGame, play, poolSpots, type Game, type PlayInput } from '../../shared/game/index.ts'
 import { ShotController, SyncRunner, type ShotRunner } from '../../client/src/game/controller.ts'
+import { returnFacts } from '../../client/src/game/return-order.ts'
 
 const shot = { dir: { x: 1, y: 0 }, power: 3, a: 0, b: 0, elev: 0.087 }
 const ball = (g: Game, id: number) => g.world.balls.find((b) => b.id === id)!
@@ -74,6 +75,16 @@ describe('ShotController phases', () => {
     expect(c.phase).not.toBe('running')
     expect(c.playback).toBeNull()
     expect(runner.runs).toBe(1)
+  })
+  it('the pots log keeps each stroke own drop order (cue ball included) and the balls that left the table, for the ball return', async () => {
+    const c = new ShotController('8ball', 1, new SyncRunner())
+    c.placeCue({ x: poolSpots(c.game.world.table).headX - 0.1, y: 0 })
+    const r = await c.strike({ shot: { dir: { x: 1, y: -0.01 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: c.placement! })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const e = c.pots.strokes[0]!
+    expect({ drop: e.drop, off: e.off }).toEqual(returnFacts(r.events))
+    expect(e.drop!.length).toBeGreaterThan(0)
   })
   it('a rejected input leaves the game unchanged and the controller not running', async () => {
     const c = new ShotController('8ball', 1, new SyncRunner())

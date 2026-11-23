@@ -22,8 +22,11 @@ export { potsOf }
  */
 export type TrayBall = { id: number; on: boolean; n?: number }
 export type Tray = [TrayBall[], TrayBall[]]
-/** A logged stroke: its number (`Game.shotNo` before it, the key), who shot, what went down, whether it was a foul. */
-export type PotStroke = PotEntry
+/**
+ * A logged stroke: its number (`Game.shotNo` before it, the key), who shot, what went down, whether it was a foul; and,
+ * when the page saw the stroke itself, what it did to the ball return (`drop`, `off`: return-order.ts).
+ */
+export type PotStroke = PotEntry & { drop?: number[]; off?: number[] }
 /** What the trays read of a stroke. */
 export type TrayStroke = Pick<PotEntry, 'shooter' | 'ids' | 'foul'>
 
@@ -44,9 +47,9 @@ export class PotLog {
     return this.whole
   }
   /** Logs a stroke; one whose `shotNo` is already logged is ignored (the server's word, seeded, stays). */
-  add(s: PotEntry): void {
+  add(s: PotStroke): void {
     if (this.list.some((x) => x.shotNo === s.shotNo)) return
-    this.list.push({ shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul })
+    this.list.push(copyStroke(s))
     trimPots(this.list)
   }
   /**
@@ -54,7 +57,16 @@ export class PotLog {
    * picture of a stroke the server also lists gives way to the server's.
    */
   seed(list: readonly PotEntry[]): void {
-    this.list = list.map((s) => ({ shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul })).sort((a, b) => a.shotNo - b.shotNo)
+    // the page's own picture of a stroke (the cue ball's place among the drops, the balls that left the table) is kept
+    // where the server lists the same stroke with the same balls; the server's list knows neither
+    const mine = new Map(this.list.map((s) => [s.shotNo, s]))
+    this.list = list
+      .map((s) => {
+        const m = mine.get(s.shotNo)
+        const same = m && m.ids.length === s.ids.length && m.ids.every((id, i) => id === s.ids[i])
+        return copyStroke(same && m ? { ...s, drop: m.drop, off: m.off } : s)
+      })
+      .sort((a, b) => a.shotNo - b.shotNo)
     trimPots(this.list)
     this.whole = true
   }
@@ -68,6 +80,13 @@ export class PotLog {
     this.list = []
     this.whole = false
   }
+}
+
+function copyStroke(s: PotStroke): PotStroke {
+  const c: PotStroke = { shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul }
+  if (s.drop) c.drop = [...s.drop]
+  if (s.off) c.off = [...s.off]
+  return c
 }
 
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7]

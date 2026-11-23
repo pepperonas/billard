@@ -4,7 +4,8 @@ import { poolSpots } from '../../shared/rules/spots.ts'
 import * as THREE from 'three'
 import { HOLE_SIGHT, tableDims } from '../../client/src/render/table-geom.ts'
 import { RETURN_TIME, returnPose, troughFloor, troughFor } from '../../client/src/render/ball-return.ts'
-import { returnOrder } from '../../client/src/game/return-order.ts'
+import { returnFacts, returnOrder } from '../../client/src/game/return-order.ts'
+import { potsOf, type SimEvent } from '../../shared/game/index.ts'
 import { BallSet, useNoReturn } from '../../client/src/render/balls.ts'
 import { PotLog } from '../../client/src/game/tray.ts'
 
@@ -85,6 +86,30 @@ describe('returnOrder', () => {
       { shotNo: 4, shooter: 0 as const, ids: [0], foul: true },
     ]
     expect(returnOrder(again, new Set([0, 3]))).toEqual([3, 0])
+  })
+  it('the page own stroke knows the cue ball: scratch first, then 7, lies as [0, 7] (the server ids alone would say [7, 0])', () => {
+    const events = [{ type: 'pocket', t: 0.4, a: 0 }, { type: 'pocket', t: 0.9, a: 7 }] as unknown as SimEvent[]
+    const entry = { shotNo: 0, shooter: 0 as const, ids: potsOf(events), foul: true, ...returnFacts(events) }
+    expect(entry.ids).toEqual([7])
+    expect(returnOrder([entry], new Set([0, 7]))).toEqual([0, 7])
+    const { drop: _d, off: _o, ...server } = entry
+    expect(returnOrder([server], new Set([0, 7]))).toEqual([7, 0])
+  })
+  it('a ball that left the table is not in the return, unless it is pocketed later', () => {
+    const off = { shotNo: 0, shooter: 0 as const, ids: [], foul: true, drop: [], off: [9] }
+    expect(returnOrder([off], new Set([9]))).toEqual([])
+    const cue = { shotNo: 0, shooter: 0 as const, ids: [], foul: true, drop: [], off: [0] }
+    const later = { shotNo: 1, shooter: 1 as const, ids: [], foul: true, drop: [0], off: [] }
+    expect(returnOrder([cue, later], new Set([0]))).toEqual([0])
+    expect(returnFacts([{ type: 'offTable', t: 0.2, a: 9 }, { type: 'offTable', t: 0.3, a: 9 }] as unknown as SimEvent[])).toEqual({ drop: [], off: [9] })
+  })
+  it('PotLog.seed keeps the page own drop order where the server lists the same stroke', () => {
+    const l = new PotLog()
+    l.add({ shotNo: 0, shooter: 0, ids: [7], foul: true, drop: [0, 7], off: [] })
+    l.add({ shotNo: 1, shooter: 1, ids: [2], foul: false, drop: [2], off: [] })
+    l.seed([{ shotNo: 0, shooter: 0, ids: [7], foul: true }, { shotNo: 1, shooter: 1, ids: [3], foul: false }])
+    expect(returnOrder(l, new Set([0, 7, 3]))).toEqual([0, 7, 3])
+    expect(l.strokes[1]!.drop).toBeUndefined()
   })
   it('accepts a PotLog', () => {
     const l = new PotLog()
@@ -216,6 +241,90 @@ describe('BallSet ball return', () => {
     expect(set.returned).toEqual([5, 9])
     expect(near(at(set, 5), tr.slots[0]!)).toBeLessThan(1e-9)
     expect(near(at(set, 9), tr.slots[1]!)).toBeLessThan(1e-9)
+    set.dispose()
+  })
+
+  /** Balls rolling into pocket 4 one after the other (`ids` in that order, 0.5 s apart), the playback run to `t1`. */
+  const potSeq = (set: BallSet, ids: number[], t1: number) => {
+    const snap = (t: number) => ({
+      t,
+      balls: ids.map((id, i) => (t >= 0.016 + 0.5 * i ? ball(id, pk.c.x, y0, true) : ball(id, pk.c.x, y0 - Math.sign(pk.c.y) * 0.02, false))),
+    })
+    for (let t = 0; t <= t1; t += 0.016) set.update(snap(t), 0.016)
+  }
+
+  it('scratch first, then 7: the live order, the rest order and the replay order are the same', () => {
+    const events = [{ type: 'pocket', t: 0.016, a: 0 }, { type: 'pocket', t: 0.516, a: 7 }] as unknown as SimEvent[]
+    const log = [{ shotNo: 0, shooter: 0 as const, ids: potsOf(events), foul: true, ...returnFacts(events) }]
+    const set = new BallSet('8ball', R, 'low', pool, () => null, null)
+    set.setReturn([]) // the list before the stroke
+    potSeq(set, [0, 7], 3)
+    const live = set.returned
+    expect(live).toEqual([0, 7])
+    const where = [at(set, 0), at(set, 7)]
+    // at rest: the position's own list; nobody moves
+    set.setReturn(returnOrder(log, new Set([0, 7])))
+    set.update({ t: 3.1, balls: [ball(0, 0, 0, true), ball(7, 0, 0, true)] }, 0.016)
+    expect(set.returned).toEqual(live)
+    expect(near(at(set, 0), where[0]!)).toBeLessThan(1e-9)
+    expect(near(at(set, 7), where[1]!)).toBeLessThan(1e-9)
+    // the replay: the list before the stroke again, the same playback from its start
+    set.setReturn([])
+    potSeq(set, [0, 7], 3)
+    expect(set.returned).toEqual(live)
+    set.dispose()
+  })
+
+  it('the rest list arriving while a ball is still in the hole: it takes its listed slot once, the next ball the one after', () => {
+    const set = new BallSet('8ball', R, 'low', pool, () => null, null)
+    set.setReturn([])
+    const snap = (t: number, five: boolean) => ({ t, balls: [ball(3, pk.c.x, y0, t >= 0.016), five ? ball(5, pk.c.x, y0, true) : ball(5, pk.c.x, y0 - Math.sign(pk.c.y) * 0.02, false)] })
+    set.update({ t: 0, balls: [ball(3, pk.c.x, y0 - Math.sign(pk.c.y) * 0.02, false), ball(5, pk.c.x, y0 - Math.sign(pk.c.y) * 0.02, false)] }, 0.016)
+    set.update(snap(0.016, false), 0.016)
+    set.update(snap(0.032, false), 0.016)
+    // 3 is still falling: the list now names it
+    set.setReturn([3])
+    let t = 0.048
+    for (; t < 1.5; t += 0.016) set.update(snap(t, false), 0.016)
+    // then 5 drops
+    for (const t0 = t; t < t0 + 3; t += 0.016) set.update(snap(t, t >= t0 + 0.016), 0.016)
+    expect(set.returned).toEqual([3, 5])
+    expect(near(at(set, 3), tr.slots[0]!)).toBeLessThan(1e-9)
+    expect(near(at(set, 5), tr.slots[1]!)).toBeLessThan(1e-9)
+    set.dispose()
+  })
+
+  it('a resting ball in its slot is left alone: its mesh is not written again until the list changes', () => {
+    const set = new BallSet('8ball', R, 'low', pool, () => null, null)
+    potInto(set, 3, 0, 2)
+    set.update({ t: 2, balls: [ball(3, pk.c.x, y0, true), ball(5, 0, 0, true)] }, 0.016)
+    const m = set.mesh(3)!
+    let writes = 0
+    const pos = m.position
+    const orig = pos.copy.bind(pos)
+    pos.copy = (v: THREE.Vector3) => {
+      writes++
+      return orig(v)
+    }
+    // ball 5 is potted (in the hand, unlisted) the whole time: only the list changes below
+    for (let k = 0; k < 30; k++) set.update({ t: 2 + 0.016 * k, balls: [ball(3, pk.c.x, y0, true), ball(5, 0, 0, true)] }, 0.016)
+    expect(writes).toBe(0)
+    set.setReturn([5, 3])
+    set.update({ t: 2.6, balls: [ball(3, pk.c.x, y0, true), ball(5, 0, 0, true)] }, 0.016)
+    expect(writes).toBeGreaterThan(0)
+    expect(set.returned).toEqual([5, 3])
+    set.dispose()
+  })
+
+  it('reset forgets the balls that came out since: the next snapshot is shown from the list alone', () => {
+    const set = new BallSet('8ball', R, 'low', pool, () => null, null)
+    set.setReturn([])
+    potInto(set, 7, 0, 2)
+    expect(set.returned).toEqual([7])
+    set.reset()
+    set.update({ t: 0, balls: [ball(7, 0, 0, true)] }, 0)
+    expect(set.returned).toEqual([])
+    expect(set.mesh(7)!.visible).toBe(false)
     set.dispose()
   })
 

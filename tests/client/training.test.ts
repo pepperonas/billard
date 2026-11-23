@@ -84,6 +84,8 @@ describe('training', () => {
     const potted = c.game.world.balls.filter((b) => b.potted).map((b) => b.id)
     expect(potted.length).toBeGreaterThan(0)
     expect(c.pots.flatMap((e) => e.ids).sort()).toEqual([...potted].sort())
+    // the ball return's own order source: every drop in order (the cue ball too), the balls that left the table
+    expect(c.pots.flatMap((e) => e.drop ?? []).filter((id) => id !== 0).sort()).toEqual([...potted].filter((id) => id !== 0).sort())
     const after = structuredClone(c.pots)
     c.rerack()
     expect(c.pots).toEqual([])
