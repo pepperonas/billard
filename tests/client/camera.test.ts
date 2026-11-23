@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
+import { troughBounds, troughFor } from '../../client/src/render/ball-return.ts'
 import { AIM_PITCH, CameraRig, MAX_FOV, poseFor, projectPose, tableCorners, type Pose } from '../../client/src/render/camera.ts'
 
 const tables = [makeTable('pool'), makeTable('snooker')]
 const ASPECTS: [string, number][] = [['16:9', 16 / 9], ['4:3', 4 / 3], ['9:19.5', 9 / 19.5]]
+
+describe('camera fit: the pool ball return', () => {
+  const t = makeTable('pool')
+  const box = troughBounds(troughFor(t, t.R), t.R).map((p) => new THREE.Vector3(p.x, p.z, -p.y))
+  for (const [name, aspect] of ASPECTS)
+    for (const mode of ['top', 'tv'] as const)
+      it(`${mode} ${name}: the overview keeps the ball return at the head end in the picture`, () => {
+        for (const p of projectPose(poseFor(mode, t, aspect, {}), aspect, box)) {
+          expect(Math.abs(p.x)).toBeLessThanOrEqual(0.96)
+          expect(Math.abs(p.y)).toBeLessThanOrEqual(0.96)
+        }
+      })
+})
 
 describe('camera fit', () => {
   for (const t of tables)

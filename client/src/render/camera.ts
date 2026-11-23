@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { troughBounds, troughFor } from './ball-return.ts'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import { tableDims } from './table-geom.ts'
 
@@ -339,9 +340,24 @@ function strokeBoxPoseOf(t: Table, aspect: number, box: Box, dir: Vec2, elev: nu
   return { pos: at.clone().addScaledVector(best.toCam, best.d), look: at, up, fov }
 }
 
-/** An overview pose (top, tv): the whole table in the picture (out from under the HUD), the distance times the zoom. */
+const framed = new WeakMap<Table, THREE.Vector3[]>()
+/** What the overview poses keep in the picture: the rail corners and, on pool, the ball return at the head end. */
+export function overviewPoints(t: Table): THREE.Vector3[] {
+  let pts = framed.get(t)
+  if (!pts) {
+    pts = tableCorners(t)
+    if (t.kind === 'pool') for (const p of troughBounds(troughFor(t, t.R), t.R)) pts.push(new THREE.Vector3(p.x, p.z, -p.y))
+    framed.set(t, pts)
+  }
+  return pts
+}
+
+/**
+ * An overview pose (top, tv): the whole table — and the pool ball return — in the picture (out from under the HUD), the
+ * distance times the zoom.
+ */
 function overview(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, t: Table, safe: Safe | undefined, zoom: number): Pose {
-  const pts = tableCorners(t)
+  const pts = overviewPoints(t)
   if (!safe) {
     const d = fitDistance(look, toCam, up, fov, aspect, pts, FIT_MARGIN)
     return { pos: look.clone().addScaledVector(toCam, d * zoom), look, up, fov }

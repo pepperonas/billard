@@ -420,9 +420,10 @@ export function pocketBag(kind: Table['kind']): { readonly bottom: number; reado
   return (oldPockets ? OLD_BAGS : BAGS)[kind]
 }
 // one constant per kind (read every frame for a falling or resting ball: no allocation). Pool: a short leather drop
-// into a net cup; snooker: the leather throat ends a little lower, into a dark net cup.
+// into a deep, dark tube (a coin-op table's hole: the ball falls out of sight and comes back in the ball return, see
+// ball-return.ts); snooker: the leather throat ends a little lower, into a dark net cup.
 const BAGS = {
-  pool: { bottom: -0.032, bag: [[1, -0.032], [1.02, -0.042], [0.96, -0.05], [0.82, -0.0548], [0.52, -0.0566], [0.04, -0.0572]] },
+  pool: { bottom: -0.032, bag: [[1, -0.032], [1, -0.2], [0.7, -0.212], [0.04, -0.218]] },
   snooker: { bottom: -0.034, bag: [[1, -0.034], [1.02, -0.04], [0.96, -0.046], [0.82, -0.0495], [0.52, -0.0513], [0.04, -0.052]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
 // the cups are nearly flat across the half of the throat a ball can sit off the axis (two balls side by side, balls.ts
@@ -437,6 +438,13 @@ let oldPockets = false
 export function useOldPockets(on: boolean): void {
   oldPockets = on
 }
+
+/**
+ * Pool: the height (m below the cloth) of the deepest point of a ball still in sight in the hole. A falling ball fades
+ * into the dark tube while its top passes from the leather's end (`pocketBag('pool').bottom`) down to here, and is
+ * hidden below it.
+ */
+export const HOLE_SIGHT = -0.06
 
 /** Where the lining starts below the cloth wrap (m): above it the ball is still over the hole edge, no wall. */
 export const LINING_TOP = -0.014

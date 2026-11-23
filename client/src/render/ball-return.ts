@@ -36,9 +36,38 @@ export function troughFor(t: Table, R: number): Trough {
   const farY = ((MIN_SLOTS - 1) * pitch) / 2
   for (let i = 0; i < MIN_SLOTS; i++) slots.push({ x: x0, y: farY - i * pitch, z: Z_FAR + i * pitch * SLOPE })
   const end = slots[MIN_SLOTS - 1]!
-  // The entry sits one pitch behind the last slot, higher up; the balls roll down toward slot 0.
-  const entry: P3 = { x: end.x, y: end.y - pitch, z: end.z + pitch * SLOPE + 0.02 }
+  // The entry sits one pitch behind the last slot, on the same floor line (the ball rolls on the floor from the
+  // moment it comes out from under the hood, never above it); the balls roll down toward slot 0.
+  const entry: P3 = { x: end.x, y: end.y - pitch, z: end.z + pitch * SLOPE }
   return { entry, slots, dir: { x: 0, y: 1 } }
+}
+
+/** Height of the trough floor (a ball's bottom resting on it) at `y` along the run. */
+export function troughFloor(tr: Trough, y: number): number {
+  const a = tr.slots[0]!
+  const b = tr.entry
+  return a.z + ((b.z - a.z) * (y - a.y)) / (b.y - a.y)
+}
+
+/**
+ * The trough's built size round its balls (table.ts builds it, the overview cameras keep it in the picture): the
+ * outer wall `OUT` m from the balls' centre line, the closed far end `FAR` m beyond slot 0's ball, the hood's end
+ * `IN` m before the entry's ball, the hood's top `TOP` m above a ball's top.
+ */
+export const TROUGH_BUILD = { OUT: 0.015, FAR: 0.012, IN: 0.015, TOP: 0.016 } as const
+
+/** The outer corners of the built trough (sim space): its outer top edge at both ends and its foot at both ends. */
+export function troughBounds(tr: Trough, R: number): P3[] {
+  const x = tr.slots[0]!.x - R - TROUGH_BUILD.OUT
+  const yFar = tr.slots[0]!.y + R + TROUGH_BUILD.FAR
+  const yIn = tr.entry.y - R - TROUGH_BUILD.IN
+  const top = 2 * R + TROUGH_BUILD.TOP
+  return [
+    { x, y: yFar, z: troughFloor(tr, yFar) + top },
+    { x, y: yIn, z: troughFloor(tr, yIn) + top },
+    { x, y: yFar, z: troughFloor(tr, yFar) - 0.024 },
+    { x, y: yIn, z: troughFloor(tr, yIn) - 0.024 },
+  ]
 }
 
 export interface ReturnPose {

@@ -498,7 +498,9 @@ async function discShare(page, id, hue) {
 // it in a far corner pocket. Training: the blue ball (pool 2, snooker 19) is sent into the far right corner, the cue
 // ball is moved out of the line of sight, then the settled tv camera must show blue on ≥ 20 % of the ball's disc.
 // Broken (--counter): `&oldpocket=1`, the deep bags before round 2 (ball bottom 18–21 cm below the cloth).
-for (const table of ['pool', 'snooker']) {
+// Snooker only since the ball return (2026-11-24, task 2): a potted pool ball now falls out of sight in a deep hole and
+// comes back in the trough at the head end — the pool check moves to the ball return (task 3).
+for (const table of ['snooker']) {
   await check(`${table}: a ball potted into a far corner pocket shows its colour from the tv camera`, 'potted ball hidden', async (ctx) => {
     // the level pinned (medium, `POCKET_Q` to measure another), so a quality swap cannot move the share
     const { page } = await open(ctx, `table=${table}&q=${process.env.POCKET_Q ?? 'medium'}${COUNTER ? '&oldpocket=1' : ''}`, null, false)

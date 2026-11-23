@@ -43,6 +43,7 @@ export function createGameHost(o: {
       session.dispose()
       seed = (seed + 1) >>> 0
       session = createSession(o.session(ts, mode, seed, rules))
+      ts.levels.current.balls.setReturn(session.returnList())
       ts.levels.current.balls.reset()
       ts.levels.current.balls.update(session.snap, 0)
       o.started(changed)

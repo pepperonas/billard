@@ -6,7 +6,8 @@ import { ballTexture, type BallLook } from './balltex.ts'
 import { toThree } from './coords.ts'
 import type { Quality } from './quality.ts'
 import { detail } from './table.ts'
-import { dropHole, insidePolygon, pocketRadius, pocketRest, tableDims, tableSides } from './table-geom.ts'
+import { RETURN_TIME, returnPose, troughFor, type Trough } from './ball-return.ts'
+import { HOLE_SIGHT, dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableDims, tableSides, type P3 } from './table-geom.ts'
 
 const G = 9.81
 
@@ -148,6 +149,31 @@ export function stackSlot(kind: GameKind | 'pool' | 'snooker', pk: { c: Vec2; r:
   }
 }
 
+/**
+ * Pool: how much of a falling ball is still seen in the dark hole, from the height of its bottom `z`: 1 while its top
+ * is above the leather's end, fading to 0 at `HOLE_SIGHT` (it sinks into the dark tube), 0 below.
+ */
+export function holeSight(z: number, R: number): number {
+  const top = z + 2 * R
+  const from = pocketBag('pool').bottom
+  return Math.max(0, Math.min(1, (top - HOLE_SIGHT) / (from - HOLE_SIGHT)))
+}
+
+/** Pool: seconds after capture at which a ball on `p` drops out of sight (its top below `HOLE_SIGHT`). */
+export function hideTime(p: DropPath): number {
+  const z = HOLE_SIGHT - 2 * p.R
+  return p.tEdge + Math.sqrt((2 * Math.max(0, p.z0 - z)) / G)
+}
+
+/** A ball in the trough that has to move to another slot (one before it left the trough) rolls there in this time (s). */
+export const SLIDE_TIME = 0.4
+
+let noReturn = false
+/** Debug only (`&noreturn=1`): potted pool balls stay hidden after the drop (the e2e check's broken variant). */
+export function useNoReturn(on: boolean): void {
+  noReturn = on
+}
+
 /** A gap in snapshot time longer than this (s) is a jump (a skipped replay), not a frame (a frame steps at most MAX_DT 0.1 s). */
 const JUMP = 0.25
 
@@ -224,7 +250,12 @@ export function shadowFade(z: number, R: number): number {
 
 const SEGMENTS: Record<Quality, [number, number]> = { low: [24, 16], medium: [40, 28], high: [56, 40], ultra: [72, 48] }
 
-type Phase = 'table' | 'drop' | 'fly' | 'gone'
+type Phase = 'table' | 'drop' | 'fly' | 'ret' | 'gone'
+/**
+ * A ball in the pool ball return: `t` s since it set off, toward slot `slot`; `from` null = it came out of the hole (it
+ * runs the trough from its entry, `returnPose`), else it rolls from `from` (a slot it held before) in SLIDE_TIME.
+ */
+type Ret = { t: number; slot: number; from: P3 | null }
 type State = {
   mesh: THREE.Mesh
   mat: THREE.MeshPhysicalMaterial
@@ -236,6 +267,7 @@ type State = {
   anim: number
   drop: DropPath | null
   fly: FlightPath | null
+  ret: Ret | null
   look: BallLook
 }
 
@@ -305,8 +337,22 @@ export class BallSet {
   private readonly shadows: THREE.InstancedMesh
   private readonly fade: THREE.InstancedBufferAttribute
   private readonly holes = new Map<number, Vec2[]>()
-  /** Balls sent into each pocket since the last reset (a stroke's playback): the stacking order. */
+  /** Balls sent into each pocket since the last reset (a stroke's playback): the stacking order (snooker). */
   private inPocket: number[] = []
+  /** Pool: the ball return at the head end (null on snooker). */
+  private readonly trough: Trough | null
+  /** The ids `setReturn` was given (the balls in the return when the playback started, or now at rest). */
+  private given: number[] = []
+  /** `given` less the balls that fell again since (they go to the end): the first slots. */
+  private base: number[] = []
+  /** Balls that came out of a hole since the last reset and are not in `base`: the slots after it. */
+  private appended: number[] = []
+  /** Per ball id: potted in the snapshot being shown (the slots count only these). */
+  private potted: boolean[] = []
+  /** Balls that set off into the trough since `takeStarts` (the sound's roll). */
+  private starts = 0
+  /** `prefers-reduced-motion`: a ball is in its slot at once. */
+  reduced = false
   private lastT = -Infinity
   private readonly m = new THREE.Matrix4()
   private readonly placeholder: THREE.DataTexture
@@ -327,6 +373,7 @@ export class BallSet {
     this.placeholder = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat)
     this.placeholder.colorSpace = THREE.SRGBColorSpace
     this.placeholder.needsUpdate = true
+    this.trough = table.kind === 'pool' ? troughFor(table, R) : null
     const [ws, hs] = SEGMENTS[q]
     this.geometry = new THREE.SphereGeometry(R, ws, hs)
     const n = kind === 'snooker' ? 22 : 16
@@ -354,7 +401,7 @@ export class BallSet {
       mesh.visible = false
       this.group.add(mesh)
       this.order.push(id)
-      this.states.set(id, { mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null, look })
+      this.states.set(id, { mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null, ret: null, look })
     }
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
     this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)
@@ -417,6 +464,11 @@ export class BallSet {
   carry(from: BallSet): void {
     this.lastT = from.lastT
     this.inPocket = [...from.inPocket]
+    this.given = [...from.given]
+    this.base = [...from.base]
+    this.appended = [...from.appended]
+    this.potted = [...from.potted]
+    this.reduced = from.reduced
     for (const [id, st] of this.states) {
       const o = from.states.get(id)
       if (!o) continue
@@ -431,18 +483,63 @@ export class BallSet {
       st.anim = o.anim
       st.drop = o.drop
       st.fly = o.fly
+      st.ret = o.ret && { ...o.ret }
     }
+  }
+
+  /**
+   * Pool: the balls lying in the ball return (slots 0..n−1 in this order) while their snapshot says potted — at the
+   * start of a playback the list before the stroke, at rest the list now. A ball potted during the playback and not in
+   * it gets the next free slot when it drops out of sight. Setting the same list again changes nothing. Snooker: no-op.
+   */
+  setReturn(ids: readonly number[]): void {
+    if (!this.trough || noReturn) return
+    if (ids.length === this.given.length && ids.every((id, i) => id === this.given[i])) return
+    this.given = [...ids]
+    this.base = [...ids]
+    this.appended = []
+  }
+
+  /** The ids shown in the ball return, in slot order (debug). */
+  get returned(): number[] {
+    const out: number[] = []
+    for (const id of [...this.base, ...this.appended]) {
+      const st = this.states.get(id)
+      if (st && st.phase === 'ret' && st.mesh.visible && !out.includes(id)) out.push(id)
+    }
+    return out
+  }
+
+  /** How many balls set off into the trough since the last call (each gets a quiet roll). */
+  takeStarts(): number {
+    const n = this.starts
+    this.starts = 0
+    return n
+  }
+
+  /** Slot of ball `id` in the return: its place among the listed balls potted now; -1 if it is not listed. */
+  private slotOf(id: number): number {
+    let k = 0
+    for (const list of [this.base, this.appended])
+      for (const x of list) {
+        if (x === id) return k
+        if (this.potted[x]) k++
+      }
+    return -1
   }
 
   /** Forget all animation state: the next snapshot is shown as it is (a potted ball is simply hidden). */
   reset(): void {
     this.lastT = -Infinity
     this.inPocket = []
+    this.base = [...this.given]
+    this.appended = []
     for (const s of this.states.values()) {
       s.phase = 'gone'
       s.prev = null
       s.drop = null
       s.fly = null
+      s.ret = null
       s.w.set(0, 0, 0)
     }
   }
@@ -451,6 +548,7 @@ export class BallSet {
   update(s: Snapshot, dt: number): void {
     // time moved back: a new shot or a looped playback, nothing carries over
     if (s.t < this.lastT - 1e-9) this.reset()
+    for (const b of s.balls) this.potted[b.id] = b.potted
     for (const b of s.balls) {
       const st = this.states.get(b.id)
       if (st) this.updateBall(st, b, s.t, dt)
@@ -494,14 +592,23 @@ export class BallSet {
       // ball is where it ended (in the bag, or gone)
       const gap = st.prev ? t - st.prev.t : 0
       if (gap < 1e-6) {
+        // (pool: back in the hand = back in the ball return, where a listed ball lies)
         st.phase = 'gone'
-        this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+        this.toReturn(st, b, dt)
         return
       }
       st.anim = gap > JUMP ? Infinity : 0
       if (b.out) {
         st.phase = 'fly'
         st.fly = flight({ x: b.x, y: b.y, z: b.z, vx: st.vel.x, vy: st.vel.y, vz: st.vel.z }, this.surface, tableDims(this.table).floor)
+      } else if (this.trough) {
+        // pool: into the deep hole on its axis; a ball that falls again (the cue ball placed and potted once more)
+        // gives up its old slot, it goes to the end when it comes out
+        st.phase = 'drop'
+        const pk = this.table.pockets[this.nearestPocket(b)]!
+        this.base = this.base.filter((x) => x !== b.id)
+        this.appended = this.appended.filter((x) => x !== b.id)
+        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), pk.c, this.hole(this.nearestPocket(b)), this.R, (z) => pocketRadius('pool', pk.r, z), pocketRest('pool', pk.r, this.R))
       } else {
         st.phase = 'drop'
         const k = this.nearestPocket(b)
@@ -515,7 +622,29 @@ export class BallSet {
         st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), s.c, this.hole(k), this.R, s.radius, s.rest)
       }
     } else st.anim += dt
-    if (st.phase === 'drop' && st.drop) {
+    if (st.phase === 'drop' && st.drop && this.trough) {
+      const tHide = hideTime(st.drop)
+      if (st.anim >= tHide) {
+        // out of sight in the hole: it comes back in the ball return (unless `&noreturn=1`)
+        st.phase = 'gone'
+        st.drop = null
+        if (!noReturn) {
+          if (!this.base.includes(b.id) && !this.appended.includes(b.id)) this.appended.push(b.id)
+          const slot = this.slotOf(b.id)
+          st.phase = 'ret'
+          st.ret = { t: st.anim - tHide, slot, from: null }
+          if (!this.reduced && st.ret.t < RETURN_TIME) this.starts++
+          st.w.set(0, 0, 0)
+          this.showReturn(st, 0)
+        } else this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+        return
+      }
+      const pose = dropPose(st.drop, st.anim)
+      pose.opacity = holeSight(pose.z, this.R)
+      st.w.multiplyScalar(Math.exp(-3 * dt))
+      integrateSpin(st.mesh.quaternion, st.w, dt)
+      this.show(st, pose)
+    } else if (st.phase === 'drop' && st.drop) {
       const pose = dropPose(st.drop, st.anim)
       st.w.multiplyScalar(Math.exp(-3 * dt))
       integrateSpin(st.mesh.quaternion, st.w, dt)
@@ -525,7 +654,72 @@ export class BallSet {
       integrateSpin(st.mesh.quaternion, st.w, dt)
       this.show(st, pose)
       if (!pose.visible) st.phase = 'gone'
+    } else if (st.phase === 'ret') this.showReturn(st, dt, b)
+    else this.toReturn(st, b, dt)
+  }
+
+  /** A potted ball with nothing running: in its slot if the return lists it (a reload, a re-rack, at rest), else hidden. */
+  private toReturn(st: State, b: BallSnap, dt: number): void {
+    if (this.trough && this.slotOf(b.id) >= 0) {
+      st.phase = 'ret'
+      st.ret = { t: Infinity, slot: this.slotOf(b.id), from: null }
+      this.showReturn(st, dt, b)
     } else this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+  }
+
+  /**
+   * A ball in the ball return, moved on by `dt`: from the trough's entry to its slot (`returnPose`), or from a slot it
+   * held to a new one when a ball before it left the trough. It rolls (spins with its way). Not listed any more: hidden.
+   */
+  private showReturn(st: State, dt: number, b?: BallSnap): void {
+    const tr = this.trough!
+    const id = Number(st.mesh.name.slice(5))
+    const slot = this.slotOf(id)
+    const r = st.ret!
+    if (slot < 0) {
+      st.phase = 'gone'
+      st.ret = null
+      if (b) this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+      else st.mesh.visible = false
+      return
+    }
+    const at = Math.min(slot, tr.slots.length - 1)
+    r.t += dt
+    if (slot !== r.slot) {
+      // a ball before it left the trough (or the order changed): it rolls on from where it is
+      r.from = r.t === Infinity || !st.mesh.visible ? null : this.simPos(st)
+      if (r.from) r.t = 0
+      r.slot = slot
+    }
+    let x: number, y: number, z: number
+    if (r.from === null) {
+      const p = returnPose(tr, at, r.t, this.reduced)
+      x = p.x
+      y = p.y
+      z = p.z
+    } else {
+      const s = tr.slots[at]!
+      const u = this.reduced ? 1 : Math.min(1, r.t / SLIDE_TIME)
+      const f = 1 - (1 - u) * (1 - u)
+      x = r.from.x + (s.x - r.from.x) * f
+      y = r.from.y + (s.y - r.from.y) * f
+      z = r.from.z + (s.z - r.from.z) * f
+    }
+    // rolling without slipping on the trough floor: ω = ẑ × v / R (three: (−v_y, 0, −v_x) / R)
+    if (dt > 0 && st.mesh.visible) {
+      const p = this.simPos(st)
+      const vx = (x - p.x) / dt
+      const vy = (y - p.y) / dt
+      st.w.set(-vy / this.R, 0, -vx / this.R)
+      integrateSpin(st.mesh.quaternion, st.w, dt)
+    }
+    this.show(st, { x, y, z, opacity: 1, visible: true })
+  }
+
+  /** Where ball mesh `st` is now, in sim space (centre x, y; bottom z). */
+  private simPos(st: State): P3 {
+    const p = st.mesh.position
+    return { x: p.x, y: -p.z, z: p.y - this.R }
   }
 
   private show(st: State, p: Pose): void {

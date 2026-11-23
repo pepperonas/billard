@@ -11,6 +11,7 @@ import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '
 import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
+import { returnOrder } from '../game/return-order.ts'
 import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepad } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
@@ -175,6 +176,25 @@ export function createSession(d: SessionDeps) {
   const atRest = (t: number) => {
     snap = shots.snapshot(t)
   }
+  // --- the pool ball return: which balls lie in it ------------------------------------------------------------------
+  const NONE: readonly number[] = []
+  /** The return's list per stroke playback: the balls in it before that stroke (its live playback and its replay). */
+  const strokeReturn = new WeakMap<Playback, readonly number[]>()
+  let retKey = { mask: -1, log: null as unknown, n: -1 }
+  let retNow: readonly number[] = NONE
+  /** The balls in the return for the position as it is (pool): every potted ball, in the order they fell. Memoised. */
+  function returnNow(): readonly number[] {
+    if (!interactive || d.kind === 'snooker') return NONE
+    let mask = 0
+    for (const b of shots.game.world.balls) if (b.potted) mask |= 1 << b.id
+    const log = shots instanceof ShotController ? shots.pots.strokes : shots.pots
+    if (retKey.mask === mask && retKey.log === log && retKey.n === log.length) return retNow
+    retKey = { mask, log, n: log.length }
+    const potted = new Set<number>()
+    for (const b of shots.game.world.balls) if (b.potted) potted.add(b.id)
+    retNow = returnOrder(log, potted)
+    return retNow
+  }
   /** `hit`: the cue tip reached the ball (its sound was told), `power` of the stroke (sound and the debug render). */
   let strike: { t: number; from: number; ready: boolean; hit: boolean; power: number } | null = null
   /** The power of the last stroke struck (debug: the break render). */
@@ -313,6 +333,8 @@ export function createSession(d: SessionDeps) {
     lastPower = shot.power
     strokeAim = { from: cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
+    // the return as it is before the stroke (a SyncRunner moves the game on in place): its playback starts from it
+    const before = returnNow()
     const failed = () => {
       // the table refused the computer's stroke: a failure of this position (R9: another seed, the fallback, release)
       if (byAi) aiTurn?.refused()
@@ -335,6 +357,7 @@ export function createSession(d: SessionDeps) {
           return failed()
         }
         pendingResult = r
+        if (shots.playback) strokeReturn.set(shots.playback, before)
         if (strike) strike.ready = true
         if (!byAi) d.ownStroke?.()
         // the stroke camera is chosen once, now that the whole stroke is known (the result comes during the cue's
@@ -902,6 +925,15 @@ export function createSession(d: SessionDeps) {
     },
     phase: (): Phase | null => (interactive ? phase() : null),
     playing: () => demoPlayback !== null || replay !== null || (shots.playback !== null && strike === null),
+    /**
+     * Pool: the balls lying in the ball return for the picture now (`BallSet.setReturn`): during a stroke's playback
+     * or its replay the list before that stroke (its pots come in as they fall), else the position's list.
+     */
+    returnList(): readonly number[] {
+      if (replay) return strokeReturn.get(replay.playback) ?? returnNow()
+      if (shots.playback) return strokeReturn.get(shots.playback) ?? returnNow()
+      return returnNow()
+    },
     /** The last stroke is being replayed (sound: no stroke or cue, balls yes). */
     get replaying(): boolean {
       return replay !== null

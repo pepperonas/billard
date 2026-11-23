@@ -148,6 +148,8 @@ export function installDebug(d: DebugDeps): Debug {
         sim: d.sim(),
         phase: (d.game() as { phase?: string } | null)?.phase ?? null,
         balls: d.snap().balls.map((b) => ({ id: b.id, x: b.x, y: b.y, z: b.z, potted: b.potted, out: b.out })),
+        /** Pool: the ids shown in the ball return, in slot order. */
+        returned: d.stage().balls.returned,
       }),
       cornersOnScreen: () => {
         const r = d.canvas.getBoundingClientRect()

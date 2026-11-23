@@ -3,8 +3,9 @@ import { newGame, poolSpots } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/simulate.ts'
 import { recordSnaps, Playback, type Snapshot } from '../../client/src/playback.ts'
 import { PlayClock, Replay } from '../../client/src/game/replay.ts'
-import { CLACK, clackFor, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairResonances, rollGain, rollSpeed, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
+import { CLACK, clackFor, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairResonances, returnVoice, rollGain, rollSpeed, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
 import { makeTable } from '../../shared/sim/table.ts'
+import { RETURN_TIME } from '../../client/src/render/ball-return.ts'
 
 const ev = (type: SimEvent['type'], speed: number, t = 0.1): SimEvent => ({ t, type, a: 0, b: type === 'ball' ? 1 : undefined, speed })
 const SPEEDS = [0.06, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 30]
@@ -179,6 +180,18 @@ describe('voice loudness', () => {
     expect(rollSpeed(a, c, 0.1)).toBeCloseTo(3)
     expect(rollSpeed(null, c, 0.1)).toBe(0)
     expect(rollSpeed(a, c, 0)).toBe(0)
+  })
+})
+
+describe('ball return roll', () => {
+  it('is a quiet low roll lasting as long as a ball takes down the trough', () => {
+    const v = returnVoice()!
+    expect(v.kind).toBe('returnRoll')
+    expect(v.dur).toBe(RETURN_TIME)
+    expect(v.gain).toBeGreaterThanOrEqual(HEAR)
+    // quieter than the softest pot the table makes, low
+    expect(v.gain).toBeLessThan(0.12)
+    expect(v.freq).toBeLessThan(400)
   })
 })
 

@@ -1,6 +1,6 @@
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
-import { CUT_HARD, CUT_SOFT, cueVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
+import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
 import type { Playback } from '../playback.ts'
 
 /**
@@ -23,6 +23,8 @@ export interface SoundSink {
   strike(power: number): void
   /** The summed speed (m/s) of the balls rolling on the cloth this frame. */
   roll(speedSum: number): void
+  /** A potted ball sets off down the pool ball return. */
+  returnRoll(): void
 }
 
 /** Events are scheduled this far ahead (s) so a whole frame's worth can be spread over the frame. */
@@ -261,6 +263,12 @@ export class Synth {
         this.burst(brown, 'lowpass', 500, 0.7, when + 0.04, end, out, 0.9, 0.003, 0.09)
         this.osc('sine', f, when + 0.04, end, out, 0.8, 0.003, 0.12, 0.85)
         break
+      case 'returnRoll':
+        // a ball rolling down the return channel inside the cabinet: muffled brown noise, trembling a little, dying
+        // away as it slows to its slot
+        this.burst(brown, 'lowpass', f, 0.7, when, end, out, 1, 0.06, v.dur)
+        this.osc('sine', f / 2, when, end, out, 0.25, 0.06, v.dur * 0.8)
+        break
       case 'cue':
         // leather tip on phenolic: a short band-passed tick, a tone and a little body
         this.burst(white, 'bandpass', f * 1.6, 1.2, when, end, out, 0.8, 0.0005, 0.008)
@@ -448,6 +456,11 @@ export function createAudio(o: AudioDeps) {
     },
     roll(speedSum) {
       pendingRoll = speedSum
+    },
+    returnRoll() {
+      if (!ctx || !synth || ctx.state !== 'running') return
+      const v = returnVoice()
+      if (v) synth.play(v, ctx.currentTime + 0.005)
     },
   }
 

@@ -1,4 +1,4 @@
-import { copyWorld, newGame, rackPool, rackSnooker, rng, type Game, type GameKind, type PlayInput, type SimEvent, type World } from '../../../shared/game/index.ts'
+import { copyWorld, newGame, potsOf, rackPool, rackSnooker, rng, type Game, type GameKind, type PlayInput, type PotEntry, type SimEvent, type World } from '../../../shared/game/index.ts'
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordTraining, type Snapshot } from '../playback.ts'
 import type { TrainInput } from '../sim/protocol.ts'
@@ -45,6 +45,11 @@ export class TrainingController {
   private placed: Vec2 | null = null
   private rest: Snapshot | null = null
   private readonly history: World[] = []
+  /** The pots list at each undo step (alongside `history`): undo and re-rack take the ball return back with the table. */
+  private readonly potHistory: PotEntry[][] = []
+  private potList: PotEntry[] = []
+  /** Strokes since the controller was made (never reused, unlike `game.shotNo`, which undo does not wind back). */
+  private strokes = 0
   private racks = 0
   private last: LastShot | null = null
   private readonly listeners = new Set<() => void>()
@@ -75,6 +80,11 @@ export class TrainingController {
   /** Training has no ball-in-hand zone: a cue ball off the table goes anywhere free. */
   get zone(): 'anywhere' | null {
     return this.cueGone() ? 'anywhere' : null
+  }
+
+  /** What each stroke potted, in order (the ball return's order); follows the table through undo and re-rack. */
+  get pots(): readonly PotEntry[] {
+    return this.potList
   }
 
   /** Undo steps available. */
@@ -127,6 +137,9 @@ export class TrainingController {
       return { ok: false, reason: 'failed' }
     }
     this.remember(out.before)
+    const ids = potsOf(out.events)
+    if (ids.length) this.potList = [...this.potList, { shotNo: this.strokes, shooter: 0, ids, foul: false }]
+    this.strokes++
     this.game.world = out.world
     this.game.shotNo++
     this.placed = null
@@ -189,6 +202,7 @@ export class TrainingController {
     if (this.running) return false
     const w = this.history.pop()
     if (!w) return false
+    this.potList = this.potHistory.pop() ?? []
     this.last = null
     this.game.world = w
     this.placed = null
@@ -203,6 +217,7 @@ export class TrainingController {
     this.remember(copyWorld(this.game.world))
     this.last = null
     this.racks++
+    this.potList = []
     const t = this.game.world.table
     this.game.world = { table: t, balls: this.game.kind === '8ball' ? rackPool(t, rng((this.seed + this.racks) >>> 0)) : rackSnooker(t) }
     this.racked()
@@ -228,7 +243,11 @@ export class TrainingController {
 
   private remember(w: World): void {
     this.history.push(w)
-    if (this.history.length > UNDO_DEPTH) this.history.shift()
+    this.potHistory.push(this.potList)
+    if (this.history.length > UNDO_DEPTH) {
+      this.history.shift()
+      this.potHistory.shift()
+    }
   }
 
   private cueGone(): boolean {

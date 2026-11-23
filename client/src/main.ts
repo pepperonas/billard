@@ -5,6 +5,7 @@ import { CAM_MODES } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
 import { useOldPockets } from './render/table-geom.ts'
+import { useNoReturn, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
@@ -50,6 +51,9 @@ const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
 // debug `&oldpocket=1`: the deep pocket bags before round 2 (the e2e check's broken variant), before any table is built
 useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
+// debug `&noreturn=1`: potted pool balls stay hidden after the drop, nothing comes back in the ball return (the e2e
+// check's broken variant)
+useNoReturn(params.get('debug') === '1' && params.get('noreturn') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
@@ -226,7 +230,13 @@ const hudDefer = !(params.get('debug') === '1' && params.get('hudnow') === '1')
 /** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */
 const noWarm = params.get('debug') === '1' && params.get('warm') === '0'
 const stage = (): Stage => host.ts.levels.current
-stage().balls.update(host.session.snap, 0)
+/** Shows the session's picture on a ball set: the ball return's list first (pool), then the snapshot. */
+function showBalls(b: BallSet, step: number): void {
+  b.reduced = vw.reducedMotion.matches
+  b.setReturn(host.session.returnList())
+  b.update(host.session.snap, step)
+}
+showBalls(stage().balls, 0)
 
 function cycleCam(): void {
   if (view !== null) return
@@ -351,7 +361,7 @@ configure(host.ts.levels.level)
 
 // --- stage swaps: a new quality level, or a lost WebGL context rebuilt -----------------------------------------------
 const context = createStageLife({
-  canvas, renderer, scene, post, auto, ts: () => host.ts, refresh: (s) => s.balls.update(host.session.snap, 0), configure, resize,
+  canvas, renderer, scene, post, auto, ts: () => host.ts, refresh: (s) => showBalls(s.balls, 0), configure, resize,
   swapped: () => (debug.swapped(), warmer.again()), hideAgain: () => debug.applyHide(), restored: () => loading.clearError(), giveUp: () => loading.fail('error.contextLost'),
 })
 
@@ -372,11 +382,19 @@ function frame(now: number): void {
   const { step, played } = session.advance(dt)
   audio.tick()
   const st = stage()
-  if (played || session.interactive) st.balls.update(session.snap, step)
+  if (played || session.interactive) {
+    showBalls(st.balls, step)
+    // a quiet roll for each ball that sets off into the ball return
+    for (let n = st.balls.takeStarts(); n > 0; n--) audio.sink.returnRoll()
+  }
   st.cue.pose(view === null ? session.cueView() : null)
   frameUi(uiDeps, host.ts, session, time)
   if (played) debug.balls(host.session.playT, freezeAt !== null && host.session.playT >= freezeAt)
-  host.ts.levels.preparing?.balls.update(session.snap, step)
+  const prep = host.ts.levels.preparing
+  if (prep) {
+    showBalls(prep.balls, step)
+    prep.balls.takeStarts()
+  }
   if (view === null) {
     const a = host.session.action()
     if (!host.session.playing()) rig.follow(null)

@@ -13,7 +13,7 @@ import type { Playback, Snapshot } from '../playback.ts'
  * comes up, the transient's low-pass opens) and snappier (shorter attack), never higher.
  */
 export type TableKind = 'pool' | 'snooker'
-export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue'
+export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue' | 'returnRoll'
 
 /**
  * The ball clack's synthesis parameters (all from the pair and the hit speed, see `clackFor`): the knock band `hi`
@@ -192,6 +192,14 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
 export function cueVoice(power: number): Voice | null {
   const p = VOICE.cue
   return keep({ kind: 'cue', gain: gainFor(power, p.ref, p.cap, p.exp), freq: 1100 + 900 * hard(power, p.ref), dur: 0.05 })
+}
+
+/** Seconds a ball rolls down the pool ball return (= `RETURN_TIME` in render/ball-return.ts, pinned by a test). */
+const RETURN_ROLL = 1.0
+
+/** A ball rolling down the ball return under the table: a quiet, low, muffled roll that dies away. */
+export function returnVoice(): Voice | null {
+  return keep({ kind: 'returnRoll', gain: 0.06, freq: 220, dur: RETURN_ROLL })
 }
 
 /**

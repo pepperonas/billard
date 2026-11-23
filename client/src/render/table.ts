@@ -22,6 +22,7 @@ import {
   tableSides,
 } from './table-geom.ts'
 import { brushedTexture, loadSurface, netTexture } from './textures.ts'
+import { TROUGH_BUILD, troughFloor, troughFor } from './ball-return.ts'
 
 const sub3 = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
 const cross = (a: P3, b: P3): P3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x })
@@ -264,6 +265,23 @@ class Geo {
     const faces = THREE.ShapeUtils.triangulateShape(pts2.map(([a, b]) => new THREE.Vector2(a, b)), [])
     const p3 = pts2.map(to3)
     const base = pts2.map(([a, b], i) => this.vert(p3[i]!, n, a, b))
+    for (const f of faces) {
+      const [a, b, c] = f as [number, number, number]
+      const fn = cross(sub3(p3[b]!, p3[a]!), sub3(p3[c]!, p3[a]!))
+      if (dot3(fn, n) >= 0) this.idx.push(base[a]!, base[b]!, base[c]!)
+      else this.idx.push(base[a]!, base[c]!, base[b]!)
+    }
+  }
+
+  /** A planar polygon with holes in 3D, given by 2D coordinates in its own plane; faces `n`. */
+  capHoles(outer: [number, number][], holes: [number, number][][], to3: (p: [number, number]) => P3, n: P3): void {
+    const faces = THREE.ShapeUtils.triangulateShape(
+      outer.map(([a, b]) => new THREE.Vector2(a, b)),
+      holes.map((h) => h.map(([a, b]) => new THREE.Vector2(a, b))),
+    )
+    const all = [outer, ...holes].flat()
+    const p3 = all.map(to3)
+    const base = all.map(([a, b], i) => this.vert(p3[i]!, n, a, b))
     for (const f of faces) {
       const [a, b, c] = f as [number, number, number]
       const fn = cross(sub3(p3[b]!, p3[a]!), sub3(p3[c]!, p3[a]!))
@@ -520,7 +538,7 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, side
   }))
   geo.leather.grid(rollRows, { hint: { x: 0, y: 0, z: 1 } })
 
-  // the bag
+  // the bag (pool: a deep, dark tube; see `pocketBag`)
   const a0 = Math.atan2(cols[0]!.y - c.y, cols[0]!.x - c.x)
   const nrows = bag.map(([sc, z]) => {
     const ring: P3[] = []
@@ -531,6 +549,61 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, side
     return ring
   })
   geo.net.grid(nrows, { hint: { x: -Math.cos(a0), y: -Math.sin(a0), z: 0 } })
+}
+
+/**
+ * Pool: the ball return at the head end, as on a coin-op table — a wooden channel hung on the cabinet below the rail,
+ * open at the top, its floor falling gently toward the far end (`troughFor`: the slots and the entry). Potted balls
+ * come out from under a hood at the entry end and roll down to their slot. Wood outside; the hood's inside, where a
+ * ball waits out of sight before it comes out, is lined dark (`dark`, double-sided: nothing behind it shows through).
+ */
+function addReturn(geo: Record<'wood' | 'net', Geo>, t: Table, dt: ReturnType<typeof detail>): void {
+  const R = t.R
+  const tr = troughFor(t, R)
+  const d = tableDims(t)
+  const x0 = tr.slots[0]!.x // the balls' centre line
+  const back = x0 + t.length / 2 + d.rail // the cabinet face as an offset `o` (outward from the centre line is −x): < 0
+  const ru = R + 0.004 // the channel's round inner floor (its bottom is the floor line, the ball rests on it)
+  const wall = 0.008
+  const lip = 1.15 * R
+  const top = 2 * R + 0.004
+  // the cross-section (o outward from the ball centre line, h above the floor line), a closed outline
+  const prof: [number, number][] = [[back, -0.02], [ru + wall, -0.02], [ru + wall, lip], [ru, lip]]
+  const arc = Math.max(6, dt.arc / 2)
+  for (let k = 0; k <= arc; k++) {
+    const a = (Math.PI * k) / arc
+    prof.push([ru * Math.cos(a), ru - ru * Math.sin(a)])
+  }
+  prof.push([-ru, top], [back, top])
+  const sharp = prof.map((_, i) => i < 4 || i > 4 + arc)
+  const yFar = tr.slots[0]!.y + R + TROUGH_BUILD.FAR
+  const yHood = tr.entry.y + R + 0.006 // the hood ends here: a ball at the entry is still wholly under it
+  const yIn = tr.entry.y - R - 0.012
+  const at = (o: number, h: number, y: number): P3 => ({ x: x0 - o, y, z: troughFloor(tr, y) + h })
+  const ring = (y: number) => [...prof, prof[0]!].map(([o, h]) => at(o, h, y))
+  geo.wood.grid([ring(yIn), ring(yFar)], { hint: { x: 0, y: 0, z: -1 }, sharpCols: [...sharp, sharp[0]!] })
+  geo.wood.cap(prof, ([o, h]) => at(o, h, yFar), { x: 0, y: 1, z: 0 })
+  geo.wood.cap(prof, ([o, h]) => at(o, h, yIn), { x: 0, y: -1, z: 0 })
+  // the hood over the entry: a box round the channel, its end facing the run open where the channel is
+  const ho = R + TROUGH_BUILD.OUT // = ru + wall + 3 mm
+  const hh = 2 * R + TROUGH_BUILD.TOP
+  const box: [number, number][] = [[back, -0.024], [ho, -0.024], [ho, hh], [back, hh]]
+  const boxRing = (y: number) => [...box, box[0]!].map(([o, h]) => at(o, h, y))
+  const yBox = tr.entry.y - R - TROUGH_BUILD.IN
+  geo.wood.grid([boxRing(yBox), boxRing(yHood)], { hint: { x: 0, y: 0, z: -1 }, sharpCols: [true, true, true, true, true] })
+  geo.wood.cap(box, ([o, h]) => at(o, h, yBox), { x: 0, y: -1, z: 0 })
+  // the opening: the channel's inside up to the hood's ceiling
+  const open: [number, number][] = []
+  for (let k = 0; k <= arc; k++) {
+    const a = (Math.PI * k) / arc
+    open.push([ru * Math.cos(a), ru - ru * Math.sin(a)])
+  }
+  open.push([-ru, top], [ru, top])
+  geo.wood.capHoles(box, [open.slice().reverse()], ([o, h]) => at(o, h, yHood), { x: 0, y: 1, z: 0 })
+  // inside the hood: a dark ceiling, the outer wall above the lip, the end wall
+  const inner: [number, number][] = [[ru, lip], [ru, top], [-ru, top]]
+  geo.net.grid(inner.map(([o, h]) => [at(o, h, yIn), at(o, h, yHood)]), { hint: { x: 0, y: 0, z: -1 } })
+  geo.net.cap(open, ([o, h]) => at(o, h, yIn + 0.0005), { x: 0, y: 1, z: 0 })
 }
 
 /** Pool: 18 sight diamonds inlaid in the rail top (every eighth of the length, every quarter of the width). */
@@ -615,7 +688,10 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
     const width = t.kind === 'pool' ? d.plate : 0.006
     geo.plate.plate(platePolygon(t, sides, p, dt.arc, width), t.railH - 0.001, t.railH + FITTING[t.kind], t.kind === 'pool' ? 0.0016 : 0.0009)
   }
-  if (t.kind === 'pool') addDiamonds(geo.pearl, t)
+  if (t.kind === 'pool') {
+    addDiamonds(geo.pearl, t)
+    addReturn(geo, t, dt)
+  }
   addMarkings(geo.chalk, t)
 
   const mats = tableMaterials(t, q)
@@ -660,15 +736,12 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'woo
       clearcoatRoughness: 0.35,
       side: THREE.DoubleSide,
     }),
-    net: new THREE.MeshStandardMaterial({
-      name: 'net',
-      // pool nets hang open under the pocket and should read as cord; snooker's sits deep in a leather pocket
-      color: t.kind === 'pool' ? 0x7a6a58 : 0x2a201a,
-      alphaMap: netTexture(40),
-      alphaTest: 0.5,
-      roughness: 0.9,
-      side: THREE.DoubleSide,
-    }),
+    net: t.kind === 'pool'
+      ? // pool: the deep hole under the leather (and the inside of the ball return's hood) — a dark, matt lining, so
+        // nothing below the leather reads as a floor
+        new THREE.MeshStandardMaterial({ name: 'hole', color: 0x050403, roughness: 1, side: THREE.DoubleSide })
+      : // snooker's net sits deep in a leather pocket
+        new THREE.MeshStandardMaterial({ name: 'net', color: 0x2a201a, alphaMap: netTexture(40), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide }),
     pearl: new THREE.MeshPhysicalMaterial({ name: 'pearl', color: 0xf3eee2, roughness: 0.2, clearcoat: 1, iridescence: 0.6 }),
     chalk: new THREE.MeshStandardMaterial({
       name: 'chalk',
