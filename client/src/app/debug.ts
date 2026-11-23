@@ -65,6 +65,8 @@ export interface DebugDeps {
   online: () => unknown
   /** The installable app: a new version waiting, offline, the toast shown, the build label; `show` forces the toast (layout checks). */
   pwa: { state: () => unknown; show: () => void }
+  /** The controllers: the glyph vendor of the pad pressed last, its last button, the routing context. */
+  pad?: () => unknown
 }
 
 type QualityHook = {
@@ -217,6 +219,7 @@ export function installDebug(d: DebugDeps): Debug {
       audio: d.audio,
       online: d.online,
       pwa: d.pwa,
+      pad: d.pad,
     }
   }
   return {

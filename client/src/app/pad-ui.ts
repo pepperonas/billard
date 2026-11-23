@@ -1,0 +1,287 @@
+import { dz, pollGamepads, type PadLike } from '../input/gamepad.ts'
+import { NO_INTENTS, type Intents } from '../input/intents.ts'
+import { leftStick, PadEdges, padVendor, pickFocus, type Dir, type PadButton, type PadVendor, type Rect } from '../input/pad-nav.ts'
+import { dismissTop, topModal } from '../ui/dialogs.ts'
+
+/**
+ * The controller beyond aiming: every connected pad drives whoever is on turn (one shared pad or one each; online only
+ * the own seat, against the computer only the person — the table is locked for the pad exactly as for the keys).
+ *
+ * Per frame the router reads the pads once, works out the context and routes the presses:
+ * - `modal` (a menu or dialog open): D-pad / left stick move the focus inside the top dialog, A activates, B and
+ *   Start go back (as Escape: a rule decision stays);
+ * - `replay`: any press skips it and does nothing else;
+ * - `call` (the 8-ball call's hotspots): directions move between them, A calls, B leaves the focus;
+ * - `place` (ball in hand): the left stick moves the cue ball at a rate, the D-pad steps (as the arrows), A places;
+ * - `table`: Start pauses, X the camera, Y the replay, RB picks a placed cue ball up again; the D-pad ←/→ reaches the
+ *   nomination bar (the stick aims), A on a focused colour nominates — otherwise A is the pull.
+ * A press counts only for the context it started in (`PadEdges.swallow` at every change), and an A the UI used
+ * (activate, place, skip) is not a pull until it is let go: a dialog's A never becomes a stroke.
+ */
+export type PadContext = 'off' | 'modal' | 'replay' | 'call' | 'place' | 'table'
+export type FocusScope = 'modal' | 'call' | 'nominate'
+
+/** The pad moves the cue ball in hand at this rate at full deflection (m/s); LB (fine) a quarter of it. */
+export const PLACE_RATE = 0.5
+/** One D-pad step while placing (m), as an arrow key; LB (fine) as Shift. */
+export const PLACE_STEP = 0.02
+export const PLACE_FINE = 0.005
+
+export interface PadEnv {
+  poll(): { intents: Intents; pads: PadLike[] }
+  context(): PadContext
+  pause(): void
+  cycleCam(): void
+  /** Starts the replay (or skips one running): key R. */
+  replay(): void
+  skipReplay(): void
+  /** Picks a placed cue ball up again: key M (the session checks it may). */
+  repick(): void
+  placeBy(dx: number, dy: number): void
+  /** Places the cue ball where it waits: Enter. */
+  placeHere(): void
+  move(scope: FocusScope, dir: Dir): void
+  activate(scope: FocusScope): void
+  back(scope: FocusScope): void
+  /** The nomination bar is shown. */
+  nominating(): boolean
+  /** The focus sits on a nomination colour. */
+  focused(): boolean
+  /** Drops a pull in progress without a stroke (its pad left). */
+  cancelPull(): void
+}
+
+export class PadRouter {
+  private readonly edges = new PadEdges()
+  private ctx: PadContext = 'off'
+  private last: number | null = null
+  /** A was used by the UI and is still held: not a pull. */
+  private aUsed = false
+  private prevPull = false
+  private prevCount = 0
+  private out: Intents = NO_INTENTS
+  private vendor: PadVendor = 'xbox'
+  private lastButton: PadButton | null = null
+
+  constructor(private readonly env: PadEnv) {}
+
+  frame(now: number): void {
+    const { intents, pads } = this.env.poll()
+    const ctx = this.env.context()
+    if (ctx !== this.ctx) {
+      this.edges.swallow()
+      this.ctx = ctx
+    }
+    const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000))
+    this.last = now
+    const presses = this.edges.update(pads, now)
+    if (this.edges.lastId) this.vendor = padVendor(this.edges.lastId)
+    if (!intents.pull) this.aUsed = false
+    // a pad that leaves while its A draws the cue back: the pull is dropped, no stroke from a lost controller
+    if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
+    for (const b of presses) {
+      this.lastButton = b
+      this.route(ctx, b)
+    }
+    if (ctx === 'place' && dt > 0) {
+      const s = leftStick(pads, dz)
+      if (s.x || s.y) {
+        const k = PLACE_RATE * dt * (intents.fine ? 0.25 : 1)
+        // the stick's y is down-positive on screen; +y on the table is away from the player as the arrow up
+        this.env.placeBy(s.x * k, -s.y * k)
+      }
+    }
+    this.out = { ...intents, pull: intents.pull && !this.aUsed, zoom: ctx === 'call' ? 0 : intents.zoom }
+    this.prevPull = this.out.pull
+    this.prevCount = pads.length
+  }
+
+  private route(ctx: PadContext, b: PadButton): void {
+    const e = this.env
+    const dir = b === 'up' || b === 'down' || b === 'left' || b === 'right' ? b : null
+    const stick = dir !== null && this.edges.viaStick.has(dir)
+    if (ctx === 'off') return
+    if (ctx === 'replay') {
+      if (b === 'a') this.aUsed = true
+      e.skipReplay()
+      return
+    }
+    if (ctx === 'modal') {
+      if (dir) e.move('modal', dir)
+      else if (b === 'a') {
+        this.aUsed = true
+        e.activate('modal')
+      } else if (b === 'b' || b === 'start') e.back('modal')
+      return
+    }
+    // the table's buttons (call, place and aim alike)
+    if (b === 'start') return e.pause()
+    if (b === 'x') return e.cycleCam()
+    if (b === 'y') return e.replay()
+    if (b === 'rb') return e.repick()
+    if (ctx === 'call') {
+      if (dir) e.move('call', dir)
+      else if (b === 'a') {
+        this.aUsed = true
+        e.activate('call')
+      } else if (b === 'b') e.back('call')
+      return
+    }
+    if (ctx === 'place') {
+      const fine = this.out.fine
+      const st = fine ? PLACE_FINE : PLACE_STEP
+      if (dir && !stick) e.placeBy(dir === 'left' ? -st : dir === 'right' ? st : 0, dir === 'up' ? st : dir === 'down' ? -st : 0)
+      else if (b === 'a') {
+        this.aUsed = true
+        e.placeHere()
+      }
+      return
+    }
+    // table: only the D-pad's ←/→ reaches the nomination bar (the stick aims, ↑/↓ zoom)
+    if ((dir === 'left' || dir === 'right') && !stick && e.nominating()) e.move('nominate', dir)
+    else if (b === 'a' && e.focused()) {
+      this.aUsed = true
+      e.activate('nominate')
+    } else if (b === 'b' && e.focused()) e.back('nominate')
+  }
+
+  /** The pads' aim intents for the session: an A the UI used is no pull, the D-pad does not zoom during the call. */
+  intents(): Intents {
+    return this.out
+  }
+
+  state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext } {
+    return { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx }
+  }
+}
+
+// --- the page --------------------------------------------------------------------------------------------------------
+
+export interface PadSession {
+  readonly interactive: boolean
+  readonly replaying: boolean
+  toggleReplay(): void
+  replace(): void
+  placing(): boolean
+  calling(): boolean
+  placeBy(dx: number, dy: number): void
+  placeHere(): void
+  cancelPull(): void
+}
+export interface PadUiDeps {
+  session: () => PadSession
+  /** Something other than a dialog keeps the table off (the start menu before its dialog, the online lobby wait). */
+  off: () => boolean
+  pause(): void
+  cycleCam(): void
+  poll?: () => { intents: Intents; pads: PadLike[] }
+}
+
+const SPOTS = '#pocket-spots'
+const NOMS = '#prompt .nominate'
+
+/** Shown and usable: laid out, not `visibility: hidden` (class `off`), not disabled. */
+function usable(el: HTMLElement): boolean {
+  if ((el as HTMLButtonElement).disabled) return false
+  if (!el.getClientRects().length) return false
+  return getComputedStyle(el).visibility === 'visible'
+}
+
+function candidates(scope: FocusScope): HTMLElement[] {
+  if (scope === 'modal') {
+    const m = topModal()
+    if (!m) return []
+    return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea')].filter(usable)
+  }
+  const root = document.querySelector<HTMLElement>(scope === 'call' ? SPOTS : NOMS)
+  if (!root || root.classList.contains('off') || root.classList.contains('gone')) return []
+  return [...root.querySelectorAll<HTMLElement>('button')].filter(usable)
+}
+
+function focusEl(el: HTMLElement): void {
+  el.focus({ focusVisible: true } as FocusOptions)
+}
+
+const rectOf = (el: HTMLElement): Rect => {
+  const r = el.getBoundingClientRect()
+  return { left: r.left, top: r.top, width: r.width, height: r.height }
+}
+
+/** ←/→ on a focused radio or slider: what the keyboard does (the next radio of the group is chosen, the slider steps). */
+function sideways(el: HTMLElement, dir: Dir, scope: HTMLElement[]): boolean {
+  if (!(el instanceof HTMLInputElement) || (dir !== 'left' && dir !== 'right')) return false
+  const step = dir === 'right' ? 1 : -1
+  if (el.type === 'range') {
+    if (step > 0) el.stepUp()
+    else el.stepDown()
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  }
+  if (el.type === 'radio' && el.name) {
+    const group = scope.filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && x.type === 'radio' && x.name === el.name)
+    const i = group.indexOf(el)
+    if (group.length < 2 || i < 0) return false
+    const next = group[(i + step + group.length) % group.length]!
+    focusEl(next)
+    next.click()
+    return true
+  }
+  return false
+}
+
+export function createPadUi(d: PadUiDeps): PadRouter {
+  const active = (scope: FocusScope): HTMLElement | null => {
+    const a = document.activeElement as HTMLElement | null
+    return a && candidates(scope).includes(a) ? a : null
+  }
+  const env: PadEnv = {
+    poll: d.poll ?? (() => pollGamepads()),
+    context() {
+      if (topModal()) return 'modal'
+      const s = d.session()
+      if (d.off() || !s.interactive) return 'off'
+      if (s.replaying) return 'replay'
+      // a class test only: this runs every frame (no style read while the hotspots move)
+      if (s.calling() && document.querySelector(SPOTS)?.classList.contains('off') === false) return 'call'
+      if (s.placing()) return 'place'
+      return 'table'
+    },
+    pause: d.pause,
+    cycleCam: d.cycleCam,
+    replay: () => d.session().toggleReplay(),
+    skipReplay: () => {
+      const s = d.session()
+      if (s.replaying) s.toggleReplay()
+    },
+    repick: () => d.session().replace(),
+    placeBy: (dx, dy) => d.session().placeBy(dx, dy),
+    placeHere: () => d.session().placeHere(),
+    move(scope, dir) {
+      const all = candidates(scope)
+      const cur = active(scope)
+      if (cur && sideways(cur, dir, all)) return
+      const next = pickFocus(cur ? rectOf(cur) : null, dir, all.filter((x) => x !== cur).map((el) => ({ el, r: rectOf(el) })))
+      if (next) focusEl(next)
+    },
+    activate(scope) {
+      const cur = active(scope)
+      if (!cur) {
+        const first = candidates(scope)[0]
+        if (first) focusEl(first)
+        return
+      }
+      if (cur instanceof HTMLButtonElement || (cur instanceof HTMLInputElement && (cur.type === 'radio' || cur.type === 'checkbox'))) cur.click()
+      // a nomination leaves the bar: the next A is the pull
+      if (scope === 'nominate') (document.activeElement as HTMLElement | null)?.blur()
+    },
+    back(scope) {
+      if (scope === 'modal') return void dismissTop()
+      active(scope)?.blur()
+    },
+    nominating: () => candidates('nominate').length > 0,
+    focused: () => active('nominate') !== null,
+    cancelPull: () => d.session().cancelPull(),
+  }
+  return new PadRouter(env)
+}

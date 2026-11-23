@@ -13,7 +13,7 @@ import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { returnOrder } from '../game/return-order.ts'
 import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
-import { pollGamepad } from '../input/gamepad.ts'
+import { pollGamepads } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
 import { KeyInput } from '../input/keys.ts'
 import { bindPointer } from '../input/pointer.ts'
@@ -69,6 +69,8 @@ export interface SessionDeps {
   lost: () => boolean
   /** A dialog or menu is open over the table: no input on the table. */
   blocked: () => boolean
+  /** The controllers' aim intents this frame (app/pad-ui.ts: an A the UI used is no pull); default: the pads as read. */
+  padIntents?: () => Intents
   setCam: (m: CamMode) => void
   /** The camera the player picked (the aim camera hands over to tv during a shot). */
   chosenCam: () => CamMode
@@ -758,14 +760,10 @@ export function createSession(d: SessionDeps) {
           const m: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }
           const v = m[e.key]
           if (v) {
-            const p = { x: preview.p.x + v[0], y: preview.p.y + v[1] }
-            if (placeOk(shots.game.world, zone()!, p)) preview = { ...preview, p }
-            else refused = { p, until: clock + 0.6 }
-            aimChanged()
+            placeBy(v[0], v[1])
             e.preventDefault()
           } else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') {
-            placeAt(preview.p, 'up')
-            needFresh = true // Space held on: not the start of a pull
+            placeHere()
             e.preventDefault()
           }
           return
@@ -786,10 +784,39 @@ export function createSession(d: SessionDeps) {
     )
   }
 
+  /** Ball in hand: may the keys / a pad move or place it now. */
+  const keyPlacing = (): boolean => !d.blocked() && !d.lost() && !strike && !replay && placing() && preview !== null
+  /**
+   * Moves the waiting cue ball by (dx, dy) m (arrow keys, the pad); a spot the zone refuses shows the red ring and the
+   * ball stays. A move along both axes that is refused tries each axis alone (the pad's stick slides along the line).
+   */
+  function placeBy(dx: number, dy: number): void {
+    if (!keyPlacing() || !preview) return
+    const z = zone()!
+    const w = shots.game.world
+    const tries = dx && dy ? [{ x: dx, y: dy }, { x: dx, y: 0 }, { x: 0, y: dy }] : [{ x: dx, y: dy }]
+    for (const v of tries) {
+      const p = { x: preview.p.x + v.x, y: preview.p.y + v.y }
+      if (placeOk(w, z, p)) {
+        preview = { ...preview, p }
+        aimChanged()
+        return
+      }
+    }
+    refused = { p: { x: preview.p.x + dx, y: preview.p.y + dy }, until: clock + 0.6 }
+    aimChanged()
+  }
+  /** Places the cue ball where it waits (Enter / Space, the pad's A). */
+  function placeHere(): void {
+    if (!keyPlacing() || !preview) return
+    placeAt(preview.p, 'up')
+    needFresh = true // Space / A held on: not the start of a pull
+  }
+
   function controls(dt: number): void {
     if (!keys) return
     if (d.blocked()) keys.clear()
-    const it: Intents = mergeIntents(keys.intents(), pollGamepad())
+    const it: Intents = mergeIntents(keys.intents(), d.padIntents ? d.padIntents() : pollGamepads().intents)
     // key 0 / the right stick pressed: once per press (a held key resets once)
     const resetNow = it.reset && !resetHeld
     resetHeld = it.reset
@@ -1000,6 +1027,16 @@ export function createSession(d: SessionDeps) {
         freeBall: g.rules.kind === 'snooker' && g.rules.freeBall,
         zone: zone(),
       }
+    },
+    /** Ball in hand: moves the waiting cue ball (the pad's stick and D-pad; the arrow keys go the same way). */
+    placeBy,
+    /** Ball in hand: places it where it waits (the pad's A, as Enter). */
+    placeHere,
+    /** Drops a pull drawn by the keys or a pad without a stroke (the pad that drew it left). */
+    cancelPull(): void {
+      if (keyPulling) pull.cancel()
+      keyPulling = false
+      needFresh = true
     },
     /** Takes a placed cue ball back into the hand (to place it anew). */
     replace(): void {

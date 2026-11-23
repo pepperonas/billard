@@ -38,6 +38,7 @@ import { eightRulesOf, gameHash, type EightRules, type GameKind } from '../../sh
 import { displayName } from './ui/menu.ts'
 import { createPwa } from './app/pwa.ts'
 import { txt } from './ui/retext.ts'
+import { createPadUi } from './app/pad-ui.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
 // demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
@@ -189,6 +190,7 @@ const host = createGameHost({
   session: (t, mode, seed, eightRules) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
+    padIntents: () => pad.intents(),
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
@@ -332,6 +334,18 @@ const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
   stickyThumb: params.get('debug') === '1' && params.get('stickythumb') === '1',
 })
 bindCameraKey(cycleCam, blocked)
+/**
+ * The controllers (app/pad-ui.ts): every connected pad plays for whoever is on turn; menus, dialogs, the call and the
+ * nomination by D-pad + A, B back, Start the pause, X the camera, Y the replay, RB the ball in hand again.
+ */
+const pad = createPadUi({
+  session: () => host.session,
+  off: () => view !== null || hudHidden || menuUp || onlineWaiting(),
+  pause: () => flow.pause(),
+  cycleCam: () => {
+    if (!blocked()) cycleCam()
+  },
+})
 // zoom: mouse wheel and a two-finger pinch on the table (keys + / − and the D-pad go through the session's controls)
 if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), blocked })
 let frames = 0
@@ -346,6 +360,7 @@ const debug = installDebug({
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level, eightRules) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level, eightRules),
+  pad: () => pad.state(),
   pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: BUILD, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool'), renderDemo: renderDemoReport },
   online: () => {
@@ -381,6 +396,7 @@ function frame(now: number): void {
   lastNow = now
   const dt = advance(clock, now)
   time += dt
+  pad.frame(now)
   const session = host.session
   const { step, played } = session.advance(dt)
   audio.tick()

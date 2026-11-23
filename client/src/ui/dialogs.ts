@@ -36,6 +36,15 @@ export const modalOpen = (): boolean => stack.length > 0
 /** Called when a modal opens or closes. */
 export const onModal = (cb: () => void): void => void listeners.add(cb)
 const changed = () => listeners.forEach((cb) => cb())
+/** What Escape does on each open modal (closes it if dismissible): the controller's B / Start use it too. */
+const escapes = new WeakMap<Modal, () => void>()
+/** The top modal's panel, or null. */
+export const topModal = (): HTMLElement | null => stack[stack.length - 1]?.el ?? null
+/** Escape on the top modal (a controller's B / Start): closes it if it is dismissible, a decision stays. */
+export function dismissTop(): void {
+  const m = stack[stack.length - 1]
+  if (m) escapes.get(m)?.()
+}
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
 
@@ -97,15 +106,18 @@ export function openModal(o: ModalOptions): Modal {
       changed()
     },
   }
+  function escape(): void {
+    if (!o.dismissible || !open) return
+    m.close()
+    o.onDismiss?.()
+  }
+  escapes.set(m, escape)
   function onKey(e: KeyboardEvent): void {
     if (stack[stack.length - 1] !== m) return
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (o.dismissible) {
-        m.close()
-        o.onDismiss?.()
-      }
+      escape()
       return
     }
     if (e.key === 'Tab') {
