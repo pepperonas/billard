@@ -145,3 +145,24 @@
 - Final review plus its fix wave, then merge into `main` and push.
 - Run `deploy/deploy.sh`, then the live checks `--base=https://billard.celox.io --only=online` and `--only=pwa`.
 - Send the pool screenshots to the user.
+
+## User request 2026-11-24 (runs after Task 2, before Task 3)
+
+### Task 5: Background sounds can be switched off
+The user asked: „ich möchte hintergrund geräusche ausstellen können.“ The background sounds are the room: the club murmur, the chatter band, and the glass clinks every 6–20 s (`client/src/audio/engine.ts` `room`/`clink`, `mix.room`).
+
+Requirements:
+- Add a new setting `ambience: boolean` to `Settings` (`client/src/ui/settings.ts`). The default is `true`. Validate it on its own, like the other fields: a bad value falls back to `true` alone.
+- In the settings dialog, add a segment „Hintergrundgeräusche: An / Aus“ / „Background sounds: On / Off“ directly under the sound segment. It uses the existing segment pattern and keyboard behaviour, with touch targets of at least 44 px at 390×844.
+- It applies live (flow `apply`, like `sound`/`volume`):
+  - Off: the `mix.room` gain goes to 0 over about 0.2 s, no clink timer fires, and no clink is played.
+  - On: the room fades back in.
+  - Ball, cushion, pocket, cue and return sounds are unaffected.
+  - With `sound` off everything stays silent, as before.
+  - The segment is disabled while sound is off, as the volume slider is.
+- The offline render (`renderShot`, `npm run audio`) is unchanged.
+- Tests:
+  - Unit: the settings validation, plus the mixer/engine: room gain 0 and no clink scheduled when off, back on when switched on. Use the existing engine tests' fake AudioContext.
+  - e2e: the settings dialog has the segment; switching it off sets `__billard.audio.state()` (extend the state with `ambience` and the room gain) to room gain 0 while ball voices still play on a stroke. Counter: a debug flag that ignores the setting.
+  - Mutation-check each new pin once. Update the README and CLAUDE.md (Settings and Sound bullets, e2e count).
+- Commit `feat(client): background sounds can be switched off`.
