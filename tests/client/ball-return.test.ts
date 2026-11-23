@@ -76,6 +76,14 @@ describe('returnOrder', () => {
   it('leaves out what is no longer potted', () => expect(returnOrder(log, new Set([3, 11]))).toEqual([3, 11]))
   it('appends unknown ids ascending', () => expect(returnOrder(log, new Set([3, 11, 5]))).toEqual([3, 11, 5]))
   it('empty log sorts ascending', () => expect(returnOrder([], new Set([9, 2]))).toEqual([2, 9]))
+  it('a ball potted again sits where it fell last', () => {
+    const again = [
+      { shotNo: 0, shooter: 0 as const, ids: [0], foul: true },
+      { shotNo: 2, shooter: 1 as const, ids: [3], foul: false },
+      { shotNo: 4, shooter: 0 as const, ids: [0], foul: true },
+    ]
+    expect(returnOrder(again, new Set([0, 3]))).toEqual([3, 0])
+  })
   it('accepts a PotLog', () => {
     const l = new PotLog()
     l.add(log[1]!)

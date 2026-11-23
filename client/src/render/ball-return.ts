@@ -29,18 +29,12 @@ export function troughFor(t: Table, R: number): Trough {
   if (t.kind !== 'pool') throw new Error('ball return: pool only')
   const d = tableDims(t)
   const pitch = 2 * R + GAP
-  const perRow = Math.max(1, Math.floor((t.width * 0.9) / pitch))
+  // one straight run along the short side (pool: 1.27 m wide, 16 slots take 0.93 m)
+  if (MIN_SLOTS * pitch > t.width * 0.9) throw new Error('ball return: the short side cannot hold every slot')
   const x0 = -t.length / 2 - d.rail - 0.03 - R
-  const rowGap = 2 * R + 0.01
   const slots: P3[] = []
-  const farY = ((Math.min(perRow, MIN_SLOTS) - 1) * pitch) / 2
-  for (let i = 0; i < MIN_SLOTS; i++) {
-    const row = Math.floor(i / perRow)
-    const k = i % perRow
-    // A folded row runs back the other way, so the slot order stays continuous.
-    const along = row % 2 === 0 ? k : perRow - 1 - k
-    slots.push({ x: x0 - row * rowGap, y: farY - along * pitch, z: Z_FAR + i * pitch * SLOPE })
-  }
+  const farY = ((MIN_SLOTS - 1) * pitch) / 2
+  for (let i = 0; i < MIN_SLOTS; i++) slots.push({ x: x0, y: farY - i * pitch, z: Z_FAR + i * pitch * SLOPE })
   const end = slots[MIN_SLOTS - 1]!
   // The entry sits one pitch behind the last slot, higher up; the balls roll down toward slot 0.
   const entry: P3 = { x: end.x, y: end.y - pitch, z: end.z + pitch * SLOPE + 0.02 }
