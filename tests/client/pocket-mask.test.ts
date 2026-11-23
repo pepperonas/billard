@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pocketHoles, maskCss, HOLE_SCALE } from '../../client/src/ui/pocket-mask.ts'
+import { pocketHoles, maskCss, screenCircle, HOLE_SCALE } from '../../client/src/ui/pocket-mask.ts'
 
 const box = { left: 100, top: 10, width: 300, height: 80 }
 
@@ -30,5 +30,17 @@ describe('scoreboard window over pockets', () => {
     expect(css.image).toContain('transparent 28px')
     expect(css.image).toContain('black 40px')
     expect(css.composite).toBe('intersect')
+  })
+  it('the screen radius survives a view that looks along an axis', () => {
+    // looking along table x: x maps to depth only (no screen offset), y to the screen's width
+    const alongX = (x: number, y: number) => ({ x: 100 + y * 10, y: 200 + x * 0 })
+    expect(screenCircle(alongX, { x: 1, y: 2 }, 0.05)).toEqual({ x: 120, y: 200, r: expect.closeTo(0.5, 9) })
+    // looking along y: the other way round
+    const alongY = (x: number, y: number) => ({ x: 100 + x * 10, y: 200 + y * 0 })
+    expect(screenCircle(alongY, { x: 1, y: 2 }, 0.05).r).toBeCloseTo(0.5, 9)
+    // an oblique view: the largest of the four, in both directions
+    const skew = (x: number, y: number) => ({ x: x * 4, y: y * 1 })
+    expect(screenCircle(skew, { x: 0, y: 0 }, 1).r).toBe(4)
+    expect(screenCircle((x, y) => ({ x: x * 1, y: y * 4 }), { x: 0, y: 0 }, 1).r).toBe(4)
   })
 })

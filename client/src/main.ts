@@ -261,6 +261,7 @@ const hud = createHud({
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
   recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
   busy: () => hudDefer && (host.session.striking || host.session.playing()),
+  pulling: () => host.session.pulling,
   // debug &hintstay=1: the hint never counts strokes (the browser check's broken variant)
   hintStay: params.get('debug') === '1' && params.get('hintstay') === '1',
   repickAlways: params.get('debug') === '1' && params.get('repickpill') === '1',
@@ -399,6 +400,7 @@ const context = createStageLife({
 
 const clock: Clock = { last: null }
 let lastNow: number | null = null
+let strokeGoalSeen = false
 let time = 0
 const sbMask = createPocketMask({
   el: document.getElementById('scoreboard')!, canvas, camera, table: () => host.ts.table,
@@ -408,9 +410,9 @@ const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel,
   menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
-  // only with the camera settled on its mode's pose: a window follows the pockets where they rest, not where they pass
+  // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt
   pocketMask: () => {
-    if (!hudHidden && rig.settled && rig.settledMode === rig.mode) sbMask.update()
+    if (!hudHidden) sbMask.update()
   },
 }
 function frame(now: number): void {
@@ -441,6 +443,10 @@ function frame(now: number): void {
     if (!host.session.playing()) rig.follow(null)
     else if (a) rig.follow(a, host.session.fastest)
     rig.update(dt)
+    // the stroke's result arrived: its pose is fixed, so the scoreboard's windows are written once now, before the glide
+    const goal = rig.strokeGoal
+    if (goal && !strokeGoalSeen && !hudHidden) sbMask.preview(goal)
+    strokeGoalSeen = goal !== null
     if (rig.mode === 'tv') post.setFocus(rig.focusDistance())
   }
   if (!context.lost) {

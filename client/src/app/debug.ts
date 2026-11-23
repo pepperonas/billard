@@ -7,7 +7,7 @@ import type { LevelSwap } from '../render/levels.ts'
 import type { Post } from '../render/post.ts'
 import type { Quality } from '../render/quality.ts'
 import { fromThree, toThree } from '../render/coords.ts'
-import { ballOnScreen } from '../render/picking.ts'
+import { ballOnScreen, toScreen } from '../render/picking.ts'
 import { tableStats } from '../render/table.ts'
 import { troughFor } from '../render/ball-return.ts'
 import type { Stage } from './stage.ts'
@@ -172,6 +172,8 @@ export function installDebug(d: DebugDeps): Debug {
       replay: () => d.session().toggleReplay(),
       move: (id: number, p: { x: number; y: number }) => d.session().debugMove(id, p),
       /** Where a ball resting at sim point (x, y) shows on screen (CSS px): pointer checks aim at table spots. */
+      /** A cloth point (sim x, y) on screen, CSS px (a pocket's mouth lies on the cloth, not at ball height). */
+      clothOnScreen: (x: number, y: number) => toScreen(d.canvas, d.camera, new Vector3(x, 0, -y)),
       screenOf: (x: number, y: number) => ballOnScreen(d.canvas, d.camera, d.table().R, { x, y }),
       /**
        * Where ball `id`'s mesh (or the object named `id`) is drawn now (CSS px, its real position: also deep in a

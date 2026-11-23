@@ -510,6 +510,14 @@ export class CameraRig {
     return this.ctx.stroke !== undefined
   }
 
+  /**
+   * The pose the aim camera is heading for while a stroke pose is set (null otherwise: the other goals move with the
+   * balls). Fixed from the moment the stroke's result arrived, so the UI can prepare for it before the playback starts.
+   */
+  get strokeGoal(): Pose | null {
+    return this.mode === 'aim' && this.ctx.stroke !== undefined && 'box' in this.ctx.stroke ? this.goal : null
+  }
+
   /** The HUD's share of the image (the overview poses keep the table out from under it). */
   safe(s: Safe | null): void {
     this.ctx.safe = s ?? undefined

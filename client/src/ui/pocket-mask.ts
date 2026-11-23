@@ -20,6 +20,20 @@ export const HOLE_SCALE = 1.6
 export const HOLE_CORE = 0.7
 
 /**
+ * A pocket on screen: its centre and the largest distance from it to four rim points (±x, ±y on the cloth). One
+ * direction alone is not enough: where the view looks along an axis that axis collapses to nothing.
+ */
+export function screenCircle(project: (x: number, y: number) => { x: number; y: number }, c: { x: number; y: number }, r: number): Circle {
+  const m = project(c.x, c.y)
+  let best = 0
+  for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]] as const) {
+    const e = project(c.x + dx, c.y + dy)
+    best = Math.max(best, Math.hypot(e.x - m.x, e.y - m.y))
+  }
+  return { x: m.x, y: m.y, r: best }
+}
+
+/**
  * The pockets (circles in CSS px) whose circle intersects `box`, as windows in box-local px with radius
  * `HOLE_SCALE` × the pocket's.
  */
