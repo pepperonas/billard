@@ -24,11 +24,11 @@ export const EIGHT_RULES: readonly EightRules[] = ['wpa', 'pub']
  * `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters;
  * `mode`, `aiLevel` and `eightRules` (the 8-ball rules): the start menu's last choice (it opens with them again).
  */
-export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules }
+export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; ambience: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules }
 export const NAME_MAX = 16
 export const SETTINGS_KEY = 'billard-settings'
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...LEVELS]
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa' }
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, ambience: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa' }
 
 /** A typed name, cleaned: whitespace collapsed, trimmed, at most NAME_MAX characters ("" stays ""). */
 export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
@@ -47,6 +47,7 @@ export function validSettings(raw: unknown, nav: string | undefined): Settings {
     guides: pick(o.guides, GUIDE_LEVELS, d.guides),
     volume: typeof o.volume === 'number' && Number.isFinite(o.volume) && o.volume >= 0 && o.volume <= 1 ? o.volume : d.volume,
     sound: typeof o.sound === 'boolean' ? o.sound : d.sound,
+    ambience: typeof o.ambience === 'boolean' ? o.ambience : d.ambience,
     lang: pick(o.lang, LANGS, d.lang),
     names: Array.isArray(o.names) && o.names.length === 2 ? [cleanName(o.names[0]), cleanName(o.names[1])] : d.names,
     mode: pick(o.mode, MENU_MODES, d.mode),
@@ -132,6 +133,8 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
   })
   range.addEventListener('change', () => change({ ...get(), volume: Number(range.value) / 100 }, true))
   vol.append(txt(document.createElement('span'), () => t('settings.volume')), range, out)
+  const ambRow = segment('settings.ambience', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().ambience ? 'on' : 'off'), (v) => change({ ...get(), ambience: v === 'on' }, true))
+  ambRow.id = 'settings-ambience'
   el.append(
     segment('settings.quality', QUALITY_SETTINGS, (v) => t(QUALITY_KEY[v]), () => get().quality, (quality) => change({ ...get(), quality }, true)),
     segment('settings.guides', GUIDE_LEVELS, (v) => t(GUIDE_KEY[v]), () => get().guides, (guides) => change({ ...get(), guides }, true)),
@@ -139,6 +142,7 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
       change({ ...get(), sound: v === 'on' }, true)
       sync()
     }),
+    ambRow,
     vol,
     segment('settings.lang', LANGS, (v) => t(v === 'de' ? 'lang.de' : 'lang.en'), () => get().lang, (lang) => change({ ...get(), lang }, true)),
   )
@@ -148,6 +152,7 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
     if (document.activeElement !== range) range.value = String(Math.round(s.volume * 100))
     out.textContent = `${range.value} %`
     range.disabled = !s.sound
+    for (const r of ambRow.querySelectorAll('input')) r.disabled = !s.sound // like the volume: nothing to set while the sound is off
   }
   sync()
   return { el, sync }

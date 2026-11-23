@@ -91,7 +91,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Im Startmenü „Training“ wählen: freie Stöße ohne Regeln. „Zurück“ nimmt einen Stoß zurück, „Aufstellen“ baut neu auf, Alt-Ziehen oder langes Drücken verschiebt einzelne Kugeln.
 
 **Einstellungen und Ton**
-- Pausenmenü → Einstellungen: Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, Lautstärke, Sprache (Deutsch/Englisch). Gespeichert im Browser.
+- Pausenmenü → Einstellungen: Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, Hintergrundgeräusche an/aus (Raumgemurmel und Gläserklirren; Kugel-, Banden-, Taschen-, Queue- und Kugelrückgabe-Ton bleiben), Lautstärke, Sprache (Deutsch/Englisch). Gespeichert im Browser.
 - Der Ton wird erzeugt, nicht geladen, und startet erst nach der ersten Eingabe.
 
 ## Als App und offline

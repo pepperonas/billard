@@ -1087,6 +1087,70 @@ await check('sound: no AudioContext before the first gesture; after it the strok
   assert(off.silent && off.master < 0.01, `sound: switching the sound off did not silence it: ${JSON.stringify(off)}`)
 })
 
+// --- background sounds (the room murmur and the glass clinks) can be switched off in the settings ------------------------
+// Broken (--counter): `&ambkeep=1`, the page ignores the setting, the room keeps playing.
+await check('background sounds: the settings segment switches the room off (gain 0) while the ball voices still play; disabled with the sound off', 'ambience:', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&ambkeep=1' : ''}`, null, false)
+  await page.waitForFunction(() => window.__billard.state().frames > 10)
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3) // the first gesture: the context is made once the balls rest
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing && window.__billard.state().settled, null, { timeout: 30_000 })
+  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 5000 })
+  const audio = () => page.evaluate(() => window.__billard.audio.state())
+  const on = await audio()
+  assert(on.ambience === true && on.room > 0.9, `ambience: the room is not up by default: ${JSON.stringify(on)}`)
+  await page.evaluate(() => window.__billard.flow.settings())
+  const row = page.locator('#settings-ambience')
+  assert((await row.count()) === 1, 'ambience: the settings dialog has no „Hintergrundgeräusche“ segment')
+  // directly under the sound segment
+  const order = await page.evaluate(() => [...document.querySelectorAll('.settings > fieldset')].map((f) => f.id || f.querySelector('legend')?.textContent))
+  const soundAt = order.findIndex((x) => /^(Sound|Ton)$/.test(x))
+  assert(soundAt >= 0 && order[soundAt + 1] === 'settings-ambience', `ambience: not directly under the sound segment: ${JSON.stringify(order)}`)
+  await row.locator('label').nth(1).click() // „Off“
+  await page.waitForTimeout(500)
+  const off = await audio()
+  assert(off.ambience === false && off.room < 0.01, `ambience: switching it off left the room playing: ${JSON.stringify(off)}`)
+  assert(await page.evaluate(() => JSON.parse(localStorage.getItem('billard-settings')).ambience === false), 'ambience: the choice is not saved')
+  await page.evaluate(() => (document.querySelector('#settings-done'))?.click())
+  // a stroke: ball voices still play with the room off
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.audio.state().voices > 0, null, { timeout: 5000 }).catch(() => {
+    throw new Error('ambience: with the background sounds off the stroke played no voice')
+  })
+  assert((await audio()).room < 0.01, 'ambience: the room came back during the stroke')
+  await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+  // sound off: the segment is disabled, like the volume slider
+  await page.evaluate(() => window.__billard.flow.settings())
+  await page.evaluate(() => window.__billard.flow.sound(false))
+  const disabled = await page.evaluate(() => [...document.querySelectorAll('#settings-ambience input')].map((i) => i.disabled))
+  assert(disabled.length === 2 && disabled.every(Boolean), `ambience: the segment is not disabled while the sound is off: ${JSON.stringify(disabled)}`)
+  await page.evaluate(() => window.__billard.flow.sound(true))
+  // back on: the room fades in again
+  await page.evaluate(() => document.querySelector('#settings-ambience label:first-child input')?.click())
+  await page.waitForTimeout(500)
+  const back = await audio()
+  assert(back.ambience === true && back.room > 0.9, `ambience: switching it on did not bring the room back: ${JSON.stringify(back)}`)
+})
+
+await check('background sounds (390×844, touch): the segment has targets of at least 44 px and stays inside the dialog', 'ambience layout:', async (ctx) => {
+  const { page } = await open(ctx, 'table=pool', COUNTER ? () => document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = '#settings-ambience .seg span{min-height:24px!important}'; document.head.append(st) }) : null, false)
+  await page.waitForFunction(() => window.__billard.state().frames > 10)
+  await page.evaluate(() => window.__billard.flow.settings())
+  await page.waitForTimeout(900) // the dialog's entrance scales it
+  const r = await page.evaluate(() => {
+    const row = document.querySelector('#settings-ambience')
+    const d = document.querySelector('.settings-dialog')?.getBoundingClientRect()
+    const labels = [...(row?.querySelectorAll('label') ?? [])].map((l) => l.getBoundingClientRect())
+    return { sizes: labels.map((l) => [l.width, l.height]), n: labels.length, small: labels.filter((l) => l.width < 44 || l.height < 44).length, out: labels.filter((l) => !d || l.left < d.left - 0.5 || l.right > d.right + 0.5).length, sw: document.documentElement.scrollWidth, w: innerWidth }
+  })
+  assert(r.n === 2, `ambience layout: ${r.n} options`)
+  assert(r.small === 0, `ambience layout: ${r.small} targets under 44 px ${JSON.stringify(r.sizes)}`)
+  assert(r.out === 0 && r.sw <= r.w, `ambience layout: outside the dialog or the page overflows: ${JSON.stringify(r)}`)
+}, PHONE_VP, ...PHONE_EXTRA)
+
 await check('sound: a Space pull in progress holds the context back until it is released and the stroke is over', 'no audio after the first gesture', async (ctx) => {
   // broken: no Web Audio at all (the context never comes)
   const { page } = await open(ctx, 'table=pool', COUNTER ? () => { window.AudioContext = undefined; window.webkitAudioContext = undefined } : null, false)

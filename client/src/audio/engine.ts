@@ -374,6 +374,10 @@ export type AudioDeps = {
   table: () => TableKind
   volume: number
   on: boolean
+  /** The background sounds (room, clinks); default on. */
+  ambience?: boolean
+  /** Debug only (`&ambkeep=1`): the setting is ignored, the room always plays (the e2e counter variant). */
+  ignoreAmbience?: boolean
   win?: Window & typeof globalThis
   /** True when the (~280 ms) context construction may run now: no pull, no stroke, no playback, no pointer down. Default: always. */
   quiet?: () => boolean
@@ -390,6 +394,7 @@ export function createAudio(o: AudioDeps) {
   const win = o.win ?? window
   let volume = o.volume
   let on = o.on
+  let ambience = o.ignoreAmbience ? true : (o.ambience ?? true)
   let ctx: AudioContext | null = null
   let synth: Synth | null = null
   let pendingRoll = 0
@@ -397,7 +402,7 @@ export function createAudio(o: AudioDeps) {
 
   function scheduleClink(): void {
     clinkTimer = setTimeout(() => {
-      if (ctx && synth && ctx.state === 'running' && !win.document.hidden) synth.clink(ctx.currentTime + 0.02, 0.008 + 0.008 * Math.random())
+      if (ambience && ctx && synth && ctx.state === 'running' && !win.document.hidden) synth.clink(ctx.currentTime + 0.02, 0.008 + 0.008 * Math.random())
       scheduleClink()
     }, 6000 + 14000 * Math.random())
   }
@@ -420,6 +425,7 @@ export function createAudio(o: AudioDeps) {
     synth.startRoll()
     synth.startRoom()
     mix.setLevel(volume, on)
+    mix.setAmbience(ambience)
     void ctx.resume()
     if (win.document.hidden) void ctx.suspend()
     scheduleClink()
@@ -487,12 +493,18 @@ export function createAudio(o: AudioDeps) {
       on = enabled
       synth?.mix.setLevel(volume, on)
     },
+    /** The background sounds on or off (live): the room fades, no clink is played while off. */
+    setAmbience(enabled: boolean): void {
+      if (o.ignoreAmbience) return
+      ambience = enabled
+      synth?.mix.setAmbience(ambience)
+    },
     /** A new game, the main menu: no voice or rolling of the old game goes on. */
     reset(): void {
       if (ctx && synth) synth.hush(ctx.currentTime)
     },
     /** For the debug hook and the e2e check. */
-    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0 }),
+    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0, ambience, room: synth?.mix.room.gain.value ?? 0 }),
     dispose(): void {
       win.removeEventListener('pointerdown', gesture, true)
       win.removeEventListener('keydown', gesture, true)

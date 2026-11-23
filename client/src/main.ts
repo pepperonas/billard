@@ -75,6 +75,8 @@ const audio = createAudio({
   table: () => (host.ts.kind === 'snooker' ? 'snooker' : 'pool'),
   volume: settings.volume,
   on: settings.sound,
+  ambience: settings.ambience,
+  ignoreAmbience: params.get('debug') === '1' && params.get('ambkeep') === '1',
   quiet: () => pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing(),
 })
 
@@ -296,6 +298,7 @@ const flow = createFlow({
     if (s.lang !== prev.lang) setLang(s.lang)
     if (s.guides !== prev.guides) guideLevel = s.guides
     if (s.volume !== prev.volume || s.sound !== prev.sound) audio.setLevel(s.volume, s.sound)
+    if (s.ambience !== prev.ambience) audio.setAmbience(s.ambience)
     if (s.quality !== prev.quality && !params.has('q') && auto.pin(s.quality === 'auto' ? null : s.quality)) host.ts.levels.request(auto.level)
     hud.update()
   },

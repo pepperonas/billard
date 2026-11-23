@@ -19,6 +19,8 @@ export const TRIM = 0.84 // ≈ −1.5 dB
 export const LIMIT_DB = -3
 /** Fade for a level change or an evicted voice (s): short enough to follow, long enough not to click. */
 export const FADE = 0.02
+/** The fade of the background sounds (switch in the settings), seconds. */
+export const AMBIENCE_FADE = 0.2
 
 /** The ceiling's transfer curve at input `x` (−1..1): identity below 0.7, then a tanh knee towards 0.88. */
 export function ceiling(x: number): number {
@@ -63,6 +65,12 @@ export class Mixer {
     this.roll.connect(this.master)
     this.room.connect(this.master)
     this.master.connect(limiter).connect(trim).connect(clip).connect(ctx.destination)
+  }
+
+  /** The background sounds on or off: only the room bus, faded over about 0.2 s (3 time constants), never a click. */
+  setAmbience(on: boolean, at = this.ctx.currentTime): void {
+    this.room.gain.cancelScheduledValues(at)
+    this.room.gain.setTargetAtTime(on ? 1 : 0, at, AMBIENCE_FADE / 3)
   }
 
   /** The settings: `volume` 0..1, `on` = sound switched on. Faded, never a click. */
