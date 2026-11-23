@@ -1,2 +1,2 @@
-/** The build label (vite.config.ts `define`): BILLARD_BUILD at build time, else "dev". */
-declare const __BUILD__: string
+/** The build version (tools/build-id.ts via the Vite `define`); undefined when run from source (tests). */
+declare const __BUILD__: string | undefined

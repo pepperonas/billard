@@ -34,6 +34,8 @@ Fürs Online-Spiel braucht es den Server, der das gebaute Spiel und die Räume a
 npm run server     # baut Spiel und Server, dann http://127.0.0.1:4279/
 ```
 
+Spiel und Server tragen dieselbe Version (Git-Stand plus Prüfsumme des Codes); ein Browser mit anderer Version wird zum Neuladen aufgefordert. Wer online aus `npm run dev` heraus spielen will (Version `dev`), baut den Server mit `BILLARD_BUILD=dev npm run build:server` und startet ihn mit `node dist-server/index.js`.
+
 Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche URL-Parameter: `table=pool|snooker` (startet sofort zu zweit), `ai=0|1|2|3` (dazu: Spieler 2 ist der Computer in dieser Stärke), `q=low|medium|high|ultra` (fest statt automatisch), `cam=aim|top|tv`, `demo=break`.
 
 ## Bedienung
@@ -47,7 +49,8 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Startmenü → Modus „Online“ → „Raum erstellen“ (Spiel vorher wählen). Es erscheint ein Raumcode aus sechs Zeichen und ein Link; „Link kopieren“ legt ihn in die Zwischenablage. Der Link öffnet beim Gegner das Menü auf „Beitreten“ mit dem Code; man kann den Code auch selbst unter „Beitreten“ eintippen.
 - Sobald beide im Raum sind, beginnt das Spiel; wer den Raum erstellt hat, stößt an. Ist der Gegner am Stoß, steht „<Name> ist am Zug“ über dem Tisch und der Tisch nimmt keine Eingabe an.
 - Stoßuhr: 60 Sekunden je Stoß, 30 je Entscheidung, sichtbar unter der Anzeigetafel, ab 10 Sekunden als „Noch 10 s“. Läuft sie ab, stößt der Server einen einfachen Stoß für den Spieler; nach dreimal in Folge hat dieser aufgegeben.
-- Verbindung weg: der Raum wartet 60 Sekunden („<Name> ist weg – wartet noch 45 s“), die Uhr des Weggegangenen steht so lange. Neu laden im selben Tab bringt einen auf den eigenen Platz zurück. Nach 60 Sekunden hat der Weggebliebene aufgegeben.
+- Verbindung weg: der Raum wartet 60 Sekunden („<Name> ist weg – wartet noch 45 s“), die Uhr des Weggegangenen steht so lange. Neu laden im selben Tab bringt einen auf den eigenen Platz zurück, mit vollständiger Ablage der versenkten Kugeln (der Server merkt sich, wer was versenkt hat). Nach 60 Sekunden hat der Weggebliebene aufgegeben.
+- Browser und Server müssen dieselbe Version haben: Ist das Spiel neuer geworden, erscheint „Neue Version – bitte neu laden“ mit einem Knopf, statt mit unterschiedlichen Regeln oder Physik weiterzuspielen. Während eines Updates kann kurz „Server wird gerade aktualisiert – gleich nochmal versuchen“ stehen; der Browser versucht es nach drei Sekunden von selbst noch einmal.
 - Am Ende: „Nochmal“ fragt den Gegner nach einem weiteren Spiel (es beginnt, wenn beide wollen, mit gewechseltem Anstoß); „Menü“ verlässt den Raum. Während eines laufenden Spiels heißt das Verlassen Aufgeben.
 - Der Server rechnet jeden Stoß nach; weicht das Bild im Browser ab, übernimmt der Browser den Stand des Servers.
 - Ein Raum, dem niemand beitritt, verfällt nach 5 Minuten; ein beendetes Spiel nach 5 Minuten, ein Raum ohne Bewegung nach 10.

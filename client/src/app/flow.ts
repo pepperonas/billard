@@ -15,7 +15,7 @@ import { createTableUi, promptFor } from '../ui/table-ui.ts'
 import type { Session } from './session.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import type { OnlineGame } from '../net/online.ts'
-import { roomLink } from '../ui/online.ts'
+import { roomLink, versionNotice } from '../ui/online.ts'
 import { createOnlineHud } from './online-hud.ts'
 import { staleDecision } from './decision-dialog.ts'
 
@@ -42,6 +42,8 @@ export interface FlowDeps {
   room(): OnlineGame | null
   /** The connection state (app/pwa.ts) for the start menu's „Online“ entry. */
   net?: { offline(): boolean; onChange(f: () => void): () => void }
+  /** Loads the new version (the version notice's button; app/pwa.ts `reload`, default `location.reload`). */
+  reload?: () => void
 }
 
 /**
@@ -74,7 +76,7 @@ export function createFlow(d: FlowDeps) {
   let lastModel: HudModel | null = null
   let lastSession: Session | null = null
   let dialog: Modal | null = null
-  let dialogFor: 'decide' | 'over' | 'lobby' | 'refused' | 'gone' | null = null
+  let dialogFor: 'decide' | 'over' | 'lobby' | 'refused' | 'gone' | 'version' | 'updating' | null = null
   /** The stroke number the decision dialog was opened at. */
   let decideAt = 0
   /** The end dialog's online line (forfeit, rematch, the opponent left) and the text it shows. */
@@ -174,7 +176,7 @@ export function createFlow(d: FlowDeps) {
       dialogFor = null
     }
     // the lobby goes once the frame starts (or the room is left)
-    if (dialogFor === 'lobby' && (!room || room.started || room.refused || room.gone)) {
+    if ((dialogFor === 'lobby' && (!room || room.started || room.refused || room.gone || room.versionState)) || (dialogFor === 'updating' && room?.versionState !== 'updating')) {
       dialog?.close()
       dialog = null
       dialogFor = null
@@ -186,6 +188,19 @@ export function createFlow(d: FlowDeps) {
       lastModel = null
       d.mainMenu()
       openStart(room.kind ?? choice.kind, join)
+    }
+    // a server of another build: nothing else is shown (the page never plays on against it)
+    const vs = room.versionState
+    if (vs) {
+      const want = vs === 'reload' ? 'version' : 'updating'
+      if (dialogFor !== want) {
+        dialogFor = want
+        closeAll()
+        dialog = null
+        const go = () => (vs === 'reload' ? (d.reload ?? (() => location.reload()))() : back())
+        dialog = messageDialog(() => versionNotice(vs)!.text, () => versionNotice(vs)!.button, go, vs === 'reload' ? 'online-reload' : 'online-ok')
+      }
+      return
     }
     if (room.refused && dialogFor !== 'refused') {
       const r = room.refused
@@ -497,7 +512,8 @@ export function createFlow(d: FlowDeps) {
       pots(strokes: { shooter: 0 | 1; ids: number[]; foul: boolean }[]): boolean {
         const s = d.session()
         if (!(s.shots instanceof ShotController)) return false
-        for (const x of strokes) s.shots.pots.add(x.shooter, x.ids, x.foul)
+        const log = s.shots.pots
+        for (const x of strokes) log.add({ shotNo: 1_000_000 + log.strokes.length, ...x })
         return true
       },
       /** Calls pocket number n (1–6, as on the hotspots). */

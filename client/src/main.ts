@@ -32,6 +32,7 @@ import { loadSettings } from './ui/settings.ts'
 import { createAudio, renderDemoReport, renderStroke } from './audio/engine.ts'
 import { Connection, ROOM_KEY, type WebSocketLike } from './net/connection.ts'
 import { OnlineGame } from './net/online.ts'
+import { BUILD } from './net/version.ts'
 import { eightRulesOf, gameHash, type EightRules, type GameKind } from '../../shared/game/index.ts'
 import { displayName } from './ui/menu.ts'
 import { createPwa } from './app/pwa.ts'
@@ -112,6 +113,8 @@ let pairing: { ai: AiLevel | null; first: Player } = { ai: aiParam, first: 0 }
 let online: OnlineGame | null = null
 /** Debug `&nohash=1`: the hashes are never compared (the browser check's broken variant). */
 const checkHash = !(params.get('debug') === '1' && params.get('nohash') === '1')
+/** Debug `&fakev=<v>`: this page claims another build version (the version check's e2e); otherwise the page's own. */
+const fakeVersion = params.get('debug') === '1' ? params.get('fakev') ?? undefined : undefined
 /**
  * Goes online: create a room or join one. `fresh` (the menu's „Raum erstellen“): a room this tab still holds is
  * forgotten first, so the new room is made instead of the old one resumed.
@@ -125,10 +128,11 @@ function goOnline(intent: { intent: 'create'; kind: GameKind; eightRules?: Eight
     now: () => Date.now(),
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    version: fakeVersion,
   })
   // before the socket opens (it opens asynchronously): no resume of the old room
   if (fresh) conn.forget()
-  const room = new OnlineGame(conn, { runner: workerRunner, checkHash })
+  const room = new OnlineGame(conn, { runner: workerRunner, checkHash, version: fakeVersion })
   online = room
   room.on((e) => {
     // a new frame, or a resumed one (a reload in a room: `state` without `start`)
@@ -184,6 +188,7 @@ const host = createGameHost({
     oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     noRepick: params.get('debug') === '1' && params.get('norepick') === '1',
+    noSeed: params.get('debug') === '1' && params.get('noseed') === '1',
     repickLocked: params.get('debug') === '1' && params.get('repicklocked') === '1',
     sound: audio.sink,
     ownStroke: () => hud.stroke(),
@@ -287,6 +292,7 @@ const flow = createFlow({
   menuOpen: () => menuUp,
   room: () => online,
   net: pwa,
+  reload: () => pwa.reload(),
 })
 /** The room this tab sits in (kept in sessionStorage by the connection): a reload resumes it. */
 function heldRoom(): string | null {
@@ -327,7 +333,7 @@ const debug = installDebug({
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level, eightRules) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level, eightRules),
-  pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: __BUILD__, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
+  pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: BUILD, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
   audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool'), renderDemo: renderDemoReport },
   online: () => {
     const o = online
@@ -335,7 +341,7 @@ const debug = installDebug({
     const s = host.session
     return {
       status: o.status, code: o.code, seat: o.seat, started: o.started, names: [displayName(o.names[0], 0), displayName(o.names[1], 1)],
-      clock: o.clock, over: o.over, opponentAway: o.opponentAway, mismatches: o.mismatches, session: s.mode === 'online',
+      clock: o.clock, over: o.over, opponentAway: o.opponentAway, mismatches: o.mismatches, session: s.mode === 'online', versionState: o.versionState,
       shotNo: s.shots.game.shotNo, hash: gameHash(s.shots.game), phase: s.phase(), opponentThinking: s.opponentThinking, aiOwns: s.aiOwns(),
     }
   },

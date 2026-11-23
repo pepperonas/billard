@@ -1,7 +1,8 @@
 import { aiMove } from '../shared/ai/index.ts'
-import { decide, gameHash, newGame, play, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../shared/game/index.ts'
+import { decide, gameHash, newGame, play, potsOf, RERACK_OPTIONS, type EightRules, type Game, type GameKind, type PlayInput, type Player, type PotEntry } from '../shared/game/index.ts'
 import { makeCode, type ClientMsg, type Clock, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
 import { roomKey } from './address.ts'
+import { BUILD } from './version.ts'
 
 /** Time for one stroke. */
 export const SHOT_MS = 60_000
@@ -81,6 +82,11 @@ export class Room {
   votes: [boolean, boolean] = [false, false]
   /** How the frame ended (kept for a player who resumes after it: a forfeit leaves the rules running). */
   result: { winner: Player; forfeit: boolean } | null = null
+  /**
+   * The frame's strokes that potted balls, oldest first (`start` / `state` carry it: the trays of a page that reloaded).
+   * Empty at a new frame (also a rematch); cleared by a re-rack decision, as the client's log is.
+   */
+  pots: PotEntry[] = []
   /** When the room last accepted a stroke a player sent (MIN_SHOT_GAP_MS); null before the first. */
   lastShotAt: number | null = null
   /** Last message from a seated player (or start/resume). */
@@ -143,6 +149,8 @@ export interface RoomsOptions {
    * the clients must adopt the server's state.
    */
   desync?: boolean
+  /** The build version clients must send on create / join / resume (default: this server's, server/version.ts). */
+  version?: string
 }
 
 /** All rooms of the server. Connections are passed in; nothing here touches the network. */
@@ -178,6 +186,8 @@ export class Rooms {
   message(conn: Conn, m: ClientMsg): void {
     const at = this.where.get(conn)
     if (at) at.room.lastActive = this.now()
+    // another build: its protocol or simulation may differ (a silent divergence); it is told to reload, nothing changes
+    if ((m.t === 'create' || m.t === 'join' || m.t === 'resume') && m.v !== (this.opts.version ?? BUILD)) return conn.send({ t: 'error', reason: 'version' })
     switch (m.t) {
       case 'create':
         return this.create(conn, m.kind, m.name, m.eightRules ?? 'wpa')
@@ -259,13 +269,14 @@ export class Rooms {
     room.overAt = null
     room.result = null
     room.lastShotAt = null
+    room.pots = []
     room.votes = [false, false]
     for (const s of room.seats) if (s) s.missed = 0
     room.lastActive = now
     this.restartClock(room)
     const names = room.names()
     for (const seat of [0, 1] as const) {
-      room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now), ...room.rulesMsg })
+      room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now), pots: room.pots, ...room.rulesMsg })
     }
     // a seat that is away (dropped before the second player joined, or before the rematch began): the other is told
     for (const seat of [0, 1] as const) {
@@ -322,7 +333,7 @@ export class Rooms {
     const conn = room.seats[seat]?.conn
     if (!conn) return
     if (!room.game) return this.sendRoom(room, seat)
-    conn.send({ t: 'state', game: room.game, names: room.names(), seat, clock: room.clockMsg(this.now()) })
+    conn.send({ t: 'state', game: room.game, names: room.names(), seat, clock: room.clockMsg(this.now()), pots: room.pots })
     // a finished frame: its end follows the state (a forfeit leaves the rules running, the state alone would not say it)
     if (room.over) conn.send({ t: 'over', ...this.result(room) })
   }
@@ -380,11 +391,20 @@ export class Rooms {
     this.moved(room, { t: 'decided', shotNo, seat, option, auto: false })
   }
 
-  /** `play` on the room's game. It commits only on success; a throw (simulation timeout) is logged and leaves the game as it was. */
+  /**
+   * `play` on the room's game. It commits only on success; a throw (simulation timeout) is logged and leaves the game as
+   * it was. A stroke that potted balls is added to the frame's pots.
+   */
   private tryPlay(room: Room, input: PlayInput): true | NetError {
     try {
-      const r = play(room.game!, input)
-      return r.ok ? true : r.reason
+      const g = room.game!
+      const shotNo = g.shotNo
+      const shooter = g.rules.turn
+      const r = play(g, input)
+      if (!r.ok) return r.reason
+      const ids = potsOf(r.events)
+      if (ids.length) room.pots.push({ shotNo, shooter, ids, foul: r.verdict.foul !== null })
+      return true
     } catch (err) {
       console.error(`room ${room.code}: stroke ${room.game!.shotNo} failed`, err)
       return 'shotInvalid'
@@ -394,7 +414,10 @@ export class Rooms {
   private tryDecide(room: Room, option: Option): true | NetError {
     try {
       const r = decide(room.game!, option)
-      return r.ok ? true : r.reason
+      if (!r.ok) return r.reason
+      // a new rack: what was potted before belongs to nobody any more
+      if (RERACK_OPTIONS.includes(option)) room.pots = []
+      return true
     } catch (err) {
       console.error(`room ${room.code}: decision at ${room.game!.shotNo} failed`, err)
       return 'decisionInvalid'

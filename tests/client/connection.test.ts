@@ -27,19 +27,19 @@ describe('Connection', () => {
   it('keeps the room from `room` and sends `resume` by itself after reconnecting', () => {
     const { conn, timers, last, storage } = fakeConnection()
     last().open()
-    conn.send({ t: 'create', kind: '8ball', name: 'A' })
+    conn.send({ t: 'create', v: 'dev', kind: '8ball', name: 'A' })
     last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa11', kind: '8ball' })
     expect(JSON.parse(storage.getItem(ROOM_KEY)!)).toEqual({ code: 'ABCDEF', token: 'aa11' })
     last().drop()
     timers.fire()
     last().open()
-    expect(last().msgs()).toEqual([{ t: 'resume', code: 'ABCDEF', token: 'aa11' }])
+    expect(last().msgs()).toEqual([{ t: 'resume', v: 'dev', code: 'ABCDEF', token: 'aa11' }])
   })
 
   it('a stored room is resumed on the first open (a reload of the page)', () => {
     const { last } = fakeConnection(memoryStorage({ [ROOM_KEY]: JSON.stringify({ code: 'ABCDEF', token: 'bb22' }) }))
     last().open()
-    expect(last().msgs()).toEqual([{ t: 'resume', code: 'ABCDEF', token: 'bb22' }])
+    expect(last().msgs()).toEqual([{ t: 'resume', v: 'dev', code: 'ABCDEF', token: 'bb22' }])
   })
 
   it('sends nothing while closed, and replays nothing afterwards (a stroke must never go twice)', () => {

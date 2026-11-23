@@ -35,7 +35,7 @@ function seated(seat: 0 | 1, g = newGame('8ball', 7, 0), runner: ShotRunner = ne
   const online = new OnlineGame(f.conn, { runner, warn, setTimeout: f.timers.setTimeout, clearTimeout: f.timers.clearTimeout })
   f.last().open()
   f.last().deliver({ t: 'room', code: 'ABCDEF', seat, token: 'aa11', kind: g.kind })
-  f.last().deliver({ t: 'start', game: wire(g), names: ['Ann', ''], seat, clock: { seat: 0, kind: 'shot', leftMs: 60000 } })
+  f.last().deliver({ t: 'start', pots: [], game: wire(g), names: ['Ann', ''], seat, clock: { seat: 0, kind: 'shot', leftMs: 60000 } })
   return { ...f, online, warn, g, sock: (): FakeSocket => f.last() }
 }
 
@@ -78,7 +78,7 @@ describe('OnlineGame', () => {
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
     const server = wire(after)
     server.seed = 99 // the server's truth, whatever it is
-    sock().deliver({ t: 'state', game: server, names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: server, names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     expect(out.result.ok).toBe(true)
     expect(out.snaps.length).toBeGreaterThan(1)
@@ -93,7 +93,7 @@ describe('OnlineGame', () => {
     const p = online.run(online.game!, breakInput(g))
     sock().deliver({ t: 'error', reason: 'notYourTurn' })
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
-    sock().deliver({ t: 'state', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     expect(out.result).toEqual({ ok: false, reason: 'notYourTurn' })
     expect(states).toEqual([0])
@@ -108,7 +108,7 @@ describe('OnlineGame', () => {
       expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
       const { msg, after } = serverShot(g, input, 0)
       if (order === 'shot') sock().deliver(msg)
-      sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+      sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
       if (order === 'state') sock().deliver(msg)
       const out = await p
       expect(out.result.ok, order).toBe(true)
@@ -124,7 +124,7 @@ describe('OnlineGame', () => {
     const { msg, after } = serverShot(g, breakInput(g), 0)
     sock().deliver({ ...msg, auto: true } as ServerMsg)
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
-    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
     expect(states.map(gameHash)).toEqual([gameHash(after)])
     // through the queue the session uses: the controller ends on the server's hash
     const c = new ShotController('8ball', 1, online)
@@ -161,7 +161,7 @@ describe('OnlineGame', () => {
     timers.fire()
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
     const { after } = serverShot(g, input, 0)
-    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     expect(out.result.ok).toBe(true)
     expect(gameHash(out.game)).toBe(gameHash(after))
@@ -203,7 +203,7 @@ describe('OnlineGame', () => {
     const online = new OnlineGame(f.conn, { runner: new SyncRunner() })
     online.begin({ t: 'join', code: 'BBBBBB', name: '' })
     f.last().open()
-    expect(f.last().msgs()).toEqual([{ t: 'join', code: 'BBBBBB', name: '' }])
+    expect(f.last().msgs()).toEqual([{ t: 'join', v: 'dev', code: 'BBBBBB', name: '' }])
   })
 
   it('a rematch `start` resets the positions: the new frame\'s first move is taken', async () => {
@@ -219,7 +219,7 @@ describe('OnlineGame', () => {
     sock().deliver({ t: 'shot', shotNo: 2, seat: 0, input, hash: 'h', auto: false, clock: null }) // past: ignored
     expect(online.buffered).toBe(0)
     const fresh = newGame('8ball', 8, 0)
-    sock().deliver({ t: 'start', game: wire(fresh), names: ['Ann', ''], seat: 1, clock: null })
+    sock().deliver({ t: 'start', pots: [], game: wire(fresh), names: ['Ann', ''], seat: 1, clock: null })
     sock().deliver(serverShot(fresh, breakInput(fresh), 0).msg)
     expect(await online.opponent.think(online.game!, 0, 0)).toEqual({ kind: 'shot', input: breakInput(fresh), sims: 0 })
   })
@@ -240,7 +240,7 @@ describe('OnlineGame', () => {
     await flush()
     expect(warn).toHaveBeenCalledTimes(1)
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
-    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 1, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', ''], seat: 1, clock: null })
     const r = await p
     expect(r.ok).toBe(false)
     expect(c.phase).not.toBe('running')
@@ -342,9 +342,9 @@ describe('OnlineGame', () => {
     timers.fire()
     sock().open()
     expect(sockets.length).toBe(2)
-    expect(sock().msgs()).toEqual([{ t: 'resume', code: 'ABCDEF', token: 'aa11' }])
+    expect(sock().msgs()).toEqual([{ t: 'resume', v: 'dev', code: 'ABCDEF', token: 'aa11' }])
     const { after } = serverShot(g, input, 0)
-    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     expect(out.result.ok).toBe(true)
     expect(out.snaps.length).toBeGreaterThan(1)
@@ -362,7 +362,7 @@ describe('OnlineGame', () => {
     })
     const s = wire(g)
     s.shotNo = 5
-    sock().deliver({ t: 'state', game: s, names: ['Ann', 'Bob'], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: s, names: ['Ann', 'Bob'], seat: 0, clock: null })
     expect(seen.map((x) => x.shotNo)).toEqual([5])
     expect(online.names).toEqual(['Ann', 'Bob'])
   })
@@ -510,7 +510,7 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
     online.begin({ t: 'join', code: 'BBBBBB', name: '' })
     last().open()
     last().deliver({ t: 'error', reason: 'noRoom' })
-    expect(last().msgs()).toEqual([{ t: 'join', code: 'BBBBBB', name: '' }])
+    expect(last().msgs()).toEqual([{ t: 'join', v: 'dev', code: 'BBBBBB', name: '' }])
     expect(online.refused).toBe('noRoom')
     expect(online.gone).toBe(false)
   })
@@ -519,9 +519,9 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
     const { online, last } = fresh(memoryStorage({ [ROOM_KEY]: JSON.stringify({ code: 'BBBBBB', token: 't1' }) }))
     online.begin({ t: 'join', code: 'BBBBBB', name: 'Bo' })
     last().open()
-    expect(last().msgs()).toEqual([{ t: 'resume', code: 'BBBBBB', token: 't1' }])
+    expect(last().msgs()).toEqual([{ t: 'resume', v: 'dev', code: 'BBBBBB', token: 't1' }])
     last().deliver({ t: 'error', reason: 'badToken' })
-    expect(last().msgs().at(-1)).toEqual({ t: 'join', code: 'BBBBBB', name: 'Bo' })
+    expect(last().msgs().at(-1)).toEqual({ t: 'join', v: 'dev', code: 'BBBBBB', name: 'Bo' })
     expect(online.refused).toBeNull()
     last().deliver({ t: 'error', reason: 'roomFull' })
     expect(last().msgs()).toHaveLength(2)
@@ -541,7 +541,7 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
   it('a new frame forgets away and left; an away after its start counts again', () => {
     const { online, sock, g } = seated(0)
     sock().deliver({ t: 'away', seat: 1, until: 5 })
-    sock().deliver({ t: 'start', game: wire(g), names: ['Ann', 'Bo'], seat: 0, clock: null })
+    sock().deliver({ t: 'start', pots: [], game: wire(g), names: ['Ann', 'Bo'], seat: 0, clock: null })
     expect(online.opponentAway).toBeNull()
     sock().deliver({ t: 'away', seat: 1, until: 7 })
     expect(online.opponentAway).toEqual({ until: 7 })
@@ -552,7 +552,7 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
     online.begin({ t: 'create', kind: '8ball', name: '' })
     last().open()
     last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa', kind: '8ball' })
-    last().deliver({ t: 'start', game: wire(newGame('8ball', 7, 1)), names: ['A', 'B'], seat: 0, clock: { seat: 1, kind: 'shot', leftMs: 60_000 } })
+    last().deliver({ t: 'start', pots: [], game: wire(newGame('8ball', 7, 1)), names: ['A', 'B'], seat: 0, clock: { seat: 1, kind: 'shot', leftMs: 60_000 } })
     expect(online.clockLeft()).toBe(60_000)
     expect(online.clockFull).toBe(60_000)
     clk.now += 20_000
@@ -595,7 +595,7 @@ describe('OnlineGame: task 5 (refusals, left, clock and away countdowns, hash ch
     const g = newGame('8ball', 7, 0)
     f.last().open()
     f.last().deliver({ t: 'room', code: 'ABCDEF', seat: 0, token: 'aa11', kind: g.kind })
-    f.last().deliver({ t: 'start', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
+    f.last().deliver({ t: 'start', pots: [], game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
     const input = breakInput(g)
     const p = online.run(online.game!, input)
     const { msg, after } = serverShot(g, input, 0)
@@ -644,7 +644,7 @@ describe('OnlineGame: final fixes', () => {
     online.on((e) => void events.push(e.t))
     // seat 1 waits for seat 0's stroke (the computer-turn machinery asks the opponent source)
     const waiting = online.opponent.think(online.game!, 0, 0)
-    sock().deliver({ t: 'state', game: wire(g), names: ['Ann', 'Bo'], seat: 1, clock: { seat: 0, kind: 'shot', leftMs: 30000 } })
+    sock().deliver({ t: 'state', pots: [], game: wire(g), names: ['Ann', 'Bo'], seat: 1, clock: { seat: 0, kind: 'shot', leftMs: 30000 } })
     sock().deliver({ t: 'over', winner: 1, forfeit: true })
     expect(await waiting).toBeNull()
     expect(online.over).toEqual({ winner: 1, forfeit: true })
@@ -659,7 +659,7 @@ describe('OnlineGame: final fixes', () => {
     {
       const { online, g, sock } = seated(0)
       const p = online.run(online.game!, breakInput(g))
-      sock().deliver({ t: 'start', game: wire(newGame('8ball', 8, 1)), names: ['Ann', ''], seat: 0, clock: null })
+      sock().deliver({ t: 'start', pots: [], game: wire(newGame('8ball', 8, 1)), names: ['Ann', ''], seat: 0, clock: null })
       expect((await p).result).toEqual({ ok: false, reason: 'lost' })
     }
     // a run waiting for the state after a mismatch
@@ -670,18 +670,18 @@ describe('OnlineGame: final fixes', () => {
       sock().deliver({ ...serverShot(g, input, 0).msg, hash: 'x' } as ServerMsg)
       await flush()
       const fresh = newGame('8ball', 8, 1)
-      sock().deliver({ t: 'start', game: wire(fresh), names: ['Ann', ''], seat: 0, clock: null })
+      sock().deliver({ t: 'start', pots: [], game: wire(fresh), names: ['Ann', ''], seat: 0, clock: null })
       expect((await p).result).toEqual({ ok: false, reason: 'lost' })
       const states: Game[] = []
       online.on((e) => void (e.t === 'state' && states.push(e.game)))
-      sock().deliver({ t: 'state', game: wire(fresh), names: ['Ann', ''], seat: 0, clock: null })
+      sock().deliver({ t: 'state', pots: [], game: wire(fresh), names: ['Ann', ''], seat: 0, clock: null })
       expect(states.map(gameHash)).toEqual([gameHash(fresh)])
     }
     // an opponent stroke's replay waiting for its input
     {
       const { online, g, sock } = seated(1)
       const p = online.run(online.game!, breakInput(g))
-      sock().deliver({ t: 'start', game: wire(newGame('8ball', 8, 1)), names: ['Ann', ''], seat: 1, clock: null })
+      sock().deliver({ t: 'start', pots: [], game: wire(newGame('8ball', 8, 1)), names: ['Ann', ''], seat: 1, clock: null })
       expect((await p).result).toEqual({ ok: false, reason: 'lost' })
     }
   })
@@ -696,7 +696,7 @@ describe('OnlineGame: final fixes', () => {
     await flush()
     const server = wire(after)
     server.seed = 99
-    sock().deliver({ t: 'state', game: server, names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: server, names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     if (!out.result.ok) throw new Error('expected the picture')
     expect(out.snaps.length).toBeGreaterThan(1)
@@ -711,7 +711,7 @@ describe('OnlineGame: final fixes', () => {
     const input: PlayInput = { place: freeSpot(g.world, 'kitchen')!, shot: { dir: { x: -1, y: 0 }, power: 0.4, a: 0, b: 0, elev: 0.087 } }
     const p = online.run(online.game!, input)
     const { after } = serverShot(g, input, 0)
-    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', ''], seat: 0, clock: null })
     const out = await p
     if (!out.result.ok) throw new Error('expected the picture')
     expect(out.result.verdict.notes).toEqual(['illegalBreak'])
@@ -722,7 +722,7 @@ describe('OnlineGame: final fixes', () => {
     const p = online.run(online.game!, breakInput(g))
     sock().deliver({ t: 'error', reason: 'tooFast' })
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
-    sock().deliver({ t: 'state', game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
+    sock().deliver({ t: 'state', pots: [], game: wire(g), names: ['Ann', ''], seat: 0, clock: null })
     expect((await p).result).toEqual({ ok: false, reason: 'tooFast' })
   })
 })
@@ -747,7 +747,7 @@ describe('the decision dialog after the server decided for this seat', () => {
     expect(sock().msgs().at(-1)).toEqual({ t: 'sync' })
     const states: Game[] = []
     online.on((e) => void (e.t === 'state' && states.push(e.game)))
-    sock().deliver({ t: 'state', game: wire(after), names: ['Ann', 'Bo'], seat: 0, clock: { seat: 0, kind: 'shot', leftMs: 3000 } })
+    sock().deliver({ t: 'state', pots: [], game: wire(after), names: ['Ann', 'Bo'], seat: 0, clock: { seat: 0, kind: 'shot', leftMs: 3000 } })
     expect(ctl.adopt(wire(states[0]!))).toBe(true)
     expect(staleDecision(shownAt, view())).toBe(true)
     // a decision still open when the frame ends (a forfeit): stale as well
@@ -756,5 +756,105 @@ describe('the decision dialog after the server decided for this seat', () => {
     expect(staleDecision(0, { decide: true, shotNo: 0, over: o2.over !== null })).toBe(true)
     // another decision position: stale (its options are other ones)
     expect(staleDecision(0, { decide: true, shotNo: 2, over: false })).toBe(true)
+  })
+})
+
+describe('OnlineGame: the build version and the server\'s pots', () => {
+  function fresh(storage = memoryStorage(), version?: string) {
+    const f = fakeConnection(storage, version)
+    const online = new OnlineGame(f.conn, { runner: new SyncRunner(), setTimeout: f.timers.setTimeout, clearTimeout: f.timers.clearTimeout, version })
+    return { ...f, online }
+  }
+
+  it('create / join carry the page\'s version; the connection\'s resume does too', () => {
+    const a = fresh(memoryStorage(), 'abc1234-0f0f0f0f')
+    a.online.begin({ t: 'create', kind: 'snooker', name: '' })
+    a.last().open()
+    expect(a.last().msgs()).toEqual([{ t: 'create', v: 'abc1234-0f0f0f0f', kind: 'snooker', name: '' }])
+    const b = fresh(memoryStorage({ [ROOM_KEY]: JSON.stringify({ code: 'BBBBBB', token: 't1' }) }), 'old')
+    b.online.begin({ t: 'join', code: 'BBBBBB', name: '' })
+    b.last().open()
+    expect(b.last().msgs()).toEqual([{ t: 'resume', v: 'old', code: 'BBBBBB', token: 't1' }])
+  })
+
+  it('`version`: the page must reload — nothing more is played or sent, the room is kept for the reload', async () => {
+    const f = seated(0)
+    f.sock().deliver({ t: 'error', reason: 'version' })
+    expect(f.online.versionState).toBe('reload')
+    const n = f.sock().msgs().length
+    const out = await f.online.run(f.online.game!, breakInput(f.g))
+    expect(out.result.ok).toBe(false)
+    expect(f.online.decide(0, 'reRack')).toBe(false)
+    expect(f.sock().msgs().length).toBe(n)
+    expect(f.conn.room).not.toBeNull()
+  })
+
+  it('`version`: an opponent\'s stroke is not waited for either (it would never come)', async () => {
+    const f = seated(1)
+    f.sock().deliver({ t: 'error', reason: 'version' })
+    const out = await Promise.race([f.online.run(f.online.game!, breakInput(f.g)), new Promise<null>((r) => setTimeout(() => r(null), 200))])
+    expect(out?.result).toEqual({ ok: false, reason: 'lost' })
+  })
+
+  it('`version` ends a stroke in flight as lost', async () => {
+    const f = seated(0)
+    const p = f.online.run(f.online.game!, breakInput(f.g))
+    await flush()
+    f.sock().deliver({ t: 'error', reason: 'version' })
+    expect((await p).result).toEqual({ ok: false, reason: 'lost' })
+  })
+
+  it('badMessage on create / join / resume: the server is updating — one retry after 3 s, then the reload message', () => {
+    const { online, last, timers } = fresh()
+    online.begin({ t: 'create', kind: '8ball', name: '' })
+    last().open()
+    last().deliver({ t: 'error', reason: 'badMessage' })
+    expect(online.versionState).toBe('updating')
+    expect(timers.delays()).toContain(3000)
+    timers.fire()
+    expect(last().msgs()).toEqual([{ t: 'create', v: 'dev', kind: '8ball', name: '' }, { t: 'create', v: 'dev', kind: '8ball', name: '' }])
+    last().deliver({ t: 'error', reason: 'badMessage' })
+    expect(online.versionState).toBe('reload')
+    timers.fire()
+    expect(last().msgs()).toHaveLength(2)
+  })
+
+  it('the retry answered: the updating notice goes', () => {
+    const { online, last, timers } = fresh(memoryStorage({ [ROOM_KEY]: JSON.stringify({ code: 'BBBBBB', token: 't1' }) }))
+    online.begin({ t: 'join', code: 'BBBBBB', name: '' })
+    last().open()
+    last().deliver({ t: 'error', reason: 'badMessage' })
+    expect(online.versionState).toBe('updating')
+    timers.fire()
+    expect(last().msgs().at(-1)).toEqual({ t: 'resume', v: 'dev', code: 'BBBBBB', token: 't1' })
+    last().deliver({ t: 'start', pots: [], game: wire(newGame('8ball', 7, 0)), names: ['A', 'B'], seat: 1, clock: null })
+    expect(online.versionState).toBeNull()
+  })
+
+  it('badMessage about anything else (no hello out) is not taken for an update', () => {
+    const f = seated(0)
+    f.sock().deliver({ t: 'error', reason: 'badMessage' })
+    expect(f.online.versionState).toBeNull()
+  })
+
+  it('the pots of the last start / state are kept with their position, for the session to seed the trays', () => {
+    const f = seated(0)
+    expect(f.online.potsFor(0)).toEqual([])
+    const g = wire(f.g)
+    g.shotNo = 3
+    const pots = [{ shotNo: 0, shooter: 0 as const, ids: [3, 9], foul: false }]
+    f.sock().deliver({ t: 'state', pots, game: g, names: ['Ann', ''], seat: 0, clock: null })
+    expect(f.online.potsFor(3)).toEqual(pots)
+    expect(f.online.potsFor(0)).toBeUndefined()
+    // a server that sends none (or junk) seeds nothing
+    f.sock().deliver({ t: 'state', game: g, names: ['Ann', ''], seat: 0, clock: null } as unknown as ServerMsg)
+    expect(f.online.potsFor(3)).toBeUndefined()
+    const ok = { shotNo: 0, shooter: 0 as const, ids: [3], foul: false }
+    for (const bad of [{ ...ok, shotNo: 'x' }, { ...ok, shotNo: 1.5 }, { ...ok, shooter: 2 }, { ...ok, ids: ['3'] }, { ...ok, ids: 3 }, { ...ok, foul: 0 }, null]) {
+      f.sock().deliver({ t: 'state', pots: [ok], game: g, names: ['Ann', ''], seat: 0, clock: null })
+      expect(f.online.potsFor(3)).toEqual([ok])
+      f.sock().deliver({ t: 'state', pots: [ok, bad], game: g, names: ['Ann', ''], seat: 0, clock: null } as unknown as ServerMsg)
+      expect(f.online.potsFor(3), JSON.stringify(bad)).toBeUndefined()
+    }
   })
 })

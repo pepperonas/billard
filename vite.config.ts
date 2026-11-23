@@ -1,13 +1,16 @@
 import { defineConfig } from 'vite'
 import { swPrecache } from './tools/sw-precache.ts'
+import { buildId } from './tools/build-id.ts'
 
-/** A label baked into the bundle (`__billard.build`): the e2e update check builds two versions that differ only in it. */
-const BUILD = JSON.stringify(process.env.BILLARD_BUILD ?? 'dev')
-
-export default defineConfig({
+/**
+ * The build version baked into the bundle (`__BUILD__`, `__billard.pwa.state().build`, the `v` of create / join /
+ * resume): tools/build-id.ts, the same value vite.server.config.ts gives the server. The dev server says "dev" (as a
+ * server run from source does); BILLARD_BUILD overrides both (the e2e update check builds two labelled versions).
+ */
+export default defineConfig(({ command }) => ({
   root: 'client',
   base: './',
-  define: { __BUILD__: BUILD },
+  define: { __BUILD__: JSON.stringify(command === 'serve' ? (process.env.BILLARD_BUILD ?? 'dev') : buildId()) },
   // after the build: the service worker gets this build's file list and version
   plugins: [swPrecache()],
   build: {
@@ -21,4 +24,4 @@ export default defineConfig({
     },
   },
   server: { fs: { allow: ['..'] }, proxy: { '/ws': { target: 'ws://127.0.0.1:4279', ws: true } } },
-})
+}))

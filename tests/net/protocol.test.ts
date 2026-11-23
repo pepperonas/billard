@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { CODE_ALPHABET, CODE_LENGTH, MAX_MESSAGE, cleanName, makeCode, parseClient, type ClientMsg } from '../../shared/net/index.ts'
+import { CODE_ALPHABET, CODE_LENGTH, MAX_MESSAGE, cleanName, makeCode, parseClient, versionRefused, type ClientMsg } from '../../shared/net/index.ts'
 
 const shot = { dir: { x: 1, y: 0 }, power: 4, a: 0.1, b: -0.2, elev: 0.087 }
 const roundTrip = (m: ClientMsg) => expect(parseClient(JSON.stringify(m))).toEqual(m)
 
 describe('parseClient: round trips', () => {
   it('every client message kind', () => {
-    roundTrip({ t: 'create', kind: '8ball', name: 'Anna' })
-    roundTrip({ t: 'create', kind: 'snooker', name: '' })
-    roundTrip({ t: 'create', kind: '8ball', name: 'Anna', eightRules: 'pub' })
-    roundTrip({ t: 'create', kind: '8ball', name: 'Anna', eightRules: 'wpa' })
-    roundTrip({ t: 'join', code: 'ABC234', name: 'Bo' })
-    roundTrip({ t: 'resume', code: 'ABC234', token: 'abcDEF123_-xyz' })
+    roundTrip({ t: 'create', v: 'dev', kind: '8ball', name: 'Anna' })
+    roundTrip({ t: 'create', v: 'dev', kind: 'snooker', name: '' })
+    roundTrip({ t: 'create', v: 'dev', kind: '8ball', name: 'Anna', eightRules: 'pub' })
+    roundTrip({ t: 'create', v: 'dev', kind: '8ball', name: 'Anna', eightRules: 'wpa' })
+    roundTrip({ t: 'join', v: 'dev', code: 'ABC234', name: 'Bo' })
+    roundTrip({ t: 'resume', v: 'dev', code: 'ABC234', token: 'abcDEF123_-xyz' })
     roundTrip({ t: 'shot', shotNo: 0, input: { shot } })
     roundTrip({ t: 'shot', shotNo: 7, input: { shot, place: { x: -0.5, y: 0.2 }, call: 3 } })
     roundTrip({ t: 'shot', shotNo: 7, input: { shot, nominate: 17 } })
@@ -22,10 +22,10 @@ describe('parseClient: round trips', () => {
     roundTrip({ t: 'leave' })
   })
   it('cleans the name inside create/join', () => {
-    expect(parseClient('{"t":"join","code":"ABC234","name":"  Bo\\u0000\\u0007b  "}')).toEqual({ t: 'join', code: 'ABC234', name: 'Bob' })
+    expect(parseClient('{"t":"join","v":"dev","code":"ABC234","name":"  Bo\\u0000\\u0007b  "}')).toEqual({ t: 'join', v: 'dev', code: 'ABC234', name: 'Bob' })
   })
   it('a name of only control characters gives the empty name', () => {
-    expect(parseClient('{"t":"create","kind":"8ball","name":"\\u0000\\u001f\\u0007"}')).toEqual({ t: 'create', kind: '8ball', name: '' })
+    expect(parseClient('{"t":"create","v":"dev","kind":"8ball","name":"\\u0000\\u001f\\u0007"}')).toEqual({ t: 'create', v: 'dev', kind: '8ball', name: '' })
   })
 })
 
@@ -35,7 +35,7 @@ describe('parseClient: rejects', () => {
   const goodShot = '{"dir":{"x":1,"y":0},"power":4,"a":0,"b":0,"elev":0.1}'
   it('oversized and unparsable', () => {
     bad('x'.repeat(5000))
-    bad(JSON.stringify({ t: 'create', kind: '8ball', name: 'x'.repeat(MAX_MESSAGE) }))
+    bad(JSON.stringify({ t: 'create', v: 'dev', kind: '8ball', name: 'x'.repeat(MAX_MESSAGE) }))
     bad('{not json')
     bad('')
     bad('null')
@@ -48,9 +48,9 @@ describe('parseClient: rejects', () => {
     bad('{"t":5}')
     bad('{}')
     bad('{"t":"leave","x":1}')
-    bad('{"t":"create","kind":"8ball","name":"a","x":1}')
-    bad('{"t":"join","code":"ABC234","name":"a","x":1}')
-    bad('{"t":"resume","code":"ABC234","token":"a","x":1}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":"a","x":1}')
+    bad('{"t":"join","v":"dev","code":"ABC234","name":"a","x":1}')
+    bad('{"t":"resume","v":"dev","code":"ABC234","token":"a","x":1}')
     bad('{"t":"decide","shotNo":1,"option":"playOn","x":1}')
     bad('{"t":"sync","__proto__":{"a":1}}')
   })
@@ -73,15 +73,15 @@ describe('parseClient: rejects', () => {
     bad('{"t":"shot","shotNo":"1","input":{"shot":' + goodShot + '}}')
     bad('{"t":"shot","shotNo":-1,"input":{"shot":' + goodShot + '}}')
     bad('{"t":"shot","shotNo":1.5,"input":{"shot":' + goodShot + '}}')
-    bad('{"t":"create","kind":"darts","name":"a"}')
-    bad('{"t":"create","kind":"8ball","name":5}')
-    bad('{"t":"create","kind":"8ball"}')
+    bad('{"t":"create","v":"dev","kind":"darts","name":"a"}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":5}')
+    bad('{"t":"create","v":"dev","kind":"8ball"}')
     // the 8-ball rules: only 'wpa' or 'pub', strictly
-    bad('{"t":"create","kind":"8ball","name":"a","eightRules":"PUB"}')
-    bad('{"t":"create","kind":"8ball","name":"a","eightRules":"kneipe"}')
-    bad('{"t":"create","kind":"8ball","name":"a","eightRules":null}')
-    bad('{"t":"create","kind":"8ball","name":"a","eightRules":1}')
-    bad('{"t":"create","kind":"8ball","name":"a","eightRules":["pub"]}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":"a","eightRules":"PUB"}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":"a","eightRules":"kneipe"}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":"a","eightRules":null}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":"a","eightRules":1}')
+    bad('{"t":"create","v":"dev","kind":"8ball","name":"a","eightRules":["pub"]}')
   })
   it('missing shot fields', () => {
     bad(shotMsg('{"shot":{"dir":{"x":1,"y":0},"power":8,"a":0,"b":0}}'))
@@ -96,20 +96,20 @@ describe('parseClient: rejects', () => {
     bad(shotMsg(`{"shot":${goodShot},"place":{"x":0,"y":0,"z":0}}`))
   })
   it('codes outside the alphabet or of the wrong length', () => {
-    bad('{"t":"join","code":"ABC0E5","name":"a"}')
-    bad('{"t":"join","code":"ABCOE5","name":"a"}')
-    bad('{"t":"join","code":"ABC1E5","name":"a"}')
-    bad('{"t":"join","code":"ABC23","name":"a"}')
-    bad('{"t":"join","code":"ABC2345","name":"a"}')
-    bad('{"t":"join","code":"abc234","name":"a"}')
-    bad('{"t":"join","code":5,"name":"a"}')
-    bad('{"t":"resume","code":"ABC0E5","token":"abc"}')
+    bad('{"t":"join","v":"dev","code":"ABC0E5","name":"a"}')
+    bad('{"t":"join","v":"dev","code":"ABCOE5","name":"a"}')
+    bad('{"t":"join","v":"dev","code":"ABC1E5","name":"a"}')
+    bad('{"t":"join","v":"dev","code":"ABC23","name":"a"}')
+    bad('{"t":"join","v":"dev","code":"ABC2345","name":"a"}')
+    bad('{"t":"join","v":"dev","code":"abc234","name":"a"}')
+    bad('{"t":"join","v":"dev","code":5,"name":"a"}')
+    bad('{"t":"resume","v":"dev","code":"ABC0E5","token":"abc"}')
   })
   it('bad tokens and unknown options', () => {
-    bad('{"t":"resume","code":"ABC234","token":""}')
-    bad('{"t":"resume","code":"ABC234","token":"a b"}')
-    bad('{"t":"resume","code":"ABC234","token":"' + 'a'.repeat(65) + '"}')
-    bad('{"t":"resume","code":"ABC234","token":5}')
+    bad('{"t":"resume","v":"dev","code":"ABC234","token":""}')
+    bad('{"t":"resume","v":"dev","code":"ABC234","token":"a b"}')
+    bad('{"t":"resume","v":"dev","code":"ABC234","token":"' + 'a'.repeat(65) + '"}')
+    bad('{"t":"resume","v":"dev","code":"ABC234","token":5}')
     bad('{"t":"decide","shotNo":1,"option":"cheat"}')
     bad('{"t":"decide","shotNo":1,"option":"constructor"}')
     bad('{"t":"decide","shotNo":1,"option":"__proto__"}')
@@ -144,7 +144,7 @@ describe('makeCode', () => {
   })
   it('makeCode output parses as a code', () => {
     const c = makeCode(() => 0.5)
-    expect(parseClient(JSON.stringify({ t: 'join', code: c, name: 'a' }))).not.toBeNull()
+    expect(parseClient(JSON.stringify({ t: 'join', v: 'dev', code: c, name: 'a' }))).not.toBeNull()
   })
 })
 
@@ -169,5 +169,39 @@ describe('cleanName', () => {
     expect(cleanName(5)).toBe('')
     expect(cleanName(null)).toBe('')
     expect(cleanName({})).toBe('')
+  })
+})
+
+describe('parseClient: the build version', () => {
+  it('create, join and resume need `v`: a string of at most 32 characters from [0-9a-z.-]', () => {
+    for (const m of [
+      '{"t":"create","kind":"8ball","name":"a"}',
+      '{"t":"join","code":"ABC234","name":"a"}',
+      '{"t":"resume","code":"ABC234","token":"abc"}',
+    ]) {
+      expect(parseClient(m), m).toBeNull()
+      const withV = (v: unknown) => m.replace('{', `{"v":${JSON.stringify(v)},`)
+      expect(parseClient(withV("dev")), m).not.toBeNull()
+      expect(parseClient(withV('a1b2c3d-0f9e8d7c')), m).not.toBeNull()
+      expect(parseClient(withV('e2e-a.1')), m).not.toBeNull()
+      expect(parseClient(withV('x'.repeat(32))), m).not.toBeNull()
+      for (const v of ['', 'x'.repeat(33), 'Dev', 'a b', 'a_b', 'é', 5, null, ['dev'], {}]) expect(parseClient(withV(v)), `${m} v=${JSON.stringify(v)}`).toBeNull()
+    }
+  })
+  it('keeps `v` in the parsed message', () => {
+    expect(parseClient('{"t":"resume","v":"abc","code":"ABC234","token":"t"}')).toEqual({ t: 'resume', v: 'abc', code: 'ABC234', token: 't' })
+  })
+  it('other messages take no `v`', () => {
+    expect(parseClient('{"t":"sync","v":"dev"}')).toBeNull()
+  })
+  it('versionRefused: a hello (create / join / resume) without a valid `v`, nothing else', () => {
+    expect(versionRefused('{"t":"create","kind":"8ball","name":"a"}')).toBe(true)
+    expect(versionRefused('{"t":"join","code":"ABC234","name":"a"}')).toBe(true)
+    expect(versionRefused('{"t":"resume","code":"ABC234","token":"t","v":""}')).toBe(true)
+    expect(versionRefused('{"t":"resume","code":"ABC234","token":"t","v":"dev"}')).toBe(false)
+    expect(versionRefused('{"t":"sync"}')).toBe(false)
+    expect(versionRefused('{"t":"nope"}')).toBe(false)
+    expect(versionRefused('not json')).toBe(false)
+    expect(versionRefused('[1]')).toBe(false)
   })
 })

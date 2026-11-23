@@ -2549,6 +2549,62 @@ await check('online rules: A creates a pub room; lobby, server and B all play pu
   }
 })
 
+// trays after a reload (round 2 / task 2, Review Focus 2): A breaks an 8-ball frame (the break pots a ball on every
+// seed: the table stays open after it, so A's tray comes from the stroke history, not from a group). A reloads and
+// resumes the room: the server's pots list (`state.pots`) fills the tray again, the same as before; B's page, which
+// played the whole frame, shows the same. Broken (--counter): `&noseed=1`, the page ignores the server's list.
+await check('online trays: after a reload the open table\'s tray is complete again (the server\'s pots list)', 'the tray is not complete after the reload', async (ctx) => {
+  const base = await gameServer()
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { a, b, errors } = await room(base, ctx, ctxB, { qa: COUNTER ? '&noseed=1' : '' })
+    await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase !== 'place', null, { timeout: 10_000 })
+    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+    await bothAtRest(a, b, 1)
+    const tray = async (page, seat) => (await game(page)).hud.players[seat].tray.map((x) => x.id)
+    const before = await tray(a, 0)
+    const pots = await b.evaluate(() => window.__wsIn.filter((m) => m.t === 'shot').length)
+    assert(before.length > 0, `the break potted nothing for A's tray (${pots} strokes): the check needs a pot`)
+    assert(JSON.stringify(await tray(b, 0)) === JSON.stringify(before), `B shows another tray for A: ${await tray(b, 0)} vs ${before}`)
+    await a.reload()
+    await seated(a)
+    await a.waitForTimeout(400)
+    const st = await a.evaluate(() => window.__wsIn.find((m) => m.t === 'state'))
+    assert(st && Array.isArray(st.pots) && st.pots.length === 1 && st.pots[0].shooter === 0, `the resumed state carries no pots list: ${JSON.stringify(st?.pots)}`)
+    const after = await tray(a, 0)
+    assert(JSON.stringify(after) === JSON.stringify(before), `the tray is not complete after the reload: ${JSON.stringify(after)} instead of ${JSON.stringify(before)}`)
+    assert([...errors].length === 0, `console errors: ${errors.join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
+// version (round 2 / task 2, Review Focus 1): a page of another build (`&fakev=old`, debug) asks for a room; the server
+// answers `error version`, no room is made, the page shows „Neue Version – bitte neu laden“ with a reload button and
+// plays nothing. Broken (--counter): the notice is hidden (a style), as if the page played on silently.
+await check('online version: a page of another build gets the reload notice, no room, nothing played', 'no reload notice', async (ctx) => {
+  const base = await gameServer()
+  const hide = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.modal.message { visibility: hidden !important }' })))
+  const { page, errors } = await open(ctx, 'online=create&table=pool&fakev=old', COUNTER ? [wsTap, hide] : wsTap, false, base)
+  await page.waitForFunction(() => window.__wsIn.some((m) => m.t === 'error'), null, { timeout: 15_000 })
+  const seen = await page.evaluate(() => ({ out: window.__wsOut.map((m) => ({ t: m.t, v: m.v })), in: window.__wsIn.map((m) => m.reason ?? m.t), o: window.__billard.online() }))
+  assert(seen.out[0]?.t === 'create' && seen.out[0].v === 'old', `the page did not send its version: ${JSON.stringify(seen.out)}`)
+  assert(seen.in.includes('version') && !seen.in.includes('room') && !seen.in.includes('start'), `the server did not refuse the version: ${JSON.stringify(seen.in)}`)
+  const notice = () => page.evaluate(() => {
+    const btn = document.getElementById('online-reload')
+    const box = btn?.closest('.modal')
+    return { visible: !!btn && getComputedStyle(btn).visibility === 'visible' && btn.getClientRects().length > 0 && !!box && getComputedStyle(box).visibility === 'visible', text: box?.textContent ?? '', button: btn?.textContent ?? '' }
+  })
+  await page.waitForFunction(() => !!document.getElementById('online-reload'), null, { timeout: 5000 }).catch(() => {})
+  const n = await notice()
+  assert(n.visible && /Neue Version – bitte neu laden|New version – please reload/.test(n.text) && /Neu laden|Reload/.test(n.button), `no reload notice: ${JSON.stringify(n)}`)
+  assert(seen.o?.started === false, `the page started a frame: ${JSON.stringify(seen.o)}`)
+  // the button loads the page again (the new version)
+  await Promise.all([page.waitForEvent('load', { timeout: 15_000 }), page.click('#online-reload')])
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
 // --- the phone preset (plan ruling „Phone targets“; the full measurement is `npm run perf -- --mobile`) ----------------
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
 const PHONE = [{ width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE_UA }]

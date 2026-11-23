@@ -1,4 +1,4 @@
-import { tf } from '../i18n.ts'
+import { t, tf } from '../i18n.ts'
 
 /** The shot clock turns into a warning from this much time left. */
 export const CLOCK_WARN_MS = 10_000
@@ -34,4 +34,15 @@ export function roomLine(r: { status: string; opponentLeft: boolean; opponentAwa
   if (r.opponentAway && !r.over) return 'away'
   if (!r.started && !(r.code && r.seat === 0)) return 'connecting'
   return ''
+}
+
+/**
+ * The notice for a server of another build (OnlineGame.versionState): `reload` — „Neue Version – bitte neu laden“, the
+ * button reloads the page (the new version); `updating` — the server is being updated (the page retries by itself), the
+ * button leads back to the menu. null: the versions agree.
+ */
+export function versionNotice(state: 'updating' | 'reload' | null): { text: string; button: string; action: 'reload' | 'menu' } | null {
+  if (state === 'reload') return { text: t('online.newVersion'), button: t('online.reload'), action: 'reload' }
+  if (state === 'updating') return { text: t('online.updating'), button: t('online.toMenu'), action: 'menu' }
+  return null
 }

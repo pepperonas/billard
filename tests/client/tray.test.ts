@@ -21,10 +21,10 @@ describe('potsOf', () => {
 describe('PotLog', () => {
   it('records strokes per shooter, keeps the last 400, clears', () => {
     const log = new PotLog()
-    log.add(0, [9], false)
-    log.add(1, [], true)
-    expect(log.strokes).toEqual([{ shooter: 0, ids: [9], foul: false }, { shooter: 1, ids: [], foul: true }])
-    for (let i = 0; i < 500; i++) log.add(0, [1], false)
+    log.add({ shotNo: 0, shooter: 0, ids: [9], foul: false })
+    log.add({ shotNo: 1, shooter: 1, ids: [], foul: true })
+    expect(log.strokes).toEqual([{ shotNo: 0, shooter: 0, ids: [9], foul: false }, { shotNo: 1, shooter: 1, ids: [], foul: true }])
+    for (let i = 0; i < 500; i++) log.add({ shotNo: 2 + i, shooter: 0, ids: [1], foul: false })
     expect(log.strokes.length).toBe(400)
     log.clear()
     expect(log.strokes).toEqual([])
@@ -125,7 +125,7 @@ describe('the shot controller\'s pot log', () => {
     const { ShotController, SyncRunner } = await import('../../client/src/game/controller.ts')
     for (const [option, cleared] of [['reRack', true], ['reBreakSelf', true], ['reBreakOpponent', true], ['acceptTable', false]] as const) {
       const c = new ShotController('8ball', 1, new SyncRunner(), 0)
-      c.pots.add(0, [9], false)
+      c.pots.add({ shotNo: 0, shooter: 0, ids: [9], foul: false })
       c.game.rules = { ...c.game.rules, phase: 'decision', options: [option] } as Game['rules']
       expect(c.decide(option).ok, option).toBe(true)
       expect(c.pots.strokes.length, option).toBe(cleared ? 0 : 1)
@@ -165,11 +165,72 @@ describe('the shot controller\'s pot log', () => {
   it('PotLog: forget empties and marks incomplete, clear makes it whole again', () => {
     const l = new PotLog()
     expect(l.complete).toBe(true)
-    l.add(0, [1], false)
+    l.add({ shotNo: 0, shooter: 0, ids: [1], foul: false })
     l.forget()
     expect(l.strokes).toEqual([])
     expect(l.complete).toBe(false)
     l.clear()
     expect(l.complete).toBe(true)
+  })
+})
+
+describe('the pot log seeded from the server (online: a reload, a resume, a resync)', () => {
+  const entry = (shotNo: number, shooter: 0 | 1, ids: number[], foul = false) => ({ shotNo, shooter, ids, foul })
+  it('seed: the server\'s list, complete; later strokes are added after it', () => {
+    const l = new PotLog()
+    l.forget()
+    l.seed([entry(0, 0, [3, 9]), entry(4, 1, [16])])
+    expect(l.complete).toBe(true)
+    expect(l.strokes).toEqual([entry(0, 0, [3, 9]), entry(4, 1, [16])])
+    l.add(entry(5, 1, [1]))
+    expect(l.strokes.map((s) => s.shotNo)).toEqual([0, 4, 5])
+  })
+  it('no double counting: a stroke the page logged itself and the server also lists counts once', () => {
+    const l = new PotLog()
+    l.add(entry(0, 0, [1]))
+    l.add(entry(1, 0, [16]))
+    // the server's state after stroke 1 (it lists both): replaces the log, nothing twice
+    l.seed([entry(0, 0, [1]), entry(1, 0, [16])])
+    expect(l.strokes).toHaveLength(2)
+    // a stroke already logged (by the seed) is not added again by the page
+    l.add(entry(1, 0, [16]))
+    expect(l.strokes).toHaveLength(2)
+    const sn = newGame('snooker', 1, 0)
+    expect(trayModel(sn, l.strokes, l.complete)[0]).toEqual([{ id: 1, on: true, n: 1 }, { id: 16, on: true, n: 1 }])
+  })
+  it('the server\'s word wins over the page\'s own picture of a stroke (a mismatch)', () => {
+    const l = new PotLog()
+    l.add(entry(0, 0, [1, 2]))
+    l.seed([entry(0, 0, [1])])
+    expect(l.strokes).toEqual([entry(0, 0, [1])])
+  })
+  it('seed keeps its own copy, in stroke order', () => {
+    const list = [entry(3, 1, [5]), entry(0, 0, [1])]
+    const l = new PotLog()
+    l.seed(list)
+    list[0]!.ids.push(7)
+    expect(l.strokes).toEqual([entry(0, 0, [1]), entry(3, 1, [5])])
+  })
+  it('the controller: adopt with the server\'s pots seeds the log (complete) even mid-frame', async () => {
+    const { ShotController, SyncRunner } = await import('../../client/src/game/controller.ts')
+    const c = new ShotController('snooker', 1, new SyncRunner(), 0)
+    const later = structuredClone(c.game)
+    later.shotNo = 5
+    expect(c.adopt(later, [entry(2, 1, [4])])).toBe(true)
+    expect(c.pots.complete).toBe(true)
+    expect(c.pots.strokes).toEqual([entry(2, 1, [4])])
+    // without pots (offline paths): as before
+    const more = structuredClone(c.game)
+    more.shotNo = 7
+    expect(c.adopt(more)).toBe(true)
+    expect(c.pots.complete).toBe(false)
+  })
+  it('the controller keys its own strokes by the stroke number before them', async () => {
+    const { ShotController, SyncRunner } = await import('../../client/src/game/controller.ts')
+    const c = new ShotController('8ball', 1, new SyncRunner(), 0)
+    const { freeSpot } = await import('../../client/src/game/placement.ts')
+    const r = await c.strike({ place: freeSpot(c.game.world, 'kitchen')!, shot: { dir: { x: 1, y: 0.01 }, power: 6, a: 0, b: 0, elev: 0.087 } })
+    expect(r.ok).toBe(true)
+    expect(c.pots.strokes.map((s) => s.shotNo)).toEqual([0])
   })
 })

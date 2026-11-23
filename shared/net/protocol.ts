@@ -1,4 +1,4 @@
-import type { DecideReason, EightOption, EightRules, Game, GameKind, PlayInput, PlayReason, Player, SnookerOption } from '../game/index.ts'
+import type { DecideReason, EightOption, EightRules, Game, GameKind, PlayInput, PlayReason, Player, PotEntry, SnookerOption } from '../game/index.ts'
 
 /** Larger messages are refused; nothing a client sends legitimately comes near. */
 export const MAX_MESSAGE = 4096
@@ -8,6 +8,9 @@ export const CODE_LENGTH = 6
 /** Longest accepted display name, in characters. */
 export const NAME_MAX = 20
 const TOKEN_MAX = 64
+/** Longest build version a client may send (`v`): `<git short hash>-<content hash>`, or a label such as "dev". */
+export const VERSION_MAX = 32
+const VERSION_RE = /^[0-9a-z.-]+$/
 
 export type Clock = { seat: Player; leftMs: number; kind: 'shot' | 'decide' } | null
 
@@ -22,16 +25,25 @@ export type NetError =
   | 'over'
   /** A stroke less than a second after the room's previous one (server/rooms.ts MIN_SHOT_GAP_MS); nothing changed. */
   | 'tooFast'
+  /**
+   * The client's build version (`v` of create / join / resume) is not the server's, or missing (a client from before
+   * the version check): nothing changed, the page must be reloaded to play.
+   */
+  | 'version'
   | PlayReason
   | DecideReason
 
 export type Option = EightOption | SnookerOption
 
+/**
+ * `v` on create / join / resume: the client's build version (client/src/net/version.ts, the same value the server is
+ * built with); a different one is answered with `error version`.
+ */
 export type ClientMsg =
   /** `eightRules`: the 8-ball rules the creator picked (absent = WPA; ignored for snooker). */
-  | { t: 'create'; kind: GameKind; name: string; eightRules?: EightRules }
-  | { t: 'join'; code: string; name: string }
-  | { t: 'resume'; code: string; token: string }
+  | { t: 'create'; v: string; kind: GameKind; name: string; eightRules?: EightRules }
+  | { t: 'join'; v: string; code: string; name: string }
+  | { t: 'resume'; v: string; code: string; token: string }
   | { t: 'shot'; shotNo: number; input: PlayInput }
   | { t: 'decide'; shotNo: number; option: Option }
   /** Asks the server for a `state`. */
@@ -46,11 +58,14 @@ export type ServerMsg =
    * `eightRules` (8-ball only) echoes the rules the server built `game` with; the game's rules state carries the same
    * (`variant`), and that is what the client plays and hashes with — the server is the authority.
    */
-  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock; eightRules?: EightRules }
+  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[]; eightRules?: EightRules }
   | { t: 'shot'; shotNo: number; seat: Player; input: PlayInput; hash: string; auto: boolean; clock: Clock }
   | { t: 'decided'; shotNo: number; seat: Player; option: Option; hash: string; auto: boolean; clock: Clock }
-  /** Resume and resync. */
-  | { t: 'state'; game: Game; names: [string, string]; seat: Player; clock: Clock }
+  /**
+   * Resume and resync. `pots` (also in `start`): the frame's strokes that potted balls, oldest first, for the trays (a
+   * page that reloaded has no log of its own).
+   */
+  | { t: 'state'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[] }
   | { t: 'away'; seat: Player; until: number }
   | { t: 'back'; seat: Player }
   | { t: 'over'; winner: Player; forfeit: boolean }
@@ -123,6 +138,23 @@ function parseInput(v: unknown): PlayInput | null {
   return out
 }
 
+const validVersion = (v: unknown): v is string => typeof v === 'string' && v.length <= VERSION_MAX && VERSION_RE.test(v)
+const HELLO: readonly unknown[] = ['create', 'join', 'resume']
+
+/**
+ * True for a hello (create / join / resume) whose `v` is missing or malformed: the server answers it with `error
+ * version` instead of `badMessage`, so a page from before the version check is told to reload.
+ */
+export function versionRefused(raw: string): boolean {
+  if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return false
+  try {
+    const m: unknown = JSON.parse(raw)
+    return isObj(m) && HELLO.includes(m.t) && !validVersion(m.v)
+  } catch {
+    return false
+  }
+}
+
 const validCode = (c: unknown): c is string =>
   typeof c === 'string' && c.length === CODE_LENGTH && Array.from(c).every((ch) => CODE_ALPHABET.includes(ch))
 
@@ -142,8 +174,8 @@ export function parseClient(raw: string): ClientMsg | null {
   if (!isObj(m)) return null
   switch (m.t) {
     case 'create': {
-      if (!only(m, ['t', 'kind', 'name', 'eightRules']) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
-      const out: ClientMsg = { t: 'create', kind: m.kind, name: cleanName(m.name) }
+      if (!only(m, ['t', 'v', 'kind', 'name', 'eightRules']) || !validVersion(m.v) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
+      const out: ClientMsg = { t: 'create', v: m.v, kind: m.kind, name: cleanName(m.name) }
       if (Object.hasOwn(m, 'eightRules')) {
         if (m.eightRules !== 'wpa' && m.eightRules !== 'pub') return null
         out.eightRules = m.eightRules
@@ -151,12 +183,12 @@ export function parseClient(raw: string): ClientMsg | null {
       return out
     }
     case 'join':
-      if (!only(m, ['t', 'code', 'name']) || !validCode(m.code) || typeof m.name !== 'string') return null
-      return { t: 'join', code: m.code, name: cleanName(m.name) }
+      if (!only(m, ['t', 'v', 'code', 'name']) || !validVersion(m.v) || !validCode(m.code) || typeof m.name !== 'string') return null
+      return { t: 'join', v: m.v, code: m.code, name: cleanName(m.name) }
     case 'resume':
-      if (!only(m, ['t', 'code', 'token']) || !validCode(m.code)) return null
+      if (!only(m, ['t', 'v', 'code', 'token']) || !validVersion(m.v) || !validCode(m.code)) return null
       if (typeof m.token !== 'string' || m.token.length > TOKEN_MAX || !/^[A-Za-z0-9_-]+$/.test(m.token)) return null
-      return { t: 'resume', code: m.code, token: m.token }
+      return { t: 'resume', v: m.v, code: m.code, token: m.token }
     case 'shot': {
       if (!only(m, ['t', 'shotNo', 'input']) || !nat(m.shotNo)) return null
       const input = parseInput(m.input)

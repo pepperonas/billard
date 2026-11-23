@@ -3,7 +3,7 @@ import { createReadStream, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { MAX_MESSAGE, parseClient } from '../shared/net/index.ts'
+import { MAX_MESSAGE, parseClient, versionRefused } from '../shared/net/index.ts'
 import { addressKey, clientAddress } from './address.ts'
 import { CSP } from './csp.ts'
 import { Rooms, type Conn } from './rooms.ts'
@@ -151,9 +151,11 @@ export function start(o: StartOptions): Promise<Running> {
       if (++count > MAX_RATE) return ws.close(1008, 'rate')
       if (binary) return
       try {
-        const m = parseClient(data.toString())
+        const raw = data.toString()
+        const m = parseClient(raw)
         if (m) rooms.message(conn, m)
-        else conn.send({ t: 'error', reason: 'badMessage' })
+        // a hello without a (valid) version comes from a page older than the version check: told to reload
+        else conn.send({ t: 'error', reason: versionRefused(raw) ? 'version' : 'badMessage' })
       } catch (err) {
         console.error('message failed', err)
       }

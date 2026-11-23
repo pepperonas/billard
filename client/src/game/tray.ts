@@ -1,5 +1,6 @@
-import type { Game, Player } from '../../../shared/game/index.ts'
-import type { SimEvent } from '../../../shared/sim/index.ts'
+import { potsOf, type Game, type Player, type PotEntry } from '../../../shared/game/index.ts'
+
+export { potsOf }
 
 /**
  * The tray of potted balls under each player's scoreboard entry. The game state does not know who potted a ball, so the
@@ -14,22 +15,23 @@ import type { SimEvent } from '../../../shared/sim/index.ts'
  * - Snooker: the reds as one icon with a count, then each colour with its count, from the strokes without a foul (a
  *   ball potted on a foul scores nothing).
  *
- * A log that does not reach back to the frame's start (`complete` false: the page was reloaded or an online state was
- * adopted mid-frame, `PotLog.forget`) shows nothing rather than partial counts: snooker trays are empty, an 8-ball open
- * table's trays are empty (a group's tray comes from the table and stays).
+ * A log that does not reach back to the frame's start (`complete` false: an offline position adopted mid-frame,
+ * `PotLog.forget`) shows nothing rather than partial counts: snooker trays are empty, an 8-ball open table's trays are
+ * empty (a group's tray comes from the table and stays). Online the server keeps the frame's list and sends it with
+ * every `start` / `state` (`PotLog.seed`), so a reload or resync shows the whole tray.
  */
 export type TrayBall = { id: number; on: boolean; n?: number }
 export type Tray = [TrayBall[], TrayBall[]]
-export type PotStroke = { shooter: Player; ids: number[]; foul: boolean }
+/** A logged stroke: its number (`Game.shotNo` before it, the key), who shot, what went down, whether it was a foul. */
+export type PotStroke = PotEntry
+/** What the trays read of a stroke. */
+export type TrayStroke = Pick<PotEntry, 'shooter' | 'ids' | 'foul'>
 
-/** The object balls pocketed in a stroke, in the order they went down, once each (not the cue ball, not off the table). */
-export function potsOf(events: readonly SimEvent[]): number[] {
-  const out: number[] = []
-  for (const e of events) if (e.type === 'pocket' && e.a !== 0 && !out.includes(e.a)) out.push(e.a)
-  return out
-}
-
-/** The strokes of the game at this table: who shot, what went down, whether it was a foul. */
+/**
+ * The strokes of the game at this table: who shot, what went down, whether it was a foul. Keyed by the stroke number:
+ * a stroke already in the log is not added again, so a stroke the page played and the server's list (`seed`) never
+ * count twice.
+ */
 export class PotLog {
   private list: PotStroke[] = []
   private whole = true
@@ -41,9 +43,20 @@ export class PotLog {
   get complete(): boolean {
     return this.whole
   }
-  add(shooter: Player, ids: number[], foul: boolean): void {
-    this.list.push({ shooter, ids: [...ids], foul })
+  /** Logs a stroke; one whose `shotNo` is already logged is ignored (the server's word, seeded, stays). */
+  add(s: PotEntry): void {
+    if (this.list.some((x) => x.shotNo === s.shotNo)) return
+    this.list.push({ shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul })
     if (this.list.length > PotLog.MAX) this.list.splice(0, this.list.length - PotLog.MAX)
+  }
+  /**
+   * The server's list of the frame (online `start` / `state`): it replaces the log and makes it complete. The page's own
+   * picture of a stroke the server also lists gives way to the server's.
+   */
+  seed(list: readonly PotEntry[]): void {
+    this.list = list.map((s) => ({ shotNo: s.shotNo, shooter: s.shooter, ids: [...s.ids], foul: s.foul })).sort((a, b) => a.shotNo - b.shotNo)
+    if (this.list.length > PotLog.MAX) this.list.splice(0, this.list.length - PotLog.MAX)
+    this.whole = true
   }
   /** A new frame (or a re-rack): empty and complete. */
   clear(): void {
@@ -61,7 +74,7 @@ const SOLIDS = [1, 2, 3, 4, 5, 6, 7]
 const STRIPES = [9, 10, 11, 12, 13, 14, 15]
 const COLOURS = [16, 17, 18, 19, 20, 21]
 
-export function trayModel(g: Game, log: readonly PotStroke[], complete = true): Tray {
+export function trayModel(g: Game, log: readonly TrayStroke[], complete = true): Tray {
   const r = g.rules
   if (r.kind === '8ball') {
     const down = new Set(g.world.balls.filter((b) => b.potted).map((b) => b.id))

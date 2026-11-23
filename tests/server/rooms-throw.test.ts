@@ -38,9 +38,9 @@ describe('rooms: a stroke the core cannot finish', () => {
     const r = new Rooms({ now: () => t, random: rng(1), token: () => 'tk', seed: () => 1 })
     const a = new FakeConn('203.0.113.1')
     const b = new FakeConn('198.51.100.2')
-    r.message(a, { t: 'create', kind: '8ball', name: 'A' })
+    r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: 'A' })
     const code = (a.msgs[0] as Extract<ServerMsg, { t: 'room' }>).code
-    r.message(b, { t: 'join', code, name: 'B' })
+    r.message(b, { t: 'join', v: 'dev', code, name: 'B' })
     const room = r.room(code)!
     const before = gameHash(room.game!)
     const m = aiMove(newGame('8ball', 1, 0), 0, 1)

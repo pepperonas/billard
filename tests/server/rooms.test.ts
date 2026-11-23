@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aiMove } from '../../shared/ai/index.ts'
-import { decide, eightRulesOf, gameHash, newGame, play, rng, type EightState, type Game, type Player } from '../../shared/game/index.ts'
+import { decide, eightRulesOf, gameHash, newGame, play, potsOf, rng, type EightState, type Game, type Player } from '../../shared/game/index.ts'
 import { makeCode, type ClientMsg, type ServerMsg } from '../../shared/net/index.ts'
 import {
   AWAY_MS, DECIDE_MS, IDLE_MS, MAX_FAILED, MIN_SHOT_GAP_MS, MAX_MISSED, MAX_ROOMS, MAX_ROOMS_PER_ADDRESS, MAX_EXPIRIES_PER_TICK, OVER_MS, Rooms, SHOT_MS, WAIT_MS, type Conn,
@@ -50,9 +50,9 @@ function advance(r: Rooms, ms: number) {
 function pair(r = rooms(), kind: '8ball' | 'snooker' = '8ball') {
   const a = new FakeConn('203.0.113.1')
   const b = new FakeConn('198.51.100.2')
-  r.message(a, { t: 'create', kind, name: 'Anna' })
+  r.message(a, { t: 'create', v: 'dev', kind, name: 'Anna' })
   const code = a.last('room')!.code
-  r.message(b, { t: 'join', code, name: 'Bo' })
+  r.message(b, { t: 'join', v: 'dev', code, name: 'Bo' })
   return { r, a, b, code, room: r.room(code)! }
 }
 
@@ -86,17 +86,17 @@ describe('rooms: create and join', () => {
     const r = rooms()
     const a = new FakeConn()
     const b = new FakeConn('198.51.100.2')
-    r.message(a, { t: 'create', kind: 'snooker', name: '' })
-    r.message(b, { t: 'join', code: a.last('room')!.code, name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: 'snooker', name: '' })
+    r.message(b, { t: 'join', v: 'dev', code: a.last('room')!.code, name: '' })
     expect(a.last('start')!.names).toEqual(['', ''])
   })
 
   it('a full room refuses a third player; an unknown code gets noRoom', () => {
     const { r, code } = pair()
     const c = new FakeConn('192.0.2.9')
-    r.message(c, { t: 'join', code, name: 'C' })
+    r.message(c, { t: 'join', v: 'dev', code, name: 'C' })
     expect(c.errors()).toEqual(['roomFull'])
-    r.message(c, { t: 'join', code: code === 'AAAAAA' ? 'BBBBBB' : 'AAAAAA', name: 'C' })
+    r.message(c, { t: 'join', v: 'dev', code: code === 'AAAAAA' ? 'BBBBBB' : 'AAAAAA', name: 'C' })
     expect(c.errors()).toEqual(['roomFull', 'noRoom'])
   })
 
@@ -294,7 +294,7 @@ describe('rooms: away and resume', () => {
     r.closed(a)
     advance(r, 30_000)
     const a2 = new FakeConn('203.0.113.1')
-    r.message(a2, { t: 'resume', code, token })
+    r.message(a2, { t: 'resume', v: 'dev', code, token })
     const s = a2.last('state')!
     expect(gameHash(s.game)).toBe(gameHash(room.game!))
     expect(s.seat).toBe(0)
@@ -311,7 +311,7 @@ describe('rooms: away and resume', () => {
     r.closed(a)
     advance(r, 30_000)
     const a2 = new FakeConn()
-    r.message(a2, { t: 'resume', code, token: a.of('room')[0]!.token })
+    r.message(a2, { t: 'resume', v: 'dev', code, token: a.of('room')[0]!.token })
     expect(a2.last('state')!.clock).toEqual({ seat: 0, leftMs: SHOT_MS - 50_000, kind: 'shot' })
     advance(r, SHOT_MS - 50_000 - 250)
     expect(b.of('shot')).toEqual([])
@@ -347,7 +347,7 @@ describe('rooms: away and resume', () => {
         if (b.last('over')) break
         r.closed(conn)
         const c = new FakeConn()
-        r.message(c, { t: 'resume', code, token })
+        r.message(c, { t: 'resume', v: 'dev', code, token })
         conn = c
         reconnects++
       }
@@ -361,7 +361,7 @@ describe('rooms: away and resume', () => {
   it('a resume on a live connection closes the old one', () => {
     const { r, a, b, code } = pair()
     const a2 = new FakeConn()
-    r.message(a2, { t: 'resume', code, token: a.of('room')[0]!.token })
+    r.message(a2, { t: 'resume', v: 'dev', code, token: a.of('room')[0]!.token })
     expect(a.closedWith).not.toBeNull()
     expect(a2.last('state')).toBeDefined()
     // the replaced connection is out of the room: its messages go nowhere
@@ -377,10 +377,10 @@ describe('rooms: away and resume', () => {
   it('a resume with a wrong token counts as a failure; 21 failures close the connection', () => {
     const { r, code } = pair()
     const x = new FakeConn('192.0.2.50')
-    for (let i = 0; i < MAX_FAILED; i++) r.message(x, { t: 'resume', code, token: 'wrong' })
+    for (let i = 0; i < MAX_FAILED; i++) r.message(x, { t: 'resume', v: 'dev', code, token: 'wrong' })
     expect(x.errors()).toEqual(Array(MAX_FAILED).fill('badToken'))
     expect(x.closedWith).toBeNull()
-    r.message(x, { t: 'resume', code, token: 'wrong' })
+    r.message(x, { t: 'resume', v: 'dev', code, token: 'wrong' })
     expect(x.closedWith).not.toBeNull()
     expect(x.errors().length).toBe(MAX_FAILED)
   })
@@ -388,26 +388,26 @@ describe('rooms: away and resume', () => {
   it('failed attempts share one budget per IPv6 /48: two /64 inside it add up', () => {
     const r = rooms()
     for (let i = 0; i < MAX_FAILED / 2; i++) {
-      r.message(new FakeConn('2001:db8:1:1::1'), { t: 'join', code: 'ZZZZZZ', name: '' })
-      r.message(new FakeConn('2001:db8:1:2::1'), { t: 'join', code: 'ZZZZZZ', name: '' })
+      r.message(new FakeConn('2001:db8:1:1::1'), { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
+      r.message(new FakeConn('2001:db8:1:2::1'), { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
     }
     const x = new FakeConn('2001:db8:1:3::7')
-    r.message(x, { t: 'join', code: 'ZZZZZZ', name: '' })
+    r.message(x, { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
     expect(x.closedWith).not.toBeNull()
     const other = new FakeConn('2001:db8:2:1::1') // another /48: its own budget
-    r.message(other, { t: 'join', code: 'ZZZZZZ', name: '' })
+    r.message(other, { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
     expect(other.closedWith).toBeNull()
   })
 
   it('failures count per address and the window clears after a minute', () => {
     const r = rooms()
     const x = new FakeConn('192.0.2.50')
-    for (let i = 0; i < MAX_FAILED; i++) r.message(new FakeConn('192.0.2.50'), { t: 'join', code: 'ZZZZZZ', name: '' })
-    r.message(x, { t: 'join', code: 'ZZZZZZ', name: '' })
+    for (let i = 0; i < MAX_FAILED; i++) r.message(new FakeConn('192.0.2.50'), { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
+    r.message(x, { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
     expect(x.closedWith).not.toBeNull()
     t += 60_001 // no tick: the window itself ends, not only the periodic clean-up
     const y = new FakeConn('192.0.2.50')
-    r.message(y, { t: 'join', code: 'ZZZZZZ', name: '' })
+    r.message(y, { t: 'join', v: 'dev', code: 'ZZZZZZ', name: '' })
     expect(y.closedWith).toBeNull()
     expect(y.errors()).toEqual(['noRoom'])
   })
@@ -418,7 +418,7 @@ describe('rooms: lifetimes and limits', () => {
     expect(WAIT_MS).toBe(5 * 60_000)
     const r = rooms()
     const a = new FakeConn()
-    r.message(a, { t: 'create', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     const code = a.last('room')!.code
     advance(r, WAIT_MS - 250)
     expect(r.room(code)).toBeDefined()
@@ -451,25 +451,25 @@ describe('rooms: lifetimes and limits', () => {
 
   it('rooms per address are limited: the next create gets tooMany', () => {
     const r = rooms()
-    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS; i++) r.message(new FakeConn('203.0.113.7'), { t: 'create', kind: '8ball', name: '' })
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS; i++) r.message(new FakeConn('203.0.113.7'), { t: 'create', v: 'dev', kind: '8ball', name: '' })
     const c = new FakeConn('203.0.113.7')
-    r.message(c, { t: 'create', kind: '8ball', name: '' })
+    r.message(c, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(c.errors()).toEqual(['tooMany'])
     expect(r.size).toBe(MAX_ROOMS_PER_ADDRESS)
     // another address may still open one; IPv4 inside IPv6 counts as the same address
     const d = new FakeConn('::ffff:203.0.113.7')
-    r.message(d, { t: 'create', kind: '8ball', name: '' })
+    r.message(d, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(d.errors()).toEqual(['tooMany'])
-    r.message(new FakeConn('203.0.113.8'), { t: 'create', kind: '8ball', name: '' })
+    r.message(new FakeConn('203.0.113.8'), { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(r.size).toBe(MAX_ROOMS_PER_ADDRESS + 1)
   })
 
   it('rooms in total are limited', () => {
     const r = rooms()
-    for (let i = 0; i < MAX_ROOMS; i++) r.message(new FakeConn(`10.${i >> 8}.${i & 255}.1`), { t: 'create', kind: '8ball', name: '' })
+    for (let i = 0; i < MAX_ROOMS; i++) r.message(new FakeConn(`10.${i >> 8}.${i & 255}.1`), { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(r.size).toBe(MAX_ROOMS)
     const c = new FakeConn('192.0.2.200')
-    r.message(c, { t: 'create', kind: '8ball', name: '' })
+    r.message(c, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(c.errors()).toEqual(['tooMany'])
     expect(r.size).toBe(MAX_ROOMS)
   })
@@ -477,9 +477,9 @@ describe('rooms: lifetimes and limits', () => {
   it('a second create on the same connection replaces its waiting room', () => {
     const r = rooms()
     const a = new FakeConn()
-    r.message(a, { t: 'create', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     const first = a.last('room')!.code
-    r.message(a, { t: 'create', kind: 'snooker', name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: 'snooker', name: '' })
     expect(r.room(first)).toBeUndefined()
     expect(r.size).toBe(1)
   })
@@ -580,8 +580,8 @@ describe('rooms: tick budget', () => {
     const pairs = Array.from({ length: MAX_EXPIRIES_PER_TICK + 3 }, (_, i) => {
       const a = new FakeConn(`203.0.113.${i + 1}`)
       const b = new FakeConn(`198.51.100.${i + 1}`)
-      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
-      r.message(b, { t: 'join', code: a.last('room')!.code, name: 'B' })
+      r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: 'A' })
+      r.message(b, { t: 'join', v: 'dev', code: a.last('room')!.code, name: 'B' })
       return a
     })
     t += 1500
@@ -600,8 +600,8 @@ describe('rooms: tick budget fairness', () => {
     const firsts = Array.from({ length: 5 }, (_, i) => {
       const a = new FakeConn(`203.0.113.${i + 1}`)
       const b = new FakeConn(`198.51.100.${i + 1}`)
-      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
-      r.message(b, { t: 'join', code: a.last('room')!.code, name: 'B' })
+      r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: 'A' })
+      r.message(b, { t: 'join', v: 'dev', code: a.last('room')!.code, name: 'B' })
       return a
     })
     // every tick all 5 clocks are due again (a served room's new clock runs out as well): without the rotating start the
@@ -618,9 +618,9 @@ describe('rooms: tick budget fairness', () => {
     const made = Array.from({ length: 5 }, (_, i) => {
       const a = new FakeConn(`203.0.113.${i + 1}`)
       const b = new FakeConn(`198.51.100.${i + 1}`)
-      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
+      r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: 'A' })
       const code = a.last('room')!.code
-      r.message(b, { t: 'join', code, name: 'B' })
+      r.message(b, { t: 'join', v: 'dev', code, name: 'B' })
       return { a, b, code }
     })
     const autos = (i: number) => made[i]!.a.of('shot').filter((s) => s.auto).length
@@ -641,8 +641,8 @@ describe('rooms: tick budget fairness', () => {
 describe('rooms: task 5 fixes', () => {
   it('a create refused by the limits costs nothing: the running room of the connection is not left', () => {
     const { r, a, b, room } = pair()
-    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS - 1; i++) r.message(new FakeConn('203.0.113.1'), { t: 'create', kind: '8ball', name: '' })
-    r.message(a, { t: 'create', kind: '8ball', name: '' })
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS - 1; i++) r.message(new FakeConn('203.0.113.1'), { t: 'create', v: 'dev', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(a.errors()).toEqual(['tooMany'])
     expect(b.of('over')).toEqual([])
     expect(room.seats[0].conn).toBe(a)
@@ -653,10 +653,10 @@ describe('rooms: task 5 fixes', () => {
   it('at the limit a create still replaces the own waiting room (it frees its place)', () => {
     const r = rooms()
     const a = new FakeConn('203.0.113.9')
-    r.message(a, { t: 'create', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     const first = a.last('room')!.code
-    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS - 1; i++) r.message(new FakeConn('203.0.113.9'), { t: 'create', kind: '8ball', name: '' })
-    r.message(a, { t: 'create', kind: 'snooker', name: '' })
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS - 1; i++) r.message(new FakeConn('203.0.113.9'), { t: 'create', v: 'dev', kind: '8ball', name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: 'snooker', name: '' })
     expect(a.errors()).toEqual([])
     expect(r.room(first)).toBeUndefined()
     expect(a.last('room')!.kind).toBe('snooker')
@@ -666,12 +666,12 @@ describe('rooms: task 5 fixes', () => {
     const r = rooms()
     const a = new FakeConn('203.0.113.1')
     const b = new FakeConn('198.51.100.2')
-    r.message(a, { t: 'create', kind: '8ball', name: 'Anna' })
+    r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: 'Anna' })
     const code = a.last('room')!.code
     r.closed(a)
     const since = t
     advance(r, 5000)
-    r.message(b, { t: 'join', code, name: 'Bo' })
+    r.message(b, { t: 'join', v: 'dev', code, name: 'Bo' })
     expect(b.last('start')).toBeDefined()
     expect(b.last('away')).toEqual({ t: 'away', seat: 0, until: since + AWAY_MS })
   })
@@ -726,8 +726,8 @@ describe('rooms: task 5 fixes', () => {
     const ps = Array.from({ length: 3 }, (_, i) => {
       const a = new FakeConn(`203.0.113.${10 + i}`)
       const b = new FakeConn(`198.51.100.${10 + i}`)
-      r.message(a, { t: 'create', kind: '8ball', name: 'A' })
-      r.message(b, { t: 'join', code: a.last('room')!.code, name: 'B' })
+      r.message(a, { t: 'create', v: 'dev', kind: '8ball', name: 'A' })
+      r.message(b, { t: 'join', v: 'dev', code: a.last('room')!.code, name: 'B' })
       return { a, b }
     })
     t += SHOT_MS
@@ -770,7 +770,7 @@ describe('rooms: final fixes', () => {
     expect(a.last('over')).toEqual({ t: 'over', winner: 0, forfeit: true })
     expect(room.game!.rules.phase).not.toBe('over')
     const b2 = new FakeConn('198.51.100.2')
-    r.message(b2, { t: 'resume', code, token })
+    r.message(b2, { t: 'resume', v: 'dev', code, token })
     const i = b2.msgs.findIndex((m) => m.t === 'state')
     expect(i).toBeGreaterThanOrEqual(0)
     expect(b2.msgs[i + 1]).toEqual({ t: 'over', winner: 0, forfeit: true })
@@ -837,7 +837,7 @@ describe('rooms: final fixes', () => {
     r.closed(b)
     r.message(a, { t: 'rematch' })
     const b2 = new FakeConn('198.51.100.2')
-    r.message(b2, { t: 'resume', code, token })
+    r.message(b2, { t: 'resume', v: 'dev', code, token })
     const s = b2.msgs.findIndex((m) => m.t === 'state')
     expect(b2.msgs.slice(s).map((m) => m.t)).toEqual(['state', 'over', 'rematch'])
     expect(b2.last('rematch')).toEqual({ t: 'rematch', seat: 0 })
@@ -846,7 +846,7 @@ describe('rooms: final fixes', () => {
     r.message(a, { t: 'leave' })
     expect(b2.last('left')).toEqual({ t: 'left', seat: 0 })
     const b3 = new FakeConn('198.51.100.2')
-    r.message(b3, { t: 'resume', code, token })
+    r.message(b3, { t: 'resume', v: 'dev', code, token })
     expect(b3.msgs.map((m) => m.t)).toContain('left')
     expect(b3.last('left')).toEqual({ t: 'left', seat: 0 })
     expect(b3.of('rematch')).toEqual([])
@@ -854,12 +854,12 @@ describe('rooms: final fixes', () => {
 
   it('rooms per IPv6 address count per /48 (65536 /64 networks of one customer share the limit)', () => {
     const r = rooms()
-    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS; i++) r.message(new FakeConn(`2001:db8:7:${i.toString(16)}::1`), { t: 'create', kind: '8ball', name: '' })
+    for (let i = 0; i < MAX_ROOMS_PER_ADDRESS; i++) r.message(new FakeConn(`2001:db8:7:${i.toString(16)}::1`), { t: 'create', v: 'dev', kind: '8ball', name: '' })
     const c = new FakeConn('2001:db8:7:ffff::9')
-    r.message(c, { t: 'create', kind: '8ball', name: '' })
+    r.message(c, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(c.errors()).toEqual(['tooMany'])
     const d = new FakeConn('2001:db8:8::1')
-    r.message(d, { t: 'create', kind: '8ball', name: '' })
+    r.message(d, { t: 'create', v: 'dev', kind: '8ball', name: '' })
     expect(d.errors()).toEqual([])
   })
 })
@@ -869,9 +869,9 @@ describe('rooms: 8-ball rule variant', () => {
     const r = rooms()
     const a = new FakeConn('203.0.113.1')
     const b = new FakeConn('198.51.100.2')
-    r.message(a, eightRules ? { t: 'create', kind: '8ball', name: 'Anna', eightRules } : { t: 'create', kind: '8ball', name: 'Anna' })
+    r.message(a, eightRules ? { t: 'create', v: 'dev', kind: '8ball', name: 'Anna', eightRules } : { t: 'create', v: 'dev', kind: '8ball', name: 'Anna' })
     const code = a.last('room')!.code
-    r.message(b, { t: 'join', code, name: 'Bo' })
+    r.message(b, { t: 'join', v: 'dev', code, name: 'Bo' })
     return { r, a, b, code }
   }
   /** A break of seat 0 on seed 1 that pots stripes only (found by search; the WPA table stays open with it). */
@@ -899,8 +899,8 @@ describe('rooms: 8-ball rule variant', () => {
     const r = rooms()
     const a = new FakeConn()
     const b = new FakeConn('198.51.100.2')
-    r.message(a, { t: 'create', kind: 'snooker', name: '', eightRules: 'pub' })
-    r.message(b, { t: 'join', code: a.last('room')!.code, name: '' })
+    r.message(a, { t: 'create', v: 'dev', kind: 'snooker', name: '', eightRules: 'pub' })
+    r.message(b, { t: 'join', v: 'dev', code: a.last('room')!.code, name: '' })
     expect(a.last('room')!.eightRules).toBeUndefined()
     expect(a.last('start')!.eightRules).toBeUndefined()
     expect(gameHash(a.last('start')!.game)).toBe(gameHash(newGame('snooker', SEED, 0)))
@@ -930,3 +930,121 @@ describe('rooms: 8-ball rule variant', () => {
     expect((s.game.rules as EightState).variant).toBe('pub')
   })
 })
+
+describe('rooms: the build version', () => {
+  it('create, join and resume with another version are answered `version` and change nothing', () => {
+    t = 1_000_000
+    let n = 0
+    const r = new Rooms({ now: () => t, random: rng(7), token: () => `tok${++n}`, seed: () => SEED, version: 'b2' })
+    const a = new FakeConn('203.0.113.1')
+    r.message(a, { t: 'create', v: 'b1', kind: '8ball', name: 'A' })
+    expect(a.errors()).toEqual(['version'])
+    expect(r.size).toBe(0)
+    r.message(a, { t: 'create', v: 'b2', kind: '8ball', name: 'A' })
+    const code = a.last('room')!.code
+    const b = new FakeConn('198.51.100.2')
+    r.message(b, { t: 'join', v: 'b1', code, name: 'B' })
+    expect(b.errors()).toEqual(['version'])
+    expect(r.room(code)!.seats[1]).toBeNull()
+    const c = new FakeConn('198.51.100.3')
+    r.message(c, { t: 'resume', v: 'b1', code, token: a.last('room')!.token })
+    expect(c.errors()).toEqual(['version'])
+    expect(r.room(code)!.seats[0].conn).toBe(a)
+    // the right version is let in
+    r.message(b, { t: 'join', v: 'b2', code, name: 'B' })
+    expect(b.last('start')).toBeDefined()
+  })
+  it('without a version option the server takes its own build (`dev` from source)', () => {
+    const { a } = pair()
+    expect(a.errors()).toEqual([])
+  })
+})
+
+/** A seed whose level-0 break (by seat 0) pots at least one object ball. */
+function pottingSeed(kind: '8ball' | 'snooker' = '8ball'): number {
+  for (let s = 1; s < 200; s++) {
+    const g = newGame(kind, s, 0)
+    const m = aiMove(structuredClone(g), 0, s)
+    if (m.kind !== 'shot') continue
+    const res = play(g, m.input)
+    if (res.ok && potsOf(res.events).length > 0) return s
+  }
+  throw new Error('no potting seed')
+}
+
+describe('rooms: the frame\'s pots (the trays of a page that reloaded)', () => {
+  it('every accepted stroke that potted balls is kept as { shotNo, shooter, ids, foul }; start and state carry the list', () => {
+    const seed = pottingSeed()
+    const { r, a, b, room } = pair(rooms({ seed: () => seed }))
+    expect(a.last('start')!.pots).toEqual([])
+    const local = newGame('8ball', seed, 0)
+    const input = aiMove(structuredClone(local), 0, seed)
+    if (input.kind !== 'shot') throw new Error('no break')
+    const res = play(local, input.input)
+    if (!res.ok) throw new Error('break refused')
+    r.message(a, { t: 'shot', shotNo: 0, input: input.input })
+    const first = { shotNo: 0, shooter: 0, ids: potsOf(res.events), foul: res.verdict.foul !== null }
+    expect(first.ids.length).toBeGreaterThan(0)
+    expect(room.pots).toEqual([first])
+    // a few more strokes (level-0 moves of whoever is on turn): only the potting ones are kept, in order
+    const want = [first]
+    for (let i = 0; i < 6 && room.game!.rules.phase !== 'over'; i++) {
+      t += MIN_SHOT_GAP_MS
+      const g = room.game!
+      const mv = aiMove(structuredClone(g), 0, (g.seed + g.shotNo) >>> 0)
+      const seat = g.rules.turn
+      const conn = seat === 0 ? a : b
+      if (mv.kind === 'decide') {
+        r.message(conn, { t: 'decide', shotNo: g.shotNo, option: mv.option })
+        if (['reRack', 'reBreakSelf', 'reBreakOpponent'].includes(mv.option)) want.length = 0
+        continue
+      }
+      const copy = structuredClone(g)
+      const rr = play(copy, mv.input)
+      const shotNo = g.shotNo
+      r.message(conn, { t: 'shot', shotNo, input: mv.input })
+      if (rr.ok && potsOf(rr.events).length) want.push({ shotNo, shooter: seat, ids: potsOf(rr.events), foul: rr.verdict.foul !== null })
+    }
+    expect(room.pots).toEqual(want)
+    r.message(b, { t: 'sync' })
+    expect(b.last('state')!.pots).toEqual(want)
+  })
+  it('a re-rack decision clears the list; another decision does not', () => {
+    for (const [option, cleared] of [['reRack', true], ['reBreakSelf', true], ['reBreakOpponent', true], ['acceptTable', false]] as const) {
+      const { r, a, room } = pair()
+      room.pots.push({ shotNo: 0, shooter: 0, ids: [9], foul: false })
+      room.game!.shotNo = 1
+      room.game!.rules = { ...room.game!.rules, phase: 'decision', options: [option], turn: 0 } as Game['rules']
+      r.message(a, { t: 'decide', shotNo: 1, option })
+      expect(a.errors(), option).toEqual([])
+      expect(room.pots.length, option).toBe(cleared ? 0 : 1)
+    }
+  })
+  it('a rematch starts the new frame with an empty list', () => {
+    const { r, a, b, room } = pair()
+    room.pots.push({ shotNo: 0, shooter: 0, ids: [9], foul: false })
+    room.game!.rules = { ...room.game!.rules, phase: 'over', winner: 0 } as Game['rules']
+    r.message(a, { t: 'shot', shotNo: room.game!.shotNo, input: breakInput() })
+    r.message(a, { t: 'rematch' })
+    r.message(b, { t: 'rematch' })
+    expect(room.pots).toEqual([])
+    expect(a.last('start')!.pots).toEqual([])
+  })
+  it('a resume mid-frame gets the list in its state', () => {
+    const seed = pottingSeed()
+    const { r, a, room, code } = pair(rooms({ seed: () => seed }))
+    r.message(a, { t: 'shot', shotNo: 0, input: aiMoveShot(newGame('8ball', seed, 0), seed) })
+    const token = a.last('room')!.token
+    r.closed(a)
+    const a2 = new FakeConn('203.0.113.1')
+    r.message(a2, { t: 'resume', v: 'dev', code, token })
+    expect(a2.last('state')!.pots).toEqual(room.pots)
+    expect(room.pots.length).toBe(1)
+  })
+})
+
+function aiMoveShot(g: Game, seed: number) {
+  const m = aiMove(structuredClone(g), 0, seed)
+  if (m.kind !== 'shot') throw new Error('no shot')
+  return m.input
+}

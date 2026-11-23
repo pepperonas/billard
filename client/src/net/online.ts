@@ -1,6 +1,8 @@
 import { eightRulesOf, gameHash, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../../../shared/game/index.ts'
 import type { AiLevel, AiMove } from '../../../shared/ai/index.ts'
 import type { Clock, NetError, Option, ServerMsg } from '../../../shared/net/index.ts'
+import type { PotEntry } from '../../../shared/game/index.ts'
+import { BUILD } from './version.ts'
 import type { RunResult, ShotRunner } from '../game/controller.ts'
 import type { AiThinker } from '../game/ai-turn.ts'
 import type { Snapshot } from '../playback.ts'
@@ -42,7 +44,12 @@ export const AWAY_MAX_MS = 60_000
 /** A fresh shot / decision clock when only a resumed state tells its rest (server/rooms.ts SHOT_MS, DECIDE_MS). */
 const CLOCK_FULL = { shot: 60_000, decide: 30_000 } as const
 /** Errors about the room, not about a move: no `sync` for them. */
-const ROOM_ERRORS: ReadonlySet<string> = new Set(['noRoom', 'roomFull', 'badToken', 'tooMany', 'badMessage'])
+const ROOM_ERRORS: ReadonlySet<string> = new Set(['noRoom', 'roomFull', 'badToken', 'tooMany', 'badMessage', 'version'])
+/**
+ * A hello (create / join / resume) answered `badMessage`: a server older than this page (the deploy's switch window,
+ * the old process still running, which does not know `v`). The hello is sent once more after this long.
+ */
+export const UPDATE_RETRY_MS = 3000
 /** Errors that mean the room is gone (after the frame began): every wait ends, the room is forgotten. */
 const GONE: ReadonlySet<string> = new Set(['noRoom', 'badToken'])
 
@@ -87,6 +94,12 @@ export class OnlineGame implements ShotRunner {
   refused: 'noRoom' | 'roomFull' | 'tooMany' | 'badToken' | null = null
   /** The other player left the room after the frame (no rematch with them). */
   opponentLeft = false
+  /**
+   * The server is another build: `updating` — a hello was refused as `badMessage` (an older server still running during
+   * a deploy), retried once after UPDATE_RETRY_MS; `reload` — the server said `version` (or the retry failed too): the
+   * page must be reloaded, nothing more is played. null while the versions agree.
+   */
+  versionState: 'updating' | 'reload' | null = null
   /** The clock's length when it started (its bar's full width). */
   clockFull = 0
   readonly opponent: AiThinker
@@ -97,6 +110,14 @@ export class OnlineGame implements ShotRunner {
   private awayAt = 0
   /** A resume went out on this socket and is not answered yet: a refusal then means „send the page's wish instead“. */
   private resumePending = false
+  /** The page's create / join went out and is not answered yet. */
+  private helloOut = false
+  /** The one retry after a `badMessage` hello is used up. */
+  private retried = false
+  private retryTimer: unknown = null
+  /** The pots list of the last `start` / `state`, with the position it belongs to (the trays of a reload). */
+  private lastPots: { shotNo: number; list: PotEntry[] | null } | null = null
+  private readonly version: string
 
   /** The server's moves by position; positions below `floor` are past and dropped (a late duplicate is ignored). */
   private moves = new Map<string, ServerMove>()
@@ -133,8 +154,11 @@ export class OnlineGame implements ShotRunner {
       wallNow?: () => number
       /** Debug only (`&nohash=1`, the e2e counter variant): false never compares the hashes. */
       checkHash?: boolean
+      /** The build version sent with create / join (default: this page's; debug `&fakev=`). */
+      version?: string
     },
   ) {
+    this.version = o.version ?? BUILD
     this.runner = o.runner
     this.now = o.now ?? (() => performance.now())
     this.wallNow = o.wallNow ?? (() => Date.now())
@@ -148,7 +172,7 @@ export class OnlineGame implements ShotRunner {
         // the connection sent `resume` on this open if it holds a room; otherwise the page's wish goes out
         if (s === 'open') {
           this.resumePending = conn.room !== null
-          if (this.intent && !conn.room) conn.send(this.intent)
+          if (this.intent && !conn.room) this.sendIntent()
         }
         this.emit({ t: 'status', status: s })
       }),
@@ -208,7 +232,18 @@ export class OnlineGame implements ShotRunner {
     // another room than the one this tab holds: that one is not resumed
     const held = this.conn.room
     if (intent.t === 'join' && held && held.code !== intent.code) this.conn.forget()
-    if (this.conn.status === 'open' && !this.conn.room) this.conn.send(intent)
+    if (this.conn.status === 'open' && !this.conn.room) this.sendIntent()
+  }
+
+  /** The page's create / join with this page's version. */
+  private sendIntent(): void {
+    if (!this.intent || this.versionState === 'reload') return
+    this.helloOut = this.conn.send({ ...this.intent, v: this.version })
+  }
+
+  /** The stroke stored by the server for the frame's trays, if the last `start` / `state` was at `shotNo`. */
+  potsFor(shotNo: number): PotEntry[] | undefined {
+    return this.lastPots && this.lastPots.shotNo === shotNo ? (this.lastPots.list ?? undefined) : undefined
   }
 
   on(cb: (e: OnlineEvent) => void): () => void {
@@ -228,6 +263,8 @@ export class OnlineGame implements ShotRunner {
 
   /** Closes the connection for good (another table or mode). */
   close(): void {
+    if (this.retryTimer !== null) this.clearT(this.retryTimer)
+    this.retryTimer = null
     for (const off of this.offs) off()
     this.cancelWaiters(true)
     this.conn.close()
@@ -241,7 +278,7 @@ export class OnlineGame implements ShotRunner {
 
   /** Sends an own decision; false when the socket is down (then it must not be applied locally: the resume state follows). */
   decide(shotNo: number, option: Option): boolean {
-    if (this.gone) return false
+    if (this.gone || this.versionState === 'reload') return false
     return this.conn.send({ t: 'decide', shotNo, option })
   }
 
@@ -256,7 +293,7 @@ export class OnlineGame implements ShotRunner {
   /** `ShotRunner`: an own stroke goes through the server, an opponent's is replayed from the server's input. */
   run(game: Game, input: PlayInput): Promise<RunOut> {
     if (this.seat === null) return Promise.reject(new Error('not seated'))
-    if (this.gone) return Promise.resolve({ result: { ok: false, reason: 'lost' }, snaps: [], game })
+    if (this.gone || this.versionState === 'reload') return Promise.resolve({ result: { ok: false, reason: 'lost' }, snaps: [], game })
     return game.rules.turn === this.seat ? this.shoot(input, game) : this.replay(game)
   }
 
@@ -268,7 +305,7 @@ export class OnlineGame implements ShotRunner {
   async shoot(input: PlayInput, game: Game = this.game!): Promise<RunOut> {
     const shotNo = game.shotNo
     const lost = (): RunOut => ({ result: { ok: false, reason: 'lost' }, snaps: [], game })
-    if (this.ownAnswer || this.gone) return { result: { ok: false, reason: this.gone ? 'lost' : 'busy' }, snaps: [], game }
+    if (this.ownAnswer || this.gone || this.versionState === 'reload') return { result: { ok: false, reason: this.gone ? 'lost' : 'busy' }, snaps: [], game }
     let local = this.simulate(game, input)
     if (!this.conn.send({ t: 'shot', shotNo, input })) return lost()
     let errored: NetError | null = null
@@ -402,6 +439,26 @@ export class OnlineGame implements ShotRunner {
     this.emit({ t: 'gone' })
   }
 
+  /** Another build answered: the page must reload. Every wait ends (strokes as `lost`); the room is kept for the reload. */
+  private outdated(): void {
+    if (this.retryTimer !== null) this.clearT(this.retryTimer)
+    this.retryTimer = null
+    this.versionState = 'reload'
+    this.helloOut = false
+    this.resumePending = false
+    this.ownAnswer?.resolve({ t: 'lost' })
+    for (const w of [...this.stateWaiters]) w(null)
+    this.cancelWaiters(true)
+  }
+
+  /** The one retry of a hello refused as `badMessage` (the old server may be gone by now). */
+  private retryHello(): void {
+    this.retryTimer = null
+    if (this.versionState !== 'updating') return
+    if (this.conn.room) this.resumePending = this.conn.resume()
+    else this.sendIntent()
+  }
+
   /** The stroke simulated on a copy (a main-thread fallback must not move the controller's game); errors as a value. */
   private simulate(game: Game, input: PlayInput): Promise<RunOut | { error: unknown }> {
     let p: Promise<RunOut>
@@ -489,6 +546,14 @@ export class OnlineGame implements ShotRunner {
   }
 
   private message(m: ServerMsg): void {
+    if (m.t === 'room' || m.t === 'start' || m.t === 'state') {
+      // the hello was answered: the server speaks this page's version
+      this.helloOut = false
+      if (this.versionState === 'updating') this.versionState = null
+      if (this.retryTimer !== null) this.clearT(this.retryTimer)
+      this.retryTimer = null
+    }
+    if (m.t === 'start' || m.t === 'state') this.lastPots = { shotNo: m.game.shotNo, list: cleanPots(m.pots) }
     switch (m.t) {
       case 'room':
         this.resumePending = false
@@ -584,16 +649,30 @@ export class OnlineGame implements ShotRunner {
         this.emit({ t: 'left' })
         return
       case 'error':
-        if (GONE.has(m.reason)) {
+        if (m.reason === 'version') {
+          this.outdated()
+        } else if (m.reason === 'badMessage' && (this.helloOut || this.resumePending) && this.versionState !== 'reload') {
+          // a hello the server could not read: an older server during a deploy — once more in a moment, then reload
+          this.helloOut = false
+          this.resumePending = false
+          if (this.retried) this.outdated()
+          else {
+            this.retried = true
+            this.versionState = 'updating'
+            this.retryTimer = this.setT(() => this.retryHello(), UPDATE_RETRY_MS)
+          }
+        } else if (GONE.has(m.reason)) {
+          this.helloOut = false
           // a refused resume before the frame began: the page's own wish (create / join) goes out instead — once; the
           // wish itself refused is kept for the page (sending it again would loop); after the frame began, the room is gone
           if (!this.started) {
             if (this.resumePending && this.intent) {
               this.resumePending = false
-              this.conn.send(this.intent)
+              this.sendIntent()
             } else this.refused = m.reason as 'noRoom' | 'badToken'
           } else this.roomGone()
         } else if (!this.started && !this.code && (m.reason === 'roomFull' || m.reason === 'tooMany')) {
+          this.helloOut = false
           this.refused = m.reason
         } else if (!ROOM_ERRORS.has(m.reason)) {
           // about some move (maybe the stroke in flight, maybe not — errors carry no request): the server's position is
@@ -605,6 +684,23 @@ export class OnlineGame implements ShotRunner {
         return
     }
   }
+}
+
+/**
+ * The server's pots list as far as it is well formed (null for anything else: the trays then fall back to the page's
+ * own log). Seeded as the truth, so a malformed entry drops the whole list rather than counting part of it.
+ */
+function cleanPots(v: unknown): PotEntry[] | null {
+  if (!Array.isArray(v)) return null
+  const out: PotEntry[] = []
+  for (const e of v) {
+    if (!e || typeof e !== 'object') return null
+    const { shotNo, shooter, ids, foul } = e as Record<string, unknown>
+    if (!Number.isSafeInteger(shotNo) || (shooter !== 0 && shooter !== 1) || typeof foul !== 'boolean') return null
+    if (!Array.isArray(ids) || !ids.every((id) => Number.isSafeInteger(id))) return null
+    out.push({ shotNo: shotNo as number, shooter, ids: [...(ids as number[])], foul })
+  }
+  return out
 }
 
 function toAiMove(m: ServerMove): AiMove {

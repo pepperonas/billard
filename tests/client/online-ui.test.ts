@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { awayText, clockView, roomLine, roomLink } from '../../client/src/ui/online.ts'
+import { awayText, clockView, roomLine, roomLink, versionNotice } from '../../client/src/ui/online.ts'
 import { setLang } from '../../client/src/i18n.ts'
 
 describe('online UI texts', () => {
@@ -38,5 +38,18 @@ describe('online UI texts', () => {
     expect(roomLine({ ...r, opponentLeft: false, opponentAway: { until: 1 }, over: { winner: 0, forfeit: false } })).toBe('')
     expect(roomLine({ ...r, opponentLeft: false, started: false })).toBe('connecting')
     expect(roomLine({ ...r, opponentLeft: false, started: false, seat: 0 })).toBe('')
+  })
+})
+
+describe('the version notice', () => {
+  it('reload: „Neue Version – bitte neu laden“ with a reload button; updating: the server is updating, back to the menu', () => {
+    setLang('de')
+    expect(versionNotice(null)).toBeNull()
+    expect(versionNotice('reload')).toEqual({ text: 'Neue Version – bitte neu laden', button: 'Neu laden', action: 'reload' })
+    expect(versionNotice('updating')).toEqual({ text: 'Server wird gerade aktualisiert – gleich nochmal versuchen', button: 'Zum Menü', action: 'menu' })
+    setLang('en')
+    expect(versionNotice('reload')).toEqual({ text: 'New version – please reload', button: 'Reload', action: 'reload' })
+    expect(versionNotice('updating')!.text).toBe('Server is updating – try again in a moment')
+    setLang('de')
   })
 })

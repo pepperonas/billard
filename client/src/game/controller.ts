@@ -3,6 +3,7 @@ import {
   needsCall,
   needsNomination,
   newGame,
+  RERACK_OPTIONS,
   type DecideResult,
   type EightRules,
   type EightOption,
@@ -18,7 +19,7 @@ import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
 import { placeOk, restBalls } from './placement.ts'
 import { isClose, slowWindow, stopTime, type Moment, type SlowWindow } from './replay.ts'
 import { PotLog, potsOf } from './tray.ts'
-import type { Shot } from '../../../shared/game/index.ts'
+import type { PotEntry, Shot } from '../../../shared/game/index.ts'
 import type { NetError } from '../../../shared/net/index.ts'
 
 /**
@@ -65,7 +66,7 @@ export class SyncRunner implements ShotRunner {
 
 const CUE = 0
 /** Decisions that rack the balls anew. */
-const RERACK: readonly string[] = ['reRack', 'reBreakSelf', 'reBreakOpponent']
+const RERACK = RERACK_OPTIONS
 
 /** Seconds the end of a shot stays as it was before the rest position (with a cue ball in hand) is shown. */
 export const SETTLE_AFTER = 0.5
@@ -207,6 +208,7 @@ export class ShotController {
     this.running = true
     this.emit()
     const shooter = this.game.rules.turn
+    const shotNo = this.game.shotNo
     let out: Awaited<ReturnType<ShotRunner['run']>>
     try {
       out = await this.runner.run(this.game, input)
@@ -230,7 +232,7 @@ export class ShotController {
       return { ok: false, reason: 'failed' }
     }
     this.game = out.game
-    this.pots.add(shooter, potsOf(out.result.events), out.result.verdict.foul !== null)
+    this.pots.add({ shotNo, shooter, ids: potsOf(out.result.events), foul: out.result.verdict.foul !== null })
     this.clearChoices()
     this.pb = pb
     this.last = lastShotOf(pb, out.result.events, this.game.world)
@@ -280,13 +282,15 @@ export class ShotController {
   /**
    * Replaces the game with `game` (online: the server's state) when at rest; refused (false) while a stroke runs. The
    * placement, call and nomination go; the last stroke stays for the replay only when `game` is the same position
-   * (`shotNo` matches), else it is dropped (it would replay a stroke the new position does not follow from).
+   * (`shotNo` matches), else it is dropped (it would replay a stroke the new position does not follow from). `pots`
+   * (online: the server's list of the frame's potting strokes) seeds the trays' log, complete, whatever the position.
    */
-  adopt(game: Game): boolean {
+  adopt(game: Game, pots?: readonly PotEntry[]): boolean {
     if (this.running) return false
     if (game.shotNo !== this.game.shotNo) this.last = null
+    if (pots) this.pots.seed(pots)
     // a new frame (online: a rematch) starts its tray afresh
-    if (game.shotNo === 0 || game.shotNo < this.game.shotNo) this.pots.clear()
+    else if (game.shotNo === 0 || game.shotNo < this.game.shotNo) this.pots.clear()
     // a position the log did not see (a reload, a resync mid-frame): the trays show nothing rather than partial counts
     else if (game.shotNo !== this.game.shotNo) this.pots.forget()
     this.game = game

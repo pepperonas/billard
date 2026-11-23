@@ -65,7 +65,7 @@ export function memoryStorage(init: Record<string, string> = {}) {
 }
 
 /** A connection over fake sockets: `sockets` grows with every (re)connect. */
-export function fakeConnection(storage = memoryStorage()) {
+export function fakeConnection(storage = memoryStorage(), version?: string) {
   const sockets: FakeSocket[] = []
   const timers = fakeTimers()
   const conn = new Connection({
@@ -79,6 +79,7 @@ export function fakeConnection(storage = memoryStorage()) {
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
     storage,
+    version,
   })
   return { conn, sockets, timers, storage, last: () => sockets[sockets.length - 1]! }
 }

@@ -1,4 +1,5 @@
 import type { ClientMsg, ServerMsg } from '../../../shared/net/index.ts'
+import { BUILD } from './version.ts'
 
 /** The part of a `WebSocket` the connection uses (a fake in tests). `readyState` 1 = open. */
 export interface WebSocketLike {
@@ -28,6 +29,8 @@ export interface ConnectionOptions {
   clearTimeout: (handle: unknown) => void
   /** Default: `sessionStorage` (none where it cannot be used). */
   storage?: StorageLike | null
+  /** The build version sent with `resume` (default: this page's, net/version.ts; debug `&fakev=` changes it). */
+  version?: string
 }
 
 function defaultStorage(): StorageLike | null {
@@ -93,6 +96,13 @@ export class Connection {
   onStatus(cb: (s: ConnStatus) => void): () => void {
     this.statusCbs.add(cb)
     return () => this.statusCbs.delete(cb)
+  }
+
+  /** Sends `resume` for the room held (on every open; again when the page retries); false without a room or socket. */
+  resume(): boolean {
+    if (!this.key) return false
+    this.resuming = true
+    return this.send({ t: 'resume', v: this.o.version ?? BUILD, code: this.key.code, token: this.key.token })
   }
 
   /** Forgets the room (leaving it, or a refused resume): no resume on the next open. */
@@ -167,10 +177,7 @@ export class Connection {
     ws.onopen = () => {
       if (this.ws !== ws) return
       this.attempts = 0
-      if (this.key) {
-        this.resuming = true
-        this.send({ t: 'resume', code: this.key.code, token: this.key.token })
-      }
+      if (this.key) this.resume()
       this.status_('open')
     }
     ws.onmessage = (e) => {

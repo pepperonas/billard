@@ -85,6 +85,8 @@ export interface SessionDeps {
   repickLocked?: boolean
   /** Debug only (`&norepick=1`): a placed cue ball in hand cannot be picked up again (the e2e counter variant). */
   noRepick?: boolean
+  /** Debug only (`&noseed=1`): the server's pots list is ignored, the trays of a reload stay empty (the e2e counter variant). */
+  noSeed?: boolean
   /** Debug only (`&replaypreview=1`): the ball-in-hand preview also shows during a replay (the e2e check's broken variant). */
   replayPreview?: boolean
   /**
@@ -142,7 +144,9 @@ export function createSession(d: SessionDeps) {
   const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0, d.eightRules ?? 'wpa')
   const online = d.mode === 'online' ? (d.online ?? null) : null
   // online: the game is the server's (as started or resumed)
-  if (online?.game && shots instanceof ShotController) shots.adopt(structuredClone(online.game))
+  /** Online: the server's pots list for position `g` (the trays of a reload or resync), if it sent one for it. */
+  const serverPots = (g: Game) => (d.noSeed ? undefined : online?.potsFor(g.shotNo))
+  if (online?.game && shots instanceof ShotController) shots.adopt(structuredClone(online.game), serverPots(online.game))
   /** A server state waiting for the next moment of rest (ruling R5): after a playback, a failed or a refused stroke. */
   const adoptQueue = new AdoptQueue()
   let snap: Snapshot = shots.snapshot(0)
@@ -391,7 +395,8 @@ export function createSession(d: SessionDeps) {
   function shotDone(): void {
     shots.finish()
     const later = shots instanceof ShotController ? adoptQueue.take(shots.game) : null
-    if (later && shots instanceof ShotController && shots.adopt(later)) aiTurn?.reset()
+    if (later && shots instanceof ShotController && shots.adopt(later, serverPots(later))) aiTurn?.reset()
+    reseedPots()
     playClock = null
     rig.stroke(null)
     atRest(playT)
@@ -840,7 +845,7 @@ export function createSession(d: SessionDeps) {
     if (!(shots instanceof ShotController) || !adoptQueue.pending) return
     if (strike || shots.phase === 'running') return
     const g = adoptQueue.take(shots.game)
-    if (!g || !shots.adopt(g)) return
+    if (!g || !shots.adopt(g, serverPots(g))) return
     aiTurn?.reset()
     preview = null
     refused = null
@@ -848,10 +853,20 @@ export function createSession(d: SessionDeps) {
     suggest()
     newAim()
   }
+  /**
+   * The server's pots list for the position the table rests on replaces the page's log (the server's truth, also after
+   * a stroke whose local picture differed). Not while a stroke runs: its log entry is the next position's.
+   */
+  function reseedPots(): void {
+    if (!(shots instanceof ShotController) || strike || shots.phase === 'running') return
+    const pots = serverPots(shots.game)
+    if (pots) shots.pots.seed(pots)
+  }
   const offOnline = online?.on((e) => {
     if (disposed) return
     if (e.t === 'state') adoptServer(structuredClone(e.game))
     else changed()
+    reseedPots()
   })
 
   /** The picture now: the playback or the rest, with a ball being put by hand shown where it would go. */

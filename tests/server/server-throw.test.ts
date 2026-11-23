@@ -30,7 +30,7 @@ describe('server: a message the parser chokes on', () => {
     ws.on('message', (d) => msgs.push(JSON.parse(d.toString()) as ServerMsg))
     await new Promise((ok) => ws.once('open', ok))
     ws.send('{"t":"boom"}')
-    ws.send(JSON.stringify({ t: 'create', kind: '8ball', name: 'A' }))
+    ws.send(JSON.stringify({ t: 'create', v: 'dev', kind: '8ball', name: 'A' }))
     for (let i = 0; i < 200 && !msgs.some((m) => m.t === 'room'); i++) await new Promise((r) => setTimeout(r, 10))
     expect(msgs.some((m) => m.t === 'room')).toBe(true)
     expect(ws.readyState).toBe(WebSocket.OPEN)

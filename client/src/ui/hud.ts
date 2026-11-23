@@ -2,7 +2,7 @@ import { eightRulesOf, pointsRemaining, type EightRules, type EightState, type G
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { ballLook } from '../render/balls.ts'
-import { trayModel, type PotStroke, type TrayBall } from '../game/tray.ts'
+import { trayModel, type TrayStroke, type TrayBall } from '../game/tray.ts'
 
 /**
  * The scoreboard: a pure model from the game (what to show) and its DOM. Per player a tray of small ball icons
@@ -22,14 +22,14 @@ export type HudModel = {
   over: { winner: Player; name: string } | null
 }
 
-const NO_POTS: readonly PotStroke[] = []
+const NO_POTS: readonly TrayStroke[] = []
 /**
  * The trays of the last scoreboard model: the scoreboard is built every idle frame, the trays change only with a stroke,
  * a decision or the log. Keyed by the game, its rules and world objects (a decision or a debug patch replaces them), its
  * stroke number, the log array, its length and whether it is complete.
  */
-let trayMemo: { g: Game; rules: unknown; world: unknown; shotNo: number; log: readonly PotStroke[]; len: number; complete: boolean; trays: ReturnType<typeof trayModel> } | null = null
-export function traysOf(g: Game, log: readonly PotStroke[], complete: boolean): ReturnType<typeof trayModel> {
+let trayMemo: { g: Game; rules: unknown; world: unknown; shotNo: number; log: readonly TrayStroke[]; len: number; complete: boolean; trays: ReturnType<typeof trayModel> } | null = null
+export function traysOf(g: Game, log: readonly TrayStroke[], complete: boolean): ReturnType<typeof trayModel> {
   const m = trayMemo
   if (m && m.g === g && m.rules === g.rules && m.world === g.world && m.shotNo === g.shotNo && m.log === log && m.len === log.length && m.complete === complete) return m.trays
   const trays = trayModel(g, log, complete)
@@ -41,7 +41,7 @@ export function traysOf(g: Game, log: readonly PotStroke[], complete: boolean): 
  * `pots`: the shot controller's log of who potted what (for the trays; none = empty trays at the open table).
  * `potsComplete`: false when that log does not reach back to the frame's start (`PotLog.complete`).
  */
-export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [string, string]; pots?: readonly PotStroke[]; potsComplete?: boolean }): HudModel {
+export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [string, string]; pots?: readonly TrayStroke[]; potsComplete?: boolean }): HudModel {
   const g = o.game
   const r = g.rules
   if (o.mode === 'training')
