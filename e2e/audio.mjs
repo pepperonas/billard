@@ -4,13 +4,14 @@
 // than 20 ball-ball contacts of the pool break play within 30 dB of the loudest contact, or if any ball-ball contact got
 // no voice of its own or the voice limit dropped or evicted any voice. Also writes a listening demo
 // (temp/audio/demo-hits.wav: a soft kiss, a medium and a hard hit, a cushion, a jaw and a pocket drop, 0.6 s apart)
-// and prints the decay of each of its hits.
+// and prints the decay of each of its hits and the spectrum of its three ball hits (e2e/spectrum.mjs).
 import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
 import { chromium } from 'playwright-core'
+import { analyseHit, readWav } from './spectrum.mjs'
 
 const DIST = join(process.cwd(), 'dist')
 const OUT = join(process.cwd(), 'temp/audio')
@@ -96,6 +97,12 @@ for (const table of ['pool', 'snooker']) {
     for (const [name, t] of [['kiss 0.25 m/s', 0.2], ['medium 1.5 m/s', 0.8], ['hard 6 m/s', 1.4], ['cushion 2.5 m/s', 2.0], ['jaw + pocket', 2.6]]) {
       const x = decay(play0 + t)
       console.log(`    demo ${name}: peak ${(20 * Math.log10(x.top / ref)).toFixed(1)} dB rel. hard hit, −20 dB after ${x.d20} ms, −40 dB after ${x.d40} ms`)
+    }
+    // the ball hits' spectrum (see spectrum.mjs): a clack has its centroid near 1.5–3 kHz and no dominant tone
+    const w = readWav(buf)
+    for (const [name, t] of [['kiss', 0.2], ['medium', 0.8], ['hard', 1.4]]) {
+      const x = analyseHit(w.pcm, w.sr, play0 + t)
+      console.log(`    spectrum ${name}: centroid ${x.centroid.toFixed(0)} Hz, above 4 kHz ${(100 * x.above4k).toFixed(1)} %, strongest ±100 Hz band ${(100 * x.tone).toFixed(1)} % at ${x.toneHz.toFixed(0)} Hz`)
     }
     const ddb = 20 * Math.log10(d.peak)
     const dgood = ddb <= -1 && d.clipped === 0

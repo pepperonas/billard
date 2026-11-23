@@ -3,7 +3,7 @@ import { newGame, poolSpots } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/simulate.ts'
 import { recordSnaps, Playback, type Snapshot } from '../../client/src/playback.ts'
 import { PlayClock, Replay } from '../../client/src/game/replay.ts'
-import { BODY_RATIO, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairPitch, PAIR_PITCH, rollGain, rollSpeed, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
+import { CLACK, clackFor, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairResonances, rollGain, rollSpeed, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
 import { makeTable } from '../../shared/sim/table.ts'
 
 const ev = (type: SimEvent['type'], speed: number, t = 0.1): SimEvent => ({ t, type, a: 0, b: type === 'ball' ? 1 : undefined, speed })
@@ -35,57 +35,117 @@ describe('voice loudness', () => {
     expect(voiceFor(ev('ball', 0.05), 'snooker')).toBeNull()
     expect(voiceFor(ev('ball', 1), 'pool')!.gain).toBeGreaterThanOrEqual(HEAR)
   })
-  it('pitch: the ball ring stays the same however hard the hit (only the pair sets it); the pocket differs by table', () => {
-    const pair = (s: number) => voiceFor({ t: 0, type: 'ball', a: 3, b: 7, speed: s }, 'pool')!.freq
-    const f = pair(0.3)
-    for (const s of [0.1, 0.5, 1, 2, 4, 8, 12]) expect(pair(s), `${s} m/s`).toBe(f)
-    expect(f).toBe(pairPitch(3, 7))
+  it('pitch: the ball clack resonances stay the same however hard the hit (only the pair sets them); the pocket differs by table', () => {
+    const pair = (s: number) => voiceFor({ t: 0, type: 'ball', a: 3, b: 7, speed: s }, 'pool')!.clack!
+    const c = pair(0.3)
+    for (const s of [0.1, 0.5, 1, 2, 4, 8, 12]) {
+      expect(pair(s).hi, `${s} m/s`).toBe(c.hi)
+      expect(pair(s).lo, `${s} m/s`).toBe(c.lo)
+    }
+    expect(c.hi).toBe(pairResonances(3, 7).hi)
+    expect(c.lo).toBe(pairResonances(3, 7).lo)
     expect(voiceFor(ev('pocket', 1), 'pool')!.kind).toBe('pocketNet')
     expect(voiceFor(ev('pocket', 1), 'snooker')!.kind).toBe('pocketLeather')
   })
-  it('the pair pitch: deterministic, the same either way round, 3.6 kHz ± 6 %, and spread over the pairs', () => {
-    expect(PAIR_PITCH).toEqual({ centre: 3600, spread: 0.06 })
-    const seen = new Set<number>()
+  it('the pair resonances: deterministic, either way round, 2.1 kHz and 900 Hz ± 5 %, spread over the pairs', () => {
+    expect(CLACK.hi).toBe(2100)
+    expect(CLACK.lo).toBe(900)
+    expect(CLACK.spread).toBe(0.05)
+    const seenHi = new Set<number>()
+    const seenLo = new Set<number>()
     for (let a = 0; a < 22; a++) {
       for (let b = a + 1; b < 22; b++) {
-        const f = pairPitch(a, b)
-        expect(pairPitch(b, a)).toBe(f)
-        expect(pairPitch(a, b)).toBe(f)
-        expect(f).toBeGreaterThanOrEqual(3600 * 0.94)
-        expect(f).toBeLessThanOrEqual(3600 * 1.06)
-        seen.add(Math.round(f))
+        const r = pairResonances(a, b)
+        expect(pairResonances(b, a)).toEqual(r)
+        // the knock band 1.8–2.4 kHz, the body 700–1100 Hz (the brief's ranges), each ± 5 % around its centre
+        expect(r.hi).toBeGreaterThanOrEqual(2100 * 0.95)
+        expect(r.hi).toBeLessThanOrEqual(2100 * 1.05)
+        expect(r.lo).toBeGreaterThanOrEqual(900 * 0.95)
+        expect(r.lo).toBeLessThanOrEqual(900 * 1.05)
+        seenHi.add(Math.round(r.hi))
+        seenLo.add(Math.round(r.lo))
       }
     }
-    // 231 pairs: the pitches use the whole band, not a few values
-    expect(seen.size).toBeGreaterThan(150)
-    const all = [...seen]
-    expect(Math.max(...all) - Math.min(...all)).toBeGreaterThan(3600 * 0.1)
+    // 231 pairs over a 210 Hz (90 Hz) band, rounded to whole Hz: most land on their own value
+    expect(seenHi.size).toBeGreaterThan(100)
+    expect(seenLo.size).toBeGreaterThan(60)
+    expect(Math.max(...seenHi) - Math.min(...seenHi)).toBeGreaterThan(2100 * 0.08)
   })
-  it('the body thock sits at 300–600 Hz for every pair', () => {
-    for (let a = 0; a < 22; a++) for (let b = a + 1; b < 22; b++) {
-      const f = pairPitch(a, b) * BODY_RATIO
-      expect(f).toBeGreaterThanOrEqual(300)
-      expect(f).toBeLessThanOrEqual(600)
+  it('the clack is filtered noise with short bodies: low Q, τ 4–7 ms, silent (−40 dB) by 40 ms', () => {
+    for (const s of SPEEDS) {
+      const c = clackFor(s, 2, 9)
+      expect(c.qHi).toBeGreaterThanOrEqual(1.5)
+      expect(c.qHi).toBeLessThanOrEqual(3)
+      expect(c.qLo).toBeGreaterThanOrEqual(1.5)
+      expect(c.qLo).toBeLessThanOrEqual(3)
+      for (const tau of [c.tauHi, c.tauLo]) {
+        expect(tau).toBeGreaterThanOrEqual(0.004)
+        expect(tau).toBeLessThanOrEqual(0.007)
+      }
+      // −40 dB after 4.6 τ (plus the attack): nothing rings past 40 ms
+      expect(c.attack + 4.6 * Math.max(c.tauHi, c.tauLo, c.tauSnap, c.tauTone)).toBeLessThanOrEqual(0.04)
     }
   })
-  it('the transient low-pass opens with the hit: 2.5 kHz soft, 10 kHz hard, monotone in speed', () => {
-    expect(CUT_SOFT).toBe(2500)
-    expect(CUT_HARD).toBe(10000)
-    const c = SPEEDS.map(transientCut)
-    for (let i = 1; i < c.length; i++) expect(c[i]!, `${SPEEDS[i]}`).toBeGreaterThan(c[i - 1]! - 1e-9)
-    expect(c[0]!).toBeLessThan(c[5]!)
+  it('a tonal component, if any, is inharmonic 2.2–2.8 kHz, ≥ 18 dB down and gone (−40 dB) in 20 ms', () => {
+    for (let a = 0; a < 22; a++) for (let b = a + 1; b < 22; b++) for (const s of [0.2, 1, 6]) {
+      const c = clackFor(s, a, b)
+      if (c.tone === 0) continue
+      expect(c.toneHz).toBeGreaterThanOrEqual(2200)
+      expect(c.toneHz).toBeLessThanOrEqual(2800)
+      // not a whole multiple of either resonance (inharmonic)
+      for (const f of [c.hi, c.lo]) {
+        const r = c.toneHz / f
+        expect(Math.abs(r - Math.round(r)), `${c.toneHz} / ${f}`).toBeGreaterThan(0.08)
+      }
+      expect(20 * Math.log10(c.tone / Math.max(c.hiLevel, c.loLevel))).toBeLessThanOrEqual(-18)
+      expect(c.attack + 4.6 * c.tauTone).toBeLessThanOrEqual(0.02)
+    }
+  })
+  it('intensity: a soft touch is a dull tock, a hard hit a sharp clack — continuous and monotone in speed', () => {
+    expect(CUT_SOFT).toBe(1500)
+    expect(CUT_HARD).toBe(7000)
+    const c = SPEEDS.map((s) => clackFor(s, 1, 2))
+    for (let i = 1; i < c.length; i++) {
+      const s = SPEEDS[i]
+      expect(c[i]!.cut, `cut ${s}`).toBeGreaterThanOrEqual(c[i - 1]!.cut)
+      expect(c[i]!.attack, `attack ${s}`).toBeLessThanOrEqual(c[i - 1]!.attack)
+      expect(c[i]!.hiLevel / c[i]!.loLevel, `brightness ${s}`).toBeGreaterThanOrEqual(c[i - 1]!.hiLevel / c[i - 1]!.loLevel)
+      expect(c[i]!.snap, `snap ${s}`).toBeGreaterThanOrEqual(c[i - 1]!.snap)
+    }
+    // soft: low-passed at 1.5 kHz, the knock band well under the body, a slow (≥ 2 ms) onset
+    const soft = clackFor(0, 1, 2)
+    expect(soft.cut).toBe(1500)
+    expect(soft.hiLevel / soft.loLevel).toBeLessThanOrEqual(0.5)
+    expect(soft.attack).toBeGreaterThanOrEqual(0.002)
+    // hard (from the ball reference speed on): attack under 1 ms, the low-pass open to 6–8 kHz, the knock band on top
+    for (const s of [VOICE.ball.ref, 8, 30]) {
+      const h = clackFor(s, 1, 2)
+      expect(h.attack).toBeLessThan(0.001)
+      expect(h.cut).toBeGreaterThanOrEqual(6000)
+      expect(h.cut).toBeLessThanOrEqual(8000)
+      expect(h.hiLevel).toBeGreaterThanOrEqual(h.loLevel)
+    }
+    expect(clackFor(NaN, 1, 2)).toEqual(soft)
+    // in between: interpolated, strictly between the ends
+    const mid = clackFor(1.5, 1, 2)
+    expect(mid.cut).toBeGreaterThan(soft.cut)
+    expect(mid.cut).toBeLessThan(CUT_HARD)
+    expect(mid.attack).toBeLessThan(soft.attack)
+    expect(mid.attack).toBeGreaterThan(clackFor(4, 1, 2).attack)
     expect(transientCut(0)).toBe(CUT_SOFT)
     expect(transientCut(VOICE.ball.ref)).toBe(CUT_HARD)
-    expect(transientCut(30)).toBe(CUT_HARD)
-    expect(transientCut(NaN)).toBe(CUT_SOFT)
     for (const s of SPEEDS) expect(voiceFor(ev('ball', s), 'pool')?.cut ?? transientCut(s)).toBe(transientCut(s))
+    for (const s of SPEEDS) {
+      const v = voiceFor(ev('ball', s), 'pool')
+      if (v) expect(v.clack).toEqual(clackFor(s, 0, 1))
+    }
   })
-  it('the ball gain curve: ref 4 m/s, exponent 0.9, cap 0.5; the ring lasts 0.12 s', () => {
+  it('the ball gain curve: ref 4 m/s, exponent 0.9, cap 0.5; the clack voice lasts 0.06 s', () => {
     expect(VOICE.ball).toEqual({ ref: 4, cap: 0.5, exp: 0.9 })
     expect(voiceFor(ev('ball', 2), 'pool')!.gain).toBeCloseTo(0.5 * 0.5 ** 0.9, 12)
     expect(voiceFor(ev('ball', 0.4), 'pool')!.gain).toBeCloseTo(0.5 * 0.1 ** 0.9, 12)
     expect(voiceFor(ev('ball', 4), 'pool')!.gain).toBe(0.5)
-    expect(voiceFor(ev('ball', 1), 'pool')!.dur).toBe(0.12)
+    expect(voiceFor(ev('ball', 1), 'pool')!.dur).toBe(0.06)
     // a soft hit is only ~20 dB under a full one (was ~33 dB): it is heard in a break
     const soft = voiceFor(ev('ball', 0.4), 'pool')!.gain
     expect(20 * Math.log10(soft / 0.5)).toBeGreaterThan(-21)

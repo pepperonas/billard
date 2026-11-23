@@ -7,18 +7,44 @@ import type { Playback, Snapshot } from '../playback.ts'
  * high, the voice limit and the cursor that hands every event of a playback out exactly once per pass.
  *
  * Loudness and brightness depend only on the event's `speed` (m/s), never on the playback rate: slow motion stretches
- * when events arrive, the pitch stays. A ball-ball clack rings at a fixed pitch per ball pair (phenolic balls ring
- * where their shape says, however hard they meet); a harder hit is louder and brighter (its transient's low-pass
- * opens), never higher.
+ * when events arrive, the pitch stays. A ball-ball contact is a phenolic clack: a short burst of filtered noise through
+ * two low-Q resonances fixed per ball pair (a knock band near 2.1 kHz and a body near 900 Hz), no sustained tone — a
+ * ring of high sine partials is what made it sound like glass beads. A harder hit is louder, brighter (the knock band
+ * comes up, the transient's low-pass opens) and snappier (shorter attack), never higher.
  */
 export type TableKind = 'pool' | 'snooker'
 export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue'
 
 /**
- * A voice to synthesize: `gain` linear (0..1, before the master volume), `freq` its main frequency (Hz), `dur` (s),
- * `cut` (ball, jaw) the low-pass cut-off (Hz) of its noise transient — how bright the hit is.
+ * The ball clack's synthesis parameters (all from the pair and the hit speed, see `clackFor`): the knock band `hi`
+ * and the body `lo` (Hz, band-pass centres) with their Q, levels and decay time constants (s); the onset `attack` (s);
+ * the broadband transient (`snap` level, low-pass `cut` Hz, decay `tauSnap`); an optional faint inharmonic tone
+ * (`tone` level, 0 = none, at `toneHz`, decay `tauTone`). Levels are relative to each other; the voice gain scales all.
  */
-export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number }
+export type Clack = {
+  hi: number
+  lo: number
+  qHi: number
+  qLo: number
+  hiLevel: number
+  loLevel: number
+  tauHi: number
+  tauLo: number
+  attack: number
+  snap: number
+  cut: number
+  tauSnap: number
+  tone: number
+  toneHz: number
+  tauTone: number
+}
+
+/**
+ * A voice to synthesize: `gain` linear (0..1, before the master volume), `freq` its main frequency (Hz), `dur` (s),
+ * `cut` (ball, jaw) the low-pass cut-off (Hz) of its noise transient — how bright the hit is; `clack` (ball only) the
+ * clack's parameters.
+ */
+export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number; clack?: Clack }
 
 /** Below this linear gain (−40 dBFS) a voice is not heard over the room: none is made. */
 export const HEAR = 0.01
@@ -52,30 +78,68 @@ export const VOICE = {
 
 const keep = (v: Voice): Voice | null => (v.gain >= HEAR ? v : null)
 
-/** The ball-ball ring: 3.6 kHz, each pair within ± 6 % of it. */
-export const PAIR_PITCH = { centre: 3600, spread: 0.06 } as const
-/** The body thock under the clack: the pair pitch times this (≈ 420–480 Hz). */
-export const BODY_RATIO = 0.125
-
 /**
- * The fixed ringing pitch (Hz) of a ball pair, from the two ids only (order does not matter): a hash of the pair
- * spread evenly over 3.6 kHz ± 6 %. A ball against nothing known (`b` missing) uses −1.
+ * The clack's two resonances: the knock band and the wooden body (Hz), each pair within ± `spread` of them. Phenolic
+ * resin clacks with its energy around 1.5–3 kHz and a body of 0.6–1.2 kHz; nothing rings as a pure tone.
  */
-export function pairPitch(a: number, b: number): number {
+export const CLACK = { hi: 2100, lo: 900, spread: 0.05, qHi: 2, qLo: 2.5 } as const
+
+/** A pair hash spread evenly over 0..1 (order does not matter); `salt` gives an independent second value. */
+function pairHash(a: number, b: number, salt: number): number {
   const lo = Math.min(a, b)
   const hi = Math.max(a, b)
-  let h = Math.imul(lo + 1, 0x9e3779b1) ^ Math.imul(hi + 7, 0x85ebca77)
+  let h = Math.imul(lo + 1, 0x9e3779b1) ^ Math.imul(hi + 7, 0x85ebca77) ^ Math.imul(salt, 0x27d4eb2f)
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
-  const u = ((h ^ (h >>> 15)) >>> 0) / 4294967296 // 0..1
-  return PAIR_PITCH.centre * (1 + PAIR_PITCH.spread * (2 * u - 1))
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296
 }
 
-/** The transient's low-pass: 2.5 kHz for the softest touch, 10 kHz from the ball reference speed on. */
-export const CUT_SOFT = 2500
-export const CUT_HARD = 10000
+/**
+ * The fixed resonances (Hz) of a ball pair, from the two ids only (order does not matter): the knock band around
+ * 2.1 kHz and the body around 900 Hz, each spread by its own hash over ± 5 %. A ball against nothing known uses −1.
+ */
+export function pairResonances(a: number, b: number): { hi: number; lo: number } {
+  const k = CLACK.spread
+  return { hi: CLACK.hi * (1 + k * (2 * pairHash(a, b, 0) - 1)), lo: CLACK.lo * (1 + k * (2 * pairHash(a, b, 1) - 1)) }
+}
+
+/** The transient's low-pass: 1.5 kHz for the softest touch (a dull tock), 7 kHz from the ball reference speed on. */
+export const CUT_SOFT = 1500
+export const CUT_HARD = 7000
 /** The ball (and jaw) transient's low-pass cut-off (Hz) for a hit at `speed`: opens with the hit, monotone. */
 export const transientCut = (speed: number) => CUT_SOFT + (CUT_HARD - CUT_SOFT) * Math.sqrt(hard(speed, VOICE.ball.ref))
+
+/**
+ * The clack of a ball pair (`a`, `b`) meeting at `speed`, continuous in speed. With `x = √(speed / ref)` (0 soft, 1 from
+ * 4 m/s on): the knock band rises from 0.2 to 1.2 of the body (soft = a dull tock under 1.5 kHz, hard = a sharp clack),
+ * the onset shortens from 3 ms to 0.4 ms, the broadband snap comes up and its low-pass opens 1.5 → 7 kHz. The bodies
+ * decay with τ 4–6.5 ms (−40 dB ≈ 30 ms). The faint tone at 2.44 kHz ± 2 % per pair (inharmonic to both resonances
+ * for every pair: never within 8 % of a whole multiple) sits 24 dB under the loudest band and is gone in under 15 ms:
+ * a hint of hard material, no ring.
+ */
+export function clackFor(speed: number, a: number, b: number): Clack {
+  const x = Math.sqrt(hard(speed, VOICE.ball.ref))
+  const r = pairResonances(a, b)
+  const hiLevel = 0.2 + 1.0 * x
+  const loLevel = 1
+  return {
+    hi: r.hi,
+    lo: r.lo,
+    qHi: CLACK.qHi,
+    qLo: CLACK.qLo,
+    hiLevel,
+    loLevel,
+    tauHi: 0.005 - 0.001 * x,
+    tauLo: 0.0065 - 0.0005 * x,
+    attack: 0.003 - 0.0026 * x,
+    snap: 0.15 + 0.85 * x,
+    cut: transientCut(speed),
+    tauSnap: 0.0012,
+    tone: 0.063 * Math.max(hiLevel, loLevel),
+    toneHz: 2440 * (1 + 0.02 * (2 * pairHash(a, b, 2) - 1)),
+    tauTone: 0.0025,
+  }
+}
 
 /** Per table kind: which cushion segments are pocket jaws (built once from the table geometry). */
 const jaws = new Map<TableKind, boolean[]>()
@@ -92,8 +156,9 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
   switch (e.type) {
     case 'ball': {
       const p = VOICE.ball
-      // phenolic clack: the pair's own ring, brighter (not higher) when harder
-      return keep({ kind: 'ball', gain: gainFor(s, p.ref, p.cap, p.exp), freq: pairPitch(e.a, e.b ?? -1), dur: 0.12, cut: transientCut(s) })
+      // phenolic clack: filtered noise through the pair's resonances, brighter and snappier (not higher) when harder
+      const c = clackFor(s, e.a, e.b ?? -1)
+      return keep({ kind: 'ball', gain: gainFor(s, p.ref, p.cap, p.exp), freq: c.hi, dur: 0.06, cut: c.cut, clack: c })
     }
     case 'cushion': {
       if (isJaw(table, e.seg)) {

@@ -1,6 +1,6 @@
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
-import { BODY_RATIO, CUT_HARD, CUT_SOFT, cueVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type TableKind, type Voice } from './voices.ts'
+import { CUT_HARD, CUT_SOFT, cueVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
 import type { Playback } from '../playback.ts'
 
 /**
@@ -29,6 +29,12 @@ export interface SoundSink {
 const LOOKAHEAD = 0.03
 
 type Noise = { white: AudioBuffer; brown: AudioBuffer }
+
+/**
+ * The gain that makes white noise (uniform ±1, RMS 0.577) filtered to a band `bw` Hz wide peak near 1: its RMS is
+ * 0.577·√(bw / (sr/2)), its peaks about 3 × the RMS.
+ */
+export const bandNorm = (bw: number, sr: number) => 1 / (3 * 0.577 * Math.sqrt(Math.min(1, bw / (sr / 2))))
 
 /** Noise buffers (made once): 1 s white, 2 s brown (integrated white, for rolling and the room). A fixed LCG seed. */
 export function makeNoise(ctx: BaseAudioContext): Noise {
@@ -143,6 +149,49 @@ export class Synth {
     return src
   }
 
+  /**
+   * The phenolic clack (9 nodes + the voice's own gain = 10; the old ring of sine partials and click took 13): ONE white-noise source
+   * through ONE low-pass at `cut` feeds the knock band (band-pass at `hi`), the body (band-pass at `lo`) and the
+   * broadband snap (the low-passed noise itself), each with its own envelope — linear onset over `attack`, then an exponential fall with its τ. Plus, when `tone` > 0,
+   * a faint inharmonic sine. The noise paths are scaled by `bandNorm` so a level of 1 peaks near 1, like a sine of
+   * amplitude 1: the levels of `Clack` (and the tone's −24 dB) are what is heard.
+   */
+  private clack(c: Clack, when: number, end: number, out: AudioNode): void {
+    const ctx = this.ctx
+    const src = ctx.createBufferSource()
+    src.buffer = this.noise.white
+    src.loop = true
+    // the shared low-pass: everything the clack makes passes it, so a soft touch is dull (1.5 kHz) and a hard hit
+    // bright (7 kHz) — a band-pass alone falls only 6 dB per octave and lets white noise's wide top through
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = c.cut
+    lp.Q.value = 0.7
+    src.connect(lp)
+    const env = (from: AudioNode, peak: number, tau: number) => {
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, when)
+      g.gain.linearRampToValueAtTime(peak, when + c.attack)
+      g.gain.setTargetAtTime(0, when + c.attack, tau)
+      from.connect(g).connect(out)
+    }
+    const band = (freq: number, q: number) => {
+      const f = ctx.createBiquadFilter()
+      f.type = 'bandpass'
+      f.frequency.value = freq
+      f.Q.value = q
+      lp.connect(f)
+      return f
+    }
+    const sr = ctx.sampleRate
+    env(band(c.hi, c.qHi), c.hiLevel * bandNorm(c.hi / c.qHi, sr), c.tauHi)
+    env(band(c.lo, c.qLo), c.loLevel * bandNorm(c.lo / c.qLo, sr), c.tauLo)
+    env(lp, c.snap * bandNorm(c.cut, sr), c.tauSnap)
+    src.start(when, ((when * 7919) % 1) * (this.noise.white.duration - 0.05))
+    src.stop(end)
+    if (c.tone > 0) this.ring(c.toneHz, when, end, out, c.tone, c.attack, c.tauTone)
+  }
+
   /** Plays a voice at `when` (context seconds) through the voice limit. */
   play(v: Voice, when: number): void {
     if (this.mix.silent) return
@@ -163,17 +212,9 @@ export class Synth {
     const { white, brown } = this.noise
     const f = v.freq
     switch (v.kind) {
-      case 'ball': {
-        // phenolic clack: the pair's ring (fixed pitch, inharmonic partials ringing ~30–80 ms), a noise transient whose
-        // low-pass opens with the hit, and a low body thock 14 dB under the clack. Harder = louder and brighter only.
-        const b = Math.min(1, Math.max(0, ((v.cut ?? CUT_SOFT) - CUT_SOFT) / (CUT_HARD - CUT_SOFT)))
-        this.ring(f, when, end, out, 0.7, 0.0004, 0.012)
-        this.ring(f * 1.52, when, end, out, 0.32 * (0.45 + 0.55 * b), 0.0004, 0.008)
-        this.ring(f * 2.27, when, end, out, 0.2 * (0.25 + 0.75 * b), 0.0004, 0.005)
-        this.ring(f * BODY_RATIO, when, end, out, 0.7 * 0.2, 0.001, 0.009)
-        this.click(v.cut ?? CUT_SOFT, when, end, out, 0.4 + 0.3 * b, 0.0015)
+      case 'ball':
+        if (v.clack) this.clack(v.clack, when, end, out)
         break
-      }
       case 'jaw': {
         // a ball against a pocket jaw: a woody knock with a short ring, its transient, and a little rubber under it
         const b = Math.min(1, Math.max(0, ((v.cut ?? CUT_SOFT) - CUT_SOFT) / (CUT_HARD - CUT_SOFT)))
