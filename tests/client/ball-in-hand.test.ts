@@ -3,7 +3,7 @@ import { poolSpots, type Game } from '../../shared/game/index.ts'
 import { ShotController, SyncRunner } from '../../client/src/game/controller.ts'
 import { SyncTrainer, TrainingController } from '../../client/src/game/training.ts'
 import { restBalls } from '../../client/src/game/placement.ts'
-import { bindPointer, LONG_PRESS_MS, type PointerDeps } from '../../client/src/input/pointer.ts'
+import { bindPointer, REPICK_PRESS_MS, type PointerDeps } from '../../client/src/input/pointer.ts'
 
 const ball = (g: Game, id: number) => g.world.balls.find((b) => b.id === id)!
 
@@ -124,7 +124,7 @@ describe('pointer: a placed cue ball in hand is picked up again', () => {
   it('a long press on the cue ball drops the pull, picks the ball up, the drag moves it and the release places it', () => {
     const p = setup()
     p.down(100, 100)
-    vi.advanceTimersByTime(LONG_PRESS_MS + 10)
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
     p.move(160, 120)
     p.up(170, 130)
     expect(p.log).toEqual(['pull', 'cancel', 'repick', 'place-down@100', 'place-move@160', 'place-up@170'])
@@ -134,7 +134,7 @@ describe('pointer: a placed cue ball in hand is picked up again', () => {
     for (const x of [140, 180, 120]) {
       p.log.length = 0
       p.down(100, 100)
-      vi.advanceTimersByTime(LONG_PRESS_MS + 10)
+      vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
       p.up(x, 100)
       expect(p.log).toEqual(['pull', 'cancel', 'repick', 'place-down@100', `place-up@${x}`])
     }
@@ -156,15 +156,46 @@ describe('pointer: a placed cue ball in hand is picked up again', () => {
     const p = setup()
     p.down(100, 100)
     p.move(100, 140)
-    vi.advanceTimersByTime(LONG_PRESS_MS + 10)
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
     p.up(100, 150)
     expect(p.log).not.toContain('repick')
     expect(p.log).toContain('release')
   })
+  it('a slow soft pull (5 px along the pull axis, held past the long press) stays a pull and strikes; no pick-up', () => {
+    const p = setup()
+    p.down(100, 100)
+    vi.advanceTimersByTime(100)
+    p.move(100, 101)
+    vi.advanceTimersByTime(150)
+    p.move(100, 103)
+    vi.advanceTimersByTime(150)
+    p.move(100, 105) // 5 px along the pull axis (back = +y): under the 8 px slop of a long press
+    vi.advanceTimersByTime(REPICK_PRESS_MS)
+    p.up(100, 105)
+    expect(p.log).not.toContain('repick')
+    expect(p.log).not.toContain('cancel')
+    expect(p.log[0]).toBe('pull')
+    expect(p.log.at(-1)).toBe('release')
+  })
+  it('a resting finger that jitters 1 px still picks the ball up after the long press', () => {
+    const p = setup()
+    p.down(100, 100)
+    p.move(101, 101)
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
+    expect(p.log).toContain('repick')
+  })
+  it('the pick-up waits the full REPICK_PRESS_MS (600 ms), not the training long press', () => {
+    const p = setup()
+    p.down(100, 100)
+    vi.advanceTimersByTime(500)
+    expect(p.log).not.toContain('repick')
+    vi.advanceTimersByTime(110)
+    expect(p.log).toContain('repick')
+  })
   it('when picking up is not allowed (nothing placed, the computer on turn) the long press stays a pull', () => {
     const p = setup({ repick: false })
     p.down(100, 100, { altKey: true })
-    vi.advanceTimersByTime(LONG_PRESS_MS + 10)
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
     p.move(100, 140)
     p.up(100, 140)
     expect(p.log).not.toContain('repick')
@@ -174,7 +205,7 @@ describe('pointer: a placed cue ball in hand is picked up again', () => {
   it('a long press away from the cue ball turns the aim and picks nothing up', () => {
     const p = setup()
     p.down(300, 300)
-    vi.advanceTimersByTime(LONG_PRESS_MS + 10)
+    vi.advanceTimersByTime(REPICK_PRESS_MS + 10)
     p.up(300, 300)
     expect(p.log).toEqual([])
   })

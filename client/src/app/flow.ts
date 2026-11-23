@@ -90,7 +90,6 @@ export function createFlow(d: FlowDeps) {
   })
   let lastBanner = ''
   let promptShown = false
-  let promptRepick = false
 
   /** Applies new settings (live), saving them unless `persist` is false (the volume while it is dragged). */
   function setSettings(s: Settings, persist = true): void {
@@ -266,8 +265,6 @@ export function createFlow(d: FlowDeps) {
     names: shownNames,
     /** Whether a prompt line or the nomination bar is shown (the aiming hint gives way to it). */
     promptShown: () => promptShown,
-    /** The prompt line only reminds that the placed cue ball can still be moved (the hint shows below it). */
-    promptRepick: () => promptRepick,
     /** Key G: the guide level, saved with the settings. */
     setGuides(g: Settings['guides']): void {
       setSettings({ ...settings, guides: g })
@@ -297,7 +294,6 @@ export function createFlow(d: FlowDeps) {
       }
       if (d.hidden || !s.interactive) {
         promptShown = false
-        promptRepick = false
         board.render(null)
         tableUi.render(null)
         onlineHud.frame(null, ['', ''], busy)
@@ -433,13 +429,10 @@ export function createFlow(d: FlowDeps) {
         free: !!rules?.freeBall,
         coarse,
         callOrder: s.callOrder,
-        replace: s.canReplace(),
       }
       const prompt = menu || (room && !room.started) ? null : ai ? (on ? (on.over ? null : tf('online.turn', { name: names[g.rules.turn] })) : s.aiThinking ? t('ai.thinking') : null) : promptFor(ask)
       const nominate = rules?.nominateDue && !menu && !ai ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null
       promptShown = !!prompt || !!nominate
-      // only the reminder that a placed cue ball can still be moved: the aiming hint may show beside it
-      promptRepick = !!prompt && !nominate && !ai && ask.replace && promptFor({ ...ask, replace: false }) === null
       // while calling, the prompt goes to the bottom: the hotspots of the far pockets sit where it would be
       tableUi.render({ prompt, call, nominate, bottom: !!call })
     },

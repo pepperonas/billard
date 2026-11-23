@@ -109,9 +109,14 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #actions { position: fixed; z-index: 5; left: var(--safe-l); bottom: var(--safe-b); display: flex; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 200px); }
 
 #note { position: fixed; z-index: 25; left: 16px; right: 16px; margin: 0 auto; width: fit-content; top: calc(var(--safe-t) + 150px); max-width: 640px; text-align: center; font: 13px/1.3 system-ui, sans-serif; color: var(--ink); background: rgba(13, 26, 20, .92); padding: 8px 14px; border-radius: 10px; pointer-events: none; }
-#hint { position: fixed; z-index: 4; left: var(--safe-l); bottom: var(--safe-b); margin: 0; width: fit-content; max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 200px); box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 12px/1.3 system-ui, sans-serif; color: var(--ink); background: rgba(13, 26, 20, .85); padding: 5px 10px; border-radius: 999px; pointer-events: none; }
+#hint, #repick-hint { position: fixed; z-index: 4; left: var(--safe-l); bottom: var(--safe-b); margin: 0; width: fit-content; max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 200px); box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 12px/1.3 system-ui, sans-serif; color: var(--ink); background: rgba(13, 26, 20, .85); padding: 5px 10px; border-radius: 999px; pointer-events: none; }
 #hint.lifted { bottom: calc(var(--safe-b) + 56px); }
-#hint.off, #actions.off, #hud.off, #note.off { visibility: hidden; pointer-events: none; }
+/* the move-the-cue-ball pill: the hint's twin, one row above where the hint would sit */
+#repick-hint { color: var(--gold); }
+#repick-hint.lifted { bottom: calc(var(--safe-b) + 56px); }
+#repick-hint.over { bottom: calc(var(--safe-b) + 32px); }
+#repick-hint.lifted.over { bottom: calc(var(--safe-b) + 88px); }
+#hint.off, #repick-hint.off, #actions.off, #hud.off, #note.off { visibility: hidden; pointer-events: none; }
 /* a new version is ready: shown only at rest, never moved by display (the DOM rule), bottom centre above the home bar,
    clear of the cue ball's area in the middle of the table */
 #update-toast { position: fixed; z-index: 15; left: 50%; bottom: calc(var(--safe-b) + 4px); transform: translateX(-50%); min-height: 44px; max-width: calc(100vw - 32px); padding: 0 18px; border-radius: 22px; border: 1px solid var(--line-gold); background: rgba(13, 26, 20, .94); color: var(--ink); font: 600 14px/1.2 system-ui, sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
@@ -141,10 +146,10 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 }
 @media (max-width: 700px), (pointer: coarse) {
   /* one short pill centred under the scoreboard, as wide as its text (not a full-width row) */
-  #hint { bottom: auto; top: calc(var(--safe-t) + 128px); left: var(--safe-l); right: var(--safe-r); margin-inline: auto; max-width: calc(100vw - var(--safe-l) - var(--safe-r)); font-size: 11.5px; }
-  #hint.lifted { bottom: auto; }
-  /* under the prompt line (hud.ts measures its bottom into --hint-top) */
-  #hint.below { top: var(--hint-top, calc(var(--safe-t) + 186px)); }
+  #hint, #repick-hint { bottom: auto; top: calc(var(--safe-t) + 128px); left: var(--safe-l); right: var(--safe-r); margin-inline: auto; max-width: calc(100vw - var(--safe-l) - var(--safe-r)); font-size: 11.5px; }
+  #hint.lifted, #repick-hint.lifted, #repick-hint.over, #repick-hint.lifted.over { bottom: auto; }
+  /* both pills: the move-the-cue-ball one first, the hint one row under it */
+  #hint.below { top: calc(var(--safe-t) + 156px); }
   #actions { max-width: calc(100vw - 190px); }
 }
 
@@ -271,6 +276,6 @@ body.online #prompt { top: calc(var(--safe-t) + 112px); }
 }
 @media (max-width: 700px), (pointer: coarse) {
   #online-line { bottom: calc(var(--safe-b) + 140px); font-size: 14px; }
-  body.online #hint { top: calc(var(--safe-t) + 166px); }
-  body.online #hint.below { top: var(--hint-top, calc(var(--safe-t) + 224px)); }
+  body.online #hint, body.online #repick-hint { top: calc(var(--safe-t) + 166px); }
+  body.online #hint.below { top: calc(var(--safe-t) + 194px); }
 }

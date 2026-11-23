@@ -80,6 +80,13 @@ export interface PointerDeps {
 
 /** A press held this long without moving (ms) on a ball picks it up (training). */
 export const LONG_PRESS_MS = 450
+/**
+ * A press held this long without pulling (ms) on a placed cue ball in hand picks it up again. Longer than the training
+ * long press: someone easing the cue back for a soft stroke may hold almost still at first.
+ */
+export const REPICK_PRESS_MS = 600
+/** Movement (px) along the pull axis that makes a press on the placed cue ball a pull, not a pick-up. */
+export const REPICK_PULL_PX = 2
 /** Movement (px) that makes a press a drag rather than a long press. */
 export const LONG_PRESS_SLOP = 8
 
@@ -95,7 +102,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
   const pts = new Map<number, Px>()
   let drag: Drag | null = null
   /** A pending long press: the pointer, where it went down, the ball under it and its timer. */
-  let press: { id: number; at: Px; ball: number; timer: number } | null = null
+  let press: { id: number; at: Px; ball: number; timer: number; repick: boolean } | null = null
   /** Starts a placement drag of the picked-up cue ball for pointer `id` at screen point `at`. */
   const repickDrag = (id: number, at: Px): boolean => {
     if (!d.repick?.()) return false
@@ -142,7 +149,10 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       pts.set(e.pointerId, p)
       canvas.setPointerCapture?.(e.pointerId)
       e.preventDefault()
-      if (!repickDrag(e.pointerId, p)) pts.delete(e.pointerId)
+      if (!repickDrag(e.pointerId, p)) {
+        pts.delete(e.pointerId)
+        canvas.releasePointerCapture?.(e.pointerId)
+      }
       return
     }
     const ball = !drag && d.canMove?.() ? (d.ballAt?.(p) ?? null) : onCueBall ? 0 : null
@@ -181,14 +191,16 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       // training: a long press without moving picks the ball up (the drag it started is dropped); ball in hand: the
       // long press on the placed cue ball picks it up again
       const id = e.pointerId
+      const repick = onCueBall && !d.canMove?.()
       press = {
         id,
         at: p,
         ball,
+        repick,
         timer: window.setTimeout(() => {
           if (!press || press.id !== id || !drag || drag.kind === 'two' || drag.id !== id) return
           const at = pts.get(id) ?? press.at
-          if (onCueBall && !d.canMove?.()) {
+          if (press.repick) {
             // ball in hand: the long press picks the placed cue ball up again; the pull it started is dropped first
             // (a pull in progress refuses the pick-up)
             press = null
@@ -200,7 +212,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
           drag = { kind: 'move', id, ball: press.ball }
           press = null
           d.moveBall?.(ball, d.cloth({ clientX: at.x, clientY: at.y }), 'down')
-        }, LONG_PRESS_MS),
+        }, repick ? REPICK_PRESS_MS : LONG_PRESS_MS),
       }
     }
   })
@@ -226,7 +238,11 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       return
     }
     if (drag.kind === 'pull' && e.pointerId === drag.id) {
-      d.pull(pullOf({ x: p.x - drag.start.x, y: p.y - drag.start.y }, drag.back, drag.pxPerM))
+      const m = pullOf({ x: p.x - drag.start.x, y: p.y - drag.start.y }, drag.back, drag.pxPerM)
+      // a pull, however slow and small, is a stroke being drawn: the pending pick-up of the cue ball is off (from
+      // REPICK_PULL_PX along the pull axis — below that a resting finger's jitter, which must not spoil a long press)
+      if (m * drag.pxPerM >= REPICK_PULL_PX && press?.repick && press.id === e.pointerId) clearPress()
+      d.pull(m)
     } else if (drag.kind === 'turn' && e.pointerId === drag.id) {
       drag.lastCloth = turnStep(drag.last, p, drag.lastCloth, e.shiftKey)
       drag.last = p

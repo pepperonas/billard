@@ -247,5 +247,4 @@ export class TrainingController {
   private restSnapshot(): Snapshot {
     return { t: 0, balls: restBalls(this.game.world, this.placed) }
   }
-
 }

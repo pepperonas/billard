@@ -79,7 +79,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 
 **Regeln am Tisch**
 - Ball in Hand: den Spielball auf dem Tuch an seinen Platz ziehen oder dorthin tippen (oder Pfeiltasten, dann `Enter`). Erlaubt ist je nach Lage der ganze Tisch, das Kopffeld (8-Ball, Break) oder das D (Snooker). Ein roter Ring zeigt einen ungültigen Platz, der nicht übernommen wird.
-- Danach lässt sich der Spielball bis zum Stoß beliebig oft neu setzen: lang drücken (etwa eine halbe Sekunde), dann ziehen; Alt + Ziehen; `M`, dann Pfeiltasten und `Enter`; oder der Knopf „Ball neu setzen“. Eine Zeile über dem Tisch erinnert daran.
+- Danach lässt sich der Spielball bis zum Stoß beliebig oft neu setzen: lang drücken (gut eine halbe Sekunde, ohne zu ziehen), dann ziehen; Alt + Ziehen; `M`, dann Pfeiltasten und `Enter`; oder der Knopf „Ball neu setzen“. Eine Zeile über dem Tisch erinnert daran.
 - Ansage (8-Ball): ist die 8 dran, wechselt die Kamera nach oben und die Taschen tragen die Nummern 1–6 – antippen oder Taste drücken.
 - Nominieren (Snooker): ist eine Farbe dran (oder ein Free Ball), erscheint die Farbleiste. Ohne Wahl zählt die zuerst berührte Farbe.
 - Nach einem Foul fragt ein Dialog nach der Entscheidung (weiterspielen, zurückgeben, neu aufstellen …); er lässt sich mit Tab und `Enter` bedienen.

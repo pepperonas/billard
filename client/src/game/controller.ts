@@ -357,7 +357,6 @@ export class ShotController {
   private restSnapshot(): Snapshot {
     return { t: 0, balls: restBalls(this.game.world, this.game.rules.ballInHand !== 'none' ? this.placed : null) }
   }
-
 }
 
 /**

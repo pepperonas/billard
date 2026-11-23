@@ -45,8 +45,8 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   const menu = d.menuUp()
   d.hud.frame({
     // the aiming hint gives way to a prompt, except the reminder that the placed cue ball can still be moved
-    hint: s.canAim() && (!d.flow.promptShown() || d.flow.promptRepick()) && !menu,
-    hintBelow: d.flow.promptRepick(),
+    hint: s.canAim() && !d.flow.promptShown() && !menu,
+    repick: { movable: s.canReplace() && !d.flow.promptShown(), situation: `${s.kind}:${s.shots.game.seed}:${s.shots.game.shotNo}`, shotNo: s.shots.game.shotNo },
     training: s.mode === 'training' && !menu,
     undo: s.undoable() > 0,
     replace: s.canReplace() && !menu,
@@ -56,6 +56,8 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
     busy,
   })
   // the place / call top view waits for the camera's hold after a stroke
-  if (!d.fixedView && !busy && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placeView() || s.calling() ? 'top' : 'aim')
-  if (!busy) d.measureSafe()
+  // (a drag that picked the placed cue ball up again holds the camera and its framing until it is let go)
+  const hold = s.holdView()
+  if (!d.fixedView && !busy && !hold && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() ? 'top' : 'aim')
+  if (!busy && !hold) d.measureSafe()
 }

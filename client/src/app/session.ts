@@ -81,6 +81,8 @@ export interface SessionDeps {
   keepStroke?: boolean
   /** Debug only (`&oldcam=1`): the old stroke camera (cue start and first object ball, set at playback start, no hold). */
   oldCam?: boolean
+  /** Debug only (`&repicklocked=1`): the placed cue ball can be picked up during the computer's / opponent's turn (e2e counter). */
+  repickLocked?: boolean
   /** Debug only (`&norepick=1`): a placed cue ball in hand cannot be picked up again (the e2e counter variant). */
   noRepick?: boolean
   /** Debug only (`&replaypreview=1`): the ball-in-hand preview also shows during a replay (the e2e check's broken variant). */
@@ -277,7 +279,7 @@ export function createSession(d: SessionDeps) {
    */
   const repickable = (): boolean =>
     !d.noRepick &&
-    interactive && !locked() && strike === null && replay === null && shots.placement !== null && (phase() === 'aim' || phase() === 'call' || phase() === 'nominate') && !d.lost() && !d.blocked()
+    interactive && (d.repickLocked || !locked()) && strike === null && replay === null && shots.placement !== null && (phase() === 'aim' || phase() === 'call' || phase() === 'nominate') && !d.lost() && !d.blocked()
   // (the button's visibility follows `repickable` only: hiding it while a pull is held changed the layout at every pull,
   // and a layout change while the table renders is the 50–85 ms frame of step 5)
   const canRepick = (): boolean => repickable() && gesture === null && !keyPulling
@@ -707,10 +709,8 @@ export function createSession(d: SessionDeps) {
         canRepick,
         repick: () => {
           // a cue ball picked up by a drag stays in the camera it was picked up in until it is let go
-          // (from the 8-ball call that is the top view already: it stays)
-          const fromCall = phase() === 'call'
           const ok = repick()
-          if (ok && !fromCall) dragRepick = true
+          if (ok) dragRepick = true
           return ok
         },
         canMove: () => training && strike === null && phase() !== 'running' && !d.lost() && !d.blocked(),
@@ -909,8 +909,11 @@ export function createSession(d: SessionDeps) {
     },
     canAim,
     placing,
-    /** The place phase wants the top view: placing, except while a drag that picked the cue ball up again is on. */
-    placeView: () => placing() && !dragRepick,
+    /**
+     * A drag that picked the placed cue ball up again is on: the camera and its framing stay as they are until it is let
+     * go (the place view would move the table under the finger).
+     */
+    holdView: () => dragRepick,
     /** The computer is on turn (the person's input on the table is locked; the flow opens no dialog for it). */
     aiOwns: aiOn,
     /** The computer waits for its search („Computer denkt …“ on the prompt line). */

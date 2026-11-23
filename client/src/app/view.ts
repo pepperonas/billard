@@ -60,13 +60,13 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
         return r.width > 0 && r.height > 0 ? r : null
       }
       let top = 0
-      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'prompt', 'hint']) {
+      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'prompt', 'hint', 'repick-hint']) {
         const r = shown(id)
         if (r && r.top < h / 2) top = Math.max(top, r.bottom)
       }
       let bottom = 0
       if (w < h)
-        for (const id of ['spin-ui', 'spin-reset', 'actions', 'prompt', 'hint']) {
+        for (const id of ['spin-ui', 'spin-reset', 'actions', 'prompt', 'hint', 'repick-hint']) {
           const r = shown(id)
           if (r && r.top >= h / 2) bottom = Math.max(bottom, h - r.top)
         }

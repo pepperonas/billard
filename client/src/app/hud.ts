@@ -1,6 +1,6 @@
 import type { GuideLevel } from '../params.ts'
 import { onLang, t, type Key } from '../i18n.ts'
-import { HintMemory, hintShown } from '../ui/hint.ts'
+import { HintMemory, hintShown, RepickMemory } from '../ui/hint.ts'
 import type { CamMode } from '../render/camera.ts'
 
 const CAM_KEY: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv' }
@@ -24,6 +24,8 @@ export interface HudOptions {
   busy?: () => boolean
   /** Debug (`&hintstay=1`): own strokes are not counted, the hint stays on a phone (the e2e counter variant). */
   hintStay?: boolean
+  /** Debug (`&repickpill=1`): the move-the-ball pill shows on every ball in hand, the break too (the e2e counter variant). */
+  repickAlways?: boolean
 }
 
 function localStore(): Storage | null {
@@ -50,11 +52,14 @@ export function createHud(o: HudOptions) {
   const recallBtn = document.getElementById('recall-btn') as HTMLButtonElement
   const replayBtn = document.getElementById('replay-btn') as HTMLButtonElement
   const hint = document.getElementById('hint')!
-  const promptEl = document.getElementById('prompt')!
+  const repickEl = document.getElementById('repick-hint')!
   box.hidden = o.hidden
   const coarse = matchMedia('(pointer: coarse)').matches
   // a phone shows the hint only until the person has struck twice (per device): it covered the table
   const memory = new HintMemory(localStore())
+  // the move-the-cue-ball pill: the person's first two ball-in-hand situations only, never the break placement
+  const repickMemory = new RepickMemory(localStore())
+  let repickOn = false
   menuBtn.addEventListener('click', o.menu)
   camBtn.addEventListener('click', o.cycleCam)
   undoBtn.addEventListener('click', o.undo)
@@ -97,6 +102,7 @@ export function createHud(o: HudOptions) {
     text(replaceBtn, t('hud.replace'))
     attr(replaceBtn, 'title', t('hud.replaceHelp'))
     text(recallBtn, t('call.change'))
+    text(repickEl, t(coarse ? 'place.again' : 'place.againKeys'))
     // one short line: a phone only the two gestures; a mouse also the guide level and where the help is
     text(hint, coarse ? t('hint.aimTouch') : `${t('hint.aim')} · ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])} (G) · ${t('hint.help')}`)
   }
@@ -109,13 +115,13 @@ export function createHud(o: HudOptions) {
       if (!o.hintStay) memory.stroke()
     },
     /** Debug: the hint's count and whether it shows now. */
-    hintState: () => ({ strokes: memory.strokes, coarse, on: hintOn }),
+    hintState: () => ({ strokes: memory.strokes, coarse, on: hintOn, repick: { seen: repickMemory.seen, on: repickOn } }),
     /**
      * Per frame: the hint while aiming (and nothing else is asked), training buttons, "move the cue ball", "call
      * again". Nothing changes while a stroke starts and runs (`busy`): any layout change in those frames cost a
      * 70–110 ms frame; showing and hiding goes through `visibility` (class `off`), never `display`.
      */
-    frame(s: { hint: boolean; hintBelow?: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
+    frame(s: { hint: boolean; repick?: { movable: boolean; situation: string; shotNo: number }; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
       if (dirty) update()
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
@@ -141,14 +147,18 @@ export function createHud(o: HudOptions) {
       vis(recallBtn, s.recall)
       if (undoBtn.disabled === s.undo) undoBtn.disabled = !s.undo
       if (hint.classList.contains('lifted') !== show) hint.classList.toggle('lifted', show)
-      // on a phone the hint moves under the prompt line while that only says the placed ball can still be moved
-      const below = !!s.hintBelow && want
-      if (hint.classList.contains('below') !== below) hint.classList.toggle('below', below)
-      if (below) {
-        // the prompt line's height depends on its text and the width: the hint sits 8 px under its bottom
-        const v = `${Math.round(promptEl.getBoundingClientRect().bottom + 8)}px`
-        if (hint.style.getPropertyValue('--hint-top') !== v) hint.style.setProperty('--hint-top', v)
+      // the compact pill that the placed cue ball can still be moved (visibility only, like the hint)
+      const pill = !s.menu && !!s.repick && repickMemory.want({ ...s.repick, always: o.repickAlways })
+      if (pill !== repickOn) {
+        repickOn = pill
+        repickEl.hidden = false
+        repickEl.classList.toggle('off', !pill)
       }
+      if (repickEl.classList.contains('lifted') !== show) repickEl.classList.toggle('lifted', show)
+      // the hint steps aside (a phone: under the pill; a mouse: the pill sits above it)
+      const below = pill && want
+      if (hint.classList.contains('below') !== below) hint.classList.toggle('below', below)
+      if (repickEl.classList.contains('over') !== below) repickEl.classList.toggle('over', below)
     },
   }
 }

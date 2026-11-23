@@ -184,6 +184,7 @@ const host = createGameHost({
     oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     noRepick: params.get('debug') === '1' && params.get('norepick') === '1',
+    repickLocked: params.get('debug') === '1' && params.get('repicklocked') === '1',
     sound: audio.sink,
     ownStroke: () => hud.stroke(),
     ...(mode === 'online' && online?.seat != null
@@ -237,6 +238,7 @@ const hud = createHud({
   busy: () => hudDefer && (host.session.striking || host.session.playing()),
   // debug &hintstay=1: the hint never counts strokes (the browser check's broken variant)
   hintStay: params.get('debug') === '1' && params.get('hintstay') === '1',
+  repickAlways: params.get('debug') === '1' && params.get('repickpill') === '1',
 })
 const flow = createFlow({
   session: () => host.session,

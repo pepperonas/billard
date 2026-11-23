@@ -1168,16 +1168,22 @@ await check('ball in hand: placing by dragging on the cloth, a spot outside the 
  * the table with Enter and has ball in hand. Returns once the place phase rests in the top view.
  */
 async function scratchInTheAir(page) {
-  assert(await page.evaluate(() => window.__billard.aim({ place: 'auto', dir: { x: 0, y: 1 }, elev: 1.2, a: 0, b: 0 })), 'could not aim the jump')
-  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
-  assert(await page.evaluate(() => window.__billard.shoot(0.35)), 'the jump stroke was refused')
-  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
+  await jumpOff(page)
   const lost = (await state(page)).balls.find((b) => b.id === 0)
   assert(lost.potted && lost.z > 0.1, `the cue ball was not lost in the air (${JSON.stringify(lost)})`)
   await page.waitForFunction(() => window.__billard.state().phase === 'decide' && window.__billard.game().modals.length > 0, null, { timeout: 10_000 })
   await page.waitForTimeout(500)
   await page.keyboard.press('Enter') // the first option: play on / accept the table
   await page.waitForFunction(() => window.__billard.state().phase === 'place' && window.__billard.state().settledMode === 'top', null, { timeout: 15_000 })
+}
+/** Jumps the cue ball off the table (from its suggested spot when in hand) and waits until the balls rest. */
+async function jumpOff(page) {
+  const n = (await state(page)).shots
+  const place = (await state(page)).phase === 'place' ? 'auto' : undefined
+  assert(await page.evaluate((place) => window.__billard.aim({ place, dir: { x: 0, y: 1 }, elev: 1.2, a: 0, b: 0 }), place), 'could not aim the jump')
+  await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
+  assert(await page.evaluate(() => window.__billard.shoot(0.35)), 'the jump stroke was refused')
+  await page.waitForFunction((n) => window.__billard.state().shots === n + 1 && !window.__billard.state().playing, n, { timeout: 30_000 })
 }
 const at = (page, x, y) => page.evaluate(([x, y]) => window.__billard.screenOf(x, y), [x, y])
 /** A mouse drag from screen point `from` to `to` in 8 steps; `hold` ms still before moving (a long press). */
@@ -1236,7 +1242,7 @@ await check('ball in hand (1440, mouse): the placed cue ball is moved again and 
     const before = await cueNow(page)
     await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
     const from = (await state(page)).cue
-    await mouseDrag(page, from, await at(page, -0.95, y), 650)
+    await mouseDrag(page, from, await at(page, -0.95, y), 800)
     const after = await cueNow(page)
     const s = await state(page)
     assert(s.shots === 1, `cannot move it again: the long press struck instead (${s.shots} strokes)`)
@@ -1288,7 +1294,7 @@ await check('ball in hand (390×844, touch, snooker D): the placed cue ball is m
     await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
     const from = (await state(page)).cue
     // a short sideways drag in the aim camera: the ball stays inside the D
-    await touchDrag(page, from, { x: from.x + (y === 0 ? -20 : 20), y: from.y }, 650)
+    await touchDrag(page, from, { x: from.x + (y === 0 ? -20 : 20), y: from.y }, 800)
     const after = await cueNow(page)
     const s = await state(page)
     assert(s.shots === 1 && Math.hypot(after.x - before.x, after.y - before.y) > 0.01, `cannot move it again (touch): a long-press drag left the cue ball at ${JSON.stringify(before)} (now ${JSON.stringify(after)}, phase ${s.phase}, ${s.shots} strokes)`)
@@ -1314,10 +1320,83 @@ await check('8-ball call with ball in hand: a drag on the placed cue ball moves 
   await page.waitForFunction(() => window.__billard.state().phase === 'call' && window.__billard.state().settledMode === 'top', null, { timeout: 10_000 })
   await mouseDrag(page, await at(page, -0.8, 0), await at(page, -0.6, 0.2))
   const c = await cueNow(page)
-  // (within 4 cm: the top view of the call and of the placement frame the prompt differently, the camera eases between them)
-  assert((await state(page)).phase === 'call' && Math.hypot(c.x + 0.6, c.y - 0.2) < 0.04, `not movable during the call: the cue ball is at ${JSON.stringify(c)} (phase ${(await state(page)).phase})`)
+  // (the camera and its framing hold still while the picked-up ball is dragged: it lands where it was let go)
+  assert((await state(page)).phase === 'call' && Math.hypot(c.x + 0.6, c.y - 0.2) < 0.01, `not movable during the call: the cue ball is at ${JSON.stringify(c)} (phase ${(await state(page)).phase})`)
   assert(await replaceBtn(page), 'not movable during the call: no "Move cue ball" button')
 })
+
+await check("ball in hand of the computer (placed, thinking): no „Ball neu setzen“ button, key M and a long press on the cue ball change nothing", 'the computer\'s ball was picked up', async (ctx) => {
+  // the computer's search never answers: it stays on turn, thinking, with its placed cue ball on the table
+  const silence = () => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      if (msg && typeof msg === 'object' && 'level' in msg && 'seed' in msg) return
+      return post.call(this, msg, ...rest)
+    }
+  }
+  // broken: `&repicklocked=1` lets the person pick up a placed cue ball during the computer's turn
+  const { page } = await open(ctx, `table=pool&ai=3${COUNTER ? '&repicklocked=1' : ''}`, silence, false)
+  await page.evaluate(() => window.__billard.flow.rules({ phase: 'open', ballInHand: 'anywhere', turn: 1 }))
+  await page.waitForFunction(() => window.__billard.state().ai?.active && window.__billard.state().phase === 'place', null, { timeout: 5000 })
+  // as the computer would: its cue ball placed, its turn still on
+  assert(await page.evaluate(() => window.__billard.aim({ place: { x: -0.6, y: 0.1 } })), 'could not place the computer\'s cue ball')
+  await page.waitForFunction(() => window.__billard.state().phase === 'aim' && window.__billard.state().settled && window.__billard.state().ai?.active, null, { timeout: 10_000 })
+  const before = await cueNow(page)
+  const touched = []
+  if (await replaceBtn(page)) touched.push('button shown')
+  await page.keyboard.press('m')
+  await page.waitForTimeout(200)
+  let s = await state(page)
+  let c = await cueNow(page)
+  if (s.phase !== 'aim' || c.x !== before.x || c.y !== before.y) touched.push(`M (phase ${s.phase})`)
+  if (s.phase === 'place') await page.keyboard.press('Enter')
+  await page.waitForTimeout(200)
+  const now = await cueNow(page)
+  const from = await at(page, now.x, now.y)
+  await mouseDrag(page, from, { x: from.x + 60, y: from.y + 20 }, 800)
+  s = await state(page)
+  c = await cueNow(page)
+  if (s.phase !== 'aim' || c.x !== now.x || c.y !== now.y) touched.push(`long press (cue ${c.x.toFixed(3)},${c.y.toFixed(3)}, phase ${s.phase})`)
+  assert(s.shots === 0 && s.ai?.active, `the computer is no longer on turn (${s.shots} strokes, ${JSON.stringify(s.ai)})`)
+  assert(touched.length === 0, `the computer's ball was picked up: ${touched.join(', ')}`)
+})
+
+await check('move-the-cue-ball pill 390: compact like the hint, never at the break, shown in the first two own ball-in-hand situations only', 'pill at the break', async (ctx) => {
+  // broken: `&repickpill=1` shows it on every ball in hand, the break placement too
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&repickpill=1' : ''}`, null, false)
+  const pill = () => page.evaluate(() => {
+    const el = document.getElementById('repick-hint')
+    const r = el.getBoundingClientRect()
+    const h = document.getElementById('hint').getBoundingClientRect()
+    return { vis: el.hidden || r.height === 0 ? 'hidden' : getComputedStyle(el).visibility, w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right, hintH: h.height, text: el.textContent, prompt: document.getElementById('prompt').classList.contains('off') ? '' : document.getElementById('prompt').textContent, state: window.__billard.state().hint.repick }
+  })
+  // the break placement: ball in hand in the kitchen, placed, still movable — no pill
+  await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().phase === 'aim' && window.__billard.state().settled, null, { timeout: 10_000 })
+  await page.waitForTimeout(300)
+  const brk = await pill()
+  assert(brk.vis !== 'visible' && !brk.state.on && brk.state.seen === 0, `pill at the break: ${JSON.stringify(brk)}`)
+  const seen = []
+  for (let k = 1; k <= 3; k++) {
+    // a scratch (the cue ball off the table): the next player has ball in hand
+    if (k === 1) await scratchInTheAir(page)
+    else await jumpOff(page)
+    await page.waitForFunction(() => window.__billard.state().phase === 'place', null, { timeout: 15_000 })
+    await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    await page.waitForFunction(() => window.__billard.state().phase === 'aim' && window.__billard.state().settled, null, { timeout: 10_000 })
+    await page.waitForTimeout(300)
+    const p = await pill()
+    seen.push(p.state.on)
+    if (k === 1) {
+      await page.screenshot({ path: `temp/place/repick-pill-390${COUNTER ? '-counter' : ''}.png` }).catch(() => {})
+      assert(p.vis === 'visible' && /lang drücken|Hold the cue/.test(p.text), `no pill in the first own ball-in-hand situation: ${JSON.stringify(p)}`)
+      assert(p.h <= 30 && p.left >= 0 && p.right <= 390 && p.w <= 390 * 0.9, `the pill is not one compact line: ${p.w.toFixed(0)}×${p.h.toFixed(0)} px`)
+      assert(!/lang drücken|Hold the cue/.test(p.prompt), `the prompt box still says it: ${p.prompt}`)
+    }
+  }
+  assert(seen[0] && seen[1] && !seen[2], `pill shown in situations ${JSON.stringify(seen)} (expected the first two only)`)
+  assert((await page.evaluate(() => localStorage.getItem('billard-repick-seen'))) === '2', 'the count is not stored')
+}, PHONE_VP, ...PHONE_EXTRA)
 
 await check('training: a stroke, then "Undo" puts the balls back where they were', 'training undo broken', async (ctx) => {
   // broken: clicks on the undo button never arrive
@@ -2286,10 +2365,9 @@ await check('hint 390: the touch hint hides after two own strokes (also after a 
   assert(first.state.coarse, 'the phone context is not a coarse pointer')
   assert(first.state.on && first.vis === 'visible' && !first.off, `hint: not shown on the first visit ${JSON.stringify(first)}`)
   assert(first.h <= 30 && first.w <= 390 * 0.9, `hint: not one compact line (${first.w.toFixed(0)}×${first.h.toFixed(0)} px)`)
-  // at the break the placed cue ball can still be moved: the prompt line says so, the hint sits under it
-  const pr = await page.evaluate(() => { const el = document.getElementById('prompt'); const r = el.getBoundingClientRect(); return { text: el.textContent, off: el.classList.contains('off'), bottom: r.bottom } })
-  assert(!pr.off && /Long-press|Lang drücken/.test(pr.text), `no move-the-cue-ball prompt at the break: ${JSON.stringify(pr)}`)
-  assert(first.top >= pr.bottom, `hint (top ${first.top}) overlaps the prompt line (bottom ${pr.bottom})`)
+  // at the break the placed cue ball can still be moved, but nothing says so there: no prompt box, no pill
+  const pr = await page.evaluate(() => ({ prompt: document.getElementById('prompt').classList.contains('off') ? '' : document.getElementById('prompt').textContent, pill: (() => { const el = document.getElementById('repick-hint'); return el.hidden || el.getBoundingClientRect().height === 0 ? 'hidden' : getComputedStyle(el).visibility })() }))
+  assert(!/Long-press|Lang drücken|Hold the cue|lang drücken/.test(pr.prompt) && pr.pill !== 'visible', `a move-the-cue-ball prompt at the break: ${JSON.stringify(pr)}`)
   for (let i = 0; i < 2; i++) {
     const n = (await state(page)).shots
     if ((await state(page)).phase === 'place') await page.evaluate(() => window.__billard.aim({ place: 'auto' }))

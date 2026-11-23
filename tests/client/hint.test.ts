@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { promptFor } from '../../client/src/ui/table-ui.ts'
-import { HINT_KEY, HINT_STROKES, HintMemory, hintShown, readHintStrokes, CONTROLS_HELP } from '../../client/src/ui/hint.ts'
+import { HINT_KEY, HINT_STROKES, HintMemory, hintShown, readHintStrokes, CONTROLS_HELP, REPICK_KEY, REPICK_SHOWN, RepickMemory } from '../../client/src/ui/hint.ts'
 import { setLang, t } from '../../client/src/i18n.ts'
 
 /** A storage stub (a Map), or one whose every call throws (private mode, blocked storage). */
@@ -69,20 +69,57 @@ describe('aiming hint', () => {
   })
 })
 
-describe('prompt for a placed cue ball that can still be moved', () => {
-  const base = { phase: 'aim', zone: 'kitchen' as const, call: null, nomination: null, nominate: false, free: false, callOrder: [0, 1, 2, 3, 4, 5] }
-  it('says how to pick it up again: touch the long press, a mouse also M; nothing once it can no longer move', () => {
-    setLang('de')
-    expect(promptFor({ ...base, coarse: true, replace: true })).toBe('Lang drücken, um den Spielball neu zu setzen')
-    expect(promptFor({ ...base, coarse: false, replace: true })).toContain('M')
-    expect(promptFor({ ...base, coarse: true, replace: false })).toBeNull()
-    setLang('en')
-    expect(promptFor({ ...base, coarse: true, replace: true })).toBe('Long-press to move the cue ball')
-    setLang('de')
+describe('the move-the-cue-ball pill (compact, first two own ball-in-hand situations, never the break)', () => {
+  const mem = () => {
+    const m = new Map<string, string>()
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }
+  }
+  const at = (shotNo: number, movable = true) => ({ movable, situation: `8ball:1:${shotNo}`, shotNo })
+  it('never at the break placement (shotNo 0), and that does not count', () => {
+    const s = mem()
+    const r = new RepickMemory(s)
+    expect(r.want(at(0))).toBe(false)
+    expect(r.seen).toBe(0)
+    expect(s.m.get(REPICK_KEY)).toBeUndefined()
   })
-  it('the placing, call and nomination prompts keep priority', () => {
-    expect(promptFor({ ...base, phase: 'place', coarse: true, replace: true })).toContain('Ball in Hand')
-    expect(promptFor({ ...base, phase: 'call', coarse: true, replace: true })).toBe(t('call.prompt'))
-    expect(promptFor({ ...base, nominate: true, coarse: true, replace: true })).toContain(t('nominate.help'))
+  it('shown in the first two situations (re-picks in one count once), not in the third; stored and read back', () => {
+    const s = mem()
+    const r = new RepickMemory(s)
+    expect(r.want(at(3))).toBe(true)
+    expect(r.want(at(3))).toBe(true) // the same situation: still shown, not counted again
+    expect(r.want(at(3, false))).toBe(false) // struck / not movable
+    expect(r.seen).toBe(1)
+    expect(r.want(at(5))).toBe(true)
+    expect(r.want(at(8))).toBe(false)
+    expect(r.seen).toBe(REPICK_SHOWN)
+    expect(s.m.get(REPICK_KEY)).toBe('2')
+    // a later visit: nothing more
+    expect(new RepickMemory(s).want(at(11))).toBe(false)
+    // one situation left from an earlier visit
+    s.m.set(REPICK_KEY, '1')
+    const r2 = new RepickMemory(s)
+    expect([r2.want(at(4)), r2.want(at(6))]).toEqual([true, false])
+  })
+  it('blocked or garbage storage: counted for the visit only, never throws', () => {
+    const bad = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
+    const r = new RepickMemory(bad)
+    expect([r.want(at(1)), r.want(at(2)), r.want(at(3))]).toEqual([true, true, false])
+    const g = mem()
+    g.m.set(REPICK_KEY, 'x')
+    expect(new RepickMemory(g).seen).toBe(0)
+    expect(new RepickMemory(null).want(at(2))).toBe(true)
+  })
+  it('the debug counter shows it always, the break too', () => {
+    const r = new RepickMemory(mem())
+    expect(r.want({ ...at(0), always: true })).toBe(true)
+    expect(r.want({ ...at(0, false), always: true })).toBe(false)
+  })
+  it('the prompt line no longer says it (no big box); placing, call and nomination keep their prompts', () => {
+    const base = { phase: 'aim', zone: 'kitchen' as const, call: null, nomination: null, nominate: false, free: false, callOrder: [0, 1, 2, 3, 4, 5] }
+    expect(promptFor({ ...base, coarse: true })).toBeNull()
+    expect(promptFor({ ...base, phase: 'place', coarse: true })).toContain('Ball in Hand')
+    expect(promptFor({ ...base, phase: 'call', coarse: true })).toBe(t('call.prompt'))
+    setLang('de')
+    expect(t('place.again')).toBe('Spielball lang drücken: neu setzen')
   })
 })

@@ -43,6 +43,56 @@ export class HintMemory {
   }
 }
 
+/**
+ * The compact „long-press to move the cue ball“ pill (round 2, task 6 fix). A person learns it from the first two ball
+ * in hand situations of their own; after that it stays away (counted per device in localStorage). The break is ball
+ * in hand in the kitchen / the D on every frame: the first placement of a frame (`shotNo` 0) never shows it.
+ */
+export const REPICK_KEY = 'billard-repick-seen'
+/** Own ball-in-hand situations in which the pill is shown. */
+export const REPICK_SHOWN = 2
+
+export class RepickMemory {
+  seen: number
+  /** The situation the pill is shown for now (a game's `shotNo` key), or null. */
+  private showing: string | null = null
+  /** The last situation already judged (shown or not), so a re-pick in it is not counted again. */
+  private judged: string | null = null
+  constructor(private readonly store: Store | null) {
+    let n = 0
+    try {
+      n = Number.parseInt(store?.getItem(REPICK_KEY) ?? '', 10)
+    } catch {
+      n = 0
+    }
+    this.seen = Number.isFinite(n) ? Math.min(REPICK_SHOWN, Math.max(0, n)) : 0
+  }
+  /**
+   * Whether the pill shows now. `movable`: the person's placed cue ball can still be picked up; `situation`: a key of
+   * the ball-in-hand situation (game and stroke number); `shotNo`: 0 = the frame's break placement. A new situation
+   * is counted once, when it is first seen movable; `always` (debug counter) ignores the break and the count.
+   */
+  want(o: { movable: boolean; situation: string; shotNo: number; always?: boolean }): boolean {
+    if (!o.movable) return false
+    if (o.always) return true
+    if (o.shotNo === 0) return false
+    if (o.situation !== this.judged) {
+      this.judged = o.situation
+      this.showing = null
+      if (this.seen < REPICK_SHOWN) {
+        this.seen++
+        this.showing = o.situation
+        try {
+          this.store?.setItem(REPICK_KEY, String(this.seen))
+        } catch {
+          // private mode / blocked storage: counted for this visit only
+        }
+      }
+    }
+    return this.showing === o.situation
+  }
+}
+
 /** The controls help card (pause menu → „Bedienung“): sections of short lines. */
 export const CONTROLS_HELP: { title: Key; lines: Key[] }[] = [
   { title: 'help.touch', lines: ['help.aim', 'help.fine', 'help.pull', 'help.zoom'] },
