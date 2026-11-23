@@ -20,21 +20,44 @@ export const RETURN_TIME = 1.0
 export const MIN_SLOTS = 16
 /** Gap between neighbouring balls (m). */
 const GAP = 0.001
-/** Fall of the trough floor per metre of run, toward the far end. */
-const SLOPE = 0.06
-/** Ball bottom at the far end, below the cloth (m): inside the cabinet, above the floor. */
-const Z_FAR = -0.1
+/** Fall of the tray floor per metre of run, toward the far end. */
+const SLOPE = 0.01
+/** A ball's top at the far end lies this far below the rail top: the tray hangs just under the rail. */
+const BELOW_RAIL = 0.03
+
+/**
+ * The tray's build as an open wooden box hung on the head-end cabinet, as on a coin-op table. Offsets `o` run
+ * outward (−x) from the balls' centre line, heights `h` above the floor line (a resting ball's bottom). Inner width
+ * 2·`half` = 1.3 ball diameters; the back wall stands against the cabinet face and is higher than the front lip.
+ */
+export function trayBuild(R: number) {
+  return {
+    half: 1.3 * R,
+    back: 0.016, // back wall thickness (against the cabinet)
+    lip: 0.012, // front lip and end board thickness
+    floor: 0.014, // floor board thickness, below the floor line
+    backTop: 1.45 * R, // back wall top above the floor line
+    lipTop: 0.95 * R, // front lip top: the balls show above it
+    trim: 0.003, // brass trim on the wall tops
+    far: 0.004, // gap between slot 0's ball and the far end board
+    hoodTop: 2 * R + 0.01, // the hood over the entry, above the floor line
+    hoodIn: 0.006, // the hood's end before the entry ball (its back board is `lip` thick behind that)
+  } as const
+}
 
 export function troughFor(t: Table, R: number): Trough {
   if (t.kind !== 'pool') throw new Error('ball return: pool only')
   const d = tableDims(t)
+  const b = trayBuild(R)
   const pitch = 2 * R + GAP
   // one straight run along the short side (pool: 1.27 m wide, 16 slots take 0.93 m)
   if (MIN_SLOTS * pitch > t.width * 0.9) throw new Error('ball return: the short side cannot hold every slot')
-  const x0 = -t.length / 2 - d.rail - 0.03 - R
+  // the back wall's outer face on the cabinet face (= the rail's outer edge)
+  const x0 = -t.length / 2 - d.rail - b.back - b.half
+  const zFar = t.railH - BELOW_RAIL - 2 * R
   const slots: P3[] = []
   const farY = ((MIN_SLOTS - 1) * pitch) / 2
-  for (let i = 0; i < MIN_SLOTS; i++) slots.push({ x: x0, y: farY - i * pitch, z: Z_FAR + i * pitch * SLOPE })
+  for (let i = 0; i < MIN_SLOTS; i++) slots.push({ x: x0, y: farY - i * pitch, z: zFar + i * pitch * SLOPE })
   const end = slots[MIN_SLOTS - 1]!
   // The entry sits one pitch behind the last slot, on the same floor line (the ball rolls on the floor from the
   // moment it comes out from under the hood, never above it); the balls roll down toward slot 0.
@@ -49,24 +72,24 @@ export function troughFloor(tr: Trough, y: number): number {
   return a.z + ((b.z - a.z) * (y - a.y)) / (b.y - a.y)
 }
 
-/**
- * The trough's built size round its balls (table.ts builds it, the overview cameras keep it in the picture): the
- * outer wall `OUT` m from the balls' centre line, the closed far end `FAR` m beyond slot 0's ball, the hood's end
- * `IN` m before the entry's ball, the hood's top `TOP` m above a ball's top.
- */
-export const TROUGH_BUILD = { OUT: 0.015, FAR: 0.012, IN: 0.015, TOP: 0.016 } as const
+/** The tray's extent along the run: the far end board's outer face and the hood's back board's outer face. */
+export function trayEnds(tr: Trough, R: number): { far: number; farIn: number; hood: number; back: number; backIn: number } {
+  const b = trayBuild(R)
+  const farIn = tr.slots[0]!.y + R + b.far
+  const backIn = tr.entry.y - R - b.hoodIn
+  return { farIn, far: farIn + b.lip, hood: tr.entry.y + R + 0.006, backIn, back: backIn - b.lip }
+}
 
-/** The outer corners of the built trough (sim space): its outer top edge at both ends and its foot at both ends. */
+/** The outer corners of the built tray (sim space): its outer top edge at both ends and its foot at both ends. */
 export function troughBounds(tr: Trough, R: number): P3[] {
-  const x = tr.slots[0]!.x - R - TROUGH_BUILD.OUT
-  const yFar = tr.slots[0]!.y + R + TROUGH_BUILD.FAR
-  const yIn = tr.entry.y - R - TROUGH_BUILD.IN
-  const top = 2 * R + TROUGH_BUILD.TOP
+  const b = trayBuild(R)
+  const e = trayEnds(tr, R)
+  const x = tr.slots[0]!.x - b.half - b.lip
   return [
-    { x, y: yFar, z: troughFloor(tr, yFar) + top },
-    { x, y: yIn, z: troughFloor(tr, yIn) + top },
-    { x, y: yFar, z: troughFloor(tr, yFar) - 0.024 },
-    { x, y: yIn, z: troughFloor(tr, yIn) - 0.024 },
+    { x, y: e.far, z: troughFloor(tr, e.far) + b.backTop + b.trim },
+    { x, y: e.back, z: troughFloor(tr, e.back) + b.hoodTop },
+    { x, y: e.far, z: troughFloor(tr, e.far) - b.floor },
+    { x, y: e.back, z: troughFloor(tr, e.back) - b.floor },
   ]
 }
 
