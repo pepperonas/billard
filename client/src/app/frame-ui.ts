@@ -23,6 +23,8 @@ export interface FrameUiDeps {
   badges: { frame(s: { slow: boolean; replaying: boolean }): void }
   /** Measures the HUD over the picture for the overview cameras (not while a stroke plays: nothing moves then). */
   measureSafe: () => void
+  /** Rewrites the scoreboard's pocket windows when the camera, the view or the scoreboard changed (reads layout, writes only on a change). */
+  pocketMask: () => void
 }
 
 /**
@@ -60,5 +62,8 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   // (a drag that picked the placed cue ball up again holds the camera and its framing until it is let go)
   const hold = s.holdView()
   if (!d.fixedView && !busy && !hold && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() ? 'top' : 'aim')
-  if (!busy && !hold) d.measureSafe()
+  if (!busy && !hold) {
+    d.measureSafe()
+    d.pocketMask()
+  }
 }

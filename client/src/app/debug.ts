@@ -53,6 +53,8 @@ export interface DebugDeps {
   rig: CameraRig
   /** No rig in a fixed screenshot view. */
   rigActive: boolean
+  /** The scoreboard's pocket windows now (box-local px). */
+  sbHoles: () => readonly { x: number; y: number; r: number }[]
   /** The game around the table: mode, phase, menus and dialogs open, the scoreboard model, banner and announcement. */
   game: () => unknown
   /** Flow hooks: start a game, prepare a decision / the end, open the settings. */
@@ -143,6 +145,7 @@ export function installDebug(d: DebugDeps): Debug {
         frames: d.frames(),
         contextLost: d.lost(),
         settled: d.settled(),
+        sbHoles: d.sbHoles(),
         settledMode: d.rigActive ? d.rig.settledMode : null,
         ready: w.__table?.ready === true && d.stage().balls.unpainted === 0,
         cue: d.cue(),

@@ -15,6 +15,7 @@ import { createFlow } from './app/flow.ts'
 import { createGameHost } from './app/game-host.ts'
 import { createView } from './app/view.ts'
 import { frameUi } from './app/frame-ui.ts'
+import { createPocketMask } from './app/pocket-mask.ts'
 import { createWarmer } from './app/warm.ts'
 import { noteBar } from './app/notes.ts'
 import { SyncRunner } from './game/controller.ts'
@@ -371,7 +372,7 @@ const debug = installDebug({
   sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
-  mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
+  mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null, sbHoles: () => sbMask.holes,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level, eightRules) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level, eightRules),
   pad: () => pad.state(),
   pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: BUILD, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
@@ -399,10 +400,18 @@ const context = createStageLife({
 const clock: Clock = { last: null }
 let lastNow: number | null = null
 let time = 0
+const sbMask = createPocketMask({
+  el: document.getElementById('scoreboard')!, canvas, camera, table: () => host.ts.table,
+  disabled: params.get('debug') === '1' && params.get('nosbmask') === '1',
+})
 const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel,
   menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
+  // only with the camera settled on its mode's pose: a window follows the pockets where they rest, not where they pass
+  pocketMask: () => {
+    if (!hudHidden && rig.settled && rig.settledMode === rig.mode) sbMask.update()
+  },
 }
 function frame(now: number): void {
   const raw = lastNow === null ? 0 : (now - lastNow) / 1000

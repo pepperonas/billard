@@ -2744,6 +2744,65 @@ await check('hint 390: the touch hint hides after two own strokes (also after a 
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 }, PHONE_VP, ...PHONE_EXTRA)
 
+// --- the scoreboard turns see-through where it covers a pocket -------------------------------------------------------
+// In the pool views (aim, top, tv) a pocket often lies under the scoreboard. There the scoreboard carries a radial mask
+// (a window round the pocket) and the picture shows the table, not the panel: the screenshot at a point inside the pocket
+// equals the same screenshot with the scoreboard hidden, while a point on the panel away from every pocket still differs.
+// Broken (--counter, debug &nosbmask=1): no mask, the panel covers the pocket.
+async function sbWindowCheck(ctx, label) {
+  const { page, errors } = await open(ctx, `table=pool&hud=1${COUNTER ? '&nosbmask=1' : ''}`)
+  let tested = 0
+  for (const [cam, z] of [['aim', 0], ['top', 0], ['top', 1], ['top', 2], ['tv', 0], ['tv', 1], ['tv', 2]]) {
+    for (let i = 0; i < 4 && (await page.evaluate(() => window.__billard.mode())) !== cam; i++) {
+      await page.keyboard.press('c')
+      await page.waitForTimeout(300)
+    }
+    if (z > 0) await page.evaluate(() => window.__billard.zoom(0.75))
+    await page.waitForTimeout(100)
+    await page.waitForFunction((c) => window.__billard.state().settledMode === c, cam, { timeout: 15_000 })
+    await page.waitForTimeout(500)
+    const info = await page.evaluate(() => {
+      const b = document.getElementById('scoreboard').getBoundingClientRect()
+      const s = window.__billard
+      const pk = s.pockets().map((p) => {
+        const c = s.screenOf(p.x, p.y)
+        const e = s.screenOf(p.x + p.r, p.y)
+        return { x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }
+      })
+      return { box: { l: b.left, t: b.top, r: b.right, b: b.bottom }, pk, mask: getComputedStyle(document.getElementById('scoreboard')).maskImage, holes: s.state().sbHoles.length, w: innerWidth, h: innerHeight }
+    })
+    // a sample point: the pocket's centre clamped into the panel, when that lies well inside the pocket's circle
+    const hit = info.pk.map((p) => {
+      const x = Math.min(Math.max(p.x, info.box.l), info.box.r)
+      const y = Math.min(Math.max(p.y, info.box.t), info.box.b)
+      return { x, y, d: Math.hypot(x - p.x, y - p.y), r: p.r }
+    }).filter((q) => q.d < q.r * 0.6)
+    console.log(`  ${label} ${cam}/${z}: panel ${JSON.stringify(info.box)}, ${hit.length} pocket(s) under it, holes ${info.holes}, mask ${info.mask.slice(0, 60)}`)
+    if (!hit.length) continue
+    tested++
+    assert(info.holes === hit.length || info.holes > 0, `${label} ${cam}/${z}: no window in the scoreboard (the panel covers the pocket)`)
+    assert(/radial-gradient/.test(info.mask), `${label} ${cam}/${z}: the scoreboard's mask is "${info.mask}", not a window (the panel covers the pocket)`)
+    const q = hit[0]
+    // a panel point away from every pocket
+    const away = [0.5, 0.35, 0.65].map((f) => ({ x: info.box.l + (info.box.r - info.box.l) * f, y: info.box.t + 8 })).find((a) => info.pk.every((p) => Math.hypot(a.x - p.x, a.y - p.y) > p.r * 2.2))
+    const pts = [[q.x / info.w, q.y / info.h], ...(away ? [[away.x / info.w, away.y / info.h]] : [])]
+    const withBoard = await pixels(page, pts)
+    await page.evaluate(() => (document.getElementById('scoreboard').style.visibility = 'hidden'))
+    const without = await pixels(page, pts)
+    await page.evaluate(() => (document.getElementById('scoreboard').style.visibility = ''))
+    const diff = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+    console.log(`  ${label} ${cam}/${z}: pocket point ${JSON.stringify(withBoard[0])} vs ${JSON.stringify(without[0])}`)
+    assert(diff(withBoard[0], without[0]) <= 12, `${label} ${cam}/${z}: the panel still covers the pocket (${JSON.stringify(withBoard[0])} vs ${JSON.stringify(without[0])})`)
+    if (away) assert(diff(withBoard[1], without[1]) > 12, `${label} ${cam}/${z}: the panel is gone away from the pocket too`)
+    await page.screenshot({ path: `temp/sbmask/${label}-${cam}${z}.png` })
+  }
+  assert(tested > 0, `${label}: in no camera lies a pocket under the scoreboard (nothing was tested)`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}
+await check('scoreboard window 1440: a pocket under the scoreboard shows through it', 'covers the pocket', (ctx) => sbWindowCheck(ctx, 'w1440'), { width: 1440, height: 900 })
+await check('scoreboard window 390: a pocket under the scoreboard shows through it', 'covers the pocket', (ctx) => sbWindowCheck(ctx, 'w390'), PHONE_VP, ...PHONE_EXTRA)
+
+
 await check('tray 390: after the potting break and with both groups (8 balls each) the trays stay inside the window, above the prompt line', 'tray layout', async (ctx) => {
   const big = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.sb-tray .ball-icon { width: 30px !important; height: 30px !important }' })))
   const { page, sbBefore } = await pottingBreak(ctx, COUNTER ? big : null)
