@@ -11,7 +11,7 @@ import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '
 import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
-import { Aim, aimToShot, CANCEL_PULL, defaultAim, ELEV_MAX, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
+import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepad } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
 import { KeyInput } from '../input/keys.ts'
@@ -92,6 +92,10 @@ export interface SessionDeps {
   online?: OnlineGame | null
   /** Debug only (`&ailock=0`): the person's input is not locked during the computer's turn (the e2e counter variant). */
   aiLock?: boolean
+  /** Debug only (`&aimshare=1`): one set of spin and elevation for everyone, the computer included (the e2e counter variant). */
+  aimShare?: boolean
+  /** Debug only (`&elevfromshown=1`): ↑/↓ step from the lifted elevation instead of the wish (the e2e counter variant). */
+  elevFromShown?: boolean
   /** Debug only (`&aiblock=0`): the computer plays on while a menu or dialog is open (the e2e counter variant). */
   aiBlock?: boolean
   /** Who breaks (match; default player 0). */
@@ -147,6 +151,15 @@ export function createSession(d: SessionDeps) {
   let refused: { p: Vec2; until: number } | null = null
   let clock = 0
   const aim = new Aim(defaultAim(shots.game, cuePos()))
+  /** Each person's own spin and elevation (hot seat: one set per player); the computer's turn keeps none of its own. */
+  const people = new PlayerAims()
+  /** Whose values the cue shows: the computer (or the online opponent) on turn, else the player on turn (training: one). */
+  const ownerKey = (): string => {
+    if (training || d.aimShare) return 'p0'
+    const turn = shots.game.rules.turn
+    return d.ai && turn === d.ai.player ? COMPUTER : `p${turn}`
+  }
+  people.use(ownerKey(), aim)
   const atRest = (t: number) => {
     snap = shots.snapshot(t)
   }
@@ -168,6 +181,7 @@ export function createSession(d: SessionDeps) {
   }
   let gesture: PullGesture | null = null
   let keyPulling = false
+  let resetHeld = false
   let needFresh = false
   let pointer: { active(): boolean } | null = null
   let pendingResult: (PlayResult & { ok: true }) | null = null
@@ -212,7 +226,13 @@ export function createSession(d: SessionDeps) {
     rig.aim(p, s.dir, s.elev)
     changed()
   }
+  /** Hands the cue to whoever is on turn now (at rest only: a running stroke keeps its cue). True if it changed hands. */
+  function own(): boolean {
+    if (!interactive || strike !== null || replay !== null || phase() === 'running') return false
+    return people.use(ownerKey(), aim)
+  }
   function newAim(): void {
+    own()
     aim.setDir(defaultAim(shots.game, cuePos()))
     aim.setPull(0)
     aimChanged()
@@ -521,6 +541,7 @@ export function createSession(d: SessionDeps) {
   /** One frame of the computer's turn: its actions go through the same calls a person's input uses. */
   function aiFrame(dt: number): void {
     if (!aiTurn || !(shots instanceof ShotController)) return
+    if (own()) aimChanged()
     const s = aim.state
     const act = aiTurn.update(dt, {
       game: shots.game,
@@ -693,6 +714,9 @@ export function createSession(d: SessionDeps) {
     if (!keys) return
     if (d.blocked()) keys.clear()
     const it: Intents = mergeIntents(keys.intents(), pollGamepad())
+    // key 0 / the right stick pressed: once per press (a held key resets once)
+    const resetNow = it.reset && !resetHeld
+    resetHeld = it.reset
     // + / − and the D-pad zoom the camera on now, in every phase (one doubling per 0.8 s held)
     if (it.zoom && !d.blocked() && !d.lost()) rig.zoomBy(Math.pow(2, (it.zoom * dt) / ZOOM_DOUBLING))
     if (!canAim() || pointer?.active()) {
@@ -704,6 +728,10 @@ export function createSession(d: SessionDeps) {
     if (!it.pull) needFresh = false
     const s = aim.state
     let moved = false
+    if (resetNow) {
+      aim.reset()
+      moved = true
+    }
     if (it.turn) {
       aim.turn(it.turn * TURN_RATE * dt, it.fine)
       moved = true
@@ -713,7 +741,9 @@ export function createSession(d: SessionDeps) {
       moved = true
     }
     if (it.elev) {
-      aim.setElev(Math.min(ELEV_MAX, Math.max(0, s.elev + it.elev * ELEV_RATE * dt)))
+      // ↑/↓ change the wish: from a cue lifted at the rail they step from what was asked for, not from the lift
+      const from = d.elevFromShown ? s.elev : aim.wished
+      aim.setElev(Math.min(ELEV_MAX, Math.max(0, from + it.elev * ELEV_RATE * dt)))
       moved = true
     }
     if (moved) aimChanged()
@@ -933,6 +963,12 @@ export function createSession(d: SessionDeps) {
       aim.setElev(e)
       aimChanged()
     },
+    /** Spin to the centre, the elevation back to the default (the ↺ button); only the person on turn's own values. */
+    resetSpin(): void {
+      if (!interactive || locked()) return
+      aim.reset()
+      aimChanged()
+    },
     /** Debug (`__billard.aim`): place the cue ball for ball in hand, set direction / pull / spin / elevation. */
     debugAim(p: { place?: Vec2 | 'auto'; dir?: Vec2; pull?: number; a?: number; b?: number; elev?: number }): boolean {
       // without a placement while ball in hand is due: the suggested spot (the debug views and checks aim from there)
@@ -978,14 +1014,15 @@ export function createSession(d: SessionDeps) {
       listeners.add(cb)
     },
     spinMax: SPIN_MAX,
-    read: () => ({ a: aim.state.a, b: aim.state.b, elev: aim.state.elev, min: aim.min }),
-    debugState: () => (interactive ? { ...aim.state, min: aim.min, ...pullAxis(), cueVisible: cueView() !== null, striking: strike !== null } : null),
+    read: () => ({ a: aim.state.a, b: aim.state.b, elev: aim.state.elev, wish: aim.wished, min: aim.min }),
+    debugState: () => (interactive ? { ...aim.state, min: aim.min, wish: aim.wished, owner: people.owner, ...pullAxis(), cueVisible: cueView() !== null, striking: strike !== null } : null),
     /**
      * Moves the playback on by `dt` (capped frame step). Returns the step the balls moved by (0 while frozen) and
      * whether a playback ran this frame.
      */
     advance(dt: number): { step: number; played: boolean } {
       clock += dt
+      if (own()) aimChanged()
       controls(dt)
       aiFrame(dt)
       if (replay) {

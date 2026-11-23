@@ -1,23 +1,33 @@
 import { num, onLang, t } from '../i18n.ts'
-import { ELEV_MAX_DEG } from '../input/aim.ts'
+import { ELEV_MAX_DEG, elevView } from '../input/aim.ts'
 
 /**
  * The spin disc and the elevation slider (bottom right). The disc is the cue ball seen from behind: a tap or a drag
  * sets the tip position (a right, b up), clamped onto the dashed ring of radius 0.6; with focus the arrow keys move
  * it and Enter centres it. The slider sets the cue elevation in degrees (0–71°, ELEV_MAX_DEG); it cannot go below the current
- * minimum (the cue has to clear a rail or a ball), and when that minimum lifts the cue the slider shows it.
+ * minimum (the cue has to clear a rail or a ball), and when that minimum lifts the cue the slider shows it. The thumb
+ * and the label always show the elevation the stroke uses; the wish is kept by the session and comes back when the
+ * minimum falls again. The ↺ button (top left of the panel) resets the spin and the elevation.
  */
 export interface SpinDeps {
   /** Current spin (a, b) and elevation (sine), the minimum (sine). */
-  read(): { a: number; b: number; elev: number; min: number }
+  read(): { a: number; b: number; elev: number; wish: number; min: number }
   setSpin(a: number, b: number): void
   /** The wished elevation as a sine. */
   setElev(sine: number): void
+  /** Spin to the centre, the elevation back to the default. */
+  reset(): void
   spinMax: number
+  /** Debug only (`&stickythumb=1`): the old thumb that stays lifted while the slider has focus (the e2e counter variant). */
+  stickyThumb?: boolean
 }
 
+/** The ↺ glyph: an arc open at the top, its head at the right end pointing back into the gap (drawn in currentColor). */
+const RESET_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+  + '<path d="M9.61 5.92A7 7 0 1 0 15.5 6.44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
+  + '<path d="M13.25 5.14L17.94 4.62L15.14 9.46Z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>'
+
 const deg = Math.PI / 180
-const toDeg = (sine: number) => Math.round(Math.asin(Math.min(1, Math.max(0, sine))) / deg)
 const fmt = (x: number) => num(Math.abs(x), 2)
 
 /** Accessible text of a spin position: "Effet: rechts 0,20, oben 0,10" (or "Mitte"). */
@@ -55,7 +65,20 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
   const out = document.createElement('output')
   out.htmlFor = 'elev'
   elevBox.append(range, out)
-  root.append(disc, elevBox)
+  const reset = document.createElement('button')
+  reset.type = 'button'
+  reset.id = 'spin-reset'
+  reset.innerHTML = `<span class="spin-reset-face">${RESET_SVG}</span>`
+  const label = () => {
+    reset.setAttribute('aria-label', t('spin.reset'))
+    reset.title = `${t('spin.reset')} (0)`
+  }
+  label()
+  reset.addEventListener('click', () => {
+    d.reset()
+    show()
+  })
+  root.append(disc, elevBox, reset)
 
   // the disc: pointer sets the tip position (ball radius = the disc radius)
   const setFrom = (e: PointerEvent) => {
@@ -94,20 +117,21 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
   })
   range.addEventListener('input', () => {
     d.setElev(Math.sin(Number(range.value) * deg))
-    show() // the slider snaps back up to the minimum at once
+    // the slider snaps back up to the minimum at once: the thumb moved, so the cached picture no longer holds
+    last = ''
+    show()
   })
 
   let last = ''
   onLang(() => {
     disc.title = t('spin.help')
     range.setAttribute('aria-label', t('elev.label'))
+    label()
     last = ''
   })
   function show(): void {
     const s = d.read()
-    const e = toDeg(s.elev)
-    const min = toDeg(s.min)
-    const raised = s.min > 0 && s.elev <= s.min + 1e-9 && min > 5
+    const { deg: e, minDeg: min, raised } = elevView(s.elev, s.wish, s.min)
     const key = `${s.a.toFixed(3)}|${s.b.toFixed(3)}|${e}|${min}|${raised}`
     if (key === last) return
     last = key
@@ -115,7 +139,8 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
     dot.style.top = `${50 - s.b * 50}%`
     const text = spinText(s.a, s.b)
     disc.setAttribute('aria-label', `${text}. ${t('spin.help')}`)
-    if (document.activeElement !== range || Number(range.value) < min) range.value = String(e)
+    // the thumb is the elevation the stroke uses, like the label (the old one stayed lifted while focused: debug only)
+    if (!d.stickyThumb || document.activeElement !== range || Number(range.value) < min) range.value = String(e)
     range.style.setProperty('--min', `${(min / ELEV_MAX_DEG) * 100}%`)
     range.setAttribute('aria-valuemin', String(min)) // the live minimum: below it the slider snaps back
     range.setAttribute('aria-valuetext', `${e}°${raised ? `, ${t('elev.raised')}` : ''}`)

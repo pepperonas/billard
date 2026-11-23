@@ -28,7 +28,9 @@ describe('pointer helpers', () => {
 describe('keys and gamepad', () => {
   it('keys: ←/→ aim, ↑/↓ elevation, WASD spin, Space pulls, Shift is fine', () => {
     const it1 = keyIntents({ shift: true, held: new Set(['ArrowLeft', 'ArrowUp', 'KeyD', 'KeyS', 'Space']) })
-    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true, zoom: 0 })
+    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true, zoom: 0, reset: false })
+    expect(keyIntents({ shift: false, held: new Set(['Digit0']) }).reset).toBe(true)
+    expect(keyIntents({ shift: false, held: new Set(['Numpad0']) }).reset).toBe(true)
     expect(keyIntents({ shift: false, held: new Set() })).toEqual(NO_INTENTS)
   })
   it('keys + / − zoom (US and German layout, number pad); both at once cancel', () => {
@@ -57,6 +59,12 @@ describe('keys and gamepad', () => {
     dpad[13] = btn(true)
     expect(padIntents({ ...pad, buttons: dpad }).zoom).toBe(1)
     expect(mergeIntents(p, { ...NO_INTENTS, turn: 1, fine: true })).toMatchObject({ turn: 1, fine: true, pull: true })
+    // the right stick pressed (button 11) resets spin and elevation
+    expect(p.reset).toBe(false)
+    const r = buttons.map((b) => ({ ...b }))
+    r[11] = btn(true)
+    expect(padIntents({ ...pad, buttons: r }).reset).toBe(true)
+    expect(mergeIntents(NO_INTENTS, { ...NO_INTENTS, reset: true }).reset).toBe(true)
   })
 })
 
@@ -91,5 +99,26 @@ describe('zoom input', () => {
     expect(pinchFactor(100, 200)).toBe(0.5)
     expect(pinchFactor(200, 100)).toBe(2)
     expect(pinchFactor(0, 100)).toBe(1)
+  })
+})
+
+import { KeyInput } from '../../client/src/input/keys.ts'
+describe('key 0 resets spin and elevation', () => {
+  /** A keyboard event as KeyInput reads it (node has no KeyboardEvent). */
+  const key = (type: string, code: string, repeat = false) =>
+    Object.assign(new Event(type), { code, repeat, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false })
+  it('a tap shorter than a frame still reads as one press, then released; a held key repeats no press', () => {
+    const t = new EventTarget()
+    const k = new KeyInput(t as unknown as Window)
+    t.dispatchEvent(key('keydown', 'Digit0'))
+    t.dispatchEvent(key('keyup', 'Digit0'))
+    expect(k.intents().reset).toBe(true)
+    expect(k.intents().reset).toBe(false)
+    t.dispatchEvent(key('keydown', 'Numpad0'))
+    expect(k.intents().reset).toBe(true)
+    t.dispatchEvent(key('keydown', 'Numpad0', true))
+    expect(k.intents().reset).toBe(true) // still held (the session's edge sees no second press)
+    t.dispatchEvent(key('keyup', 'Numpad0'))
+    expect(k.intents().reset).toBe(false)
   })
 })

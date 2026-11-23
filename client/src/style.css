@@ -216,6 +216,15 @@ legend { padding: 0; margin-bottom: 7px; font: 650 12px/1 system-ui, sans-serif;
 #elev { writing-mode: vertical-lr; direction: rtl; width: 44px; height: 96px; margin: 0; cursor: pointer; accent-color: #f0c27a;
   background: linear-gradient(to top, rgba(240, 194, 122, .35) 0 var(--min, 0%), transparent var(--min, 0%)) center / 6px 100% no-repeat; border-radius: 3px; }
 #elev:focus-visible { outline: 2px solid #f0c27a; outline-offset: 2px; }
+/* the ↺ reset: a small round chip on the panel's top left corner (the 44 px target is the button, the face is 28 px) */
+#spin-reset { position: absolute; left: -16px; top: -16px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #f1ece2; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#spin-reset .spin-reset-face { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(20, 16, 12, .86); border: 1px solid rgba(241, 236, 226, .32); box-shadow: 0 1px 4px rgba(0, 0, 0, .45); transition: background-color .15s, border-color .15s, color .15s; }
+#spin-reset svg { width: 18px; height: 18px; }
+@media (hover: hover) { #spin-reset:hover .spin-reset-face { border-color: #f0c27a; color: #f0c27a; } }
+#spin-reset:active .spin-reset-face { background: rgba(60, 46, 30, .95); }
+#spin-reset:focus-visible { outline: none; }
+#spin-reset:focus-visible .spin-reset-face { outline: 2px solid #f0c27a; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { #spin-reset .spin-reset-face { transition: none; } }
 
 /* --- online: the shot clock under the scoreboard, the room's line, the lobby, the end dialog's note --- */
 #shot-clock { grid-area: board; justify-self: center; align-self: end; transform: translateY(calc(100% + 8px)); display: flex; align-items: center; gap: 9px; padding: 5px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line-gold); pointer-events: none !important; --sc: var(--gold); }

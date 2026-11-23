@@ -188,6 +188,8 @@ const host = createGameHost({
         }),
     aiLock: !(params.get('debug') === '1' && params.get('ailock') === '0'),
     aiBlock: !(params.get('debug') === '1' && params.get('aiblock') === '0'),
+    aimShare: params.get('debug') === '1' && params.get('aimshare') === '1',
+    elevFromShown: params.get('debug') === '1' && params.get('elevfromshown') === '1',
   }),
   started(changed) {
     if (changed) debug.swapped()
@@ -289,7 +291,11 @@ if (held && (roomParam === null || roomParam === held)) {
 if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { intent: 'create', kind: tableParam === 'snooker' ? 'snooker' : '8ball' } : onlineParam)
 // key G: the next guide level, saved with the settings (the settings panel shows it)
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)
-const spinUi = createSpinUi(document.getElementById('spin-ui')!, { read: () => host.session.read(), setSpin: (a, b) => host.session.setSpin(a, b), setElev: (e) => host.session.setElev(e), spinMax: host.session.spinMax })
+const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
+  read: () => host.session.read(), setSpin: (a, b) => host.session.setSpin(a, b), setElev: (e) => host.session.setElev(e),
+  reset: () => host.session.resetSpin(), spinMax: host.session.spinMax,
+  stickyThumb: params.get('debug') === '1' && params.get('stickythumb') === '1',
+})
 bindCameraKey(cycleCam, blocked)
 // zoom: mouse wheel and a two-finger pinch on the table (keys + / − and the D-pad go through the session's controls)
 if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), blocked })

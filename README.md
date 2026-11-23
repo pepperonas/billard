@@ -56,6 +56,9 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Zielen: übers Tuch ziehen (Maus) oder wischen (Touch). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
 - Stoßen: auf dem Spielball (oder der Queue) drücken, zurückziehen und loslassen. Die Kraft folgt allein der Länge des Auszugs; zurückschieben unter die Mindestlänge bricht ab.
 - Effet und Erhöhung: Scheibe und Schieber unten rechts (Erhöhung bis 71°). Liegt eine Kugel oder die Bande im Weg, hebt das Spiel die Queue selbst so weit an, dass sie darüber passt.
+- Zurücksetzen: der runde ↺-Knopf oben links an Scheibe und Schieber, die Taste `0` oder am Gamepad der rechte Stick gedrückt (R3) setzt Effet auf die Mitte und die Erhöhung auf 5°.
+- Die Anzeige am Schieber zeigt immer die Erhöhung, mit der gestoßen wird. Hebt die Bande die Queue an, merkt sich das Spiel den eigenen Wunschwert und gibt ihn zurück, sobald die Queue wieder frei liegt; ↑/↓ verändern diesen Wunschwert.
+- Zu zweit am selben Gerät behält jeder Spieler sein eigenes Effet und seine eigene Erhöhung. Der Computer (und online der Gegner) stößt mit eigenen Werten und verändert die eigenen nicht. Ein neues Spiel beginnt mit den Grundwerten.
 - Zielhilfe: `G` schaltet Linie → Geisterkugel → aus (auch in den Einstellungen).
 
 **Kamera**
@@ -64,8 +67,8 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Wiederholung: `R` oder der Knopf zeigt den letzten Stoß aus der TV-Kamera, jede Taste bricht ab. Knappe Momente laufen kurz in Zeitlupe (nicht bei „Bewegung reduzieren“).
 
 **Tastatur und Gamepad**
-- Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß. `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
-- Gamepad (Standardbelegung): linker Stick zielen, rechter Stick Effet, LT/RT Erhöhung, A halten = ausholen, LB fein, Steuerkreuz hoch/runter Zoom.
+- Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß, `0` setzt Effet und Erhöhung zurück. `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
+- Gamepad (Standardbelegung): linker Stick zielen, rechter Stick Effet, LT/RT Erhöhung, A halten = ausholen, LB fein, rechten Stick drücken (R3) = Effet und Erhöhung zurücksetzen, Steuerkreuz hoch/runter Zoom.
 
 **Regeln am Tisch**
 - Ball in Hand: den Spielball auf dem Tuch an seinen Platz ziehen (oder Pfeiltasten, dann `Enter`). Erlaubt ist je nach Lage der ganze Tisch, das Kopffeld (8-Ball, Break) oder das D (Snooker). Ein roter Ring zeigt einen ungültigen Platz, der nicht übernommen wird.

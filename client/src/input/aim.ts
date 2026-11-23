@@ -154,4 +154,61 @@ export class Aim {
   setPull(p: number): void {
     this.state.pull = clamp(p, 0, PULL_MAX)
   }
+  /** The wished elevation (sine): what the player asked for, before the minimum lifts it. */
+  get wished(): number {
+    return this.wish
+  }
+  /** The person-owned part of the aim: spin and the wished elevation (not the direction, not the pull). */
+  values(): AimValues {
+    return { a: this.state.a, b: this.state.b, wish: this.wish }
+  }
+  /** Takes over a person's (or the defaults') spin and wished elevation; the shown elevation keeps the minimum. */
+  load(v: AimValues): void {
+    this.setSpin(v.a, v.b)
+    this.setElev(v.wish)
+  }
+  /** Spin to the centre, the wish back to DEFAULT_ELEV (the reset button, key 0, the right stick pressed). */
+  reset(): void {
+    this.load(DEFAULT_VALUES)
+  }
+}
+
+/** Spin and the wished elevation: what each person keeps between turns. */
+export type AimValues = { a: number; b: number; wish: number }
+export const DEFAULT_VALUES: Readonly<AimValues> = Object.freeze({ a: 0, b: 0, wish: DEFAULT_ELEV })
+/** The key of the computer's (or the online opponent's) turn: its values are never kept, never given to a person. */
+export const COMPUTER = 'computer'
+
+/**
+ * Own spin and elevation per person (hot seat: player 0 and player 1 each keep theirs; training: one set). `use(key,
+ * aim)` hands the aim to `key`: the values of whoever used it are kept (unless it was the computer), then `key`'s own
+ * values (or the defaults) are loaded. The computer always starts from the defaults and leaves nothing behind.
+ */
+export class PlayerAims {
+  private readonly kept = new Map<string, AimValues>()
+  private current: string | null = null
+  /** Whose values the aim holds now. */
+  get owner(): string | null {
+    return this.current
+  }
+  /** Switches the aim to `key`'s values; false (nothing changed) when `key` already uses it. */
+  use(key: string, aim: Aim): boolean {
+    if (key === this.current) return false
+    if (this.current !== null && this.current !== COMPUTER) this.kept.set(this.current, aim.values())
+    aim.load(this.kept.get(key) ?? DEFAULT_VALUES) // the computer's are never kept: it starts from the defaults
+    this.current = key
+    return true
+  }
+}
+
+const toDeg = (sine: number) => Math.round(Math.asin(clamp(sine, 0, 1)) / (Math.PI / 180))
+/** The lift worth marking: a minimum above the default 5°. */
+const RAISED_ABOVE_DEG = 5
+/**
+ * The elevation display: `deg` is the shown elevation in whole degrees — the slider thumb AND the label show it (the
+ * stroke uses it too); `minDeg` the minimum; `raised` when the minimum lifts the cue above the wish and lies above 5°.
+ */
+export function elevView(elev: number, wish: number, min: number): { deg: number; minDeg: number; raised: boolean } {
+  const minDeg = toDeg(min)
+  return { deg: toDeg(elev), minDeg, raised: min > wish + 1e-9 && minDeg > RAISED_ABOVE_DEG }
 }

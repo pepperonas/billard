@@ -22,6 +22,9 @@ import {
   rotate,
   SPIN_MAX,
   type AimState,
+  elevView,
+  PlayerAims,
+  COMPUTER,
 } from '../../client/src/input/aim.ts'
 
 const base: AimState = { dir: { x: 1, y: 0 }, pull: 0, a: 0, b: 0, elev: DEFAULT_ELEV, fine: false }
@@ -206,6 +209,106 @@ describe('Aim (state with the minimum elevation)', () => {
     expect(a.state.elev).toBe(0.1)
     a.setSpin(2, 0)
     expect(a.state.a).toBeCloseTo(0.6, 12)
+  })
+})
+
+describe('Aim: wish and shown elevation, reset', () => {
+  it('keeps the wish apart from the shown elevation: a lift at the rail and a return give the wish back', () => {
+    const a = new Aim({ x: 1, y: 0 })
+    a.setElev(Math.sin(10 * Math.PI / 180))
+    const wish = a.wished
+    a.setMin(Math.sin(22 * Math.PI / 180))
+    expect(a.wished).toBe(wish)
+    expect(a.state.elev).toBeCloseTo(Math.sin(22 * Math.PI / 180), 12)
+    a.setMin(0)
+    expect(a.state.elev).toBe(wish)
+  })
+  it('reset: spin to the centre, the wish to DEFAULT_ELEV; the shown elevation still respects the minimum', () => {
+    const a = new Aim({ x: 1, y: 0 })
+    a.setSpin(-0.15, 0.32)
+    a.setElev(0.5)
+    a.setMin(0.2)
+    a.reset()
+    expect(a.state.a).toBe(0)
+    expect(a.state.b).toBe(0)
+    expect(a.wished).toBe(DEFAULT_ELEV)
+    expect(a.state.elev).toBe(0.2)
+    a.setMin(0)
+    expect(a.state.elev).toBe(DEFAULT_ELEV)
+  })
+  it('values / load round-trip the person-owned part (spin and wish), not the direction or the pull', () => {
+    const a = new Aim({ x: 1, y: 0 })
+    a.setSpin(0.2, -0.1)
+    a.setElev(0.3)
+    const v = a.values()
+    expect(v).toEqual({ a: 0.2, b: -0.1, wish: 0.3 })
+    const b = new Aim({ x: 0, y: 1 })
+    b.setMin(0.4)
+    b.load(v)
+    expect(b.state.a).toBe(0.2)
+    expect(b.state.b).toBe(-0.1)
+    expect(b.wished).toBe(0.3)
+    expect(b.state.elev).toBe(0.4)
+    expect(b.state.dir).toEqual({ x: 0, y: 1 })
+  })
+})
+
+describe('elevView: one number for the thumb and the label', () => {
+  const s = (d: number) => Math.sin(d * Math.PI / 180)
+  it('shows the shown elevation in whole degrees, the minimum, and raised only when the minimum lifts the wish above 5°', () => {
+    expect(elevView(s(22), s(10), s(22))).toEqual({ deg: 22, minDeg: 22, raised: true })
+    expect(elevView(s(10), s(10), 0)).toEqual({ deg: 10, minDeg: 0, raised: false })
+    // a minimum at the default 5° is no lift worth marking
+    expect(elevView(s(5), s(2), s(5)).raised).toBe(false)
+    // the wish at or above the minimum: not raised, even with a high minimum
+    expect(elevView(s(30), s(30), s(20)).raised).toBe(false)
+    expect(elevView(s(6), s(2), s(6)).raised).toBe(true)
+  })
+})
+
+describe('PlayerAims: own spin and elevation per person', () => {
+  it('each key keeps its own values; a new key starts at the defaults', () => {
+    const a = new Aim({ x: 1, y: 0 })
+    const store = new PlayerAims()
+    expect(store.use('p0', a)).toBe(true)
+    a.setSpin(0.3, 0.1)
+    a.setElev(0.4)
+    expect(store.use('p1', a)).toBe(true)
+    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV })
+    a.setSpin(-0.2, 0)
+    a.setElev(0.2)
+    store.use('p0', a)
+    expect(a.values()).toEqual({ a: 0.3, b: 0.1, wish: 0.4 })
+    store.use('p1', a)
+    expect(a.values()).toEqual({ a: -0.2, b: 0, wish: 0.2 })
+    expect(store.use('p1', a)).toBe(false) // already in use: nothing changes
+  })
+  it('the computer drives the cue with its own values and never writes them to a person; the person gets theirs back', () => {
+    const a = new Aim({ x: 1, y: 0 })
+    const store = new PlayerAims()
+    store.use('p0', a)
+    a.setSpin(0.1, 0.25)
+    a.setElev(0.35)
+    store.use(COMPUTER, a)
+    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV })
+    a.setSpin(-0.15, 0.32)
+    a.setElev(0.6)
+    store.use('p0', a)
+    expect(a.values()).toEqual({ a: 0.1, b: 0.25, wish: 0.35 })
+    // the computer's own values are not kept between its turns either
+    store.use(COMPUTER, a)
+    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV })
+  })
+  it('a reset of one person leaves the other person alone', () => {
+    const a = new Aim({ x: 1, y: 0 })
+    const store = new PlayerAims()
+    store.use('p0', a)
+    a.setSpin(0.3, 0.3)
+    store.use('p1', a)
+    a.setSpin(0.2, 0.2)
+    a.reset()
+    store.use('p0', a)
+    expect(a.values().a).toBe(0.3)
   })
 })
 

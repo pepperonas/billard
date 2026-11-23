@@ -1170,6 +1170,141 @@ await check('390×844 phone: start menu (also online), lobby and scoreboard stay
   assert(h.page <= 0 && h.right <= 0.5 && h.left <= 0.5 && h.bottom <= 0.5, `portrait: the scoreboard runs out of the window ${JSON.stringify(h)}`)
 }, { width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
 
+// --- spin and elevation: the ↺ reset, the honest elevation display, own values per player ---------------------------
+/** The person's spin and elevation now (degrees of the shown and the wished elevation). */
+const aimNow = (page) => page.evaluate(() => {
+  const a = window.__billard.state().aim
+  const d = (s) => Math.round(Math.asin(Math.min(1, Math.max(0, s))) * 180 / Math.PI)
+  return { a: a.a, b: a.b, elev: a.elev, wish: a.wish, deg: d(a.elev), wishDeg: d(a.wish), minDeg: d(a.min), owner: a.owner }
+})
+const DEFAULT_ELEV = 0.087
+// on the pool break the cue ball sits in the kitchen frozen to the long rail: aimed away from it (−y) the cue has to
+// clear the rail behind (lifted), aimed into it (+y) the cue lies over the table again (the wish comes back)
+const RAIL_SPOT = { x: -0.9, y: 1.27 / 2 - 0.028575 - 0.0005 }
+const AWAY = { x: 0, y: -1 }
+const INTO = { x: 0, y: 1 }
+
+// Broken (--counter): a capture listener swallows the click on the ↺ button.
+await check('spin panel: the ↺ button resets spin and elevation', 'the reset button did not reset', async (ctx) => {
+  const swallow = () => window.addEventListener('click', (e) => e.target?.closest?.('#spin-reset') && e.stopImmediatePropagation(), true)
+  const { page } = await open(ctx, 'table=pool&cam=aim', COUNTER ? swallow : null)
+  await page.evaluate(() => window.__billard.aim({ a: 0.3, b: -0.2, elev: 0.3 }))
+  const before = await aimNow(page)
+  assert(Math.abs(before.a - 0.3) < 1e-9 && Math.abs(before.wish - 0.3) < 1e-9, `setup: spin/elevation not set ${JSON.stringify(before)}`)
+  const label = await page.getAttribute('#spin-reset', 'aria-label')
+  assert(label === 'Reset spin and elevation' || label === 'Effet und Neigung zurücksetzen', `reset button label: ${label}`)
+  await page.click('#spin-reset')
+  await page.waitForTimeout(100)
+  const after = await aimNow(page)
+  assert(after.a === 0 && after.b === 0 && Math.abs(after.wish - DEFAULT_ELEV) < 1e-9, `the reset button did not reset: ${JSON.stringify(after)}`)
+  assert((await page.textContent('#spin-ui output')) === '5°', `the label after the reset: ${await page.textContent('#spin-ui output')}`)
+})
+
+// Broken (--counter): a capture listener swallows key 0.
+await check('spin panel: key 0 resets spin and elevation', 'key 0 did not reset', async (ctx) => {
+  const swallow = () => window.addEventListener('keydown', (e) => (e.code === 'Digit0' || e.code === 'Numpad0') && e.stopImmediatePropagation(), true)
+  const { page } = await open(ctx, 'table=pool&cam=aim', COUNTER ? swallow : null)
+  await page.evaluate(() => window.__billard.aim({ a: -0.25, b: 0.3, elev: 0.4 }))
+  await page.keyboard.press('0') // a short tap
+  await page.waitForTimeout(150)
+  const after = await aimNow(page)
+  assert(after.a === 0 && after.b === 0 && Math.abs(after.wish - DEFAULT_ELEV) < 1e-9, `key 0 did not reset: ${JSON.stringify(after)}`)
+})
+
+// the slider has the focus, the wish is 10°; the cue at the rail lifts it, aimed back over the table it returns: the
+// thumb, the label and the stroke's elevation are the same number all along. Broken (--counter): `&stickythumb=1`.
+await check('spin panel: thumb = label = stroke elevation after a lift at the rail and the return', 'thumb, label and stroke disagree', async (ctx) => {
+  const { page } = await open(ctx, `table=pool&cam=aim${COUNTER ? '&stickythumb=1' : ''}`, null, false)
+  await page.evaluate((p) => window.__billard.aim({ place: p, dir: { x: 0, y: -1 } }), RAIL_SPOT)
+  // the panel shows one frame after the placement (a hidden slider cannot take the focus)
+  await page.waitForFunction(() => !document.getElementById('spin-ui').classList.contains('off'))
+  await page.evaluate(() => {
+    const r = document.getElementById('elev')
+    r.focus()
+    r.value = '10'
+    r.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const read = async () => ({ ...(await aimNow(page)), thumb: Number(await page.inputValue('#elev')), label: await page.textContent('#spin-ui output') })
+  const at = []
+  for (const dir of [AWAY, INTO]) {
+    await page.evaluate((d) => window.__billard.aim({ dir: d }), dir)
+    await page.waitForTimeout(150)
+    at.push(await read())
+  }
+  const [lift, back] = at
+  assert(lift.wishDeg === 10 && lift.minDeg > 12 && lift.deg === lift.minDeg, `setup: the rail does not lift the cue ${JSON.stringify(lift)}`)
+  assert(back.deg === 10, `setup: the elevation did not return to the wish ${JSON.stringify(back)}`)
+  assert(await page.evaluate(() => document.activeElement?.id === 'elev'), 'setup: the slider lost the focus')
+  for (const r of at) assert(r.thumb === r.deg && r.label === `${r.deg}°`, `thumb, label and stroke disagree: thumb ${r.thumb}, label ${r.label}, stroke ${r.deg}°`)
+})
+
+// ↑ while the cue is lifted at the rail changes the wish (from 10°), not the lift: aimed back over the table the cue
+// shows a little more than 10°, far below the lift. Broken (--counter): `&elevfromshown=1` steps from the lift.
+await check('spin panel: ↑ steps from the wished elevation, not from the lift', 'ArrowUp stepped from the lift', async (ctx) => {
+  const { page } = await open(ctx, `table=pool&cam=aim${COUNTER ? '&elevfromshown=1' : ''}`, null, false)
+  await page.evaluate((p) => window.__billard.aim({ place: p, dir: { x: 0, y: -1 }, elev: Math.sin(10 * Math.PI / 180) }), RAIL_SPOT)
+  await page.waitForTimeout(100)
+  const lift = await aimNow(page)
+  assert(lift.minDeg > 16 && lift.wishDeg === 10, `setup: the rail does not lift the cue ${JSON.stringify(lift)}`)
+  await page.keyboard.down('ArrowUp')
+  await page.waitForTimeout(120)
+  await page.keyboard.up('ArrowUp')
+  const up = await aimNow(page)
+  await page.evaluate((d) => window.__billard.aim({ dir: d }), INTO)
+  await page.waitForTimeout(100)
+  const back = await aimNow(page)
+  assert(up.wishDeg > 10, `setup: ArrowUp did not raise the wish ${JSON.stringify(up)}`)
+  assert(back.deg === up.wishDeg && back.deg < lift.minDeg, `ArrowUp stepped from the lift: lifted ${lift.minDeg}°, after ↑ and the return ${back.deg}° (wish ${up.wishDeg}°)`)
+})
+
+// hot seat: each of the two people keeps their own spin and elevation; the turn passes back and forth (debug rules
+// patch) and each finds their own values again, a reset of one leaves the other alone. Broken (--counter): `&aimshare=1`.
+await check('spin panel: hot seat, each player keeps their own spin and elevation', 'the players share their values', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&aimshare=1' : ''}`)
+  const turn = async (t) => {
+    await page.evaluate((t) => window.__billard.flow.rules({ turn: t }), t)
+    await page.waitForTimeout(120)
+    return aimNow(page)
+  }
+  await page.evaluate(() => window.__billard.aim({ a: 0.2, b: 0.1, elev: 0.3 }))
+  const fresh = await turn(1)
+  await page.evaluate(() => window.__billard.aim({ a: -0.3, b: -0.25, elev: 0.45 }))
+  const p0 = await turn(0)
+  await page.click('#spin-reset')
+  const p1 = await turn(1)
+  const p0again = await turn(0)
+  const got = { fresh, p0, p1, p0again }
+  assert(fresh.a === 0 && fresh.b === 0 && Math.abs(fresh.wish - DEFAULT_ELEV) < 1e-9 && p0.a === 0.2 && p0.wish === 0.3
+    && p1.a === -0.3 && p1.wish === 0.45 && p0again.a === 0 && Math.abs(p0again.wish - DEFAULT_ELEV) < 1e-9,
+  `the players share their values: ${JSON.stringify(got)}`)
+})
+
+// the person sets spin and elevation, breaks weakly; the computer aims and strikes with its own values; back on turn
+// the person finds their own values again. Broken (--counter): `&aimshare=1`, one set for everyone.
+await check("spin panel: the computer's turn leaves the person's spin and elevation unchanged", "the computer's turn changed the person's values", async (ctx) => {
+  const { page, errors } = await open(ctx, `table=pool&ai=3${COUNTER ? '&aimshare=1' : ''}`)
+  const mine = { a: 0.31, b: -0.22, elev: 0.27 }
+  await page.evaluate((m) => window.__billard.aim({ dir: { x: 1, y: 0.02 }, ...m }), mine)
+  const before = await aimNow(page)
+  assert(before.owner === 'p0', `setup: the person's values are not the person's (${before.owner})`)
+  await page.evaluate(() => window.__billard.shoot(0.05))
+  await page.waitForFunction(() => window.__billard.state().shots >= 2, null, { timeout: 25_000 }).catch(() => {
+    throw new Error('the computer did not strike within 25 s')
+  })
+  // back with the person (the computer may pot and play on: wait until the person is on turn and the cue is up)
+  await page.waitForFunction(() => {
+    const s = window.__billard.state()
+    return !s.playing && s.ai && !s.ai.active && (s.phase === 'aim' || s.phase === 'place')
+  }, null, { timeout: 40_000 }).catch(() => {
+    throw new Error('the turn did not come back to the person within 40 s')
+  })
+  await page.waitForTimeout(300)
+  const after = await aimNow(page)
+  assert(after.a === before.a && after.b === before.b && after.wish === before.wish,
+    `the computer's turn changed the person's values: before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
 await check('keyboard alone: from the start menu to a stroke without a mouse', 'keyboard only: no stroke', async (ctx) => {
   // broken: the Space key never reaches the page
   const { page } = await open(ctx, '', COUNTER ? () => window.addEventListener('keydown', (e) => e.code === 'Space' && e.stopImmediatePropagation(), true) : null, false)
