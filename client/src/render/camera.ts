@@ -22,6 +22,21 @@ export const AIM_ABOVE_CUE = 14
 export const FIT_MARGIN = 0.035
 /** Spring rate (rad/s): a camera move settles in about 1.5 s. */
 export const SPRING = 4.5
+/** Into the stroke pose 4× faster: the camera is there before the cue ball reaches the first object ball. */
+export const SPRING_STROKE = 4 * SPRING
+/** Back from a stroke (after the hold) 2× slower: a calm return, no swing (a phone camera reached 8 m/s). */
+export const SPRING_RETURN = SPRING / 2
+/** The camera holds still this long (s) after the last ball rests, so the player sees where the balls stopped. */
+export const CAM_HOLD = 0.8
+/** A box of moving balls over this share of the table's area: the stroke is framed by the tv overview instead. */
+export const OVERVIEW_SHARE = 0.6
+/** Free border round the box of moving balls in the stroke pose, per side, as a fraction of the image. */
+const BOX_MARGIN = 0.04
+/** tv lean: once the fastest ball is under LEAN_SLOW (m/s), the look point moves at most LEAN_LOOK_MAX (m/s). */
+export const LEAN_SLOW = 0.3
+export const LEAN_LOOK_MAX = 0.1
+/** The tv camera's look point is this share of the way from the centre to the moving balls. */
+const LEAN = 0.3
 
 /** Zoom: a factor on each pose's base distance from its look point (smaller = closer), per mode. */
 export const ZOOM_MIN = 0.5
@@ -46,7 +61,44 @@ export type Pose = { pos: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3;
  * ball (`to`; null: the way ahead) in view. `zoom` (clamped to [ZOOM_MIN, ZOOM_MAX]) scales the distance. `safe` = the
  * HUD's share of the image (top and tv keep the table out from under it).
  */
-export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3; stroke?: { from: Vec2; to: Vec2 | null }; zoom?: number; safe?: Safe }
+export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3; stroke?: StrokeView; zoom?: number; safe?: Safe }
+/**
+ * What the aim camera frames during a stroke: `box` = every ball that moves over the whole stroke (sim, see
+ * `strokeBox`) seen along `dir`; the old form `from`/`to` (cue start and first object ball, debug `&oldcam=1`).
+ */
+export type StrokeView = { box: Box; dir: Vec2 } | { from: Vec2; to: Vec2 | null }
+/** An axis-aligned box on the cloth (sim coordinates). */
+export type Box = { x0: number; y0: number; x1: number; y1: number }
+
+/** The smallest sim distance a ball must move between two snapshots to count as moving. */
+const MOVE_EPS = 1e-5
+
+/**
+ * The box round every ball that moves during a stroke, over all its snapshots (pure): each moving ball's positions
+ * from the start until it drops into a pocket or leaves the table. Balls that never move are left out. Null if none moves.
+ */
+export function strokeBox(snaps: readonly { balls: readonly { id: number; x: number; y: number; potted: boolean; out: boolean }[] }[]): Box | null {
+  const first = new Map<number, { x: number; y: number }>()
+  const moved = new Set<number>()
+  for (const s of snaps)
+    for (const b of s.balls) {
+      if (b.potted || b.out) continue
+      const f = first.get(b.id)
+      if (!f) first.set(b.id, { x: b.x, y: b.y })
+      else if (Math.abs(b.x - f.x) > MOVE_EPS || Math.abs(b.y - f.y) > MOVE_EPS) moved.add(b.id)
+    }
+  if (moved.size === 0) return null
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+  for (const s of snaps)
+    for (const b of s.balls) {
+      if (b.potted || b.out || !moved.has(b.id)) continue
+      box.x0 = Math.min(box.x0, b.x)
+      box.y0 = Math.min(box.y0, b.y)
+      box.x1 = Math.max(box.x1, b.x)
+      box.y1 = Math.max(box.y1, b.y)
+    }
+  return box
+}
 
 /** The four outer corners of the rail tops (three space): what the overview poses keep in the picture. */
 export function tableCorners(t: Table): THREE.Vector3[] {
@@ -109,7 +161,7 @@ function fitDistance(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector
  * distance the camera slides parallel to the image (pos and look together) until the points' box is centred in that
  * part, and the bisection finds the closest distance at which the box fits. Returns the distance and the slide.
  */
-function fitSafe(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, pts: THREE.Vector3[], margin: number, safe: Safe): { d: number; shift: THREE.Vector3 } {
+function fitSafe(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, pts: THREE.Vector3[], margin: number, safe: Safe, minD = 0.3): { d: number; shift: THREE.Vector3 } {
   const x0 = -1 + 2 * (safe.left + margin)
   const x1 = 1 - 2 * (safe.right + margin)
   const y0 = -1 + 2 * (safe.bottom + margin)
@@ -139,7 +191,7 @@ function fitSafe(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, f
     }
     return { ok, shift }
   }
-  let lo = 0.3
+  let lo = minD
   let hi = 60
   for (let i = 0; i < 36; i++) {
     const mid = (lo + hi) / 2
@@ -173,8 +225,9 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     const s = t.length / 2.54
     const pitch0 = Math.max(AIM_PITCH * deg, Math.asin(Math.min(Math.max(ctx.elev ?? 0, 0), 0.99)) + AIM_ABOVE_CUE * deg)
     const up = new THREE.Vector3(0, 1, 0)
+    if (ctx.stroke && 'box' in ctx.stroke) return strokeBoxPose(t, aspect, ctx.stroke.box, ctx.stroke.dir, ctx.elev ?? 0, ctx.safe)
     if (ctx.stroke) {
-      // a stroke runs: up behind it, the cue ball's start and the first object ball (or the way ahead) in the picture
+      // the old stroke pose (debug &oldcam=1): up behind it, the cue ball's start and the first object ball in the picture
       const { from, to } = ctx.stroke
       const a = new THREE.Vector3(from.x, t.R, -from.y)
       const b = to ? new THREE.Vector3(to.x, t.R, -to.y) : a.clone().addScaledVector(d3, 0.8 * s)
@@ -199,7 +252,7 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
   // tv: from the near long side, towards the baulk end (landscape), or from behind the baulk end (portrait), steep
   // enough there that the table fills most of the image height (a flat view of its end leaves half the screen empty)
   const f = ctx.follow
-  const lean = 0.3
+  const lean = LEAN
   const look = new THREE.Vector3(
     f ? Math.max(-t.length / 2, Math.min(t.length / 2, f.x)) * lean : 0,
     0,
@@ -216,6 +269,46 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
  * of the table is not much wider than the far end and the table fills most of the image height.
  */
 export const TV_PORTRAIT = { el: 74, fov: 26, side: 0 }
+
+const NO_SAFE: Safe = { top: 0, bottom: 0, left: 0, right: 0 }
+
+/**
+ * The aim camera's pose for a stroke (pure): every ball that moves during it (`box`, padded by a ball radius) in the part
+ * of the image the HUD leaves free, seen from behind the stroke (`dir`) at least STROKE_PITCH steep. The user's zoom does
+ * not apply (it would break the fit). On a phone held upright the camera may look along the table's long axis instead,
+ * when that frames the box much closer (a stroke across a narrow picture would put the camera metres high). A box over
+ * OVERVIEW_SHARE of the table: the tv overview (the whole table, no lean).
+ */
+export function strokeBoxPose(t: Table, aspect: number, box: Box, dir: Vec2, elev: number, safe?: Safe): Pose {
+  if (((box.x1 - box.x0) * (box.y1 - box.y0)) / (t.length * t.width) > OVERVIEW_SHARE) return poseFor('tv', t, aspect, { safe })
+  const fov = MAX_FOV
+  const s = t.length / 2.54
+  const pad = t.R
+  const pts = [
+    [box.x0 - pad, box.y0 - pad],
+    [box.x1 + pad, box.y0 - pad],
+    [box.x1 + pad, box.y1 + pad],
+    [box.x0 - pad, box.y1 + pad],
+  ].map(([x, y]) => new THREE.Vector3(x, t.R, -y!))
+  const look = new THREE.Vector3((box.x0 + box.x1) / 2, 0, -(box.y0 + box.y1) / 2)
+  const pitch = Math.max(STROKE_PITCH * deg, AIM_PITCH * deg, Math.asin(Math.min(Math.max(elev, 0), 0.99)) + AIM_ABOVE_CUE * deg)
+  const up = new THREE.Vector3(0, 1, 0)
+  const l = Math.hypot(dir.x, dir.y) || 1
+  const heading = new THREE.Vector3(dir.x / l, 0, -dir.y / l)
+  const fit = (h: THREE.Vector3) => {
+    const toCam = h.clone().multiplyScalar(-Math.cos(pitch)).setY(Math.sin(pitch))
+    return { toCam, ...fitSafe(look, toCam, up, fov, aspect, pts, BOX_MARGIN, safe ?? NO_SAFE, 1.1 * s) }
+  }
+  let best = fit(heading)
+  if (aspect < 1) {
+    // upright phone: along the long axis (the way the stroke runs along it) if that is much closer
+    const axis = new THREE.Vector3(heading.x < 0 ? -1 : 1, 0, 0)
+    const alt = fit(axis)
+    if (alt.d < 0.8 * best.d) best = alt
+  }
+  const at = look.clone().add(best.shift)
+  return { pos: at.clone().addScaledVector(best.toCam, best.d), look: at, up, fov }
+}
 
 /** An overview pose (top, tv): the whole table in the picture (out from under the HUD), the distance times the zoom. */
 function overview(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, t: Table, safe: Safe | undefined, zoom: number): Pose {
@@ -249,6 +342,13 @@ export class CameraRig {
   private v = new Array<number>(N).fill(0)
   private goal: Pose | null = null
   private readonly zooms: Record<CamMode, number> = { aim: 1, top: 1, tv: 1 }
+  /** The spring rate off a stroke: SPRING, or SPRING_RETURN on the way back after a hold (until it settles). */
+  private rate = SPRING
+  /** The goal frozen while the camera holds after a stroke, and the seconds left. */
+  private held: { g: number[]; left: number } | null = null
+  /** The tv lean's follow point as used (eased towards the moving balls when they are slow), and the fastest ball. */
+  private leanAt: THREE.Vector3 | null = null
+  private fastest = 0
   /** True when the camera is at rest at its target pose (as of the last `update`). */
   settled = false
   /**
@@ -274,6 +374,9 @@ export class CameraRig {
     this.current = m
     this.settled = false
     this.settledMode = null
+    // the player picked another camera (or the game did, for a replay or placing): no hold, the normal glide
+    this.held = null
+    this.rate = SPRING
   }
 
   fit(t: Table, aspect: number): void {
@@ -281,9 +384,19 @@ export class CameraRig {
     this.aspect = aspect
   }
 
-  /** The point of interest of the tv camera (three space; e.g. the moving balls' centre). */
-  follow(target: THREE.Vector3 | null): void {
+  /**
+   * The point of interest of the tv camera (three space; e.g. the moving balls' centre) and the fastest ball's speed
+   * (m/s). Under LEAN_SLOW the lean eases towards it (and back to the centre without one) at a capped speed instead of
+   * following a stopping ball; with no speed given a target is followed at once, no target counts as at rest.
+   */
+  follow(target: THREE.Vector3 | null, fastest = target ? Infinity : 0): void {
     this.ctx.follow = target ?? undefined
+    this.fastest = fastest
+  }
+
+  /** The camera's look point now (three space). */
+  get lookPoint(): THREE.Vector3 {
+    return this.x ? new THREE.Vector3(this.x[3], this.x[4], this.x[5]) : new THREE.Vector3()
   }
 
   /** Cue ball (sim), stroke direction (sim) and cue elevation (sine) for the aim camera. */
@@ -304,9 +417,38 @@ export class CameraRig {
     this.zooms[this.current] = clampZoom(this.zooms[this.current] * factor)
   }
 
-  /** A stroke runs (the aim camera rises behind it and keeps both balls in view), or null after it. */
+  /**
+   * The old stroke pose (debug `&oldcam=1`: cue start and first object ball, the base spring), or null after any stroke
+   * (a hold running keeps the camera where it is until it ends).
+   */
   stroke(from: Vec2 | null, to: Vec2 | null = null): void {
     this.ctx.stroke = from ? { from: { ...from }, to: to ? { ...to } : null } : undefined
+  }
+
+  /**
+   * A stroke runs: the aim camera frames `box` (every ball that moves during it) from behind `dir`, eased in on the
+   * fast stroke spring. Ends a hold of the previous stroke.
+   */
+  strokeBox(box: Box | null, dir: Vec2): void {
+    this.ctx.stroke = box ? { box: { ...box }, dir: { ...dir } } : undefined
+    this.held = null
+    this.rate = SPRING
+  }
+
+  /** The balls rest: the camera keeps its goal for `seconds` (whatever the poses do), then returns on the slow spring. */
+  hold(seconds: number): void {
+    if (!this.goal) return
+    this.held = { g: flat(this.goal), left: seconds }
+  }
+
+  /** Ends a hold at once (a replay, a new game). */
+  unhold(): void {
+    this.held = null
+  }
+
+  /** The camera holds after a stroke (the computer's turn and the place / call views wait for it). */
+  get holding(): boolean {
+    return this.held !== null
   }
 
   /** A stroke pose is set (the aim camera rises behind a stroke). */
@@ -347,20 +489,42 @@ export class CameraRig {
   update(dt: number): void {
     if (!this.table) return
     const still = this.reducedMotion()
+    const h = Math.min(Math.max(dt, 0), 0.1)
     // reduced motion: poses jump, so a tv camera leaning towards the moving balls would jerk every frame — it stays put
-    const ctx = { ...this.ctx, zoom: this.zoom, follow: still ? undefined : this.ctx.follow }
+    if (still) this.leanAt = null
+    else {
+      const target = this.ctx.follow ?? null
+      if (this.fastest >= LEAN_SLOW || this.leanAt === null) this.leanAt = target ? target.clone() : null
+      else {
+        // slow balls: ease the lean (towards them, or back to the centre) so the look point moves ≤ LEAN_LOOK_MAX
+        const to = target ?? new THREE.Vector3()
+        const gap = to.clone().sub(this.leanAt)
+        const step = (LEAN_LOOK_MAX / LEAN) * h
+        if (gap.length() > step) gap.setLength(step)
+        this.leanAt.add(gap)
+        if (!target && this.leanAt.lengthSq() < 1e-12) this.leanAt = null
+      }
+    }
+    const ctx = { ...this.ctx, zoom: this.zoom, follow: this.leanAt ?? undefined }
     const pose = poseFor(this.mode, this.table, this.aspect, ctx)
     this.goal = this.poseHook ? this.poseHook(this.mode, pose) : pose
-    const g = flat(this.goal)
+    const held = this.held
+    const g = held ? held.g : flat(this.goal)
+    const w = this.mode === 'aim' && this.ctx.stroke && 'box' in this.ctx.stroke && !held ? SPRING_STROKE : this.rate
     if (!this.x || still) {
       this.x = g
       this.v.fill(0)
-    } else {
-      const h = Math.min(Math.max(dt, 0), 0.1)
-      for (let i = 0; i < N; i++) [this.x[i], this.v[i]] = springStep(this.x[i]!, this.v[i]!, g[i]!, h, SPRING)
+    } else for (let i = 0; i < N; i++) [this.x[i], this.v[i]] = springStep(this.x[i]!, this.v[i]!, g[i]!, h, w)
+    if (held) {
+      held.left -= Math.max(dt, 0)
+      if (held.left <= 1e-9) {
+        this.held = null
+        this.rate = SPRING_RETURN
+      }
     }
     const x = this.x
-    this.settled = x.every((xi, i) => Math.abs(xi - g[i]!) < 1e-4 && Math.abs(this.v[i]!) < 1e-3)
+    this.settled = !held && x.every((xi, i) => Math.abs(xi - g[i]!) < 1e-4 && Math.abs(this.v[i]!) < 1e-3)
+    if (this.settled) this.rate = SPRING
     this.settledMode = this.settled ? this.mode : null
     const up = new THREE.Vector3(x[6], x[7], x[8])
     if (up.lengthSq() < 1e-8) up.set(0, 1, 0)

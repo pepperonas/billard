@@ -100,6 +100,12 @@ export class AiTurn {
     return !this.remote && this.state.s === 'thinking'
   }
 
+  /** The computer plays out its move now (aims, strikes, places, decides): its think time is over. */
+  /** Seconds the computer has been shown thinking about this position (its clock stands still while blocked). */
+  get thinkTime(): number {
+    return this.state.s === 'thinking' ? this.state.t : 0
+  }
+
   /** Online: the opponent's move is awaited from the server. */
   get opponentThinking(): boolean {
     return this.remote && this.state.s === 'thinking'

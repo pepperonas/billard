@@ -20,7 +20,7 @@ import type { Demo } from '../params.ts'
 import type { Playback, Snapshot } from '../playback.ts'
 import { EventCursor, rollSpeed } from '../audio/voices.ts'
 import type { SoundSink } from '../audio/engine.ts'
-import type { CameraRig, CamMode } from '../render/camera.ts'
+import { CAM_HOLD, strokeBox, type CameraRig, type CamMode } from '../render/camera.ts'
 import { toThree } from '../render/coords.ts'
 import { cueAxis, type CueView } from '../render/cue.ts'
 import type { MarkState } from '../render/marker.ts'
@@ -79,6 +79,8 @@ export interface SessionDeps {
   reducedMotion?: () => boolean
   /** Debug only (`&keepstroke=1`): dispose leaves the stroke pose on the rig, so the e2e check can see it fail. */
   keepStroke?: boolean
+  /** Debug only (`&oldcam=1`): the old stroke camera (cue start and first object ball, set at playback start, no hold). */
+  oldCam?: boolean
   /** Debug only (`&replaypreview=1`): the ball-in-hand preview also shows during a replay (the e2e check's broken variant). */
   replayPreview?: boolean
   /**
@@ -175,8 +177,10 @@ export function createSession(d: SessionDeps) {
   let replay: Replay | null = null
   /** The first contact of the aim now (for the aim camera during the stroke: cue ball and first object ball in view). */
   let contact: Contact | null = null
-  /** The aim at the release: where the cue ball started and what it is aimed at. */
+  /** The aim at the release: where the cue ball started and what it is aimed at (the old stroke camera, `&oldcam=1`). */
   let strokeAim: { from: Vec2; to: Vec2 | null } | null = null
+  /** The running stroke's camera hold is still to start (when its last ball rests). */
+  let holdArmed = false
   const reduced = () => d.reducedMotion?.() ?? false
   /** The computer's turn (match with a computer player only). */
   const aiTurn = interactive && !training && d.ai
@@ -275,6 +279,12 @@ export function createSession(d: SessionDeps) {
         }
         pendingResult = r
         if (strike) strike.ready = true
+        // the stroke camera is chosen once, now that the whole stroke is known (the result comes during the cue's
+        // forward stroke): every ball that moves, over all its path. Until now the camera kept its pose
+        if (!d.oldCam) {
+          const pb = shots.playback
+          rig.strokeBox(pb ? strokeBox(pb.snapshots) : null, shot.dir)
+        }
       },
       (e) => {
         if (disposed) return
@@ -348,6 +358,7 @@ export function createSession(d: SessionDeps) {
     if (!l || !canReplay()) return false
     replay = new Replay(l.playback, reduced() ? null : l.slow)
     lastPos.clear()
+    rig.unhold()
     snap = replay.snapshot()
     d.setCam('tv')
     changed()
@@ -514,7 +525,8 @@ export function createSession(d: SessionDeps) {
     const act = aiTurn.update(dt, {
       game: shots.game,
       phase: phase(),
-      blocked: (d.aiBlock !== false && d.blocked()) || d.lost() || replay !== null || strike !== null,
+      // the computer waits for the camera's hold after a stroke too (the player sees where the balls stopped)
+      blocked: (d.aiBlock !== false && d.blocked()) || d.lost() || replay !== null || strike !== null || rig.holding,
       aim: { dir: s.dir, a: s.a, b: s.b, elev: s.elev },
     })
     if (act) applyAi(act, shots)
@@ -718,17 +730,25 @@ export function createSession(d: SessionDeps) {
   }
 
   const lastPos = new Map<number, Vec2>()
+  let lastPosT = 0
+  /** The fastest ball's speed (sim, m/s) between the last two `action` calls (the tv lean eases out under 0.3 m/s). */
+  let fastest = 0
   function action(): Vector3 | null {
     let n = 0
     const c = new Vector3()
+    const dt = snap.t - lastPosT
+    fastest = 0
     for (const b of snap.balls) {
       const p = lastPos.get(b.id)
-      if (!b.potted && p && Math.hypot(b.x - p.x, b.y - p.y) > 1e-5) {
+      const dist = p ? Math.hypot(b.x - p.x, b.y - p.y) : 0
+      if (!b.potted && p && dist > 1e-5) {
         c.add(toThree(b, 0, table.R))
         n++
+        if (dt > 0) fastest = Math.max(fastest, dist / dt)
       }
       lastPos.set(b.id, { x: b.x, y: b.y })
     }
+    lastPosT = snap.t
     return n ? c.divideScalar(n) : null
   }
 
@@ -824,7 +844,7 @@ export function createSession(d: SessionDeps) {
     /** Online: the room; null otherwise. */
     online,
     /** Debug: the computer player, its level and whether it thinks now; null without one (and online: the opponent is no computer). */
-    aiState: () => (aiTurn && !aiTurn.remote ? { thinking: aiTurn.thinking, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
+    aiState: () => (aiTurn && !aiTurn.remote ? { thinking: aiTurn.thinking, thinkT: aiTurn.thinkTime, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
     guide: (): GuideData | null => (canAim() ? guide : null),
     /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
     marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {
@@ -897,6 +917,12 @@ export function createSession(d: SessionDeps) {
     cueView,
     pullAxis,
     action,
+    /** The fastest ball's speed (m/s) as of the last `action` call. */
+    get fastest(): number {
+      return fastest
+    },
+    /** The camera holds after a stroke (the place / call view waits for it). */
+    camHeld: (): boolean => rig.holding,
     setSpin(a: number, b: number): void {
       if (!interactive || locked()) return
       aim.setSpin(a, b)
@@ -980,9 +1006,11 @@ export function createSession(d: SessionDeps) {
         strike = null
         playT = 0
         strikes++
-        // the camera the player chose stays: the aim camera rises behind the stroke (both balls in view), tv follows
-        // the balls, top stays. Slow motion round the stroke's close moment (none with reduced motion)
-        if (strokeAim) rig.stroke(strokeAim.from, strokeAim.to)
+        // the camera the player chose stays: the aim camera frames the stroke (set when its result came), tv follows
+        // the balls, top stays; it holds once the balls rest. Slow motion round the stroke's close moment (none with
+        // reduced motion). Debug &oldcam=1: the old stroke pose (cue start and first object ball, set only now)
+        if (d.oldCam && strokeAim) rig.stroke(strokeAim.from, strokeAim.to)
+        holdArmed = !d.oldCam
         playClock = new PlayClock(shots.lastShot?.slow ?? null, reduced())
         changed()
       }
@@ -994,6 +1022,11 @@ export function createSession(d: SessionDeps) {
       if (!interactive && playT > pb.duration + PAUSE) playT = 0
       snap = interactive ? shots.snapshot(playT) : pb.sample(playT)
       sound(pb, playT, snap, step, dt)
+      // the last ball rests: the camera holds still a moment before it returns (and before the next turn starts)
+      if (holdArmed && playT >= pb.duration) {
+        holdArmed = false
+        rig.hold(CAM_HOLD)
+      }
       if (interactive && shots.ended(playT)) shotDone()
       return { step, played: true }
     },
@@ -1009,6 +1042,8 @@ export function createSession(d: SessionDeps) {
         rig.follow(null)
       }
       replay = null
+      holdArmed = false
+      rig.unhold()
       aiTurn?.reset()
       offOnline?.()
     },

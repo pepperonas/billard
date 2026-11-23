@@ -53,6 +53,7 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
     menu,
     busy,
   })
-  if (!d.fixedView && !busy && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() ? 'top' : 'aim')
+  // the place / call top view waits for the camera's hold after a stroke
+  if (!d.fixedView && !busy && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() ? 'top' : 'aim')
   if (!busy) d.measureSafe()
 }

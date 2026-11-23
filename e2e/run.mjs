@@ -90,6 +90,9 @@ async function check(name, caught, fn, viewport = { width: 1280, height: 800 }, 
 const assert = (ok, msg) => {
   if (!ok) throw new Error(msg)
 }
+/** A phone held upright (390 × 844, touch). */
+const PHONE_VP = { width: 390, height: 844 }
+const PHONE_EXTRA = [{ hasTouch: true, isMobile: true }]
 
 /**
  * The built game server (`node dist-server/index.js`, serving dist/ and the duel at /ws) for the online checks, one per
@@ -829,6 +832,122 @@ await check('a new game mid-stroke leaves no stroke pose on the camera', 'stroke
   const s = await state(page)
   assert(!s.stroking, 'stroke pose kept: the new game\'s aim camera still holds the old stroke pose')
 })
+
+// --- feinschliff task 1: the stroke camera keeps the struck balls in view, holds, then returns --------------------------
+/**
+ * Logs every frame (rAF): each ball that moved since the frame before, and whether its sim position projects inside
+ * the window (`__billard.screenOf`); the rail corners on screen (the camera's pose); strokes so far.
+ */
+const STROKE_LOG = `(() => {
+  const log = []; window.__strokeLog = log; let prev = null
+  const tick = () => {
+    const b = window.__billard; const s = b.state(); const W = innerWidth, H = innerHeight
+    const now = {}; const mov = []
+    for (const x of s.balls) { now[x.id] = x; const q = prev && prev[x.id]
+      if (q && !x.potted && !q.potted && Math.hypot(x.x - q.x, x.y - q.y) > 1e-5) { const p = b.screenOf(x.x, x.y); mov.push([x.id, p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H]) } }
+    prev = now
+    log.push({ t: performance.now(), shots: s.shots, mov, c: b.cornersOnScreen().corners, think: s.ai ? s.ai.thinkT : 0, playing: s.playing })
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+})()`
+/** Per ball: the share of its moving frames (from stroke `from` on) it was on screen; the worst ball; the camera drift (px) in the 0.75 s after the last ball rested. */
+async function strokeSeen(page, from) {
+  const log = (await page.evaluate(() => window.__strokeLog)).filter((e) => e.shots >= from)
+  const per = new Map()
+  for (const e of log) for (const [id, on] of e.mov) {
+    const r = per.get(id) ?? [0, 0]
+    r[0]++
+    if (on) r[1]++
+    per.set(id, r)
+  }
+  let worst = { id: null, share: 2, n: 0 }
+  for (const [id, [n, k]] of per) if (k / n < worst.share) worst = { id, share: k / n, n }
+  let last = -1
+  for (let i = 0; i < log.length; i++) if (log[i].mov.length) last = i
+  let drift = 0
+  if (last >= 0) for (let i = last; i < log.length && log[i].t <= log[last].t + 750; i++)
+    for (let k = 0; k < 4; k++) drift = Math.max(drift, Math.hypot(log[i].c[k].x - log[last].c[k].x, log[i].c[k].y - log[last].c[k].y))
+  const after = last >= 0 ? log[log.length - 1].t - log[last].t : 0
+  if (worst.id === null) worst.share = 1
+  return { balls: per.size, worst, drift, after }
+}
+/**
+ * Training, aim camera: two balls set up for a stroke that runs out of the old stroke picture. `long`: ball 1 down the
+ * table, the cue ball after it (a box over 60 % of the table: the overview); `cut`: the cue ball glances off ball 2 into
+ * a corner (a fitted box).
+ */
+const SETUPS = {
+  long: { keep: { 0: { x: -0.7, y: -0.35 }, 1: { x: -0.4, y: -0.25 } }, dir: { x: 0.95, y: 0.317 }, pull: 0.2 },
+  cut: { keep: { 0: { x: -0.2, y: 0.1 }, 2: { x: 0.2, y: 0.0 } }, dir: { x: 0.99, y: -0.08 }, pull: 0.22 },
+}
+async function longStroke(ctx, which = 'long') {
+  const setup = SETUPS[which]
+  const { page } = await open(ctx, `table=pool&cam=aim${COUNTER ? '&oldcam=1' : ''}`, null, false)
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
+  await page.evaluate(({ keep, dir }) => {
+    const B = window.__billard
+    let k = 0
+    for (const b of B.state().balls.filter((b) => !b.potted)) if (!(b.id in keep)) { B.move(b.id, { x: -1.15 + 0.065 * (k % 8), y: -0.58 + 0.065 * Math.floor(k / 8) }); k++ }
+    for (const [id, p] of Object.entries(keep)) B.move(Number(id), p)
+    B.aim({ dir })
+  }, setup)
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 15_000 })
+  await page.evaluate(STROKE_LOG)
+  assert(await page.evaluate((p) => window.__billard.shoot(p), setup.pull), `the ${which} stroke was refused`)
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForTimeout(1200)
+  return page
+}
+for (const [vp, extra, tag] of [[{ width: 1440, height: 900 }, [], '1440'], [PHONE_VP, PHONE_EXTRA, '390']])
+  await check(`aim camera ${tag}: every ball of an own stroke stays on screen in ≥ 95 % of its moving frames`, 'ball off screen', async (ctx) => {
+    // broken: the old stroke pose (cue start and first object ball only, debug &oldcam=1)
+    for (const which of ['long', 'cut']) {
+      const page = await longStroke(ctx, which)
+      const r = await strokeSeen(page, 1)
+      console.log(`  ${tag} ${which}: ${r.balls} moving balls, worst ball ${r.worst.id} on screen ${(r.worst.share * 100).toFixed(1)} % of ${r.worst.n} frames`)
+      assert(r.balls >= 1, `${which}: no ball moved`)
+      assert(r.worst.share >= 0.95, `ball off screen (${which}): ball ${r.worst.id} on screen in only ${(r.worst.share * 100).toFixed(1)} % of its moving frames`)
+      await page.close()
+    }
+  }, vp, ...extra)
+
+await check('aim camera: the camera holds still for 0.8 s after the last ball rests, then returns', 'camera moved in the hold', async (ctx) => {
+  // broken: the old stroke camera (no hold: the aim pose comes back 0.5 s after the balls rest, debug &oldcam=1)
+  const page = await longStroke(ctx)
+  const r = await strokeSeen(page, 1)
+  console.log(`  drift in the 0.75 s after the last ball rested: ${r.drift.toFixed(2)} px`)
+  assert(r.after >= 1500, `the log ended ${r.after} ms after the balls rested`)
+  assert(r.drift <= 1, `camera moved in the hold: the table corners moved ${r.drift.toFixed(1)} px within 0.75 s of the last ball resting`)
+  // and it does go back to the aim camera afterwards
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim' && !window.__billard.state().holding, null, { timeout: 15_000 })
+}, { width: 1440, height: 900 })
+
+for (const [vp, extra, tag] of [[{ width: 1440, height: 900 }, [], '1440'], [PHONE_VP, PHONE_EXTRA, '390']])
+  await check(`aim camera ${tag}: every ball of the computer's stroke stays on screen, and the computer waits for the hold`, 'computer stroke camera', async (ctx) => {
+    // broken: the old stroke pose (debug &oldcam=1)
+    const { page } = await open(ctx, `table=pool&cam=aim&ai=1${COUNTER ? '&oldcam=1' : ''}`)
+    await page.evaluate(STROKE_LOG)
+    // a soft break: the computer is on turn next (it re-racks and breaks, or plays on)
+    assert(await page.evaluate(() => window.__billard.shoot(0.12)), 'the person\'s break was refused')
+    await page.waitForFunction(() => window.__billard.state().shots >= 2, null, { timeout: 60_000 })
+    await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+    await page.waitForTimeout(1200)
+    const r = await strokeSeen(page, 2)
+    console.log(`  computer ${tag}: ${r.balls} moving balls, worst ball ${r.worst.id} on screen ${(r.worst.share * 100).toFixed(1)} % of ${r.worst.n} frames`)
+    assert(r.balls >= 1, 'the computer\'s stroke moved no ball')
+    assert(r.worst.share >= 0.95, `computer stroke camera: ball ${r.worst.id} on screen in only ${(r.worst.share * 100).toFixed(1)} % of its moving frames`)
+    // the person's stroke ended in a hold the computer waited for: its think clock (it stands still while the computer
+    // waits) starts only after the 0.8 s hold — whatever its search takes
+    const log = await page.evaluate(() => window.__strokeLog)
+    let rest = -1
+    for (let i = 0; i < log.length && log[i].shots < 2; i++) if (log[i].mov.length && log[i].playing) rest = log[i].t
+    const starts = log.find((e) => e.t > rest && e.think > 0)
+    const gap = starts && rest > 0 ? starts.t - rest : -1
+    console.log(`  the computer's think clock started ${gap.toFixed(0)} ms after the balls rested`)
+    assert(gap >= 780, `computer stroke camera: the computer's turn started ${gap.toFixed(0)} ms after the balls rested, inside the 0.8 s hold`)
+  }, vp, ...extra)
 
 await check('zoom: the mouse wheel zooms the camera on now (clamped), the pull and the stroke still work', 'zoom broken', async (ctx) => {
   // broken: wheel events never reach the table

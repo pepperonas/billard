@@ -171,6 +171,7 @@ const host = createGameHost({
     lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
+    oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     sound: audio.sink,
     ...(mode === 'online' && online?.seat != null
@@ -297,7 +298,7 @@ const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
-  play: () => ({ stroking: rig.stroking, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
+  play: () => ({ stroking: rig.stroking, holding: rig.holding, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
@@ -351,7 +352,7 @@ function frame(now: number): void {
   if (view === null) {
     const a = host.session.action()
     if (!host.session.playing()) rig.follow(null)
-    else if (a) rig.follow(a)
+    else if (a) rig.follow(a, host.session.fastest)
     rig.update(dt)
     if (rig.mode === 'tv') post.setFocus(rig.focusDistance())
   }
