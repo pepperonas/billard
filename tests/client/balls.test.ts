@@ -246,17 +246,65 @@ describe('pocket drop', () => {
     }
   })
 
-  it('a second ball in the same pocket lies on the first (touching, not cutting into it); the third shares its place', () => {
+  it('stacked balls (n = 0, 1, 2) rest inside the cup — measured from the pocket axis, not their own — with the top at most 0.5 cm above the cloth', () => {
+    for (const kind of ['pool', 'snooker'] as const) {
+      const t = makeTable(kind)
+      const sides = tableSides(t)
+      for (const p of [0, 4]) {
+        const pk = t.pockets[p]!
+        const hole = dropHole(t, sides, p, 24)
+        const l = Math.hypot(pk.c.x, pk.c.y)
+        const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
+        for (const n of [0, 1, 2]) {
+          const s = stackSlot(kind, pk, t.R, n)
+          const path = dropPath(p0, 0, 1.5, s.c, hole, t.R, s.radius, s.rest)
+          const end = dropPose(path, path.tEdge + fallTime(path) + 1)
+          expect(end.z, `${kind} ${p} n ${n}`).toBeCloseTo(s.rest, 9)
+          // the cloth plane: the top at most 0.5 cm above it, and the bottom below the leather (in the cup, not the throat)
+          expect(end.z + 2 * t.R, `${kind} ${p} n ${n} top`).toBeLessThanOrEqual(0.005)
+          expect(end.z, `${kind} ${p} n ${n} bottom`).toBeLessThan(pocketBag(kind).bottom)
+          // the cup wall at every height of the ball, from the pocket's real axis
+          const off = Math.hypot(end.x - pk.c.x, end.y - pk.c.y)
+          for (let k = 0; k <= 16; k++) {
+            const z = end.z + (2 * t.R * k) / 16
+            const half = Math.sqrt(Math.max(0, t.R * t.R - (z - end.z - t.R) ** 2))
+            expect(off + half, `${kind} ${p} n ${n} h ${k}`).toBeLessThanOrEqual(pocketRadius(kind, pk.r, z) + 1e-9)
+          }
+          // and every 0.5 mm-sampled point of its lower surface stays above the cup (the lathe profile at that radius)
+          for (let a = 0; a < 24; a++)
+            for (let e = 1; e < 8; e++) {
+              const th = (Math.PI * 2 * a) / 24
+              const ph = (Math.PI / 2) * (e / 8)
+              const x = end.x - pk.c.x + t.R * Math.sin(ph) * Math.cos(th)
+              const y = end.y - pk.c.y + t.R * Math.sin(ph) * Math.sin(th)
+              const z = end.z + t.R - t.R * Math.cos(ph)
+              expect(Math.hypot(x, y), `${kind} ${p} n ${n} surface ${a}/${e}`).toBeLessThanOrEqual(pocketRadius(kind, pk.r, z) + 1e-9)
+            }
+        }
+      }
+    }
+  })
+
+  it('two balls in one pocket lie side by side along the rail; where the throat allows (r ≥ 2R + margins) they touch without overlapping; the third shares the second\'s place', () => {
     for (const kind of ['pool', 'snooker'] as const) {
       const t = makeTable(kind)
       for (const pk of [t.pockets[0]!, t.pockets[4]!]) {
         const a = stackSlot(kind, pk, t.R, 0)
         const b = stackSlot(kind, pk, t.R, 1)
         const d = Math.hypot(b.c.x - a.c.x, b.c.y - a.c.y, b.rest - a.rest)
-        expect(d).toBeCloseTo(2 * t.R, 9)
-        expect(b.rest).toBeGreaterThan(a.rest)
+        // the same height: side by side, neither on the other
+        expect(b.rest).toBe(a.rest)
+        // across the line into the pocket (along the rail)
+        const l = Math.hypot(pk.c.x, pk.c.y)
+        expect(Math.abs(((b.c.x - a.c.x) * pk.c.x + (b.c.y - a.c.y) * pk.c.y) / l)).toBeLessThan(1e-12)
+        // the shift: R where the throat leaves room (they touch), else as far as the throat allows (they overlap)
+        const sh = Math.min(t.R, pk.r - t.R - 0.0005)
+        expect(d, `${kind} r ${pk.r}`).toBeCloseTo(2 * sh, 9)
+        if (sh === t.R) expect(d).toBeGreaterThanOrEqual(2 * t.R - 1e-9)
         expect(stackSlot(kind, pk, t.R, 2)).toMatchObject({ c: b.c, rest: b.rest })
       }
+      // a corner: the first ball to the side away from the long axis (towards the long rail), where the tv camera sees more
+      for (const pk of t.pockets.filter((q) => q.kind === 'corner')) expect(Math.abs(stackSlot(kind, pk, t.R, 0).c.y)).toBeGreaterThan(Math.abs(pk.c.y))
     }
   })
 
@@ -362,12 +410,12 @@ describe('BallSet', () => {
       low = Math.min(low, set.mesh(3)!.position.y)
       expect((set.mesh(3)!.material as THREE.MeshPhysicalMaterial).opacity).toBe(1)
     }
-    // resting deep in the bag, on the pocket's axis (three: x = sim x, z = −sim y)
-    const rest = pocketRest('pool', t.pockets[4]!.r, t.R)
-    expect(set.mesh(3)!.position.y).toBeCloseTo(rest + t.R, 9)
-    expect(low).toBeCloseTo(rest + t.R, 9)
-    expect(set.mesh(3)!.position.x).toBeCloseTo(c.x, 9)
-    expect(set.mesh(3)!.position.z).toBeCloseTo(-c.y, 9)
+    // resting in the cup, the first slot: beside the axis along the rail (three: x = sim x, z = −sim y)
+    const slot = stackSlot('pool', t.pockets[4]!, t.R, 0)
+    expect(set.mesh(3)!.position.y).toBeCloseTo(slot.rest + t.R, 9)
+    expect(low).toBeCloseTo(slot.rest + t.R, 9)
+    expect(set.mesh(3)!.position.x).toBeCloseTo(slot.c.x, 9)
+    expect(set.mesh(3)!.position.z).toBeCloseTo(-slot.c.y, 9)
     // the rest picture after the stroke (same time, the frames go on): still there
     for (let k = 0; k < 30; k++) set.update(snap(tt, c.x, true), 0.016)
     expect(set.mesh(3)!.visible).toBe(true)
@@ -379,7 +427,7 @@ describe('BallSet', () => {
 
   it('a ball found potted after a jump in time (a skipped replay) is shown at rest at once', () => {
     const c = t.pockets[4]!.c
-    const rest = pocketRest('pool', t.pockets[4]!.r, t.R)
+    const rest = stackSlot('pool', t.pockets[4]!, t.R, 0).rest
     const y0 = c.y - Math.sign(c.y) * t.pockets[4]!.r * 0.95
     const set = new BallSet('8ball', t.R, 'low', t, () => null)
     set.update({ t: 1, balls: [{ id: 3, x: c.x - 0.3, y: 0, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0.016)
@@ -402,7 +450,7 @@ describe('BallSet', () => {
   })
 
   for (const kind of ['pool', 'snooker'] as const)
-    it(`${kind}: two balls in one pocket in one stroke both stay visible, touching, not overlapping, inside the bag`, () => {
+    it(`${kind}: two balls in one pocket in one stroke both stay visible side by side inside the cup (pool: touching, not overlapping; a snooker corner has room for one: they share it)`, () => {
       const tb = makeTable(kind)
       const pk = tb.pockets[0]!
       const set = new BallSet(kind === 'pool' ? '8ball' : 'snooker', tb.R, 'low', tb, () => null)
@@ -429,8 +477,11 @@ describe('BallSet', () => {
       const a = set.mesh(3)!.position
       const b = set.mesh(5)!.position
       expect(set.mesh(3)!.visible && set.mesh(5)!.visible).toBe(true)
-      expect(a.distanceTo(b)).toBeGreaterThan(1.95 * tb.R)
-      expect(a.distanceTo(b)).toBeLessThan(2.2 * tb.R)
+      // side by side at the same height (neither on the other), as far apart as the throat allows
+      expect(Math.abs(a.y - b.y)).toBeLessThan(1e-9)
+      expect(a.distanceTo(b)).toBeCloseTo(2 * Math.min(tb.R, pk.r - tb.R - 0.0005), 9)
+      if (kind === 'pool') expect(a.distanceTo(b)).toBeGreaterThan(1.999 * tb.R)
+      else expect(a.distanceTo(b)).toBeGreaterThan(1.3 * tb.R)
       inside(a, 'rest 3')
       inside(b, 'rest 5')
       set.dispose()

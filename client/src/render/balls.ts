@@ -115,27 +115,35 @@ export function dropPose(p: DropPath, t: number): Pose {
 }
 
 /**
- * A further ball in the same pocket (one stroke) lies on the first: STACK_SHIFT radii towards the table (capped so it
- * still passes the throat on its shifted axis) and as high as touching the first ball needs (√(4R² − shift²) above it;
- * the shallow cup puts that about at the cloth, so it sits in the mouth). From the third on they share its place.
+ * Balls potted into one pocket in one stroke lie side by side in its shallow cup, along the rail (across the line
+ * from the table into the pocket, so both show from the top and tv cameras): the first `s` to one side of the axis, the
+ * second `s` to the other, s = min(R, r − R − STACK_MARGIN) (it must still pass the throat of radius r on its shifted
+ * axis; the first to the side away from the table's long axis). Where the throat is wide enough (pool, about the
+ * snooker middle pockets: r ≥ 2R) they touch; a snooker corner (r = 1.7 R) has room for only one, the two share it
+ * with an overlap. From the third on they share the second's place.
+ * No ball rests on another: every ball stays in the cup, its top about level with the cloth.
  */
-const STACK_SHIFT = 0.6
+const STACK_MARGIN = 0.0005
 const STACK_MAX = 1
 
 /**
- * Where the n-th ball (0 = the first) potted into pocket `pk` in one stroke comes to rest: its axis `c` (shifted towards
- * the table), its rest height, and the pocket's inner radius measured from that shifted axis (so the wall clamp in
- * `dropPose` keeps it inside the real bag).
+ * Where the n-th ball (0 = the first) potted into pocket `pk` in one stroke comes to rest: its axis `c` (shifted along
+ * the rail), its rest height, and the pocket's inner radius less the shift (the wall clamp in `dropPose` measures from
+ * `c`, so the ball stays inside the real bag).
  */
 export function stackSlot(kind: GameKind | 'pool' | 'snooker', pk: { c: Vec2; r: number }, R: number, n: number): { c: Vec2; rest: number; radius: (z: number) => number } {
-  const k = Math.min(n, STACK_MAX)
   const table = kind === 'snooker' ? 'snooker' : 'pool'
   const l = Math.hypot(pk.c.x, pk.c.y) || 1
-  const shift = Math.max(0, Math.min(k * STACK_SHIFT * R, pk.r - R - 0.001))
-  const base = pocketRest(table, pk.r, R)
+  const shift = Math.max(0, Math.min(R, pk.r - R - STACK_MARGIN))
+  // along the rail: perpendicular to the direction from the table centre to the pocket
+  const u = { x: -pk.c.y / l, y: pk.c.x / l }
+  // the first ball to the side away from the long axis (a corner: towards the long rail; measured: the tv camera sees a
+  // ball in a far corner on 42 % / 36 % of its disc there, 24 % / 21 % on the other side), the second to the other
+  const away = Math.sign(u.y * pk.c.y) || 1
+  const side = Math.min(n, STACK_MAX) === 0 ? away : -away
   return {
-    c: { x: pk.c.x - (pk.c.x / l) * shift, y: pk.c.y - (pk.c.y / l) * shift },
-    rest: k === 0 ? base : base + Math.sqrt(4 * R * R - shift * shift),
+    c: { x: pk.c.x + u.x * side * shift, y: pk.c.y + u.y * side * shift },
+    rest: pocketRest(table, pk.r, R, shift),
     radius: (z) => pocketRadius(table, pk.r, z) - shift,
   }
 }
@@ -499,8 +507,8 @@ export class BallSet {
         const k = this.nearestPocket(b)
         const pk = this.table.pockets[k]!
         const kind = this.table.kind
-        // the n-th ball in this pocket in this stroke rests on the ones before it, a little towards the table, so each
-        // stays visible (no two in the same place); its walls are measured from its own, shifted axis
+        // the n-th ball in this pocket in this stroke lies beside the one before it in the cup (stackSlot), so both stay
+        // visible; its walls are measured from its own, shifted axis
         const n = this.inPocket[k] ?? 0
         this.inPocket[k] = n + 1
         const s = stackSlot(kind, pk, this.R, n)

@@ -500,7 +500,8 @@ async function discShare(page, id, hue) {
 // Broken (--counter): `&oldpocket=1`, the deep bags before round 2 (ball bottom 18–21 cm below the cloth).
 for (const table of ['pool', 'snooker']) {
   await check(`${table}: a ball potted into a far corner pocket shows its colour from the tv camera`, 'potted ball hidden', async (ctx) => {
-    const { page } = await open(ctx, `table=${table}${COUNTER ? '&oldpocket=1' : ''}`, null, false)
+    // the level pinned (medium, `POCKET_Q` to measure another), so a quality swap cannot move the share
+    const { page } = await open(ctx, `table=${table}&q=${process.env.POCKET_Q ?? 'medium'}${COUNTER ? '&oldpocket=1' : ''}`, null, false)
     await page.evaluate((t) => window.__billard.setGame(t === 'pool' ? '8ball' : 'snooker', 'training'), table)
     await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
     await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))

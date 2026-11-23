@@ -422,9 +422,11 @@ export function pocketBag(kind: Table['kind']): { readonly bottom: number; reado
 // one constant per kind (read every frame for a falling or resting ball: no allocation). Pool: a short leather drop
 // into a net cup; snooker: the leather throat ends a little lower, into a dark net cup.
 const BAGS = {
-  pool: { bottom: -0.032, bag: [[1, -0.032], [1.03, -0.04], [0.9, -0.048], [0.65, -0.053], [0.35, -0.0555], [0.04, -0.0565]] },
-  snooker: { bottom: -0.034, bag: [[1, -0.034], [1.03, -0.04], [0.9, -0.045], [0.65, -0.048], [0.35, -0.0495], [0.04, -0.0505]] },
+  pool: { bottom: -0.032, bag: [[1, -0.032], [1.02, -0.042], [0.96, -0.05], [0.82, -0.0548], [0.52, -0.0566], [0.04, -0.0572]] },
+  snooker: { bottom: -0.034, bag: [[1, -0.034], [1.02, -0.04], [0.96, -0.046], [0.82, -0.0495], [0.52, -0.0513], [0.04, -0.052]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
+// the cups are nearly flat across the half of the throat a ball can sit off the axis (two balls side by side, balls.ts
+// `stackSlot`), so a ball off the axis rests almost as low as one on it: its top within ~1.5 mm of the cloth
 // the deep bags before round 2 (debug `&oldpocket=1`: the e2e check's broken variant)
 const OLD_BAGS = {
   pool: { bottom: -0.032, bag: [[1, -0.032], [1.08, -0.067], [1.02, -0.112], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]] },
@@ -456,22 +458,23 @@ export function pocketRadius(kind: Table['kind'], r: number, z: number): number 
 }
 
 /**
- * Lowest height of a ball's BOTTOM (m below the cloth) at which a ball of radius `R`, centred on the pocket's axis,
- * still fits inside the bag of a pocket of capture radius `r`: its sphere clears every segment of the profile. This is
- * where a potted ball comes to rest.
+ * Lowest height of a ball's BOTTOM (m below the cloth) at which a ball of radius `R`, its centre `s` (m) off the
+ * pocket's axis, still fits inside the bag of a pocket of capture radius `r`: its sphere clears the lathe surface (the
+ * nearest point of a surface of revolution lies in the meridian half-plane through the ball's centre, so the profile is
+ * checked from (s, z)). This is where a potted ball comes to rest.
  */
-export function pocketRest(kind: Table['kind'], r: number, R: number): number {
+export function pocketRest(kind: Table['kind'], r: number, R: number, s = 0): number {
   const { bottom, bag } = pocketBag(kind)
-  const prof: [number, number][] = [[r, LINING_TOP], ...bag.map(([s, z]): [number, number] => [s * r, z])]
-  // distance from the ball centre (0, zc) in the (radius, height) half-plane to the segment a–b
+  const prof: [number, number][] = [[r, LINING_TOP], ...bag.map(([q, z]): [number, number] => [q * r, z])]
+  // distance from the ball centre (s, zc) in the (radius, height) half-plane to the segment a–b
   const clear = (zc: number) => {
     for (let i = 1; i < prof.length; i++) {
       const [ax, az] = prof[i - 1]!
       const [bx, bz] = prof[i]!
       const ex = bx - ax
       const ez = bz - az
-      const k = Math.max(0, Math.min(1, (-ax * ex + (zc - az) * ez) / (ex * ex + ez * ez)))
-      if (Math.hypot(ax + ex * k, az + ez * k - zc) < R - 1e-9) return false
+      const k = Math.max(0, Math.min(1, ((s - ax) * ex + (zc - az) * ez) / (ex * ex + ez * ez)))
+      if (Math.hypot(ax + ex * k - s, az + ez * k - zc) < R - 1e-9) return false
     }
     return true
   }
