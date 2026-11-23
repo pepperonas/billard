@@ -5,7 +5,8 @@ import { attr, prop, txt } from './retext.ts'
 import { AI_LEVELS, cleanName, EIGHT_RULES, NAME_MAX, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
-import { CONTROLS_HELP } from './hint.ts'
+import { CONTROLS_HELP, PAD_HELP, padHelpTitle, padLabels } from './hint.ts'
+import type { PadVendor } from '../input/pad-nav.ts'
 
 /**
  * What the start menu sets up: the game, the mode (two players, against the computer, training), the players' names as
@@ -297,7 +298,7 @@ export function pauseMenu(o: { resume(): void; settings(): void; controls?: () =
  * The controls help (pause menu → „Bedienung“): what the aiming hint used to say and the ball-in-hand gestures, in
  * short lines per section. Stacked over the pause menu; Escape or „Fertig“ closes it and gives the focus back.
  */
-export function controlsHelp(): Modal {
+export function controlsHelp(vendor: () => PadVendor = () => 'xbox'): Modal {
   const body = document.createElement('div')
   body.className = 'controls-help'
   for (const s of CONTROLS_HELP) {
@@ -306,6 +307,13 @@ export function controlsHelp(): Modal {
     for (const k of s.lines) ul.append(txt(document.createElement('li'), () => t(k)))
     body.append(h, ul)
   }
+  // the controller: the glyphs of the pad pressed last (Xbox's before any)
+  const h = txt(document.createElement('h3'), () => padHelpTitle(vendor()))
+  const ul = document.createElement('ul')
+  ul.className = 'pad-help'
+  ul.dataset.vendor = vendor()
+  for (const k of PAD_HELP) ul.append(txt(document.createElement('li'), () => tf(k, padLabels(vendor()))))
+  body.append(h, ul)
   let m: Modal | null = null
   m = openModal({
     title: () => t('menu.controls'),

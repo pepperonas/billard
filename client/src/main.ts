@@ -39,6 +39,8 @@ import { displayName } from './ui/menu.ts'
 import { createPwa } from './app/pwa.ts'
 import { txt } from './ui/retext.ts'
 import { createPadUi } from './app/pad-ui.ts'
+import type { PadVendor } from './input/pad-nav.ts'
+import { NO_INTENTS } from './input/intents.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
 // demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
@@ -250,7 +252,10 @@ function cycleCam(): void {
   hud.update()
 }
 const blocked = () => menuUp || modalOpen()
+/** The pads' state once the router exists (created further down; the HUD and the help ask for it later). */
+let padState: (() => { vendor: PadVendor; used: boolean }) | null = null
 const hud = createHud({
+  pad: () => padState?.() ?? null,
   hidden: hudHidden, chosenCam: () => vw.chosen, cycleCam, guideLevel: () => guideLevel,
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
   recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
@@ -261,6 +266,7 @@ const hud = createHud({
 })
 const flow = createFlow({
   session: () => host.session,
+  padVendor: () => padState?.().vendor ?? 'xbox',
   table: () => host.ts.table,
   camera,
   canvas,
@@ -338,14 +344,21 @@ bindCameraKey(cycleCam, blocked)
  * The controllers (app/pad-ui.ts): every connected pad plays for whoever is on turn; menus, dialogs, the call and the
  * nomination by D-pad + A, B back, Start the pause, X the camera, Y the replay, RB the ball in hand again.
  */
+const padDebug = params.get('debug') === '1'
+const padForced = padDebug ? params.get('padvendor') : null
 const pad = createPadUi({
   session: () => host.session,
+  // debug counters of the e2e: the pads ignored, no pad focus, the glyph vendor forced
+  ...(padDebug && params.get('nopad') === '1' ? { poll: () => ({ intents: NO_INTENTS, pads: [] }) } : {}),
+  noFocus: padDebug && params.get('nopadfocus') === '1',
+  ...(padForced === 'xbox' || padForced === 'playstation' ? { vendor: padForced } : {}),
   off: () => view !== null || hudHidden || menuUp || onlineWaiting(),
   pause: () => flow.pause(),
   cycleCam: () => {
     if (!blocked()) cycleCam()
   },
 })
+padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (keys + / − and the D-pad go through the session's controls)
 if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), blocked })
 let frames = 0

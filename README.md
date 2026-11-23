@@ -72,7 +72,30 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 
 **Tastatur und Gamepad**
 - Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß, `0` setzt Effet und Erhöhung zurück, `M` nimmt einen gesetzten Spielball wieder auf (Ball in Hand). `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
-- Gamepad (Standardbelegung): linker Stick zielen, rechter Stick Effet, LT/RT Erhöhung, A halten = ausholen, LB fein, rechten Stick drücken (R3) = Effet und Erhöhung zurücksetzen, Steuerkreuz hoch/runter Zoom.
+- Controller: siehe unten – das ganze Spiel geht auch ohne Maus und Tastatur.
+
+**Controller (PlayStation und Xbox)**
+- Jeder angeschlossene Controller (Standardbelegung, also PS4/PS5 und Xbox One/Series im Browser) spielt für den, der gerade dran ist. Zu zweit an einem Gerät reicht damit ein einziger Controller, den man weiterreicht; zwei Controller gehen genauso. Gegen den Computer spielt er nur für den Menschen, online nur für die eigene Seite; während Computer oder Gegner am Zug sind, nimmt der Tisch nichts an (Pause und Menü gehen trotzdem). Der Browser meldet einen Controller oft erst nach dem ersten Tastendruck.
+- Die Hinweise zeigen die Tasten des Controllers, der zuletzt benutzt wurde: Sony-Symbole bei einem PlayStation-Controller, sonst die Xbox-Beschriftung. Sobald ein Controller benutzt wurde, nennt die Hinweiszeile am Tisch seine Tasten; das Pausenmenü → „Bedienung“ hat einen Abschnitt „Controller“.
+
+| | PlayStation | Xbox |
+|---|---|---|
+| Zielen (fein: halten) | linker Stick (L1) | linker Stick (LB) |
+| Effet | rechter Stick | rechter Stick |
+| Queue anheben / senken | R2 / L2 | RT / LT |
+| Ausholen und stoßen | ✕ halten, loslassen | A halten, loslassen |
+| Effet und Erhöhung zurück | R3 | R3 (rechten Stick drücken) |
+| Zoom | Steuerkreuz ↑ ↓ | Steuerkreuz ↑ ↓ |
+| Kamera | □ | X |
+| Wiederholung (oder abbrechen) | △ | Y |
+| Pause / Menü | Options | Menu |
+| Zurück, Dialog schließen | ○ | B |
+| Ball in Hand: schieben, setzen | linker Stick (oder Steuerkreuz in kleinen Schritten), ✕ | linker Stick (oder Steuerkreuz), A |
+| Ball in Hand neu setzen | R1 | RB |
+
+- Menüs und Dialoge: Steuerkreuz oder linker Stick wählt das nächste Element in dieser Richtung, ✕/A bestätigt, ○/B oder Options/Menu geht zurück. ←/→ auf einem Umschalter (etwa Spiel, Modus, Regeln) oder einem Schieber wirkt wie mit der Tastatur. Die Entscheidung nach einem Foul lässt sich nicht wegdrücken, nur wählen. Gehaltene Richtungen wiederholen nach 400 ms alle 120 ms.
+- Ansage (8-Ball): Steuerkreuz wählt die Tasche, ✕/A sagt sie an. Farbwahl (Snooker): Steuerkreuz ←/→ springt in die Farbleiste, ✕/A wählt die Farbe; sonst bleibt ✕/A das Ausholen.
+- Ein ✕/A, das einen Dialog bedient, wird nie zum Stoß, auch wenn der Dialog dabei schließt; reißt die Verbindung eines Controllers mitten im Ausholen ab, entfällt der Stoß.
 
 **Regeln (8-Ball)**
 - Im Startmenü unter „Regeln“: „Offiziell (WPA)“ oder „Kneipe“. Die Wahl gilt zu zweit, gegen den Computer und online (dort wählt, wer den Raum erstellt; der Gegner sieht sie beim Start, im Pausenmenü und – bei Kneipe – auf der Anzeigetafel). Das Spiel merkt sie sich.

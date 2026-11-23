@@ -316,6 +316,6 @@ describe('PadRouter', () => {
     const r = new PadRouter(e)
     e.set([press(pad(0, 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)'), 3)])
     r.frame(0)
-    expect(r.state()).toEqual({ vendor: 'playstation', lastButton: 'y', context: 'table' })
+    expect(r.state()).toEqual({ vendor: 'playstation', lastButton: 'y', context: 'table', used: true })
   })
 })

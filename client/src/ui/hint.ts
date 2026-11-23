@@ -1,5 +1,6 @@
 import type { Game } from '../../../shared/game/index.ts'
-import type { Key } from '../i18n.ts'
+import { tf, type Key } from '../i18n.ts'
+import type { PadButton, PadVendor } from '../input/pad-nav.ts'
 
 /**
  * The aiming hint on a phone covered the table (round 2, task 7). On a coarse pointer it shows only until the person
@@ -109,3 +110,25 @@ export const CONTROLS_HELP: { title: Key; lines: Key[] }[] = [
   { title: 'help.keys', lines: ['help.keyAim', 'help.keyElev', 'help.keySpin', 'help.keyPull', 'help.keyCam', 'help.keyZoom'] },
   { title: 'help.bih', lines: ['help.bihPlace', 'help.bihAgain', 'help.bihHold', 'help.bihKeys', 'help.bihButton'] },
 ]
+
+/**
+ * The controller's glyphs (the pad pressed last decides: Sony's ✕ ○ □ △ or Microsoft's A B X Y). `ls`/`rs` the sticks,
+ * `r3` the right stick pressed, `lt`/`rt` the triggers; the D-pad directions are arrows on both.
+ */
+export type PadGlyph = PadButton | 'lt' | 'rt' | 'ls' | 'rs' | 'r3'
+const GLYPHS: Record<PadVendor, Record<PadGlyph, string>> = {
+  playstation: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', ls: 'L-Stick', rs: 'R-Stick', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→' },
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Menu', ls: 'LS', rs: 'RS', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→' },
+}
+export function padLabel(vendor: PadVendor, b: PadGlyph): string {
+  return GLYPHS[vendor][b]
+}
+/** Every glyph of a vendor, as the `{a}`, `{ls}` … placeholders of the help and hint texts. */
+export function padLabels(vendor: PadVendor): Record<PadGlyph, string> {
+  return GLYPHS[vendor]
+}
+/** The controls help's controller section (lines with glyph placeholders), for the active vendor. */
+export const PAD_HELP: Key[] = ['help.padAim', 'help.padSpin', 'help.padPull', 'help.padButtons', 'help.padMenu', 'help.padPlace', 'help.padCall']
+export const padHelpTitle = (v: PadVendor): string => tf('help.pad', { name: v === 'playstation' ? 'PlayStation' : 'Xbox' })
+/** The short line under the table once a pad was used. */
+export const padHintLine = (v: PadVendor): string => tf('hint.pad', padLabels(v))

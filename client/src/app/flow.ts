@@ -9,6 +9,7 @@ import { toScreen } from '../render/picking.ts'
 import { createAnnouncer, createBanner } from '../ui/announce.ts'
 import { closeAll, decisionDialog, gameOverDialog, lobbyDialog, messageDialog, modalOpen, openModal, type Modal } from '../ui/dialogs.ts'
 import { ballIcon, breakNote, createScoreboard, groupPl, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
+import type { PadVendor } from '../input/pad-nav.ts'
 import { controlsHelp, displayName, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
 import { cleanName, saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
 import { createTableUi, promptFor } from '../ui/table-ui.ts'
@@ -42,6 +43,8 @@ export interface FlowDeps {
   room(): OnlineGame | null
   /** The connection state (app/pwa.ts) for the start menu's „Online“ entry. */
   net?: { offline(): boolean; onChange(f: () => void): () => void }
+  /** The glyph vendor of the pad pressed last (the controls help's controller section; Xbox before any). */
+  padVendor?: () => PadVendor
   /** Loads the new version (the version notice's button; app/pwa.ts `reload`, default `location.reload`). */
   reload?: () => void
 }
@@ -154,7 +157,7 @@ export function createFlow(d: FlowDeps) {
       ...(r ? { rules: () => rulesLine(r) } : {}),
       resume: () => {},
       settings: openSettings,
-      controls: () => void controlsHelp(),
+      controls: () => void controlsHelp(d.padVendor),
       newGame: () => {
         lastModel = null
         d.restart()

@@ -1755,6 +1755,231 @@ await check('keyboard alone: from the start menu to a stroke without a mouse', '
   assert((await page.evaluate(() => window.__pointer)) === 0, 'keyboard only: a pointer event was needed')
 })
 
+// --- controller (step: controller / task 2): a scripted standard pad in place of navigator.getGamepads -----------------
+/** Init script: one standard pad, `window.__pad = { id, buttons[17] (0/1), axes[4] }`, scripted by the check. */
+const padStub = (id) => `(() => {
+  window.__pad = { id: ${JSON.stringify(id)}, buttons: new Array(17).fill(0), axes: [0, 0, 0, 0] }
+  const snap = () => ({ id: window.__pad.id, index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
+    axes: [...window.__pad.axes], buttons: window.__pad.buttons.map((v) => ({ pressed: v > 0.5, touched: v > 0, value: v })) })
+  Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [snap(), null, null, null] })
+})()`
+const PS_ID = 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)'
+const XBOX_ID = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)'
+const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, start: 9, up: 12, down: 13, left: 14, right: 15 }
+/** Waits n animation frames (the router reads the pad once per frame). */
+const frames = (page, n = 3) => page.evaluate((k) => new Promise((r) => { const f = () => (--k <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
+const padHold = (page, b, on) => page.evaluate(([i, v]) => { window.__pad.buttons[i] = v }, [PAD[b], on ? 1 : 0])
+/** One press of a pad button: down for a few frames, then up. */
+async function padTap(page, b) {
+  await padHold(page, b, true)
+  await frames(page)
+  await padHold(page, b, false)
+  await frames(page)
+}
+const focusInfo = (page) => page.evaluate(() => {
+  const a = document.activeElement
+  return a && a !== document.body ? { id: a.id, name: a.name ?? '', type: a.type ?? '', option: a.dataset?.option ?? '', text: a.textContent?.trim().slice(0, 20) ?? '' } : null
+})
+/** Presses `dir` on the D-pad until `want(focus)` holds (at most `max` presses); returns whether it did. */
+async function padSeek(page, dir, want, max = 12) {
+  for (let i = 0; i < max; i++) {
+    if (want(await focusInfo(page))) return true
+    await padTap(page, dir)
+  }
+  return want(await focusInfo(page))
+}
+
+// A whole two-player game start and the change of turn on ONE pad: the start menu by D-pad + A (two players, 8-ball),
+// ball in hand by the stick + A, the break by holding A; then the strokes go on with the same pad until the other
+// player has struck. Broken (--counter): `&nopad=1`, the pad ignored.
+await check('controller: one shared pad — menu, ball in hand by stick + A, the break by holding A, then the other player strikes with it', 'shared pad: the pad did not reach the start menu', async (ctx) => {
+  const { page, errors } = await open(ctx, COUNTER ? 'nopad=1' : '', [padStub(PS_ID), tapWorker], false)
+  assert((await game(page)).menu, 'no start menu')
+  // the game: up until a game radio has the focus, then ←/→ to 8-ball
+  const onRadio = (name) => (f) => f?.type === 'radio' && f.name === name
+  assert(await padSeek(page, 'up', onRadio('menu-game')), `shared pad: the pad did not reach the start menu (focus ${JSON.stringify(await focusInfo(page))})`)
+  for (let i = 0; i < 3 && !(await page.evaluate(() => document.getElementById('menu-game-8ball').checked)); i++) await padTap(page, 'right')
+  assert(await page.evaluate(() => document.getElementById('menu-game-8ball').checked), 'shared pad: ←/→ did not choose 8-ball')
+  assert(await padSeek(page, 'down', onRadio('menu-mode')) || await padSeek(page, 'up', onRadio('menu-mode')), `shared pad: no mode radio reached (${JSON.stringify(await focusInfo(page))})`)
+  for (let i = 0; i < 4 && !(await page.evaluate(() => document.getElementById('menu-mode-match').checked)); i++) await padTap(page, 'left')
+  assert(await page.evaluate(() => document.getElementById('menu-mode-match').checked), 'shared pad: ←/→ did not choose two players')
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-play', 16), `shared pad: Play not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForFunction(() => !window.__billard.game().menu && window.__billard.state().phase === 'place', null, { timeout: 10_000 }).catch(() => {
+    throw new Error('shared pad: A on Play did not start')
+  })
+  let g = await game(page)
+  assert(g.kind === '8ball' && g.mode === 'match', `shared pad: not 8-ball for two: ${g.kind} ${g.mode}`)
+  // ball in hand: the stick moves the suggested spot, A places it there
+  await page.waitForFunction(() => window.__billard.marker(), null, { timeout: 5000 })
+  const m0 = await page.evaluate(() => window.__billard.marker().p)
+  await page.evaluate(() => { window.__pad.axes[1] = -0.8 })
+  await page.waitForTimeout(250)
+  await page.evaluate(() => { window.__pad.axes[1] = 0 })
+  await frames(page)
+  const m1 = await page.evaluate(() => window.__billard.marker().p)
+  assert(Math.hypot(m1.x - m0.x, m1.y - m0.y) > 0.02, `shared pad: the stick did not move the cue ball (${JSON.stringify([m0, m1])})`)
+  await padTap(page, 'a')
+  await page.waitForFunction(() => window.__billard.state().phase === 'aim', null, { timeout: 5000 }).catch(() => {
+    throw new Error('shared pad: A did not place the cue ball')
+  })
+  const placed = (await state(page)).balls.find((b) => b.id === 0)
+  assert(Math.hypot(placed.x - m1.x, placed.y - m1.y) < 0.01, `shared pad: placed at ${JSON.stringify(placed)}, not where the stick left it ${JSON.stringify(m1)}`)
+  // strokes by holding A until both players have struck (a foul's decision: A takes the first option)
+  const strokeBy = new Set()
+  for (let k = 0; k < 6 && strokeBy.size < 2; k++) {
+    await page.waitForFunction(() => { const s = window.__billard.state(); return s.settled && !s.playing && (s.phase === 'aim' || s.phase === 'place' || s.phase === 'decide' || s.phase === 'call') }, null, { timeout: 30_000 })
+    let ph = (await state(page)).phase
+    if (ph === 'decide') {
+      await page.waitForFunction(() => document.querySelector('#modal-root .decide'), null, { timeout: 5000 })
+      await padTap(page, 'a') // focus on the first option …
+      await padTap(page, 'a') // … chosen
+      continue
+    }
+    if (ph === 'place') {
+      await padTap(page, 'a')
+      await page.waitForFunction(() => window.__billard.state().phase !== 'place', null, { timeout: 5000 })
+      ph = (await state(page)).phase
+    }
+    if (ph === 'call') {
+      await padTap(page, 'right')
+      await padTap(page, 'a')
+    }
+    await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+    const n = (await state(page)).shots
+    await padHold(page, 'a', true)
+    await page.waitForTimeout(k === 0 ? 1300 : 700)
+    await padHold(page, 'a', false)
+    await page.waitForFunction((s) => window.__billard.state().shots > s, n, { timeout: 5000 }).catch(() => {
+      throw new Error(`shared pad: holding A made no stroke (stroke ${k + 1})`)
+    })
+    await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
+    const sent = await page.evaluate(() => window.__sent)
+    strokeBy.add(sent.at(-1).turn)
+  }
+  await page.waitForTimeout(300)
+  g = await game(page)
+  const ans = (await page.evaluate(() => window.__answers)).at(-1)
+  console.log(`  pad strokes by players ${[...strokeBy].join(',')}; ${(await page.evaluate(() => window.__sent.length))} strokes`)
+  assert(strokeBy.size === 2, `shared pad: only player ${[...strokeBy]} struck with the pad`)
+  assert(activePlayer(g) === ans.turn, `shared pad: the scoreboard shows ${activePlayer(g)}, the rules ${ans.turn}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// The decision after a real foul by pad: B leaves a non-dismissible decision open, the D-pad walks to „put back“ and A
+// chooses it; focus never lands on a hidden button or on one behind the top dialog. Broken: `&nopadfocus=1`.
+await check('controller: the foul decision by D-pad + A; B does not dismiss it; focus never hidden or behind the dialog', 'pad decision: focus stuck', async (ctx) => {
+  const { page } = await open(ctx, `table=snooker&cam=top${COUNTER ? '&nopadfocus=1' : ''}`, padStub(XBOX_ID), false)
+  await page.evaluate(() => {
+    const brown = window.__billard.state().balls.find((b) => b.id === 18)
+    return window.__billard.aim({ place: { x: brown.x - 0.15, y: brown.y }, dir: { x: 1, y: 0 } })
+  })
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+  const shooter = activePlayer(await game(page))
+  await pullStroke(page, 0.1)
+  await page.waitForFunction(() => document.querySelector('#modal-root .decide'), null, { timeout: 30_000 })
+  // a decoy behind the dialog and a hidden button inside it: the pad must reach neither
+  await page.evaluate(() => {
+    const out = document.createElement('button')
+    out.id = 'decoy-behind'
+    out.textContent = 'behind'
+    out.style.cssText = 'position:fixed;left:4px;top:50%;z-index:0'
+    document.body.append(out)
+    const dlg = document.querySelector('#modal-root .decide')
+    const hid = document.createElement('button')
+    hid.id = 'decoy-hidden'
+    hid.textContent = 'hidden'
+    hid.style.visibility = 'hidden'
+    // right after the first option: down from the first must skip it (a hidden element cannot take the focus, so a
+    // router that picked it would leave the focus stuck on the first option)
+    dlg.querySelector('[data-option]').after(hid)
+  })
+  // the same dialog element must stay (a closed decision would be reopened by the flow at once: identity, not presence)
+  await page.evaluate(() => { window.__decide = document.querySelector('#modal-root .decide') })
+  await padTap(page, 'b')
+  await padTap(page, 'start')
+  assert(await page.evaluate(() => window.__decide.isConnected), 'pad decision: B closed the decision')
+  const first = await focusInfo(page)
+  await padTap(page, 'down')
+  const second = await focusInfo(page)
+  assert(second?.option && second.option !== first?.option, `pad decision: focus stuck at the hidden button (${JSON.stringify([first, second])})`)
+  await padTap(page, 'up')
+  const seen = []
+  for (const d of ['down', 'down', 'down', 'down', 'right', 'up', 'up', 'up', 'up', 'left', 'down']) {
+    await padTap(page, d)
+    seen.push(await page.evaluate(() => { const a = document.activeElement; return { id: a?.id ?? '', inTop: !!a?.closest?.('#modal-root .decide'), vis: a ? getComputedStyle(a).visibility : '' } }))
+  }
+  const options = await page.evaluate(() => [...document.querySelectorAll('#modal-root .decide [data-option]')].map((b) => b.dataset.option))
+  const got = await padSeek(page, 'down', (f) => f?.option === 'putBack', options.length + 2) || await padSeek(page, 'up', (f) => f?.option === 'putBack', options.length + 2)
+  assert(got, `pad decision: focus never reached put-back (${JSON.stringify(await focusInfo(page))})`)
+  const bad = seen.filter((s) => s.id && (s.id.startsWith('decoy') || !s.inTop || s.vis !== 'visible'))
+  assert(bad.length === 0, `pad decision: focus left the dialog or landed on a hidden button ${JSON.stringify(bad)}`)
+  await padTap(page, 'a')
+  await page.waitForTimeout(200)
+  const g = await game(page)
+  assert(g.phase !== 'decide' && !(await page.evaluate(() => !!document.querySelector('#modal-root .decide'))), `pad decision: A did not choose ${JSON.stringify(g.phase)}`)
+  assert(activePlayer(g) === shooter, 'pad decision: put-back did not hand the table back to the offender')
+  // the A that chose must not have become a pull
+  await page.waitForTimeout(300)
+  assert((await state(page)).shots === 1, 'pad decision: the A became a stroke')
+})
+
+// The 8-ball call by pad (the D-pad does not zoom), and the snooker nomination by the D-pad's ←/→ + A.
+// Broken: `&nopadfocus=1`.
+await check('controller: the 8-ball call and the snooker nomination by D-pad + A', 'pad call: no pocket called', async (ctx) => {
+  const { page } = await open(ctx, `table=pool${COUNTER ? '&nopadfocus=1' : ''}`, padStub(XBOX_ID))
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
+  await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['solids', 'stripes'], ballInHand: 'none' }, [1, 2, 3, 4, 5, 6, 7]))
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'top', null, { timeout: 10_000 })
+  await padTap(page, 'right')
+  await padTap(page, 'down')
+  const f = await page.evaluate(() => document.activeElement?.classList.contains('pocket-spot') ? document.activeElement.textContent : null)
+  await padTap(page, 'a')
+  await page.waitForTimeout(200)
+  let g = await game(page)
+  assert(g.call !== null && g.phase !== 'call', `pad call: no pocket called (focus ${f}, ${JSON.stringify({ call: g.call, phase: g.phase })})`)
+  assert((await state(page)).aim?.pull === 0 || !(await state(page)).aim?.pull, 'pad call: the A became a pull')
+  // snooker: a colour on, the D-pad's → reaches the bar, A nominates
+  const p2 = await ctx.newPage()
+  await p2.addInitScript(padStub(XBOX_ID))
+  await p2.goto(`${BASE}?debug=1&table=snooker${COUNTER ? '&nopadfocus=1' : ''}`)
+  await p2.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
+  await p2.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await p2.evaluate(() => window.__billard.flow.rules({ on: 'colour', ballInHand: 'none' }))
+  await p2.waitForTimeout(300)
+  await padTap(p2, 'right')
+  await padTap(p2, 'right')
+  await padTap(p2, 'a')
+  await p2.waitForTimeout(200)
+  g = await game(p2)
+  assert(g.nomination >= 16 && g.nomination <= 21, `pad call: no colour nominated (${g.nomination})`)
+  assert((await state(p2)).shots === 0, 'pad call: the nominating A struck')
+})
+
+// The glyphs follow the pad: a Sony pad's help card and hint say ✕, an Xbox pad's A. Broken: `&padvendor=xbox`.
+for (const [vendor, id, glyph] of [['playstation', PS_ID, '✕'], ['xbox', XBOX_ID, 'A']])
+  await check(`controller glyphs (${vendor}): the controls help and the hint line name ${glyph}`, 'glyphs: the help card does not show', async (ctx) => {
+    const { page } = await open(ctx, `table=pool${COUNTER ? `&padvendor=${vendor === 'xbox' ? 'playstation' : 'xbox'}` : ''}`, padStub(id))
+    await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+    // Start: the pause menu; the D-pad to „Bedienung“, A opens it
+    await padTap(page, 'start')
+    await page.waitForFunction(() => document.getElementById('pause-controls'), null, { timeout: 5000 })
+    assert(await padSeek(page, 'down', (f) => f?.id === 'pause-controls'), `glyphs: „Bedienung“ not reached (${JSON.stringify(await focusInfo(page))})`)
+    await padTap(page, 'a')
+    await page.waitForFunction(() => document.querySelector('.controls-help .pad-help'), null, { timeout: 5000 })
+    const help = await page.evaluate(() => { const u = document.querySelector('.controls-help .pad-help'); return { text: u.textContent, title: u.previousElementSibling.textContent, vendor: u.dataset.vendor } })
+    const hasA = /(^|[\s(])A([\s,)]|$)/.test(help.text)
+    const ok = vendor === 'playstation' ? help.text.includes('✕') && !hasA && help.title.includes('PlayStation') : hasA && !help.text.includes('✕') && help.title.includes('Xbox')
+    assert(ok, `glyphs: the help card does not show ${glyph}: ${JSON.stringify(help)}`)
+    // B closes the help and the pause menu: the hint line names the pad
+    await padTap(page, 'b')
+    await padTap(page, 'b')
+    await page.waitForFunction(() => !document.querySelector('#modal-root .modal'), null, { timeout: 5000 })
+    await page.waitForTimeout(300)
+    const hint = await page.evaluate(() => document.getElementById('hint').textContent)
+    assert(hint.includes(glyph) && hint.includes(vendor === 'playstation' ? 'Options' : 'Menu'), `glyphs: the hint line does not name the pad: ${hint}`)
+  })
+
 // the computer's turn locks the person's input: a pull on the cue ball and a held Space strike nothing. The computer's
 // worker never answers here (it thinks for ever and stays on turn), so any stroke in this check is a person's.
 // Broken (--counter): `&ailock=0` lifts the lock.

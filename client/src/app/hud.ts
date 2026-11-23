@@ -1,6 +1,7 @@
 import type { GuideLevel } from '../params.ts'
 import { onLang, t, type Key } from '../i18n.ts'
-import { HintMemory, hintShown, RepickMemory } from '../ui/hint.ts'
+import { HintMemory, hintShown, padHintLine, RepickMemory } from '../ui/hint.ts'
+import type { PadVendor } from '../input/pad-nav.ts'
 import type { CamMode } from '../render/camera.ts'
 
 const CAM_KEY: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv' }
@@ -26,6 +27,8 @@ export interface HudOptions {
   hintStay?: boolean
   /** Debug (`&repickpill=1`): the move-the-ball pill shows on every ball in hand, the break too (the e2e counter variant). */
   repickAlways?: boolean
+  /** The pads: once one was used, the hint names its glyphs (null before the router exists). */
+  pad?: () => { vendor: PadVendor; used: boolean } | null
 }
 
 function localStore(): Storage | null {
@@ -79,6 +82,12 @@ export function createHud(o: HudOptions) {
   // a camera or guide change during a stroke (keys C / G) only marks the texts dirty; `frame` writes them once the stroke
   // is over (a text rewrite mid-stroke was exactly the 70–110 ms stutter of task 6)
   let dirty = false
+  // the pad the hint names ('' = none used yet): rewritten at rest only, when it changes
+  let padKey: PadVendor | '' = ''
+  const padNow = (): PadVendor | '' => {
+    const p = o.pad?.()
+    return p?.used ? p.vendor : ''
+  }
   const update = () => {
     if (o.busy?.()) {
       dirty = true
@@ -104,7 +113,9 @@ export function createHud(o: HudOptions) {
     text(recallBtn, t('call.change'))
     text(repickEl, t(coarse ? 'place.again' : 'place.againKeys'))
     // one short line: a phone only the two gestures; a mouse also the guide level and where the help is
-    text(hint, coarse ? t('hint.aimTouch') : `${t('hint.aim')} · ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])} (G) · ${t('hint.help')}`)
+    padKey = padNow()
+    if (padKey) text(hint, padHintLine(padKey))
+    else text(hint, coarse ? t('hint.aimTouch') : `${t('hint.aim')} · ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])} (G) · ${t('hint.help')}`)
   }
   update()
   onLang(update)
@@ -123,7 +134,7 @@ export function createHud(o: HudOptions) {
      */
     frame(s: { hint: boolean; repick?: { movable: boolean; situation: string; breakPlacement: boolean }; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
-      if (dirty) update()
+      if (dirty || padNow() !== padKey) update()
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
       // the replay button keeps its place in the bar (visibility only, never display)
       if (replayBtn.classList.contains('off') === s.replay) replayBtn.classList.toggle('off', !s.replay)

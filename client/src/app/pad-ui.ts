@@ -63,7 +63,13 @@ export class PadRouter {
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
 
-  constructor(private readonly env: PadEnv) {}
+  /** `vendor`: the glyphs forced whatever pad is pressed (debug `&padvendor=`, the e2e counter variant). */
+  constructor(
+    private readonly env: PadEnv,
+    private readonly opts: { vendor?: PadVendor } = {},
+  ) {
+    if (opts.vendor) this.vendor = opts.vendor
+  }
 
   frame(now: number): void {
     const { intents, pads } = this.env.poll()
@@ -75,7 +81,7 @@ export class PadRouter {
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000))
     this.last = now
     const presses = this.edges.update(pads, now)
-    if (this.edges.lastId) this.vendor = padVendor(this.edges.lastId)
+    if (this.edges.lastId && !this.opts.vendor) this.vendor = padVendor(this.edges.lastId)
     if (!intents.pull) this.aUsed = false
     // a pad that leaves while its A draws the cue back: the pull is dropped, no stroke from a lost controller
     if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
@@ -153,8 +159,9 @@ export class PadRouter {
     return this.out
   }
 
-  state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext } {
-    return { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx }
+  /** `used`: a pad button or direction was pressed on this page (the hint then names the pad's glyphs). */
+  state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean } {
+    return { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx, used: this.lastButton !== null }
   }
 }
 
@@ -178,6 +185,10 @@ export interface PadUiDeps {
   pause(): void
   cycleCam(): void
   poll?: () => { intents: Intents; pads: PadLike[] }
+  /** Debug (`&nopadfocus=1`, the e2e counter): the pad moves and activates no focus (menus, dialogs, call, nomination). */
+  noFocus?: boolean
+  /** Debug (`&padvendor=`): the glyphs forced whatever pad is pressed. */
+  vendor?: PadVendor
 }
 
 const SPOTS = '#pocket-spots'
@@ -261,6 +272,7 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     placeBy: (dx, dy) => d.session().placeBy(dx, dy),
     placeHere: () => d.session().placeHere(),
     move(scope, dir) {
+      if (d.noFocus) return
       const all = candidates(scope)
       const cur = active(scope)
       if (cur && sideways(cur, dir, all)) return
@@ -268,6 +280,7 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       if (next) focusEl(next)
     },
     activate(scope) {
+      if (d.noFocus) return
       const cur = active(scope)
       if (!cur) {
         const first = candidates(scope)[0]
@@ -287,5 +300,5 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     focused: () => !!(document.activeElement as HTMLElement | null)?.closest?.(NOMS) && active('nominate') !== null,
     cancelPull: () => d.session().cancelPull(),
   }
-  return new PadRouter(env)
+  return new PadRouter(env, d.vendor ? { vendor: d.vendor } : {})
 }
