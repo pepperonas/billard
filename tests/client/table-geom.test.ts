@@ -10,9 +10,14 @@ import {
   platePolygon,
   cushionRows,
   insidePolygon,
+  friezeNotches,
+  pocketBag,
   pocketOpening,
+  pocketRest,
   railHole,
+  tableDims,
   tableSides,
+  useOldPockets,
 } from '../../client/src/render/table-geom.ts'
 
 const TOL = 0.0005 // 0.5 mm
@@ -148,5 +153,47 @@ describe('sim frame', () => {
     expect(v.x).toBeCloseTo(ref.x, 12)
     expect(v.y).toBeCloseTo(ref.y, 12)
     expect(v.z).toBeCloseTo(ref.z, 12)
+  })
+})
+
+describe('snooker net pockets (ball return task 3)', () => {
+  const t = makeTable('snooker')
+  it('the potted ball rests deep in the net: its bottom more than 15 cm below the cloth in every pocket', () => {
+    for (const p of t.pockets) expect(pocketRest('snooker', p.r, t.R)).toBeLessThan(-0.15)
+  })
+  it('every bag hangs inside its own notch of the frieze, 5 mm clear of its walls, and the notch opens at the outer edge', () => {
+    const notches = friezeNotches(t)
+    expect(notches).toHaveLength(t.pockets.length)
+    const d = tableDims(t)
+    const hxo = t.length / 2 + d.rail
+    const hyo = t.width / 2 + d.rail
+    for (const n of notches) {
+      const { c, r } = t.pockets[n.pocket]!
+      const wide = Math.max(1, ...pocketBag('snooker').bag.map(([q]) => q)) * r
+      expect(c.x - wide).toBeGreaterThan(n.x0 + 0.005)
+      expect(c.x + wide).toBeLessThan(n.x1 - 0.005)
+      expect(c.y - wide).toBeGreaterThan(n.y0 + 0.005)
+      expect(c.y + wide).toBeLessThan(n.y1 - 0.005)
+      // open to the outside: the rectangle reaches the rail's outer edge
+      expect(Math.max(Math.abs(n.y0), Math.abs(n.y1))).toBeCloseTo(hyo, 9)
+      if (t.pockets[n.pocket]!.kind === 'corner') expect(Math.max(Math.abs(n.x0), Math.abs(n.x1))).toBeCloseTo(hxo, 9)
+    }
+    // no two notches overlap
+    for (let i = 0; i < notches.length; i++)
+      for (let j = i + 1; j < notches.length; j++) {
+        const a = notches[i]!
+        const b = notches[j]!
+        expect(a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0).toBe(true)
+      }
+  })
+  it('pool and &oldpocket=1 (the closed flat cup) have no notches; the old cup keeps the ball at cloth level', () => {
+    expect(friezeNotches(makeTable('pool'))).toEqual([])
+    useOldPockets(true)
+    try {
+      expect(friezeNotches(t)).toEqual([])
+      expect(pocketRest('snooker', t.pockets[0]!.r, t.R)).toBeGreaterThan(-0.06)
+    } finally {
+      useOldPockets(false)
+    }
   })
 })

@@ -13,6 +13,9 @@ import {
   depthAt,
   pocketBag,
   farArc,
+  friezeNotches,
+  oldPocketsOn,
+  type Notch,
   offsetSide,
   platePolygon,
   dropHole,
@@ -400,13 +403,79 @@ function addRailAndBody(g: Geo, t: Table, sides: Side[], dt: ReturnType<typeof d
     { planes: [[{ x: 1, y: 1 }, k], [{ x: 1, y: -1 }, k]], uv: across }, // x ≤ −(|y| − k): short rail at −x
   ])
   const prof = bodyProfile(t)
-  const rows = prof.pts.map(([e, z]) => {
+  // snooker: below the rail's edge the frieze is cut away at every pocket (`friezeNotches`), so the nets hang free
+  const notches = friezeNotches(t)
+  const split = notches.length ? prof.pts.findIndex(([e, z]) => e === 0 && z <= FRIEZE_TOP) : prof.pts.length - 1
+  const rows = prof.pts.slice(0, split + 1).map(([e, z]) => {
     const ring = railOutline(t, d.rail + e, dt.corner).map((p) => ({ ...p, z }))
     return [...ring, ring[0]!]
   })
-  g.grid(rows, { hint: { x: 1, y: 0, z: 1 }, sharpRows: prof.sharp })
+  g.grid(rows, { hint: { x: 1, y: 0, z: 1 }, sharpRows: prof.sharp.slice(0, split + 1) })
+  if (notches.length) addFrieze(g, t, prof.pts.slice(split), prof.sharp.slice(split), notches)
   // underside panel (seen from low cameras between the legs)
   g.flat(railOutline(t, d.rail - 0.11, dt.corner), [], d.bodyBottom, true)
+}
+
+/** Snooker: the height of the rail's outer edge where the frieze below it starts (and the notches' ceiling). */
+const FRIEZE_TOP = -0.03
+
+/**
+ * Snooker: the frieze below the rail as straight panels between the notches (`friezeNotches`), each the body profile
+ * `pts` (offset from the outer edge, height) swept along its side. Every panel end that meets a notch is closed by a
+ * wall back to the notch's inner side, and a notch open on one side only (a middle pocket's) gets a back wall: the
+ * cabinet stays closed round the open corner where the net hangs.
+ */
+function addFrieze(g: Geo, t: Table, pts: [number, number][], sharp: boolean[], notches: Notch[]): void {
+  const d = tableDims(t)
+  const hxo = t.length / 2 + d.rail
+  const hyo = t.width / 2 + d.rail
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9
+  // the four sides: a point at (position along the side, offset e from its outer edge, height z), the outward normal,
+  // the side's extent, and the notches on it as [from, to] along it with their inner bound across it
+  const sides = [
+    { at: (u: number, e: number, z: number): P3 => ({ x: u, y: hyo + e, z }), out: { x: 0, y: 1, z: 0 }, half: hxo, cut: notches.filter((n) => near(n.y1, hyo)).map((n) => [n.x0, n.x1, n.y0] as const), cross: (v: number): P3 => ({ x: 0, y: v, z: 0 }) },
+    { at: (u: number, e: number, z: number): P3 => ({ x: u, y: -hyo - e, z }), out: { x: 0, y: -1, z: 0 }, half: hxo, cut: notches.filter((n) => near(n.y0, -hyo)).map((n) => [n.x0, n.x1, n.y1] as const), cross: (v: number): P3 => ({ x: 0, y: v, z: 0 }) },
+    { at: (u: number, e: number, z: number): P3 => ({ x: hxo + e, y: u, z }), out: { x: 1, y: 0, z: 0 }, half: hyo, cut: notches.filter((n) => near(n.x1, hxo)).map((n) => [n.y0, n.y1, n.x0] as const), cross: (v: number): P3 => ({ x: v, y: 0, z: 0 }) },
+    { at: (u: number, e: number, z: number): P3 => ({ x: -hxo - e, y: u, z }), out: { x: -1, y: 0, z: 0 }, half: hyo, cut: notches.filter((n) => near(n.x0, -hxo)).map((n) => [n.y0, n.y1, n.x1] as const), cross: (v: number): P3 => ({ x: v, y: 0, z: 0 }) },
+  ]
+  const top = pts[0]![1]
+  const bottom = pts[pts.length - 1]![1]
+  for (const s of sides) {
+    const cut = [...s.cut].sort((a, b) => a[0] - b[0])
+    // free stretches between the notches (the corners are always notched, so every panel is straight)
+    let from = -s.half
+    let fromCut: (typeof cut)[number] | null = null
+    for (const c of [...cut, null]) {
+      const to = c ? c[0] : s.half
+      if (to - from > 1e-9) {
+        g.grid(pts.map(([e, z]) => [s.at(from, e, z), s.at(to, e, z)]), { hint: s.out, sharpRows: sharp })
+        // the panel's ends at a notch: a wall from its outer face back to the notch's inner side
+        const wall = (u: number, inner: number, dir: number) => {
+          const back = (z: number): P3 => {
+            const p = s.at(u, 0, z)
+            const q = s.cross(inner)
+            return s.out.x ? { x: q.x, y: p.y, z } : { x: p.x, y: q.y, z }
+          }
+          const along = s.out.x ? { x: 0, y: dir, z: 0 } : { x: dir, y: 0, z: 0 }
+          g.grid(pts.map(([e, z]) => [s.at(u, e, z), back(z)]), { hint: along, sharpRows: sharp })
+        }
+        if (fromCut) wall(from, fromCut[2], -1)
+        if (c) wall(to, c[2], 1)
+      }
+      if (c) {
+        from = c[1]
+        fromCut = c
+      }
+    }
+  }
+  // a middle notch (open on one side only): its back wall, facing out
+  for (const n of notches) {
+    const sides4 = [near(n.y1, hyo), near(n.y0, -hyo), near(n.x1, hxo), near(n.x0, -hxo)].filter(Boolean).length
+    if (sides4 !== 1) continue
+    const y = near(n.y1, hyo) ? n.y0 : n.y1
+    const sy = near(n.y1, hyo) ? 1 : -1
+    g.grid([[{ x: n.x0, y, z: top }, { x: n.x1, y, z: top }], [{ x: n.x0, y, z: bottom }, { x: n.x1, y, z: bottom }]], { hint: { x: 0, y: sy, z: 0 } })
+  }
 }
 
 /** Legs: square tapered posts (pool) or heavy turned legs (snooker). */
@@ -475,7 +544,7 @@ const FITTING = { pool: 0.004, snooker: 0.002 } as const
  * below: a shallow net cup under the leather drop (pool: light cord, snooker: dark), where a potted ball rests in
  * view (table-geom.ts `pocketBag`).
  */
-function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, sides: Side[], p: number, dt: ReturnType<typeof detail>): void {
+function addPocket(geo: Record<'cloth' | 'leather' | 'net' | 'underside', Geo>, t: Table, sides: Side[], p: number, dt: ReturnType<typeof detail>, notch?: Notch): void {
   const hole = dropHole(t, sides, p, dt.arc)
   const c = t.pockets[p]!.c
   const r = t.pockets[p]!.r
@@ -522,6 +591,7 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, side
     cols.map((q) => throat(q, 1, bottom)),
   ]
   geo.leather.grid(rows, { hint: { x: c.x - cols[0]!.x, y: c.y - cols[0]!.y, z: 0 }, sharpRows: [false, true, false, false] })
+  if (notch) addNotchCeiling(geo.underside, t, rows, notch, dt)
 
   // leather roll along the rim, sitting on the metal fitting
   const top = t.railH + FITTING[t.kind]
@@ -549,6 +619,33 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, side
     return ring
   })
   geo.net.grid(nrows, { hint: { x: -Math.cos(a0), y: -Math.sin(a0), z: 0 } })
+}
+
+/**
+ * Snooker: the underside of the rail over a frieze notch (`FRIEZE_TOP`, facing down): the rail outline clipped to the
+ * notch, with the pocket's leather lining passing through it (the hole is the lining's own section at that height,
+ * interpolated between its rows, so nothing shows between them).
+ */
+function addNotchCeiling(g: Geo, t: Table, leather: P3[][], n: Notch, dt: ReturnType<typeof detail>): void {
+  let poly = railOutline(t, tableDims(t).rail, dt.corner)
+  poly = clipHalf(poly, { x: -1, y: 0 }, -n.x0)
+  poly = clipHalf(poly, { x: 1, y: 0 }, n.x1)
+  poly = clipHalf(poly, { x: 0, y: -1 }, -n.y0)
+  poly = clipHalf(poly, { x: 0, y: 1 }, n.y1)
+  const z = FRIEZE_TOP
+  const hole: Vec2[] = []
+  const C = leather[0]!.length - 1 // the last column repeats the first
+  for (let j = 0; j < C; j++)
+    for (let i = 0; i + 1 < leather.length; i++) {
+      const a = leather[i]![j]!
+      const b = leather[i + 1]![j]!
+      if (a.z >= z && b.z < z) {
+        const k = (a.z - z) / (a.z - b.z)
+        hole.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k })
+        break
+      }
+    }
+  g.flat(poly, hole.length === C ? [hole] : [], z, true)
 }
 
 /**
@@ -675,13 +772,15 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
     pearl: new Geo(span),
     chalk: new Geo(span),
     lining: new Geo(span),
+    underside: new Geo(span),
   }
   geo.cloth.flat(bedOutline(t, sides, dt.arc), [], 0)
   addCushions(geo.cushion, t, sides)
   addRailAndBody(geo.wood, t, sides, dt)
   addLegs(geo.wood, t, dt)
+  const notches = friezeNotches(t)
   for (let p = 0; p < t.pockets.length; p++) {
-    addPocket(geo, t, sides, p, dt)
+    addPocket(geo, t, sides, p, dt, notches.find((n) => n.pocket === p))
     // brass plates on the pool table; on the snooker table the wood runs round the pocket and a narrow dark iron
     // edge carries the leather roll
     const width = t.kind === 'pool' ? d.plate : 0.006
@@ -700,7 +799,10 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
     if (g.empty) continue
     const mesh = new THREE.Mesh(g.geometry(), mats[name])
     mesh.name = name
-    mesh.castShadow = name !== 'chalk' && name !== 'cloth'
+    // the cloth casts no shadow (the lamp's light passes the bed), and neither does the rail's underside over the
+    // snooker notches: a real slate would stop the lamp's light there, but then a ball in a net hanging under the rail
+    // would lie in the dark; this way the net and the ball in it are lit, as the room's light does on a real table
+    mesh.castShadow = name !== 'chalk' && name !== 'cloth' && name !== 'underside'
     mesh.receiveShadow = name !== 'net'
     if (name === 'chalk') mesh.renderOrder = 1
     group.add(mesh)
@@ -708,10 +810,12 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
   return simFrame(group) as THREE.Group
 }
 
-function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk' | 'lining', THREE.Material> {
+function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk' | 'lining' | 'underside', THREE.Material> {
   const wood = loadSurface('wood', q, 0.9)
   const leather = loadSurface('leather', q, 3)
   return {
+    // snooker: the rail's underside over the frieze notches (plain dark wood, seen only from below)
+    underside: new THREE.MeshStandardMaterial({ name: 'underside', color: 0x2a1a12, roughness: 0.8 }),
     cloth: clothMaterial(t.kind, q),
     cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion),
     wood: new THREE.MeshPhysicalMaterial({
@@ -723,7 +827,9 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'woo
       clearcoatRoughness: 0.07,
     }),
     plate: t.kind === 'pool'
-      ? new THREE.MeshPhysicalMaterial({ name: 'brass', color: 0xd4a24c, metalness: 1, roughness: 0.32, roughnessMap: brushedTexture() })
+      ? // aged, darker brass: a bright polished plate mirrored the lamp's diffuser and, seen from the tv camera across a
+        // middle pocket, read as a yellow ball lying in the hole (2026-11-24)
+        new THREE.MeshPhysicalMaterial({ name: 'brass', color: 0x5e4527, metalness: 1, roughness: 0.55, roughnessMap: brushedTexture() })
       : new THREE.MeshPhysicalMaterial({ name: 'iron', color: 0x34322f, metalness: 1, roughness: 0.42, roughnessMap: brushedTexture() }),
     leather: new THREE.MeshPhysicalMaterial({
       name: 'leather',
@@ -739,8 +845,11 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'woo
       ? // pool: the deep hole under the leather (and the inside of the ball return's hood) — a dark, matt lining, so
         // nothing below the leather reads as a floor
         new THREE.MeshStandardMaterial({ name: 'hole', color: 0x050403, roughness: 1, side: THREE.DoubleSide })
-      : // snooker's net sits deep in a leather pocket
-        new THREE.MeshStandardMaterial({ name: 'net', color: 0x2a201a, alphaMap: netTexture(40), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide }),
+      : // snooker's net hangs from a dark leather throat in a notch of the frieze
+        oldPocketsOn()
+        ? new THREE.MeshStandardMaterial({ name: 'net', color: 0x2a201a, roughness: 0.9, side: THREE.DoubleSide }) // `&oldpocket=1`: the closed cup
+        : // a light cord with open mesh (alpha map): the ball deep in the net is seen through it from the side
+          new THREE.MeshStandardMaterial({ name: 'net', color: 0x6a5440, alphaMap: netTexture(40), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide }),
     // pool's ball return: a dark, matt felt lining the tray, so the balls' colours read
     lining: new THREE.MeshStandardMaterial({ name: 'lining', color: 0x2e231c, roughness: 0.92 }),
     pearl: new THREE.MeshPhysicalMaterial({ name: 'pearl', color: 0xf3eee2, roughness: 0.2, clearcoat: 1, iridescence: 0.6 }),

@@ -165,9 +165,9 @@ describe('pocket drop', () => {
           expect(s.opacity).toBe(1)
           expect(s.visible).toBe(true)
         }
-        // the fall to the bottom takes √(2·depth/g): ~0.21 s down the pool hole, ~0.10 s into the snooker cup
+        // the fall to the bottom takes √(2·depth/g): ~0.21 s down the pool hole, ~0.19 s into the snooker net
         expect(fallTime(path)).toBeCloseTo(Math.sqrt((-2 * rest) / 9.81), 9)
-        expect(fallTime(path)).toBeLessThan(kind === 'pool' ? 0.22 : 0.12)
+        expect(fallTime(path)).toBeLessThan(kind === 'pool' ? 0.22 : 0.2)
       })
 
       it(`${kind} pocket ${p}: comes to rest in the bag and stays there, visible`, () => {
@@ -183,10 +183,8 @@ describe('pocket drop', () => {
           // a deep, dark hole: the ball rests far out of sight (it comes back in the ball return, see ball-return.ts)
           expect(rest + 2 * R).toBeLessThan(HOLE_SIGHT - 0.1)
         } else {
-          // in the net cup below the leather (it does not float in the throat), with its top about level with the cloth
-          // (round 2: deeper, the slate edge and the rail hide it from the top and tv cameras)
-          expect(rest + 2 * R).toBeGreaterThan(-0.01)
-          expect(rest + 2 * R).toBeLessThan(0.005)
+          // deep in the net, below the leather throat (seen through the mesh from the side, table.ts `friezeNotches`)
+          expect(rest + 2 * R).toBeLessThan(pocketBag(kind).bottom - 0.05)
         }
         // it lies on the bag, not below its lowest point (within the 0.2 mm search step)
         expect(rest).toBeGreaterThan(pocketBag(kind).bag.at(-1)![1] - 0.0002 - 1e-9)

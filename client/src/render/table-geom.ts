@@ -410,34 +410,68 @@ export function rayExit(c: Vec2, dir: Vec2, poly: Vec2[]): Vec2 {
  * follows `bag` down to its lowest point. Shared by the pocket meshes (table.ts) and the pot animation, which lets a
  * potted ball come to rest inside it (balls.ts).
  *
- * The bag is a shallow cup (a drop pocket): a potted ball falls freely into it and rests with its top about level
- * with the cloth, so it stays in view. Measured with a ball on each pocket's axis (round 2, task 1): the old deep bag
- * (ball bottom 18–21 cm below the cloth) hid it from the top camera behind the slate edge and from the tv camera
- * behind the rail; the tv camera sees a far pocket's ball on ≥ 20 % of its disc only while its bottom is above about
- * −6 cm (pool) / −5.5 cm (snooker), the top camera from about −11 cm (pool corners) / −9 cm (snooker corners).
+ * Pool: a deep, dark hole (the ball falls out of sight and comes back in the ball return). Snooker: a short dark leather
+ * throat over a deep net bag hanging in a notch of the frieze (`friezeNotches`): the ball falls about 17 cm and rests
+ * at the bottom of the net, seen through its open mesh from the side, as on a real table. Measured (round 2, task 1):
+ * from above, through the pocket opening, the tv camera sees a far pocket's ball only while its bottom is above about
+ * −5.5 cm (snooker) — a deep ball is seen from the side, through the net, in a near pocket.
  */
 export function pocketBag(kind: Table['kind']): { readonly bottom: number; readonly bag: readonly (readonly [number, number])[] } {
   return (oldPockets ? OLD_BAGS : BAGS)[kind]
 }
 // one constant per kind (read every frame for a falling or resting ball: no allocation). Pool: a short leather drop
 // into a deep, dark tube (a coin-op table's hole: the ball falls out of sight and comes back in the ball return, see
-// ball-return.ts); snooker: the leather throat ends a little lower, into a dark net cup.
+// ball-return.ts); snooker: a dark leather throat down to 6 cm, then a deep net bag, a little wider than the throat in
+// its middle (the net sags), closing round at its bottom 19 cm below the cloth.
 const BAGS = {
   pool: { bottom: -0.032, bag: [[1, -0.032], [1, -0.2], [0.7, -0.212], [0.04, -0.218]] },
-  snooker: { bottom: -0.034, bag: [[1, -0.034], [1.02, -0.04], [0.96, -0.046], [0.82, -0.0495], [0.52, -0.0513], [0.04, -0.052]] },
+  snooker: { bottom: -0.06, bag: [[1, -0.06], [1.08, -0.085], [1.12, -0.12], [1.1, -0.15], [0.95, -0.17], [0.6, -0.183], [0.04, -0.188]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
-// the cups are nearly flat across the half of the throat a ball can sit off the axis (two balls side by side, balls.ts
-// `stackSlot`), so a ball off the axis rests almost as low as one on it: its top within ~1.5 mm of the cloth
-// the deep bags before round 2 (debug `&oldpocket=1`: the e2e check's broken variant)
+// the old pockets (debug `&oldpocket=1`: the e2e checks' broken variant): pool the deep bags before round 2; snooker the
+// closed, flat cup of round 2 (a ball rests with its top about level with the cloth; no notch in the frieze)
 const OLD_BAGS = {
   pool: { bottom: -0.032, bag: [[1, -0.032], [1.08, -0.067], [1.02, -0.112], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]] },
-  snooker: { bottom: -0.075, bag: [[1, -0.075], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]] },
+  snooker: { bottom: -0.034, bag: [[1, -0.034], [1.02, -0.04], [0.96, -0.046], [0.82, -0.0495], [0.52, -0.0513], [0.04, -0.052]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
 let oldPockets = false
-/** Debug only (`&oldpocket=1`, set before any table is built): the deep pre-round-2 bags. */
+/** Debug only (`&oldpocket=1`, set before any table is built): the old pockets (see `OLD_BAGS`). */
 export function useOldPockets(on: boolean): void {
   oldPockets = on
 }
+/** Whether `&oldpocket=1` is on (table.ts builds the closed snooker cup and the frieze without notches then). */
+export function oldPocketsOn(): boolean {
+  return oldPockets
+}
+
+/** A notch in the cabinet's frieze: the rectangle x0..x1 × y0..y1 (sim) below the rail is open. */
+export type Notch = { x0: number; x1: number; y0: number; y1: number; pocket: number }
+/**
+ * Snooker: where the frieze below the rail is cut away, so the net bags hang free and can be seen from the side — a
+ * rectangle at each corner (`NOTCH.cornerX` along the long side, `NOTCH.cornerY` along the short one) and a slot at each middle pocket (`NOTCH.middle`
+ * deep, `NOTCH.half` either side of it). Each reaches from the rail's outer edge past the far side of its bag. Pool (a
+ * closed cabinet with holes) and `&oldpocket=1`: none.
+ */
+export function friezeNotches(t: Table): Notch[] {
+  if (t.kind !== 'snooker' || oldPockets) return []
+  const d = tableDims(t)
+  const hxo = t.length / 2 + d.rail
+  const hyo = t.width / 2 + d.rail
+  return t.pockets.map((p, i) => {
+    const sx = Math.sign(p.c.x)
+    const sy = Math.sign(p.c.y)
+    if (p.kind === 'corner') {
+      const x = sx * (hxo - NOTCH.cornerX)
+      const y = sy * (hyo - NOTCH.cornerY)
+      return { x0: Math.min(x, sx * hxo), x1: Math.max(x, sx * hxo), y0: Math.min(y, sy * hyo), y1: Math.max(y, sy * hyo), pocket: i }
+    }
+    const y = sy * (hyo - NOTCH.middle)
+    return { x0: -NOTCH.half, x1: NOTCH.half, y0: Math.min(y, sy * hyo), y1: Math.max(y, sy * hyo), pocket: i }
+  })
+}
+// the corner notch reaches further along the long side (`cornerX`) than along the short one: the tv camera looks at a
+// near corner pocket from far along the table, and the net must be seen past the end of the long frieze (it stops
+// short of the corner legs, whose tops end at x = ±1.609 on the snooker table)
+const NOTCH = { cornerX: 0.28, cornerY: 0.17, middle: 0.165, half: 0.085 } as const
 
 /**
  * Pool: the height (m below the cloth) of the deepest point of a ball still in sight in the hole. A falling ball fades

@@ -6,9 +6,10 @@ import { tableCorners, type CameraRig, type CamMode } from '../render/camera.ts'
 import type { LevelSwap } from '../render/levels.ts'
 import type { Post } from '../render/post.ts'
 import type { Quality } from '../render/quality.ts'
-import { fromThree } from '../render/coords.ts'
+import { fromThree, toThree } from '../render/coords.ts'
 import { ballOnScreen } from '../render/picking.ts'
 import { tableStats } from '../render/table.ts'
+import { troughFor } from '../render/ball-return.ts'
 import type { Stage } from './stage.ts'
 
 /**
@@ -181,6 +182,21 @@ export function installDebug(d: DebugDeps): Debug {
         const e = c.clone().addScaledVector(new Vector3().setFromMatrixColumn(d.camera.matrixWorld, 0), d.table().R).project(d.camera)
         return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height, r: Math.abs(e.x - q.x) * 0.5 * r.width, visible: m.visible }
       },
+      /**
+       * Where the sim point (x, y) at height z above the cloth is drawn now (CSS px), and the screen radius of a sphere of
+       * radius `rad` (m) there (e2e: a pocket's hole area).
+       */
+      simOnScreen: (x: number, y: number, z: number, rad: number) => {
+        const R = d.table().R
+        const c = toThree({ x, y }, z - R, R)
+        const r = d.canvas.getBoundingClientRect()
+        const q = c.clone().project(d.camera)
+        const e = c.clone().addScaledVector(new Vector3().setFromMatrixColumn(d.camera.matrixWorld, 0), rad).project(d.camera)
+        return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height, r: Math.abs(e.x - q.x) * 0.5 * r.width }
+      },
+      /** The table's pockets (sim: centre, capture radius) and, on pool, the ball return's slots (`troughFor`). */
+      pockets: () => d.table().pockets.map((p) => ({ x: p.c.x, y: p.c.y, r: p.r })),
+      troughSlots: () => (d.table().kind === 'pool' ? troughFor(d.table(), d.table().R).slots.map((s) => ({ ...s })) : null),
       /** Where ball `id`'s mesh is drawn now in sim space (x, y on the cloth, z = height of its bottom above the cloth). */
       meshSim: (id: number) => {
         const m = d.scene.getObjectByName(`ball-${id}`)

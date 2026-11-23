@@ -456,7 +456,10 @@ await check('pool 1280×800: the settled tv pose frames the whole table', 'tv po
  * from a real screenshot. `hue` = [from, to] in degrees; a pixel counts with saturation ≥ 0.35 and value ≥ 0.16.
  */
 async function discShare(page, id, hue) {
-  const s = await page.evaluate((id) => window.__billard.meshOnScreen(id), id)
+  return discShareAt(page, await page.evaluate((id) => window.__billard.meshOnScreen(id), id), hue)
+}
+/** The same for any disc on screen `s` = { x, y, r } (CSS px): e.g. a pocket's hole (`__billard.simOnScreen`). */
+async function discShareAt(page, s, hue) {
   const png = (await page.screenshot()).toString('base64')
   return page.evaluate(async ([data, s, hue]) => {
     const img = new Image()
@@ -477,11 +480,13 @@ async function discShare(page, id, hue) {
     const d = g.getImageData(x0, y0, Math.ceil(2 * R) + 1, Math.ceil(2 * R) + 1)
     let n = 0
     let hit = 0
+    const sum = [0, 0, 0]
     for (let y = 0; y < d.height; y++)
       for (let x = 0; x < d.width; x++) {
         if (Math.hypot(x0 + x + 0.5 - cx, y0 + y + 0.5 - cy) > R) continue
         n++
         const i = 4 * (y * d.width + x)
+        for (let k = 0; k < 3; k++) sum[k] += d.data[i + k]
         const [r, gg, b] = [d.data[i] / 255, d.data[i + 1] / 255, d.data[i + 2] / 255]
         const mx = Math.max(r, gg, b)
         const mn = Math.min(r, gg, b)
@@ -490,46 +495,86 @@ async function discShare(page, id, hue) {
         if (h < 0) h += 360
         if (h >= hue[0] && h <= hue[1]) hit++
       }
-    return { share: n ? hit / n : 0, pixels: n, at: s }
+    return { share: n ? hit / n : 0, pixels: n, at: s, mean: sum.map((v) => Math.round(v / Math.max(1, n))) }
   }, [png, s, hue])
 }
 
-// Round 2 / task 1: a potted ball rests in a shallow cup with its top about level with the cloth, so the tv camera sees
-// it in a far corner pocket. Training: the blue ball (pool 2, snooker 19) is sent into the far right corner, the cue
-// ball is moved out of the line of sight, then the settled tv camera must show blue on ≥ 20 % of the ball's disc.
-// Broken (--counter): `&oldpocket=1`, the deep bags before round 2 (ball bottom 18–21 cm below the cloth).
-// Snooker only since the ball return (2026-11-24, task 2): a potted pool ball now falls out of sight in a deep hole and
-// comes back in the trough at the head end — the pool check moves to the ball return (task 3).
-for (const table of ['snooker']) {
-  await check(`${table}: a ball potted into a far corner pocket shows its colour from the tv camera`, 'potted ball hidden', async (ctx) => {
-    // the level pinned (medium, `POCKET_Q` to measure another), so a quality swap cannot move the share
-    const { page } = await open(ctx, `table=${table}&q=${process.env.POCKET_Q ?? 'medium'}${COUNTER ? '&oldpocket=1' : ''}`, null, false)
-    await page.evaluate((t) => window.__billard.setGame(t === 'pool' ? '8ball' : 'snooker', 'training'), table)
-    await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
-    await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
-    const [hx, hy] = table === 'pool' ? [1.27, 0.635] : [1.7845, 0.889]
-    const id = table === 'pool' ? 2 : 19
-    const at = { x: hx - 0.12, y: hy - 0.12 }
-    const u = Math.SQRT1_2
-    assert(await page.evaluate(([id, at]) => window.__billard.move(id, at), [id, at]), 'could not place the object ball')
-    assert(await page.evaluate((p) => window.__billard.move(0, p), { x: at.x - 0.3 * u, y: at.y - 0.3 * u }), 'could not place the cue ball')
-    await page.evaluate((u) => window.__billard.aim({ dir: { x: u, y: u }, a: 0, b: 0 }), u)
-    await page.waitForTimeout(200)
-    await page.evaluate(() => window.__billard.shoot(0.12))
-    await page.waitForFunction(() => window.__billard.state().shots >= 1 && !window.__billard.state().playing, null, { timeout: 20_000 })
-    const potted = (await state(page)).balls.find((b) => b.id === id)
-    assert(potted?.potted, `the object ball was not potted: ${JSON.stringify(potted)}`)
-    // the cue ball and the cue out of the line of sight
-    assert(await page.evaluate(() => window.__billard.move(0, { x: -0.5, y: 0 })), 'could not move the cue ball away')
-    await page.evaluate(() => window.__billard.aim({ dir: { x: 0, y: -1 } }))
-    await camera(page, 'tv')
-    await page.waitForTimeout(400)
-    const r = await discShare(page, id, [195, 265])
-    console.log(`  ${table}: ${(r.share * 100).toFixed(0)} % of the potted ball's ${r.pixels} disc pixels show blue`)
-    assert(r.pixels >= 40, `potted ball hidden: its disc is only ${r.pixels} px`)
-    assert(r.share >= 0.2, `potted ball hidden in its pocket: ${(r.share * 100).toFixed(1)} % of its disc shows its colour`)
-  })
+/**
+ * Training on `table` (pinned to medium, `POCKET_Q` to measure another): ball `id` is sent from `at` straight into the
+ * corner pocket in direction `dir` (a unit vector), the cue ball 0.3 m behind it; waits until the stroke rests and the
+ * ball is potted.
+ */
+async function potInTraining(ctx, table, qs, id, at, dir) {
+  const { page, errors } = await open(ctx, `table=${table}&q=${process.env.POCKET_Q ?? 'medium'}${qs}`, null, false)
+  await page.evaluate((t) => window.__billard.setGame(t === 'pool' ? '8ball' : 'snooker', 'training'), table)
+  await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  assert(await page.evaluate(([id, at]) => window.__billard.move(id, at), [id, at]), 'could not place the object ball')
+  assert(await page.evaluate((p) => window.__billard.move(0, p), { x: at.x - 0.3 * dir.x, y: at.y - 0.3 * dir.y }), 'could not place the cue ball')
+  await page.evaluate((dir) => window.__billard.aim({ dir, a: 0, b: 0 }), dir)
+  await page.waitForTimeout(200)
+  await page.evaluate(() => window.__billard.shoot(0.12))
+  await page.waitForFunction(() => window.__billard.state().shots >= 1 && !window.__billard.state().playing, null, { timeout: 20_000 })
+  const potted = (await state(page)).balls.find((b) => b.id === id)
+  assert(potted?.potted, `the object ball was not potted: ${JSON.stringify(potted)}`)
+  // the cue ball and the cue out of the line of sight
+  assert(await page.evaluate(() => window.__billard.move(0, { x: 0.2, y: 0 })), 'could not move the cue ball away')
+  await page.evaluate(() => window.__billard.aim({ dir: { x: 0, y: 1 } }))
+  return { page, errors }
 }
+
+// Ball return task 3 (pool): a potted ball falls out of sight into a deep hole and rolls into the ball return at the
+// head end. Training: the blue 2 is sent into the far right corner; at rest it is listed in `state().returned`, its
+// mesh lies at its trough slot (`__billard.troughSlots()`), the settled tv camera shows blue on ≥ 20 % of its disc
+// there, and nothing blue shows in that pocket's hole. Broken (--counter): `&noreturn=1`, potted balls stay hidden.
+await check('pool: a potted ball leaves the hole and lies in the ball return, seen from the tv camera', 'the potted ball is not in the return', async (ctx) => {
+  const u = Math.SQRT1_2
+  const { page } = await potInTraining(ctx, 'pool', COUNTER ? '&noreturn=1' : '', 2, { x: 1.27 - 0.12, y: 0.635 - 0.12 }, { x: u, y: u })
+  await page.waitForFunction(() => window.__billard.state().returned.includes(2), null, { timeout: 5000 }).catch(() => {})
+  const returned = (await state(page)).returned
+  assert(returned.includes(2), `the potted ball is not in the return: returned ${JSON.stringify(returned)}`)
+  // its mesh has arrived at its slot (RETURN_TIME 1 s after it left the hole)
+  const slot = await page.evaluate((n) => window.__billard.troughSlots()[n], returned.indexOf(2))
+  await page.waitForFunction((s) => {
+    const m = window.__billard.meshSim(2)
+    return m && Math.hypot(m.x - s.x, m.y - s.y, m.z - s.z) < 0.002
+  }, slot, { timeout: 5000 }).catch(() => {})
+  const m = await page.evaluate(() => window.__billard.meshSim(2))
+  assert(m.visible && Math.hypot(m.x - slot.x, m.y - slot.y, m.z - slot.z) < 0.002, `the ball's mesh is not at its trough slot: ${JSON.stringify(m)} vs ${JSON.stringify(slot)}`)
+  await camera(page, 'tv')
+  await page.waitForTimeout(400)
+  const r = await discShare(page, 2, [195, 265])
+  console.log(`  pool: ${(r.share * 100).toFixed(0)} % of the returned ball's ${r.pixels} disc pixels show blue`)
+  assert(r.pixels >= 40, `returned ball too small on screen: its disc is only ${r.pixels} px`)
+  assert(r.share >= 0.2, `the returned ball is hidden in the return: ${(r.share * 100).toFixed(1)} % of its disc shows its colour`)
+  // the hole it fell into: no blue (the ball left it)
+  const hole = await page.evaluate(() => {
+    const p = window.__billard.pockets().find((q) => q.x > 0 && q.y > 0 && Math.abs(q.x) > 0.5)
+    return window.__billard.simOnScreen(p.x, p.y, -0.01, p.r)
+  })
+  const h = await discShareAt(page, hole, [195, 265])
+  console.log(`  pool: ${(h.share * 100).toFixed(1)} % of the pocket's ${h.pixels} hole pixels show blue`)
+  assert(h.pixels >= 40 && h.share < 0.01, `the potted ball still shows in its hole: ${(h.share * 100).toFixed(1)} % of ${h.pixels} px blue`)
+})
+
+// Ball return task 3 (snooker): deep net pockets, open mesh. Training: the blue (19) is sent into the near right corner
+// (sim x > 0, y < 0, the side the landscape tv camera stands on); it rests deep in the net (its bottom ≥ 10 cm below
+// the cloth) and the settled tv camera sees blue on ≥ 15 % of its disc through the mesh, under the rail.
+// Broken (--counter): `&oldpocket=1`, the closed flat cup before the ball return (the ball rests at cloth level).
+await check('snooker: a ball potted into a near corner lies deep in the net, seen through the mesh from the tv camera', 'potted ball not seen in the net', async (ctx) => {
+  const u = Math.SQRT1_2
+  const { page } = await potInTraining(ctx, 'snooker', COUNTER ? '&oldpocket=1' : '', 19, { x: 1.7845 - 0.12, y: -0.889 + 0.12 }, { x: u, y: -u })
+  const m = await page.evaluate(() => window.__billard.meshSim(19))
+  console.log(`  snooker: the potted ball rests ${(-m.z * 100).toFixed(1)} cm below the cloth`)
+  assert(m.visible && m.z < -0.1, `potted ball not seen in the net: it rests ${(-m.z * 100).toFixed(1)} cm below the cloth, not deep in a net (visible ${m.visible})`)
+  await camera(page, 'tv')
+  await page.waitForTimeout(400)
+  const r = await discShare(page, 19, [195, 265])
+  if (process.env.POCKET_SHOT) await page.screenshot({ path: `${process.env.POCKET_SHOT}/snooker-net-check.png` })
+  console.log(`  snooker: ${(r.share * 100).toFixed(0)} % of the potted ball's ${r.pixels} disc pixels show blue (mean rgb ${r.mean})`)
+  assert(r.pixels >= 40, `potted ball not seen in the net: its disc is only ${r.pixels} px`)
+  assert(r.share >= 0.15, `potted ball not seen in the net: ${(r.share * 100).toFixed(1)} % of its disc shows its colour`)
+})
 
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------
 await check('context loss: after WEBGL_lose_context and restore the scene draws again', 'never came back', async (ctx) => {
@@ -2641,6 +2686,35 @@ await check('online trays: after a reload the open table\'s tray is complete aga
     const after = await tray(a, 0)
     assert(JSON.stringify(after) === JSON.stringify(before), `the tray is not complete after the reload: ${JSON.stringify(after)} instead of ${JSON.stringify(before)}`)
     assert([...errors].length === 0, `console errors: ${errors.join(' | ')}`)
+  } finally {
+    await ctxB.close()
+  }
+})
+
+// Ball return task 3 (online, Review Focus 3): A breaks an 8-ball frame (every seed pots a ball on the break), both
+// pages show the potted balls in their returns in the same order; A reloads and resumes the room: its return shows
+// them again, in the same order. Broken (--counter): `&noreturn=1` on A, nothing comes back in its return.
+await check('online return: after a reload the ball return shows the break\'s balls in the same order on both pages', 'A\'s return differs from B\'s', async (ctx) => {
+  const base = await gameServer()
+  const ctxB = await browser.newContext(ONLINE_CTX)
+  try {
+    const { a, b, errors } = await room(base, ctx, ctxB, { qa: COUNTER ? '&noreturn=1' : '' })
+    await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase !== 'place', null, { timeout: 10_000 })
+    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+    await bothAtRest(a, b, 1)
+    // the potted object balls (the cue ball can come back to the table): what the game says
+    const potted = (await state(b)).balls.filter((x) => x.potted).map((x) => x.id)
+    assert(potted.length > 0, 'the break potted nothing: the check needs a pot')
+    await b.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 5000 }).catch(() => {})
+    const rb = (await state(b)).returned
+    assert(rb.length === potted.length && potted.every((id) => rb.includes(id)), `B's return does not show the potted balls: ${JSON.stringify(rb)} vs ${JSON.stringify(potted)}`)
+    await a.reload()
+    await seated(a)
+    await a.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 5000 }).catch(() => {})
+    const ra = (await state(a)).returned
+    assert(JSON.stringify(ra) === JSON.stringify(rb), `after the reload A's return differs from B's: ${JSON.stringify(ra)} vs ${JSON.stringify(rb)}`)
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
   } finally {
     await ctxB.close()
   }
