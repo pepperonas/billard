@@ -1,6 +1,6 @@
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
-import { cueVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type TableKind, type Voice } from './voices.ts'
+import { BODY_RATIO, CUT_HARD, CUT_SOFT, cueVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type TableKind, type Voice } from './voices.ts'
 import type { Playback } from '../playback.ts'
 
 /**
@@ -62,6 +62,8 @@ export class Synth {
   private rollSrc: AudioBufferSourceNode | null = null
   private rollLp: BiquadFilterNode | null = null
   private lastRoll = -1
+  /** When set (offline renders), every voice that got a place is noted here. */
+  log: { kind: Voice['kind']; gain: number; when: number }[] | null = null
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -86,6 +88,44 @@ export class Synth {
     o.connect(this.env(peak, when, attack, decay)).connect(out)
     o.start(when)
     o.stop(end)
+  }
+
+  /**
+   * A ringing partial: 0 → peak in `attack`, then an exponential fall with time constant `tau` (s) — −20 dB after
+   * 2.3 τ, −40 dB after 4.6 τ. (An exponential ramp to 1e-4 over a short decay rang a phenolic clack out in 16 ms.)
+   */
+  private ring(freq: number, when: number, end: number, out: AudioNode, peak: number, attack: number, tau: number): void {
+    const o = this.ctx.createOscillator()
+    o.frequency.setValueAtTime(freq, when)
+    const g = this.ctx.createGain()
+    g.gain.setValueAtTime(0, when)
+    g.gain.linearRampToValueAtTime(peak, when + attack)
+    g.gain.setTargetAtTime(0, when + attack, tau)
+    o.connect(g).connect(out)
+    o.start(when)
+    o.stop(end)
+  }
+
+  /** The contact transient: white noise, high-passed at 1.2 kHz and low-passed at `cut` (soft = dull, hard = bright). */
+  private click(cut: number, when: number, end: number, out: AudioNode, peak: number, tau: number): void {
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.noise.white
+    src.loop = true
+    const hp = this.ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 1200
+    hp.Q.value = 0.7
+    const lp = this.ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = cut
+    lp.Q.value = 0.7
+    const g = this.ctx.createGain()
+    g.gain.setValueAtTime(0, when)
+    g.gain.linearRampToValueAtTime(peak, when + 0.0002)
+    g.gain.setTargetAtTime(0, when + 0.0002, tau)
+    src.connect(hp).connect(lp).connect(g).connect(out)
+    src.start(when, ((when * 7919) % 1) * (this.noise.white.duration - 0.05))
+    src.stop(end)
   }
 
   /** A noise burst through a filter. `buf` white or brown; the start offset varies so bursts never repeat exactly. */
@@ -116,19 +156,34 @@ export class Synth {
     }
     // the voice limit first: a dropped voice costs no node at all
     if (!this.mix.admit(v.gain, when, v.dur, stop)) return
+    this.log?.push({ kind: v.kind, gain: v.gain, when })
     out = this.ctx.createGain()
     out.gain.value = v.gain
     out.connect(this.mix.voices)
     const { white, brown } = this.noise
     const f = v.freq
     switch (v.kind) {
-      case 'ball':
-        // phenolic: damped inharmonic sines round 3–5 kHz plus a noise transient
-        this.osc('sine', f, when, end, out, 0.7, 0.0005, 0.032)
-        this.osc('sine', f * 1.52, when, end, out, 0.35, 0.0005, 0.022)
-        this.osc('sine', f * 2.27, when, end, out, 0.18, 0.0005, 0.014)
-        this.burst(white, 'highpass', 2500, 0.7, when, end, out, 0.55, 0.0003, 0.006)
+      case 'ball': {
+        // phenolic clack: the pair's ring (fixed pitch, inharmonic partials ringing ~30–80 ms), a noise transient whose
+        // low-pass opens with the hit, and a low body thock 14 dB under the clack. Harder = louder and brighter only.
+        const b = Math.min(1, Math.max(0, ((v.cut ?? CUT_SOFT) - CUT_SOFT) / (CUT_HARD - CUT_SOFT)))
+        this.ring(f, when, end, out, 0.7, 0.0004, 0.012)
+        this.ring(f * 1.52, when, end, out, 0.32 * (0.45 + 0.55 * b), 0.0004, 0.008)
+        this.ring(f * 2.27, when, end, out, 0.2 * (0.25 + 0.75 * b), 0.0004, 0.005)
+        this.ring(f * BODY_RATIO, when, end, out, 0.7 * 0.2, 0.001, 0.009)
+        this.click(v.cut ?? CUT_SOFT, when, end, out, 0.4 + 0.3 * b, 0.0015)
         break
+      }
+      case 'jaw': {
+        // a ball against a pocket jaw: a woody knock with a short ring, its transient, and a little rubber under it
+        const b = Math.min(1, Math.max(0, ((v.cut ?? CUT_SOFT) - CUT_SOFT) / (CUT_HARD - CUT_SOFT)))
+        this.ring(f, when, end, out, 0.6, 0.0004, 0.007)
+        this.ring(f * 1.61, when, end, out, 0.25 * (0.4 + 0.6 * b), 0.0004, 0.004)
+        this.ring(240, when, end, out, 0.35, 0.001, 0.012)
+        this.click(v.cut ?? CUT_SOFT, when, end, out, 0.45 + 0.25 * b, 0.0012)
+        this.burst(brown, 'lowpass', 700, 0.7, when, end, out, 0.4, 0.002, 0.05)
+        break
+      }
       case 'cushion':
         // dull rubber: low-passed noise and a soft low thump
         this.burst(brown, 'lowpass', f, 0.7, when, end, out, 1, 0.003, 0.11)
@@ -140,8 +195,11 @@ export class Synth {
         this.burst(white, 'bandpass', 1400, 1.5, when, end, out, 0.4, 0.0005, 0.012)
         break
       case 'pocketNet': {
-        // the drop (a thump) and the ball rolling down the net: band-passed noise, trembling, dying away
-        this.osc('sine', f, when, end, out, 0.8, 0.002, 0.1, 0.7)
+        // the drop: a short thud as the ball hits the pocket's lip and liner, then the ball rolling down the net:
+        // band-passed noise, trembling, dying away
+        this.burst(brown, 'lowpass', 320, 0.7, when, end, out, 0.9, 0.002, 0.05)
+        this.ring(150, when, end, out, 0.6, 0.002, 0.014)
+        this.osc('sine', f, when + 0.05, end, out, 0.7, 0.002, 0.1, 0.7)
         const am = this.ctx.createGain()
         am.gain.value = 0.6
         const lfo = this.ctx.createOscillator()
@@ -152,13 +210,15 @@ export class Synth {
         lfo.start(when)
         lfo.stop(end)
         am.connect(out)
-        this.burst(white, 'bandpass', 900, 0.9, when + 0.04, end, am, 0.35, 0.06, v.dur - 0.12)
+        this.burst(white, 'bandpass', 900, 0.9, when + 0.08, end, am, 0.35, 0.06, v.dur - 0.16)
         break
       }
       case 'pocketLeather':
-        // a leather pocket catches the ball: a muffled thud, nothing rolls
-        this.burst(brown, 'lowpass', 500, 0.7, when, end, out, 0.9, 0.003, 0.09)
-        this.osc('sine', f, when, end, out, 0.8, 0.003, 0.12, 0.85)
+        // the drop: a short thud, then the leather pocket catches the ball — a muffled thud, nothing rolls
+        this.burst(brown, 'lowpass', 380, 0.7, when, end, out, 0.7, 0.002, 0.04)
+        this.ring(170, when, end, out, 0.5, 0.002, 0.012)
+        this.burst(brown, 'lowpass', 500, 0.7, when + 0.04, end, out, 0.9, 0.003, 0.09)
+        this.osc('sine', f, when + 0.04, end, out, 0.8, 0.003, 0.12, 0.85)
         break
       case 'cue':
         // leather tip on phenolic: a short band-passed tick, a tone and a little body
@@ -391,14 +451,18 @@ export function createAudio(o: AudioDeps) {
 }
 export type Audio = ReturnType<typeof createAudio>
 
-/** One stroke for the offline render: its events, the rolling speed over time, the cue's power. */
-export type ShotSound = { events: readonly SimEvent[]; roll: readonly { t: number; speed: number }[]; power: number; table: TableKind; duration: number }
+/** One stroke for the offline render: its events, the rolling speed over time, the cue's power. `room` false = no room, no clink, no cue (the demo); `skip` = index of an event left out (to measure its share). */
+export type ShotSound = { events: readonly SimEvent[]; roll: readonly { t: number; speed: number }[]; power: number; table: TableKind; duration: number; room?: boolean; skip?: number }
+
+/** What an offline render gives: the samples and what the voice limit did (`played` = every voice that got a place). */
+export type Rendered = { samples: Float32Array; played: { kind: Voice['kind']; gain: number; when: number }[]; dropped: number; evicted: number }
 
 /**
  * Renders a stroke offline (mono, through the same mixer and limiter, volume 1, the room on, one clink): the cue tip
- * at 0.1 s, the playback 0.09 s later (the forward stroke). Returns the samples.
+ * at 0.1 s, the playback 0.09 s later (the forward stroke). Returns the samples and the voice limit's log.
  */
-export async function renderShot(s: ShotSound, sampleRate = 48000): Promise<Float32Array> {
+export async function renderShot(s: ShotSound, sampleRate = 48000): Promise<Rendered> {
+  const room = s.room ?? true
   const start = 0.1
   const play0 = start + 0.09
   const len = Math.ceil((play0 + s.duration + 1.2) * sampleRate)
@@ -407,16 +471,50 @@ export async function renderShot(s: ShotSound, sampleRate = 48000): Promise<Floa
   mix.master.gain.value = 1
   mix.silent = false
   const synth = new Synth(ctx, mix, makeNoise(ctx))
+  synth.log = []
   synth.startRoll()
-  synth.startRoom()
-  const v = cueVoice(s.power)
+  if (room) synth.startRoom()
+  const v = room ? cueVoice(s.power) : null
   if (v) synth.play(v, start)
-  synth.events(s.events, s.table, (e) => play0 + e.t)
+  synth.events(s.skip === undefined ? s.events : s.events.filter((_, i) => i !== s.skip), s.table, (e) => play0 + e.t)
   for (const r of s.roll) synth.setRoll(r.speed, play0 + r.t)
   synth.setRoll(0, play0 + s.duration)
-  synth.clink(play0 + Math.min(1.5, s.duration * 0.6))
+  if (room) synth.clink(play0 + Math.min(1.5, s.duration * 0.6))
   const buf = await ctx.startRendering()
-  return buf.getChannelData(0)
+  return { samples: buf.getChannelData(0), played: synth.log, dropped: mix.dropped, evicted: mix.evicted }
+}
+
+/**
+ * The listening demo (pool table, no room): a soft kiss, a medium hit, a hard hit, a cushion thump, then a ball that
+ * touches a jaw and drops into the pocket — 0.6 s apart. Event times are playback seconds (the render adds 0.19 s).
+ */
+export const DEMO_EVENTS: readonly SimEvent[] = [
+  { t: 0.2, type: 'ball', a: 1, b: 2, speed: 0.25 },
+  { t: 0.8, type: 'ball', a: 1, b: 3, speed: 1.5 },
+  { t: 1.4, type: 'ball', a: 0, b: 1, speed: 6 },
+  { t: 2.0, type: 'cushion', a: 1, seg: 0, speed: 2.5 },
+  { t: 2.6, type: 'cushion', a: 1, seg: 6, speed: 1.2 },
+  { t: 2.68, type: 'pocket', a: 1, pocket: 0, speed: 1.0 },
+]
+
+/** Renders the demo (see `DEMO_EVENTS`). */
+export async function renderDemo(): Promise<Rendered> {
+  return renderShot({ events: DEMO_EVENTS, roll: [], power: 0, table: 'pool', duration: 3.4, room: false })
+}
+
+/** A rendered result for the debug hook: peak, clipped samples, length, the limit's counts and a WAV as base64. */
+function report(r: Rendered, extra: Record<string, unknown> = {}) {
+  let peak = 0
+  let clipped = 0
+  for (const x of r.samples) {
+    const a = Math.abs(x)
+    if (a > peak) peak = a
+    if (a >= 1) clipped++
+  }
+  const bytes = wav(r.samples)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return { peak, clipped, seconds: r.samples.length / 48000, dropped: r.dropped, evicted: r.evicted, played: r.played.length, ...extra, wav: btoa(bin) }
 }
 
 /** A 16-bit PCM mono WAV of the samples (clamped to ±1). */
@@ -442,8 +540,11 @@ export function wav(samples: Float32Array, sampleRate = 48000): Uint8Array {
   return out
 }
 
-/** Debug: a stroke rendered offline (mono 48 kHz) — its peak, clipped samples, length and a WAV as base64. */
-export async function renderStroke(l: { playback: Playback; power: number } | null, table: TableKind): Promise<{ peak: number; clipped: number; seconds: number; wav: string } | null> {
+/**
+ * Debug: a stroke rendered offline (mono 48 kHz) — its peak, clipped samples, length, the voice limit's counts, the
+ * ball-ball contacts (all, and those that played within 30 dB of the loudest contact) and a WAV as base64.
+ */
+export async function renderStroke(l: { playback: Playback; power: number } | null, table: TableKind) {
   if (!l) return null
   const pb = l.playback
   const snaps = pb.snapshots
@@ -453,16 +554,27 @@ export async function renderStroke(l: { playback: Playback; power: number } | nu
     const b = snaps[i]!
     if (b.t - (roll.at(-1)?.t ?? 0) >= 0.015) roll.push({ t: b.t, speed: rollSpeed(a, b, b.t - a.t) })
   }
-  const samples = await renderShot({ events: pb.events(-1, pb.duration), roll, power: l.power, table, duration: pb.duration })
-  let peak = 0
-  let clipped = 0
-  for (const x of samples) {
-    const a = Math.abs(x)
-    if (a > peak) peak = a
-    if (a >= 1) clipped++
+  const events = pb.events(-1, pb.duration)
+  const shot = { events, roll, power: l.power, table, duration: pb.duration }
+  const r = await renderShot(shot)
+  // each ball-ball contact's share of the mix: the full render minus the render without it (limiter and voice limit
+  // included), its peak over the contact's 0.15 s; a contact counts when that is within 30 dB of the loudest contact's
+  const share: number[] = []
+  for (let i = 0; i < events.length; i++) {
+    if (events[i]!.type !== 'ball') continue
+    const alt = (await renderShot({ ...shot, skip: i })).samples
+    const a = Math.floor((0.19 + events[i]!.t) * 48000)
+    let m = 0
+    for (let k = a; k < a + 0.15 * 48000 && k < alt.length; k++) m = Math.max(m, Math.abs(r.samples[k]! - alt[k]!))
+    share.push(m)
   }
-  const bytes = wav(samples)
-  let bin = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return { peak, clipped, seconds: samples.length / 48000, wav: btoa(bin) }
+  const loudest = Math.max(0, ...share)
+  const contacts = share.length
+  const within30 = share.filter((x) => x > 0 && x >= loudest * 10 ** (-30 / 20)).length
+  return report(r, { contacts, within30, sharesDb: share.map((x) => Math.round(20 * Math.log10(x / loudest))) })
+}
+
+/** Debug: the listening demo rendered offline. */
+export async function renderDemoReport() {
+  return report(await renderDemo())
 }

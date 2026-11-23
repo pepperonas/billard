@@ -58,7 +58,7 @@ export interface DebugDeps {
   /** Starts a game as the menu would (`ai`: against the computer at `level`, default 1). */
   setGame: (kind: 'pool' | '8ball' | 'snooker', mode: 'match' | 'ai' | 'training', level?: AiLevel) => void
   /** The sound: its state (unlocked, context state, voices, master level) and the last stroke rendered offline. */
-  audio: { state: () => unknown; renderLast: () => Promise<unknown> }
+  audio: { state: () => unknown; renderLast: () => Promise<unknown>; renderDemo: () => Promise<unknown> }
   /** Online: the room (status, code, seat, names, clock, the end, mismatches) and the game's hash and shotNo; null offline. */
   online: () => unknown
   /** The installable app: a new version waiting, offline, the toast shown, the build label; `show` forces the toast (layout checks). */

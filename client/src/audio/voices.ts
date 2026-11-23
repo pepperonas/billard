@@ -1,18 +1,24 @@
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
+import { makeTable } from '../../../shared/sim/table.ts'
 import type { Playback, Snapshot } from '../playback.ts'
 
 /**
  * The sound's pure part (no Web Audio here, testable in Node): which voice a simulation event gets, how loud and how
  * high, the voice limit and the cursor that hands every event of a playback out exactly once per pass.
  *
- * Loudness and pitch depend only on the event's `speed` (m/s), never on the playback rate: slow motion stretches
- * when events arrive, the pitch stays.
+ * Loudness and brightness depend only on the event's `speed` (m/s), never on the playback rate: slow motion stretches
+ * when events arrive, the pitch stays. A ball-ball clack rings at a fixed pitch per ball pair (phenolic balls ring
+ * where their shape says, however hard they meet); a harder hit is louder and brighter (its transient's low-pass
+ * opens), never higher.
  */
 export type TableKind = 'pool' | 'snooker'
-export type VoiceKind = 'ball' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue'
+export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue'
 
-/** A voice to synthesize: `gain` linear (0..1, before the master volume), `freq` its main frequency (Hz), `dur` (s). */
-export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number }
+/**
+ * A voice to synthesize: `gain` linear (0..1, before the master volume), `freq` its main frequency (Hz), `dur` (s),
+ * `cut` (ball, jaw) the low-pass cut-off (Hz) of its noise transient — how bright the hit is.
+ */
+export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number }
 
 /** Below this linear gain (−40 dBFS) a voice is not heard over the room: none is made. */
 export const HEAR = 0.01
@@ -31,9 +37,13 @@ export function gainFor(speed: number, ref: number, cap: number, exp: number): n
 /** 0..1: how hard the hit was relative to `ref` (for pitch and brightness). */
 const hard = (speed: number, ref: number) => (speed > 0 && Number.isFinite(speed) ? Math.min(1, speed / ref) : 0)
 
-/** The voice parameters per kind: reference speed (full loudness), cap, exponent of the gain curve. */
+/**
+ * The voice parameters per kind: reference speed (full loudness), cap, exponent of the gain curve. The ball curve is
+ * flat enough (exponent 0.9 up to 4 m/s) that a 0.4 m/s touch sits ~18 dB under a full hit: heard in a break.
+ */
 export const VOICE = {
-  ball: { ref: 6, cap: 0.5, exp: 1.25 },
+  ball: { ref: 4, cap: 0.5, exp: 0.9 },
+  jaw: { ref: 4, cap: 0.4, exp: 0.9 },
   cushion: { ref: 4, cap: 0.42, exp: 1.1 },
   land: { ref: 2.5, cap: 0.45, exp: 1 },
   pocket: { ref: 3, cap: 0.5, exp: 0.8 },
@@ -42,16 +52,55 @@ export const VOICE = {
 
 const keep = (v: Voice): Voice | null => (v.gain >= HEAR ? v : null)
 
+/** The ball-ball ring: 3.6 kHz, each pair within ± 6 % of it. */
+export const PAIR_PITCH = { centre: 3600, spread: 0.06 } as const
+/** The body thock under the clack: the pair pitch times this (≈ 420–480 Hz). */
+export const BODY_RATIO = 0.125
+
+/**
+ * The fixed ringing pitch (Hz) of a ball pair, from the two ids only (order does not matter): a hash of the pair
+ * spread evenly over 3.6 kHz ± 6 %. A ball against nothing known (`b` missing) uses −1.
+ */
+export function pairPitch(a: number, b: number): number {
+  const lo = Math.min(a, b)
+  const hi = Math.max(a, b)
+  let h = Math.imul(lo + 1, 0x9e3779b1) ^ Math.imul(hi + 7, 0x85ebca77)
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
+  const u = ((h ^ (h >>> 15)) >>> 0) / 4294967296 // 0..1
+  return PAIR_PITCH.centre * (1 + PAIR_PITCH.spread * (2 * u - 1))
+}
+
+/** The transient's low-pass: 2.5 kHz for the softest touch, 10 kHz from the ball reference speed on. */
+export const CUT_SOFT = 2500
+export const CUT_HARD = 10000
+/** The ball (and jaw) transient's low-pass cut-off (Hz) for a hit at `speed`: opens with the hit, monotone. */
+export const transientCut = (speed: number) => CUT_SOFT + (CUT_HARD - CUT_SOFT) * Math.sqrt(hard(speed, VOICE.ball.ref))
+
+/** Per table kind: which cushion segments are pocket jaws (built once from the table geometry). */
+const jaws = new Map<TableKind, boolean[]>()
+function isJaw(table: TableKind, seg: number | undefined): boolean {
+  if (seg === undefined) return false
+  let j = jaws.get(table)
+  if (!j) jaws.set(table, (j = makeTable(table).cushions.map((c) => c.kind === 'jaw')))
+  return j[seg] === true
+}
+
 /** The voice of a simulation event (null: below the hearing threshold). Pockets differ by table: net or leather. */
 export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
   const s = e.speed
   switch (e.type) {
     case 'ball': {
       const p = VOICE.ball
-      // phenolic click: 3–5 kHz, brighter when harder
-      return keep({ kind: 'ball', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 3000 + 2000 * hard(s, p.ref), dur: 0.06 })
+      // phenolic clack: the pair's own ring, brighter (not higher) when harder
+      return keep({ kind: 'ball', gain: gainFor(s, p.ref, p.cap, p.exp), freq: pairPitch(e.a, e.b ?? -1), dur: 0.12, cut: transientCut(s) })
     }
     case 'cushion': {
+      if (isJaw(table, e.seg)) {
+        // a ball against a pocket jaw: a harder knock (rubber facing, wood behind) — the click before a pot
+        const p = VOICE.jaw
+        return keep({ kind: 'jaw', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 1900, dur: 0.1, cut: transientCut(s) })
+      }
       const p = VOICE.cushion
       // dull rubber: the low-pass cut-off opens a little with the hit
       return keep({ kind: 'cushion', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 260 + 700 * hard(s, p.ref), dur: 0.14 })
@@ -68,7 +117,7 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
       const g = Math.max(gainFor(s, p.ref, p.cap, p.exp), 0.12) // a pot is always heard
       return table === 'pool'
         ? keep({ kind: 'pocketNet', gain: g, freq: 110 + 60 * hard(s, p.ref), dur: 0.75 })
-        : keep({ kind: 'pocketLeather', gain: g * 0.85, freq: 85 + 40 * hard(s, p.ref), dur: 0.2 })
+        : keep({ kind: 'pocketLeather', gain: g * 0.85, freq: 85 + 40 * hard(s, p.ref), dur: 0.25 })
     }
   }
   return null

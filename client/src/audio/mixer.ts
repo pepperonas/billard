@@ -15,6 +15,8 @@ import { MAX_VOICES, VoicePool } from './voices.ts'
  * `pool` = the voice limit (24, the quietest drops); `stop` is how an evicted voice is faded out.
  */
 export const TRIM = 0.84 // ≈ −1.5 dB
+/** The limiter's threshold (dB): low enough that a break's clacks are held together, soft hits keep their place. */
+export const LIMIT_DB = -3
 /** Fade for a level change or an evicted voice (s): short enough to follow, long enough not to click. */
 export const FADE = 0.02
 
@@ -33,10 +35,13 @@ export class Mixer {
   private readonly stops = new Map<number, (at: number) => void>()
   /** The master level the settings asked for is 0: no voice need be made. */
   silent = true
+  /** Voices refused by the limit (quieter than all running ones) and running voices evicted for a louder one (renders). */
+  dropped = 0
+  evicted = 0
 
   constructor(readonly ctx: BaseAudioContext) {
     const limiter = ctx.createDynamicsCompressor()
-    limiter.threshold.value = -8
+    limiter.threshold.value = LIMIT_DB
     limiter.knee.value = 4
     limiter.ratio.value = 20
     limiter.attack.value = 0.001
@@ -74,8 +79,12 @@ export class Mixer {
    */
   admit(gain: number, when: number, dur: number, stop: (at: number) => void): boolean {
     const r = this.pool.admit(gain, when, dur)
-    if (!r) return false
+    if (!r) {
+      this.dropped++
+      return false
+    }
     if (r.evict !== null) {
+      this.evicted++
       this.stops.get(r.evict)?.(when)
       this.stops.delete(r.evict)
     }

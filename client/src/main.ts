@@ -27,7 +27,7 @@ import { bindZoom } from './input/zoom.ts'
 import { createBadges } from './ui/badges.ts'
 import { modalOpen } from './ui/dialogs.ts'
 import { loadSettings } from './ui/settings.ts'
-import { createAudio, renderStroke } from './audio/engine.ts'
+import { createAudio, renderDemoReport, renderStroke } from './audio/engine.ts'
 import { Connection, ROOM_KEY, type WebSocketLike } from './net/connection.ts'
 import { OnlineGame } from './net/online.ts'
 import { gameHash, type GameKind } from '../../shared/game/index.ts'
@@ -312,7 +312,7 @@ const debug = installDebug({
   mode: () => (view === null ? rig.mode : null), rig, rigActive: view === null,
   game: () => flow.debugState(), flow: flow.debug, setGame: (k, m, level) => flow.debug.start(k === 'snooker' ? 'snooker' : '8ball', m, undefined, level),
   pwa: { state: () => ({ pending: pwa.pending, offline: pwa.offline(), toast: !updateToast.classList.contains('off'), build: __BUILD__, controlled: !!navigator.serviceWorker?.controller }), show: showToast },
-  audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool') },
+  audio: { state: audio.state, renderLast: () => renderStroke(host.session.lastStroke(), host.ts.kind === 'snooker' ? 'snooker' : 'pool'), renderDemo: renderDemoReport },
   online: () => {
     const o = online
     if (!o) return null

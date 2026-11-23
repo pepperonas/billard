@@ -3,7 +3,8 @@ import { newGame, poolSpots } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/simulate.ts'
 import { recordSnaps, Playback, type Snapshot } from '../../client/src/playback.ts'
 import { PlayClock, Replay } from '../../client/src/game/replay.ts'
-import { cueVoice, EventCursor, gainFor, HEAR, MAX_VOICES, rollGain, rollSpeed, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
+import { BODY_RATIO, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairPitch, PAIR_PITCH, rollGain, rollSpeed, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
+import { makeTable } from '../../shared/sim/table.ts'
 
 const ev = (type: SimEvent['type'], speed: number, t = 0.1): SimEvent => ({ t, type, a: 0, b: type === 'ball' ? 1 : undefined, speed })
 const SPEEDS = [0.06, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 30]
@@ -34,14 +35,76 @@ describe('voice loudness', () => {
     expect(voiceFor(ev('ball', 0.05), 'snooker')).toBeNull()
     expect(voiceFor(ev('ball', 1), 'pool')!.gain).toBeGreaterThanOrEqual(HEAR)
   })
-  it('pitch: the ball click sits in 3–5 kHz and rises with the hit; the pocket differs by table', () => {
-    const lo = voiceFor(ev('ball', 0.3), 'pool')!
-    const hi = voiceFor(ev('ball', 9), 'pool')!
-    expect(lo.freq).toBeGreaterThanOrEqual(3000)
-    expect(hi.freq).toBeLessThanOrEqual(5000)
-    expect(hi.freq).toBeGreaterThan(lo.freq)
+  it('pitch: the ball ring stays the same however hard the hit (only the pair sets it); the pocket differs by table', () => {
+    const pair = (s: number) => voiceFor({ t: 0, type: 'ball', a: 3, b: 7, speed: s }, 'pool')!.freq
+    const f = pair(0.3)
+    for (const s of [0.1, 0.5, 1, 2, 4, 8, 12]) expect(pair(s), `${s} m/s`).toBe(f)
+    expect(f).toBe(pairPitch(3, 7))
     expect(voiceFor(ev('pocket', 1), 'pool')!.kind).toBe('pocketNet')
     expect(voiceFor(ev('pocket', 1), 'snooker')!.kind).toBe('pocketLeather')
+  })
+  it('the pair pitch: deterministic, the same either way round, 3.6 kHz ± 6 %, and spread over the pairs', () => {
+    expect(PAIR_PITCH).toEqual({ centre: 3600, spread: 0.06 })
+    const seen = new Set<number>()
+    for (let a = 0; a < 22; a++) {
+      for (let b = a + 1; b < 22; b++) {
+        const f = pairPitch(a, b)
+        expect(pairPitch(b, a)).toBe(f)
+        expect(pairPitch(a, b)).toBe(f)
+        expect(f).toBeGreaterThanOrEqual(3600 * 0.94)
+        expect(f).toBeLessThanOrEqual(3600 * 1.06)
+        seen.add(Math.round(f))
+      }
+    }
+    // 231 pairs: the pitches use the whole band, not a few values
+    expect(seen.size).toBeGreaterThan(150)
+    const all = [...seen]
+    expect(Math.max(...all) - Math.min(...all)).toBeGreaterThan(3600 * 0.1)
+  })
+  it('the body thock sits at 300–600 Hz for every pair', () => {
+    for (let a = 0; a < 22; a++) for (let b = a + 1; b < 22; b++) {
+      const f = pairPitch(a, b) * BODY_RATIO
+      expect(f).toBeGreaterThanOrEqual(300)
+      expect(f).toBeLessThanOrEqual(600)
+    }
+  })
+  it('the transient low-pass opens with the hit: 2.5 kHz soft, 10 kHz hard, monotone in speed', () => {
+    expect(CUT_SOFT).toBe(2500)
+    expect(CUT_HARD).toBe(10000)
+    const c = SPEEDS.map(transientCut)
+    for (let i = 1; i < c.length; i++) expect(c[i]!, `${SPEEDS[i]}`).toBeGreaterThan(c[i - 1]! - 1e-9)
+    expect(c[0]!).toBeLessThan(c[5]!)
+    expect(transientCut(0)).toBe(CUT_SOFT)
+    expect(transientCut(VOICE.ball.ref)).toBe(CUT_HARD)
+    expect(transientCut(30)).toBe(CUT_HARD)
+    expect(transientCut(NaN)).toBe(CUT_SOFT)
+    for (const s of SPEEDS) expect(voiceFor(ev('ball', s), 'pool')?.cut ?? transientCut(s)).toBe(transientCut(s))
+  })
+  it('the ball gain curve: ref 4 m/s, exponent 0.9, cap 0.5; the ring lasts 0.12 s', () => {
+    expect(VOICE.ball).toEqual({ ref: 4, cap: 0.5, exp: 0.9 })
+    expect(voiceFor(ev('ball', 2), 'pool')!.gain).toBeCloseTo(0.5 * 0.5 ** 0.9, 12)
+    expect(voiceFor(ev('ball', 0.4), 'pool')!.gain).toBeCloseTo(0.5 * 0.1 ** 0.9, 12)
+    expect(voiceFor(ev('ball', 4), 'pool')!.gain).toBe(0.5)
+    expect(voiceFor(ev('ball', 1), 'pool')!.dur).toBe(0.12)
+    // a soft hit is only ~20 dB under a full one (was ~33 dB): it is heard in a break
+    const soft = voiceFor(ev('ball', 0.4), 'pool')!.gain
+    expect(20 * Math.log10(soft / 0.5)).toBeGreaterThan(-21)
+  })
+  it('a ball against a jaw is a jaw clack; against a straight cushion the rubber thump', () => {
+    for (const table of ['pool', 'snooker'] as TableKind[]) {
+      const t = makeTable(table)
+      const jaw = t.cushions.findIndex((c) => c.kind === 'jaw')
+      const straight = t.cushions.findIndex((c) => c.kind === 'cushion')
+      expect(voiceFor({ t: 0, type: 'cushion', a: 1, seg: jaw, speed: 1 }, table)!.kind).toBe('jaw')
+      expect(voiceFor({ t: 0, type: 'cushion', a: 1, seg: straight, speed: 1 }, table)!.kind).toBe('cushion')
+      for (let i = 0; i < t.cushions.length; i++) {
+        const k = voiceFor({ t: 0, type: 'cushion', a: 1, seg: i, speed: 1 }, table)!.kind
+        expect(k).toBe(t.cushions[i]!.kind === 'jaw' ? 'jaw' : 'cushion')
+      }
+      const g = SPEEDS.map((s) => voiceFor({ t: 0, type: 'cushion', a: 1, seg: jaw, speed: s }, table)?.gain ?? 0)
+      for (let i = 1; i < g.length; i++) expect(g[i]!).toBeGreaterThanOrEqual(g[i - 1]!)
+      expect(Math.max(...g)).toBeLessThanOrEqual(0.5)
+    }
   })
   it('rolling: silent at rest, monotone and capped', () => {
     expect(rollGain(0)).toBe(0)
@@ -151,6 +214,21 @@ describe('the output ceiling', () => {
 })
 
 describe('Mixer', () => {
+  it('the limiter threshold is −3 dB', async () => {
+    const { Mixer, LIMIT_DB } = await import('../../client/src/audio/mixer.ts')
+    expect(LIMIT_DB).toBe(-3)
+    let threshold = 0
+    const ctx = fakeCtx() as unknown as { createDynamicsCompressor: () => { threshold: { value: number } } }
+    const make = ctx.createDynamicsCompressor
+    ctx.createDynamicsCompressor = () => {
+      const c = make()
+      queueMicrotask(() => (threshold = c.threshold.value))
+      return c
+    }
+    new Mixer(ctx as unknown as BaseAudioContext)
+    await Promise.resolve()
+    expect(threshold).toBe(-3)
+  })
   /** A stand-in context: just enough of the Web Audio API for the graph and the level. */
   function fakeCtx() {
     const param = (value = 0) => ({ value, cancelScheduledValues() {}, setTargetAtTime(v: number) { this.value = v } })
