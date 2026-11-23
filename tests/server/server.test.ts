@@ -327,14 +327,14 @@ describe('server: websocket', () => {
   })
 
   it('main reads the options from argv and the environment (port, root, clock, desync) and rejects on a taken port', async () => {
-    const s = await main(['node', 'index.js', '--clock-ms=300', '--desync'], { PORT: '0', ROOT: join(dir, 'site') })
+    const s = await main(['node', 'index.js', '--clock-ms=1500', '--desync'], { PORT: '0', ROOT: join(dir, 'site') })
     running.push(s)
     const a = new Client(s.port)
     const b = new Client(s.port)
     await Promise.all([a.opened(), b.opened()])
     a.send({ t: 'create', v: 'dev', kind: '8ball', name: 'A' })
     b.send({ t: 'join', v: 'dev', code: (await a.until('room')).code, name: 'B' })
-    // desync: A breaks at once (well inside the 300 ms clock); the broadcast hash is not the hash of a local replay
+    // desync: A breaks at once (well inside the 1.5 s clock: the level-0 search can take a few hundred ms on a loaded machine); the broadcast hash is not the hash of a local replay
     const start0 = await a.until('start')
     const mv = aiMove(structuredClone(start0.game), 0, 1)
     if (mv.kind !== 'shot') throw new Error('no break')
@@ -344,8 +344,8 @@ describe('server: websocket', () => {
     const local = structuredClone(start0.game)
     expect(play(local, mv.input).ok).toBe(true)
     expect(shot.hash).not.toBe(gameHash(local))
-    // the 300 ms clock: the next stroke is the server's own move
-    for (let i = 0; i < 200 && !b.msgs.some((m) => m.t === 'shot' && m.auto); i++) await sleep(10)
+    // the 1.5 s clock: the next stroke is the server's own move
+    for (let i = 0; i < 500 && !b.msgs.some((m) => m.t === 'shot' && m.auto); i++) await sleep(10)
     expect(b.msgs.some((m) => m.t === 'shot' && m.auto)).toBe(true)
     await expect(main(['node', 'index.js'], { PORT: String(s.port), ROOT: join(dir, 'site') })).rejects.toBeTruthy()
   })
