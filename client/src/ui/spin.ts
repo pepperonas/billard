@@ -1,5 +1,5 @@
 import { num, onLang, t } from '../i18n.ts'
-import { ELEV_MAX_DEG, elevView } from '../input/aim.ts'
+import { ELEV_MAX_DEG, elevStep, elevView } from '../input/aim.ts'
 
 /**
  * The spin disc and the elevation slider (bottom right). The disc is the cue ball seen from behind: a tap or a drag
@@ -115,6 +115,16 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
       e.preventDefault()
     }
   })
+  // keys step from the wish (elevStep), not from the thumb: with the cue lifted the thumb shows the minimum
+  range.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const next = elevStep(e.key, d.read().wish)
+    if (next === null) return
+    e.preventDefault()
+    d.setElev(next)
+    last = ''
+    show()
+  })
   range.addEventListener('input', () => {
     d.setElev(Math.sin(Number(range.value) * deg))
     // the slider snaps back up to the minimum at once: the thumb moved, so the cached picture no longer holds
@@ -152,6 +162,8 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
   return {
     update(visible: boolean): void {
       root.classList.toggle('off', !visible)
+      // the ↺ follows the same rule as key 0: only while aiming (visibility only, the DOM rule during a stroke)
+      reset.classList.toggle('off', !visible)
       if (visible) show()
     },
   }

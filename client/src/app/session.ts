@@ -965,9 +965,12 @@ export function createSession(d: SessionDeps) {
       aim.setElev(e)
       aimChanged()
     },
-    /** Spin to the centre, the elevation back to the default (the ↺ button); only the person on turn's own values. */
+    /**
+     * Spin to the centre, the elevation back to the default (the ↺ button); only the person on turn's own values. Like
+     * key 0 and the gamepad: only while aiming (`canAim`) — the panel and its button are hidden (`off`) otherwise.
+     */
     resetSpin(): void {
-      if (!interactive || locked()) return
+      if (!interactive || !canAim()) return
       aim.reset()
       aimChanged()
     },

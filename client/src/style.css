@@ -235,6 +235,7 @@ legend { padding: 0; margin-bottom: 7px; font: 650 12px/1 system-ui, sans-serif;
 @media (hover: hover) { #spin-reset:hover .spin-reset-face { border-color: #f0c27a; color: #f0c27a; } }
 #spin-reset:active .spin-reset-face { background: rgba(60, 46, 30, .95); }
 #spin-reset:focus-visible { outline: none; }
+#spin-reset.off { visibility: hidden; pointer-events: none; }
 #spin-reset:focus-visible .spin-reset-face { outline: 2px solid #f0c27a; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { #spin-reset .spin-reset-face { transition: none; } }
 

@@ -66,7 +66,7 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
       }
       let bottom = 0
       if (w < h)
-        for (const id of ['spin-ui', 'actions', 'prompt', 'hint']) {
+        for (const id of ['spin-ui', 'spin-reset', 'actions', 'prompt', 'hint']) {
           const r = shown(id)
           if (r && r.top >= h / 2) bottom = Math.max(bottom, h - r.top)
         }

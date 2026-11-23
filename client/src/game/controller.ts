@@ -287,6 +287,8 @@ export class ShotController {
     if (game.shotNo !== this.game.shotNo) this.last = null
     // a new frame (online: a rematch) starts its tray afresh
     if (game.shotNo === 0 || game.shotNo < this.game.shotNo) this.pots.clear()
+    // a position the log did not see (a reload, a resync mid-frame): the trays show nothing rather than partial counts
+    else if (game.shotNo !== this.game.shotNo) this.pots.forget()
     this.game = game
     this.pb = null
     this.clearChoices()

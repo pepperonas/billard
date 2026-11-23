@@ -131,4 +131,45 @@ describe('the shot controller\'s pot log', () => {
       expect(c.pots.strokes.length, option).toBe(cleared ? 0 : 1)
     }
   })
+
+  it('a log that does not reach back to the frame start (reload, resync): nothing rather than partial counts', () => {
+    const sn = newGame('snooker', 1, 0)
+    sn.rules = { ...sn.rules, scores: [12, 0] } as Game['rules']
+    const one = [{ shooter: 0 as const, ids: [1], foul: false }]
+    expect(trayModel(sn, one, false)).toEqual([[], []])
+    expect(trayModel(sn, one)[0]).toEqual([{ id: 1, on: true, n: 1 }])
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...g.rules, phase: 'open', ballInHand: 'none' } as Game['rules']
+    for (const id of [3, 10]) ball(g, id).potted = true
+    const log = [{ shooter: 1 as const, ids: [10], foul: false }]
+    expect(trayModel(g, log, false)).toEqual([[], []])
+    expect(trayModel(g, log)[1]).toEqual([{ id: 10, on: true }])
+    // a group's tray comes from the table and stays
+    g.rules = { ...g.rules, groups: ['solids', null] } as Game['rules']
+    expect(trayModel(g, log, false)[0].filter((b) => b.on).map((b) => b.id)).toEqual([3])
+    expect(trayModel(g, log, false)[1]).toEqual([])
+  })
+  it('the controller: adopting a position mid-frame marks the log incomplete; a new frame makes it whole', async () => {
+    const { ShotController, SyncRunner } = await import('../../client/src/game/controller.ts')
+    const c = new ShotController('snooker', 1, new SyncRunner(), 0)
+    const later = structuredClone(c.game)
+    later.shotNo = 5
+    expect(c.adopt(later)).toBe(true)
+    expect(c.pots.complete).toBe(false)
+    const same = structuredClone(c.game)
+    expect(c.adopt(same)).toBe(true)
+    expect(c.pots.complete).toBe(false)
+    expect(c.adopt(newGame('snooker', 2, 0))).toBe(true)
+    expect(c.pots.complete).toBe(true)
+  })
+  it('PotLog: forget empties and marks incomplete, clear makes it whole again', () => {
+    const l = new PotLog()
+    expect(l.complete).toBe(true)
+    l.add(0, [1], false)
+    l.forget()
+    expect(l.strokes).toEqual([])
+    expect(l.complete).toBe(false)
+    l.clear()
+    expect(l.complete).toBe(true)
+  })
 })

@@ -60,7 +60,16 @@ describe('AI vs AI smoke', () => {
 })
 
 describe('AI vs AI, Kneipenregeln', () => {
-  // the AI judges through the game layer (play on copies): the variant of the game it plays is the one it searches with
+  // the AI judges through the game layer (play on copies): the variant of the game it plays is the one it searches with.
+  // One game ungated (the variant kept, ends); the determinism repeat and the second seed are in the gated run.
+  it('8-ball pub, level 0 vs 0, seed 1: ends within the cap, the variant kept', () => {
+    const a = runAi('8ball', 1, [0, 0], { eightRules: 'pub' })
+    expect(a.over).toBe(true)
+    expect(a.rules).toMatchObject({ variant: 'pub' })
+  }, 600_000)
+})
+
+describe.skipIf(!process.env.AI_BALANCE)('AI vs AI, Kneipenregeln (gated: npm run test:ai)', () => {
   for (const seed of [1, 2])
     it(`8-ball pub, level 0 vs 0, seed ${seed}: ends within the cap, deterministic, the variant kept`, () => {
       const a = runAi('8ball', seed, [0, 0], { eightRules: 'pub' })

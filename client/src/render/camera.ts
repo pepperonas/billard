@@ -288,7 +288,25 @@ export function isOverview(t: Table, box: Box): boolean {
   return ((box.x1 - box.x0) * (box.y1 - box.y0)) / (t.length * t.width) > OVERVIEW_SHARE
 }
 
+/**
+ * The last stroke pose and what it was made from: the aim camera asks for it every frame of a stroke with the same box
+ * (fixed when the stroke starts), so it is computed once per box, aspect, heading, elevation and safe area. The pose is
+ * shared: callers read it, never change it.
+ */
+let boxMemo: { t: Table; aspect: number; box: Box; x0: number; y0: number; x1: number; y1: number; dx: number; dy: number; elev: number; safe: string; pose: Pose } | null = null
+const safeKey = (s?: Safe) => (s ? `${s.top},${s.bottom},${s.left},${s.right}` : '')
+
 export function strokeBoxPose(t: Table, aspect: number, box: Box, dir: Vec2, elev: number, safe?: Safe): Pose {
+  const m = boxMemo
+  const sk = safeKey(safe)
+  if (m && m.t === t && m.aspect === aspect && m.x0 === box.x0 && m.y0 === box.y0 && m.x1 === box.x1 && m.y1 === box.y1 && m.dx === dir.x && m.dy === dir.y && m.elev === elev && m.safe === sk)
+    return m.pose
+  const pose = strokeBoxPoseOf(t, aspect, box, dir, elev, safe)
+  boxMemo = { t, aspect, box, x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1, dx: dir.x, dy: dir.y, elev, safe: sk, pose }
+  return pose
+}
+
+function strokeBoxPoseOf(t: Table, aspect: number, box: Box, dir: Vec2, elev: number, safe?: Safe): Pose {
   const whole = isOverview(t, box)
   const fov = MAX_FOV
   const s = t.length / 2.54
@@ -362,6 +380,12 @@ export class CameraRig {
   private held: { g: number[]; left: number } | null = null
   /** The tv lean's follow point as used (eased towards the moving balls when they are slow), and the fastest ball. */
   private leanAt: THREE.Vector3 | null = null
+  /** Per-frame scratch (no allocation in `update`): the lean point's storage, its step, the spring's last state, the placed pose. */
+  private readonly leanVec = new THREE.Vector3()
+  private readonly gapVec = new THREE.Vector3()
+  private readonly was = new Array<number>(N).fill(0)
+  private readonly upVec = new THREE.Vector3()
+  private readonly placePose: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), fov: 40 }
   private fastest = 0
   /** True when the camera is at rest at its target pose (as of the last `update`). */
   settled = false
@@ -513,11 +537,12 @@ export class CameraRig {
     if (still) this.leanAt = null
     else {
       const target = this.ctx.follow ?? null
-      if (this.fastest >= LEAN_SLOW || this.leanAt === null) this.leanAt = target ? target.clone() : null
+      if (this.fastest >= LEAN_SLOW || this.leanAt === null) this.leanAt = target ? this.leanVec.copy(target) : null
       else {
         // slow balls: ease the lean (towards them, or back to the centre) so the look point moves ≤ LEAN_LOOK_MAX
-        const to = target ?? new THREE.Vector3()
-        const gap = to.clone().sub(this.leanAt)
+        const gap = this.gapVec.set(0, 0, 0)
+        if (target) gap.copy(target)
+        gap.sub(this.leanAt)
         const step = (LEAN_LOOK_MAX / LEAN) * h
         if (gap.length() > step) gap.setLength(step)
         this.leanAt.add(gap)
@@ -535,7 +560,8 @@ export class CameraRig {
       this.x = g
       this.v.fill(0)
     } else {
-      const was = this.x.slice()
+      const was = this.was
+      for (let i = 0; i < N; i++) was[i] = this.x[i]!
       for (let i = 0; i < N; i++) [this.x[i], this.v[i]] = springStep(this.x[i]!, this.v[i]!, g[i]!, h, w)
       // into the stroke pose: fast, but the camera (and its look point) never moves faster than STROKE_VMAX — a long way
       // (the overview, metres away) is a steady glide, not a whip. All components scaled alike: the view stays coherent
@@ -560,8 +586,13 @@ export class CameraRig {
     this.settled = !held && x.every((xi, i) => Math.abs(xi - g[i]!) < 1e-4 && Math.abs(this.v[i]!) < 1e-3)
     if (this.settled && !this.ctx.stroke) this.rate = SPRING
     this.settledMode = this.settled ? this.mode : null
-    const up = new THREE.Vector3(x[6], x[7], x[8])
+    const up = this.upVec.set(x[6]!, x[7]!, x[8]!)
     if (up.lengthSq() < 1e-8) up.set(0, 1, 0)
-    place(this.camera, { pos: new THREE.Vector3(x[0], x[1], x[2]), look: new THREE.Vector3(x[3], x[4], x[5]), up: up.normalize(), fov: x[9]! }, this.aspect)
+    const p = this.placePose
+    p.pos.set(x[0]!, x[1]!, x[2]!)
+    p.look.set(x[3]!, x[4]!, x[5]!)
+    p.up = up.normalize()
+    p.fov = x[9]!
+    place(this.camera, p, this.aspect)
   }
 }

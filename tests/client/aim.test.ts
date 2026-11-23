@@ -23,6 +23,7 @@ import {
   SPIN_MAX,
   type AimState,
   elevView,
+  elevStep,
   PlayerAims,
   COMPUTER,
 } from '../../client/src/input/aim.ts'
@@ -263,6 +264,24 @@ describe('elevView: one number for the thumb and the label', () => {
     // the wish at or above the minimum: not raised, even with a high minimum
     expect(elevView(s(30), s(30), s(20)).raised).toBe(false)
     expect(elevView(s(6), s(2), s(6)).raised).toBe(true)
+  })
+})
+
+describe('elevStep: the slider keys step from the wish, not from the lifted thumb', () => {
+  const s = (d: number) => Math.sin(d * Math.PI / 180)
+  const deg = (x: number | null) => (x === null ? null : Math.round(Math.asin(x) / (Math.PI / 180)))
+  it('a cue lifted to 22° with a wish of 10°: ArrowDown gives 9°, not 21° (minimum − 1)', () => {
+    expect(deg(elevStep('ArrowDown', s(10)))).toBe(9)
+    expect(deg(elevStep('ArrowLeft', s(10)))).toBe(9)
+    expect(deg(elevStep('ArrowUp', s(10)))).toBe(11)
+    expect(deg(elevStep('ArrowRight', s(10)))).toBe(11)
+    expect(deg(elevStep('PageUp', s(10)))).toBe(20)
+    expect(deg(elevStep('PageDown', s(5)))).toBe(0)
+    expect(deg(elevStep('Home', s(30)))).toBe(0)
+    expect(deg(elevStep('End', s(3)))).toBe(ELEV_MAX_DEG)
+    expect(deg(elevStep('ArrowUp', s(ELEV_MAX_DEG)))).toBe(ELEV_MAX_DEG)
+    expect(elevStep('Enter', s(10))).toBeNull()
+    expect(elevStep('a', s(10))).toBeNull()
   })
 })
 

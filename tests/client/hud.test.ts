@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newGame, type Game } from '../../shared/game/index.ts'
-import { breakNote, groupPl, hudModel, playerNames, turnChange } from '../../client/src/ui/hud.ts'
+import { breakNote, groupPl, hudModel, playerNames, traysOf, turnChange } from '../../client/src/ui/hud.ts'
 import type { EightState, Verdict } from '../../shared/game/index.ts'
 import { setLang, tf } from '../../client/src/i18n.ts'
 
@@ -128,7 +128,41 @@ describe('break note', () => {
     expect(breakNote({ ...open(0), continues: false }, [])).toBeNull()
     expect(breakNote({ ...open(0), notes: [] }, [11])).toBeNull()
     expect(breakNote(open(0), [8])).toBeNull()
+  })
+  it('nothing when the 8 went down on a legal break: the rule notes say it, a decision follows', () => {
+    setLang('de')
+    // WPA: 8 + group balls, no foul → phase decision, notes legalBreak + eightOnBreak
+    const eight: Verdict<EightState> = { ...open(0), state: { ...open(0).state, phase: 'decision', options: ['spotEightAndShoot', 'reRack'] }, notes: ['legalBreak', 'eightOnBreak'] }
+    expect(breakNote(eight, [2, 8, 11])).toBeNull()
+    expect(breakNote({ ...eight, state: { ...eight.state, phase: 'open' } }, [2, 8])).toBeNull()
+    expect(breakNote({ ...eight, notes: ['legalBreak'] }, [2, 8])).toBeNull()
     const g = newGame('snooker', 1, 0)
     expect(breakNote({ state: g.rules as never, foul: null, continues: true, placements: [], notes: ['legalBreak'] }, [1])).toBeNull()
+  })
+})
+
+describe('trays memo (the scoreboard is built every idle frame)', () => {
+  it('the same trays while nothing changed; new ones after a stroke logged, new rules, a new world, a stroke number or completeness', () => {
+    const g = newGame('snooker', 1, 0)
+    const log: { shooter: 0 | 1; ids: number[]; foul: boolean }[] = [{ shooter: 0, ids: [1], foul: false }]
+    const a = traysOf(g, log, true)
+    expect(traysOf(g, log, true)).toBe(a)
+    log.push({ shooter: 0, ids: [21], foul: false })
+    const b = traysOf(g, log, true)
+    expect(b).not.toBe(a)
+    expect(b[0]).toEqual([{ id: 1, on: true, n: 1 }, { id: 21, on: true, n: 1 }])
+    expect(traysOf(g, log, false)).toEqual([[], []])
+    expect(traysOf(g, log, true)).toEqual(b)
+    let prev = traysOf(g, log, true)
+    g.rules = { ...g.rules } as Game['rules']
+    expect(traysOf(g, log, true)).not.toBe(prev)
+    prev = traysOf(g, log, true)
+    g.world = { ...g.world }
+    expect(traysOf(g, log, true)).not.toBe(prev)
+    prev = traysOf(g, log, true)
+    g.shotNo++
+    expect(traysOf(g, log, true)).not.toBe(prev)
+    prev = traysOf(g, log, true)
+    expect(traysOf(g, [...log], true)).not.toBe(prev)
   })
 })

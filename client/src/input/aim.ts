@@ -1,4 +1,4 @@
-import { clampSpin, ELEV_MAX, PULL_MAX, type Game } from '../../../shared/game/index.ts'
+import { clampSpin, ELEV_MAX, ELEV_MAX_DEG, PULL_MAX, type Game } from '../../../shared/game/index.ts'
 import type { Shot, Vec2 } from '../../../shared/sim/index.ts'
 
 /**
@@ -208,6 +208,20 @@ const RAISED_ABOVE_DEG = 5
  * The elevation display: `deg` is the shown elevation in whole degrees — the slider thumb AND the label show it (the
  * stroke uses it too); `minDeg` the minimum; `raised` when the minimum lifts the cue above the wish and lies above 5°.
  */
+/**
+ * The elevation slider's key step, taken from the WISH (sine), not from the thumb: while a ball or the rail lifts the
+ * cue the thumb shows the minimum, and the browser's own step from there would store (minimum − 1°) as the wish.
+ * Arrow up/right +1°, down/left −1°, Page Up/Down ±10°, Home 0°, End the cap; the result is a sine in [0, sin(cap)].
+ * Null for any other key.
+ */
+export function elevStep(key: string, wish: number): number | null {
+  const d: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }
+  const from = toDeg(wish)
+  const to = key === 'Home' ? 0 : key === 'End' ? ELEV_MAX_DEG : key in d ? from + d[key]! : null
+  if (to === null) return null
+  return Math.sin(clamp(to, 0, ELEV_MAX_DEG) * (Math.PI / 180))
+}
+
 export function elevView(elev: number, wish: number, min: number): { deg: number; minDeg: number; raised: boolean } {
   const minDeg = toDeg(min)
   return { deg: toDeg(elev), minDeg, raised: min > wish + 1e-9 && minDeg > RAISED_ABOVE_DEG }

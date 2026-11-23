@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { gameHash, newGame, poolSpots, type Game, type World } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/simulate.ts'
 import { makeTable } from '../../shared/sim/index.ts'
@@ -262,7 +262,11 @@ function worstRise(pb: Playback, clock: PlayClock): { rise: number; at: string }
 
 describe('slow motion never speeds a rolling ball up on screen (seeded strokes)', () => {
   // whole seeded games of random strokes, every stroke recorded as the worker does; ≥ 500 strokes
-  const strokes = seededStrokes(500)
+  // built in beforeAll, not at collection time: a run filtered to other tests does not pay for 500 strokes
+  let strokes: ReturnType<typeof seededStrokes> = []
+  beforeAll(() => {
+    strokes = seededStrokes(500)
+  }, 120_000)
   it('on ≥ 500 strokes the on-screen speed never rises more than 5 % over 50 ms while the simulated speed falls', () => {
     expect(strokes.length).toBeGreaterThanOrEqual(500)
     let slowed = 0

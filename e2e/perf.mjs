@@ -15,7 +15,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import { homedir, loadavg } from 'node:os'
-import { extname, join, normalize } from 'node:path'
+import { extname, join, normalize, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
@@ -208,7 +208,7 @@ if (NET) {
 if (INTERACTIVE) {
   const builds = [{ name: 'this build', port }]
   if (COMPARE) {
-    const c = await serve(join(process.cwd(), COMPARE))
+    const c = await serve(resolve(process.cwd(), COMPARE))
     servers.push(c.server)
     builds.unshift({ name: COMPARE, port: c.port })
   }

@@ -62,6 +62,32 @@ describe('strokeBox (the moving balls over the whole stroke)', () => {
 })
 
 describe('strokeBoxPose (box → pose)', () => {
+  it('is computed once per box, aspect, heading, elevation and safe area (the same pose object), anew when one changes', () => {
+    const t = makeTable('pool')
+    const box = { x0: -0.4, y0: -0.2, x1: 0.3, y1: 0.25 }
+    const dir = { x: 1, y: 0.1 }
+    const safe = { top: 0.1, bottom: 0.05, left: 0, right: 0 }
+    const a = strokeBoxPose(t, 16 / 9, box, dir, 0.1, safe)
+    expect(strokeBoxPose(t, 16 / 9, { ...box }, { ...dir }, 0.1, { ...safe })).toBe(a)
+    const variants: (() => ReturnType<typeof strokeBoxPose>)[] = [
+      () => strokeBoxPose(t, 4 / 3, box, dir, 0.1, safe),
+      () => strokeBoxPose(t, 16 / 9, { ...box, x1: 0.5 }, dir, 0.1, safe),
+      () => strokeBoxPose(t, 16 / 9, box, { x: 1, y: -0.1 }, 0.1, safe),
+      () => strokeBoxPose(t, 16 / 9, box, dir, 0.5, safe),
+      () => strokeBoxPose(t, 16 / 9, box, dir, 0.1, { ...safe, top: 0.2 }),
+      () => strokeBoxPose(t, 16 / 9, box, dir, 0.1),
+      () => strokeBoxPose(makeTable('snooker'), 16 / 9, box, dir, 0.1, safe),
+    ]
+    for (const v of variants) {
+      const prime = strokeBoxPose(t, 16 / 9, box, dir, 0.1, safe)
+      // one input changed right after the first: a stale memo would hand back the first pose
+      expect(v()).not.toBe(prime)
+    }
+    // back to the first inputs: the same values again
+    const again = strokeBoxPose(t, 16 / 9, box, dir, 0.1, safe)
+    expect(again.pos.toArray()).toEqual(a.pos.toArray())
+    expect(again.look.toArray()).toEqual(a.look.toArray())
+  })
   const box: Box = { x0: -0.4, y0: -0.2, x1: 0.5, y1: 0.15 }
   const dir = { x: 1, y: 0.1 }
   for (const t of tables)

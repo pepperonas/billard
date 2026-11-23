@@ -22,13 +22,31 @@ export type HudModel = {
   over: { winner: Player; name: string } | null
 }
 
-/** `pots`: the shot controller's log of who potted what (for the trays; none = empty trays at the open table). */
-export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [string, string]; pots?: readonly PotStroke[] }): HudModel {
+const NO_POTS: readonly PotStroke[] = []
+/**
+ * The trays of the last scoreboard model: the scoreboard is built every idle frame, the trays change only with a stroke,
+ * a decision or the log. Keyed by the game, its rules and world objects (a decision or a debug patch replaces them), its
+ * stroke number, the log array, its length and whether it is complete.
+ */
+let trayMemo: { g: Game; rules: unknown; world: unknown; shotNo: number; log: readonly PotStroke[]; len: number; complete: boolean; trays: ReturnType<typeof trayModel> } | null = null
+export function traysOf(g: Game, log: readonly PotStroke[], complete: boolean): ReturnType<typeof trayModel> {
+  const m = trayMemo
+  if (m && m.g === g && m.rules === g.rules && m.world === g.world && m.shotNo === g.shotNo && m.log === log && m.len === log.length && m.complete === complete) return m.trays
+  const trays = trayModel(g, log, complete)
+  trayMemo = { g, rules: g.rules, world: g.world, shotNo: g.shotNo, log, len: log.length, complete, trays }
+  return trays
+}
+
+/**
+ * `pots`: the shot controller's log of who potted what (for the trays; none = empty trays at the open table).
+ * `potsComplete`: false when that log does not reach back to the frame's start (`PotLog.complete`).
+ */
+export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [string, string]; pots?: readonly PotStroke[]; potsComplete?: boolean }): HudModel {
   const g = o.game
   const r = g.rules
   if (o.mode === 'training')
     return { mode: 'training', kind: g.kind, players: [{ name: o.names[0], active: false }, { name: o.names[1], active: false }], ballInHand: null, over: null }
-  const trays = trayModel(g, o.pots ?? [])
+  const trays = traysOf(g, o.pots ?? NO_POTS, o.potsComplete ?? true)
   const over = r.phase === 'over' && r.winner !== null ? { winner: r.winner, name: o.names[r.winner] } : null
   const player = (p: Player): PlayerView => {
     const base = { name: o.names[p], active: r.phase !== 'over' && r.turn === p }
@@ -47,11 +65,13 @@ export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [st
  * where the rules gave the breaker a group on the break (a pub variant), „… – du spielst die Halben, weiter am Zug“.
  * `potted`: the stroke's object balls pocketed (game/tray.ts `potsOf`). `other`: the name of the breaker when it is not
  * a person at this screen (the computer, the online opponent) — the note then names him instead of „du“. Null for
- * anything else.
+ * anything else — also when the 8 went down on the break (note `eightOnBreak`, a decision follows: spot it or re-rack):
+ * the table is then not simply open, the rule notes say what happened.
  */
 export function breakNote(v: Verdict<EightState> | Verdict<SnookerState>, potted: number[], other: string | null = null): string | null {
   const st = v.state
   if (st.kind !== '8ball' || !v.notes.includes('legalBreak') || v.foul !== null || !v.continues) return null
+  if (v.notes.includes('eightOnBreak') || st.phase === 'decision') return null
   const solids = potted.filter((id) => id >= 1 && id <= 7).length
   const stripes = potted.filter((id) => id >= 9 && id <= 15).length
   if (!solids && !stripes) return null

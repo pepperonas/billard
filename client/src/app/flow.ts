@@ -306,7 +306,7 @@ export function createFlow(d: FlowDeps) {
       const g = s.shots.game
       const menu = d.menuOpen()
       const on = s.online
-      let model = menu ? null : hudModel({ mode: s.mode === 'training' ? 'training' : 'match', game: g, names, pots: s.shots instanceof ShotController ? s.shots.pots.strokes : undefined })
+      let model = menu ? null : hudModel({ mode: s.mode === 'training' ? 'training' : 'match', game: g, names, pots: s.shots instanceof ShotController ? s.shots.pots.strokes : undefined, potsComplete: s.shots instanceof ShotController ? s.shots.pots.complete : true })
       // online the frame can also end by a forfeit (the rules are not over then): the scoreboard names the winner
       if (model && on?.over && !model.over) model = { ...model, players: [{ ...model.players[0], active: false }, { ...model.players[1], active: false }], over: { winner: on.over.winner, name: names[on.over.winner] } }
       board.render(model)

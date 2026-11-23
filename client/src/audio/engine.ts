@@ -571,7 +571,8 @@ export async function renderStroke(l: { playback: Playback; power: number } | nu
   const loudest = Math.max(0, ...share)
   const contacts = share.length
   const within30 = share.filter((x) => x > 0 && x >= loudest * 10 ** (-30 / 20)).length
-  return report(r, { contacts, within30, sharesDb: share.map((x) => Math.round(20 * Math.log10(x / loudest))) })
+  const ballVoices = r.played.filter((p) => p.kind === 'ball').length
+  return report(r, { contacts, within30, ballVoices, sharesDb: share.map((x) => Math.round(20 * Math.log10(x / loudest))) })
 }
 
 /** Debug: the listening demo rendered offline. */

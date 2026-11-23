@@ -1,7 +1,8 @@
 // The sound can't be listened to headless: a break is played in the real client, then its sound is rendered offline
 // through the same synth, mixer and limiter (OfflineAudioContext) and written as a WAV to temp/audio/, with the peak
 // measured. Run with `npm run audio` [-- --no-build]. Fails if a peak is above −1 dBFS or any sample clips, or if fewer
-// than 20 ball-ball contacts of the pool break play within 30 dB of the loudest contact. Also writes a listening demo
+// than 20 ball-ball contacts of the pool break play within 30 dB of the loudest contact, or if any ball-ball contact got
+// no voice of its own or the voice limit dropped or evicted any voice. Also writes a listening demo
 // (temp/audio/demo-hits.wav: a soft kiss, a medium and a hard hit, a cushion, a jaw and a pocket drop, 0.6 s apart)
 // and prints the decay of each of its hits.
 import { spawnSync } from 'node:child_process'
@@ -61,10 +62,12 @@ for (const table of ['pool', 'snooker']) {
   writeFileSync(file, Buffer.from(r.wav, 'base64'))
   const db = 20 * Math.log10(r.peak)
   const audible = table !== 'pool' || r.within30 >= 20
-  const good = db <= -1 && r.clipped === 0 && r.peak > 0.05 && audible
+  // every ball-ball contact got its own voice, the voice limit never refused or cut one
+  const voiced = r.ballVoices === r.contacts && r.dropped === 0 && r.evicted === 0
+  const good = db <= -1 && r.clipped === 0 && r.peak > 0.05 && audible && voiced
   if (!good) bad++
   console.log(`${good ? '✓' : '✗'} ${table}: ${file} — ${r.seconds.toFixed(2)} s, peak ${r.peak.toFixed(4)} (${db.toFixed(2)} dBFS), clipped samples ${r.clipped}`)
-  console.log(`    ball-ball contacts ${r.contacts}, played within 30 dB of the loudest ${r.within30}${table === 'pool' ? ' (need ≥ 20)' : ''}; voices played ${r.played}, dropped ${r.dropped}, evicted ${r.evicted}`)
+  console.log(`    ball-ball contacts ${r.contacts}, with a voice ${r.ballVoices}${voiced ? '' : ' ✗'}, played within 30 dB of the loudest ${r.within30}${table === 'pool' ? ' (need ≥ 20)' : ''}; voices played ${r.played}, dropped ${r.dropped} (need 0), evicted ${r.evicted} (need 0)`)
   console.log(`    contact shares (dB rel. loudest, by time): ${r.sharesDb.join(' ')}`)
   if (table === 'pool') {
     // the listening demo, rendered in the same page
