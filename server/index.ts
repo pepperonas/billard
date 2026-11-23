@@ -88,21 +88,27 @@ export function start(o: StartOptions): Promise<Running> {
     if (path === '/') path = '/index.html'
     const file = normalize(join(root, path))
     if (!file.startsWith(root + sep)) return void res.writeHead(403).end()
-    let isFile = false
+    let mtimeMs = -1
     try {
-      isFile = statSync(file).isFile()
+      const st = statSync(file)
+      if (st.isFile()) mtimeMs = st.mtimeMs
     } catch {
       /* not there */
     }
-    if (!isFile) return void res.writeHead(404).end()
+    if (mtimeMs < 0) return void res.writeHead(404).end()
     const rel = file.slice(root.length + 1).split(sep).join('/')
-    res.writeHead(200, {
-      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+    // HTTP dates have whole seconds: the file counts as unchanged when its mtime, cut to the second, is not after the date
+    const modified = Math.floor(mtimeMs / 1000) * 1000
+    const since = Date.parse(String(req.headers['if-modified-since'] ?? ''))
+    const fresh = Number.isFinite(since) && modified <= since
+    res.writeHead(fresh ? 304 : 200, {
+      ...(fresh ? {} : { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }),
       'cache-control': HASHED.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'last-modified': new Date(modified).toUTCString(),
       'x-content-type-options': 'nosniff',
       ...(o.csp ? { 'content-security-policy': CSP } : {}),
     })
-    if (req.method === 'HEAD') return void res.end()
+    if (fresh || req.method === 'HEAD') return void res.end()
     createReadStream(file).on('error', () => res.destroy()).pipe(res)
   })
 

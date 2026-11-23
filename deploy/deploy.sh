@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Builds and deploys to billard.celox.io. Usage: deploy/deploy.sh [setup]
-#   setup: first time only — user, systemd unit and nginx vHost (the wildcard certificate covers the name).
-# Every remote command is printed before it runs.
+#   setup: first time only — user, systemd unit and nginx vHost (the wildcard certificate covers the name). Setup can be
+#          run again after a partial failure: the port check is skipped while billard itself runs.
+# Deploys only a clean tree on main that equals origin/main. Every remote command is printed before it runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOST=root@69.62.121.168
 DIR=/opt/billard
 URL=https://billard.celox.io/
+# Never touch nginx while certbot runs: its checkpoint and restore can leave nginx failed with an orphan master.
+CERTBOT_GUARD="if pgrep -x certbot >/dev/null; then echo 'certbot is running, try again later' >&2; exit 1; fi"
 
 remote() { echo "+ ssh $HOST $*" >&2; ssh "$HOST" "$@"; }
 copy() { echo "+ scp $1 $HOST:$2" >&2; scp "$1" "$HOST:$2"; }
@@ -15,26 +18,59 @@ if [[ -n "$(git status --porcelain)" ]]; then
   echo "Working tree not clean: deploy only what is committed." >&2
   exit 1
 fi
+git fetch --quiet origin main
+if [[ "$(git rev-parse --abbrev-ref HEAD)" != main ]]; then
+  echo "Not on main: deploy only main." >&2
+  exit 1
+fi
+if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
+  echo "main differs from origin/main: push or pull first." >&2
+  exit 1
+fi
 npm test
 npm run typecheck
 npm run build
 npm run build:server
 
 if [[ "${1:-}" == "setup" ]]; then
-  # The port must be free: another service on 4279 would answer for billard.celox.io.
-  remote "if ss -tlnp | grep -q ':4279 '; then echo 'port 4279 is taken' >&2; exit 1; fi"
+  remote "$CERTBOT_GUARD"
+  # The port must be free: another service on 4279 would answer for billard.celox.io. When billard itself runs (setup
+  # again after a partial failure), the listener is ours.
+  remote "if ! systemctl is-active -q billard && ss -tlnp | grep -q ':4279 '; then echo 'port 4279 is taken' >&2; exit 1; fi"
   remote "id billard >/dev/null 2>&1 || useradd --system --home $DIR --shell /usr/sbin/nologin billard; mkdir -p $DIR"
   copy deploy/billard.service /etc/systemd/system/billard.service
   copy deploy/billard.celox.io.conf /etc/nginx/sites-available/billard.celox.io
-  remote "ln -sf /etc/nginx/sites-available/billard.celox.io /etc/nginx/sites-enabled/billard.celox.io && systemctl daemon-reload && systemctl enable billard"
+  # Linked and tested at once: a broken vHost must not wait in sites-enabled for the next reload (certbot's renew hook).
+  remote "$CERTBOT_GUARD; ln -sf /etc/nginx/sites-available/billard.celox.io /etc/nginx/sites-enabled/billard.celox.io && { nginx -t || { rm -f /etc/nginx/sites-enabled/billard.celox.io; exit 1; }; }"
+  remote "systemctl daemon-reload && systemctl enable billard"
 fi
 
-# Only what runs: the built game, the built server and the runtime dependencies.
-echo "+ rsync -az --delete dist dist-server package.json package-lock.json $HOST:$DIR/" >&2
-rsync -az --delete dist dist-server package.json package-lock.json "$HOST:$DIR/"
-remote "cd $DIR && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null && chown -R root:billard $DIR && chmod -R u=rwX,g=rX,o= $DIR && systemctl restart billard && sleep 1 && systemctl is-active billard"
+# Runtime dependencies first, into a staging directory: the running server keeps its node_modules until the swap.
+remote "rm -rf $DIR/.next && mkdir -p $DIR/.next"
+echo "+ rsync -az package.json package-lock.json $HOST:$DIR/.next/" >&2
+rsync -az package.json package-lock.json "$HOST:$DIR/.next/"
+remote "cd $DIR/.next && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null"
+
+# Only what runs. The bundles first and without --delete: a page or tab still on the previous release loads its chunks
+# (deploy/prune-assets.sh removes what is older than that afterwards). Then the rest, the new index.html last-but-one;
+# --delete-after --delay-updates: nothing disappears and nothing is half-written while files arrive.
+echo "+ rsync -az --delay-updates dist/assets/ $HOST:$DIR/dist/assets/" >&2
+rsync -az --delay-updates dist/assets/ "$HOST:$DIR/dist/assets/"
+LIST=$(mktemp)
+trap 'rm -f "$LIST"' EXIT
+(cd dist/assets && find . -type f | sed 's|^\./||' | LC_ALL=C sort) > "$LIST"
+copy "$LIST" "$DIR/assets.new"
+echo "+ rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ $HOST:$DIR/dist/" >&2
+rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"
+echo "+ rsync -az --delete-after --delay-updates dist-server $HOST:$DIR/" >&2
+rsync -az --delete-after --delay-updates dist-server "$HOST:$DIR/"
+remote "bash -s -- $DIR" < deploy/prune-assets.sh
+
+# Swap in the staged dependencies, lock the files down, restart and wait for the server to answer.
+remote "cd $DIR && mv .next/package.json .next/package-lock.json . && rm -rf node_modules.old && { [ ! -d node_modules ] || mv node_modules node_modules.old; } && mv .next/node_modules node_modules && rm -rf .next node_modules.old"
+remote "chown -R root:billard $DIR && chmod -R u=rwX,g=rX,o= $DIR"
+remote "systemctl restart billard; for i in \$(seq 1 20); do if curl -fsS -o /dev/null http://127.0.0.1:4279/; then echo 'billard answers'; exit 0; fi; sleep 0.5; done; echo 'billard does not answer after 10 s' >&2; journalctl -u billard -n 30 --no-pager; exit 1"
 if [[ "${1:-}" == "setup" ]]; then
-  # Never touch nginx while certbot is running: it can leave nginx failed with an orphan master.
-  remote "if pgrep -x certbot >/dev/null; then echo 'certbot is running, reload nginx later' >&2; exit 1; fi; nginx -t && systemctl reload nginx"
+  remote "$CERTBOT_GUARD; nginx -t && systemctl reload nginx"
 fi
 curl -fsS -o /dev/null -w "$URL %{http_code}\n" "$URL"

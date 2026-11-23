@@ -1653,7 +1653,7 @@ await check('legal: the start menu links privacy and imprint; the privacy page, 
   const robots = await page.request.get(base + 'robots.txt')
   assert(robots.ok() && /^text\/plain/.test(robots.headers()['content-type']) && (await robots.text()).includes('Sitemap: https://billard.celox.io/sitemap.xml'), `legal: robots.txt ${robots.status()} ${robots.headers()['content-type']}`)
   const map = await page.request.get(base + 'sitemap.xml')
-  assert(map.ok() && /^application\/xml/.test(map.headers()['content-type']) && (await map.text()).includes('<loc>https://billard.celox.io/</loc>'), `legal: sitemap.xml ${map.status()} ${map.headers()['content-type']}`)
+  assert(map.ok() && /^application\/xml/.test(map.headers()['content-type']) && (await map.text()).includes('<loc>https://billard.celox.io/</loc>') && (await map.text()).includes('<loc>https://billard.celox.io/datenschutz.html</loc>'), `legal: sitemap.xml ${map.status()} ${map.headers()['content-type']}`)
   const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:card"]')?.content, canonical: document.querySelector('link[rel="canonical"]')?.href }))
   assert(meta.og === 'https://billard.celox.io/og.png' && meta.tw === 'summary_large_image' && meta.canonical === 'https://billard.celox.io/', `legal: link preview meta ${JSON.stringify(meta)}`)
   const og = await page.request.get(base + 'og.png')

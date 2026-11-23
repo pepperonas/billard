@@ -92,7 +92,7 @@ describe('deploy: nginx vHost', () => {
     expect(CSP).not.toMatch(/unsafe-inline|unsafe-eval/)
     expect(CSP).toMatch(/worker-src 'self'/)
     expect(CSP).toMatch(/manifest-src 'self'/)
-    expect(CSP).toMatch(/connect-src 'self'/)
+    expect(CSP).toMatch(/connect-src 'self' wss:\/\/billard\.celox\.io(;|$)/)
     expect(CSP).toMatch(/frame-ancestors 'none'/)
   })
 
@@ -140,34 +140,90 @@ describe('deploy: deploy.sh', () => {
     for (const step of ['npm test', 'npm run typecheck', 'npm run build\n', 'npm run build:server', 'rsync']) expect(script.indexOf(step), step).toBeGreaterThan(dirty)
   })
 
-  it('setup checks the port is free before installing anything; the files are copied and linked', () => {
-    const port = script.indexOf(":4279 ")
-    expect(script.slice(port - 40, port)).toMatch(/ss -tlnp/)
+  it('deploys only main as it is on origin (after a fetch), before building anything', () => {
+    const fetch = script.indexOf('git fetch')
+    const main = script.indexOf('!= main')
+    const origin = script.indexOf('origin/main)')
+    for (const [k, i] of Object.entries({ fetch, main, origin })) expect(i, k).toBeGreaterThan(0)
+    expect(script).toMatch(/git rev-parse --abbrev-ref HEAD/)
+    expect(script).toMatch(/"\$\(git rev-parse HEAD\)" != "\$\(git rev-parse origin\/main\)"/)
+    for (const i of [fetch, main, origin]) expect(i).toBeLessThan(script.indexOf('npm test'))
+  })
+
+  it('setup: certbot guard first, then the port check (skipped when billard itself runs), user, unit, vHost', () => {
+    expect(script).toMatch(/^CERTBOT_GUARD="if pgrep -x certbot >\/dev\/null; then [^"]*exit 1; fi"$/m)
+    const guard = script.indexOf('remote "$CERTBOT_GUARD"')
+    const port = script.indexOf(':4279 ')
+    expect(guard).toBeGreaterThan(0)
+    expect(guard).toBeLessThan(port)
+    expect(script.slice(port - 80, port)).toMatch(/systemctl is-active -q billard && ss -tlnp/)
     expect(port).toBeLessThan(script.indexOf('useradd'))
     expect(script).toMatch(/useradd --system --home \$DIR --shell \/usr\/sbin\/nologin billard/)
     expect(script).toContain('/etc/systemd/system/billard.service')
     expect(script).toContain('/etc/nginx/sites-available/billard.celox.io')
-    expect(script).toContain('/etc/nginx/sites-enabled/billard.celox.io')
     expect(script).toMatch(/systemctl daemon-reload/)
     expect(script).toMatch(/systemctl enable billard/)
   })
 
-  it('ships only what runs, installs runtime deps without scripts, locks the files down and checks the service', () => {
-    expect(script).toMatch(/rsync -az --delete dist dist-server package\.json package-lock\.json "\$HOST:\$DIR\/"/)
-    expect(script).toContain('npm ci --omit=dev --ignore-scripts')
+  it('setup: the vHost link is tested by nginx -t at once and removed again when the test fails', () => {
+    const link = script.indexOf('ln -sf /etc/nginx/sites-available/billard.celox.io /etc/nginx/sites-enabled/billard.celox.io')
+    // the guard runs again in the same remote command, right before the link
+    expect(script.slice(script.lastIndexOf('\n', link), link)).toMatch(/remote "\$CERTBOT_GUARD; $/)
+    const after = script.slice(link, link + 300)
+    expect(after).toMatch(/nginx -t \|\| \{ rm -f \/etc\/nginx\/sites-enabled\/billard\.celox\.io; exit 1; \}/)
+    // nothing between the link and its test: no reload, no other command
+    expect(after.slice(0, after.indexOf('nginx -t'))).not.toMatch(/reload|systemctl/)
+  })
+
+  it('ships only what runs: bundles first without deleting, then the rest with delete-after and delay-updates', () => {
+    const assets = script.indexOf('rsync -az --delay-updates dist/assets/ "$HOST:$DIR/dist/assets/"')
+    const rest = script.indexOf('rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"')
+    const server = script.indexOf('rsync -az --delete-after --delay-updates dist-server "$HOST:$DIR/"')
+    expect(assets).toBeGreaterThan(0)
+    expect(rest).toBeGreaterThan(assets) // the new index.html only after the bundles it names
+    expect(server).toBeGreaterThan(0)
+    expect(script).not.toMatch(/rsync[^\n]* --delete(?!-after)/)
+    expect(script).not.toMatch(/rsync[^\n]*--delete-after(?![^\n]*--delay-updates)/)
+  })
+
+  it('keeps the previous release\'s assets: writes the asset list and prunes with deploy/prune-assets.sh after the copy', () => {
+    const list = script.indexOf('$DIR/assets.new')
+    const prune = script.indexOf('< deploy/prune-assets.sh')
+    expect(list).toBeGreaterThan(script.indexOf('dist/assets/ "$HOST'))
+    expect(prune).toBeGreaterThan(script.indexOf('dist/ "$HOST:$DIR/dist/"'))
+    expect(script).toMatch(/remote "bash -s -- \$DIR" < deploy\/prune-assets\.sh/)
+  })
+
+  it('installs the runtime deps into a staging directory and swaps them in, then locks the files down', () => {
+    const ci = script.indexOf('npm ci --omit=dev --ignore-scripts')
+    expect(ci).toBeGreaterThan(0)
+    expect(script.slice(script.lastIndexOf('\n', ci), ci)).toContain('cd $DIR/.next')
+    // staged before the new server code arrives; the old node_modules stays until the swap
+    expect(ci).toBeLessThan(script.indexOf('dist-server "$HOST'))
+    expect(script).toMatch(/mv \.next\/node_modules node_modules/)
+    expect(script.indexOf('mv .next/node_modules')).toBeGreaterThan(script.indexOf('dist-server "$HOST'))
+    expect(script).not.toMatch(/cd \$DIR && npm ci/)
     expect(script).toContain('chown -R root:billard $DIR')
     expect(script).toContain('chmod -R u=rwX,g=rX,o= $DIR')
-    expect(script).toMatch(/systemctl restart billard/)
-    expect(script).toMatch(/systemctl is-active billard/)
+  })
+
+  it('health: after the restart polls the server for up to 10 s on the VPS, else prints the journal and fails', () => {
+    const restart = script.indexOf('systemctl restart billard')
+    const poll = script.indexOf('curl -fsS -o /dev/null http://127.0.0.1:4279/')
+    expect(restart).toBeGreaterThan(0)
+    expect(poll).toBeGreaterThan(restart)
+    expect(script).toMatch(/for i in \\?\$\(seq 1 20\)/)
+    expect(script).toMatch(/sleep 0\.5/)
+    expect(script).toMatch(/journalctl -u billard -n 30 --no-pager; exit 1/)
+    expect(script).not.toMatch(/sleep 1 && systemctl is-active/)
     expect(script).toMatch(/^URL=https:\/\/billard\.celox\.io\/$/m)
     expect(script).toMatch(/^curl -fsS[^\n]*"\$URL"$/m)
   })
 
   it('never reloads nginx while certbot runs, and tests the config first', () => {
-    const guard = script.indexOf('pgrep -x certbot')
-    const test = script.indexOf('nginx -t && systemctl reload nginx')
-    expect(guard).toBeGreaterThan(0)
-    expect(test).toBeGreaterThan(guard)
+    expect(script).toMatch(/remote "\$CERTBOT_GUARD; nginx -t && systemctl reload nginx"/)
+    // the reload is the last thing setup does to nginx, after the service answers
+    expect(script.indexOf('systemctl reload nginx')).toBeGreaterThan(script.indexOf('http://127.0.0.1:4279/'))
   })
 
   it('prints every remote command before it runs it (all ssh/scp go through the printing helpers)', () => {
@@ -178,7 +234,22 @@ describe('deploy: deploy.sh', () => {
     expect(script).toMatch(/remote\(\) \{[^}]*echo[^}]*ssh "\$HOST"/)
     expect(script).toMatch(/copy\(\) \{[^}]*echo[^}]*scp /)
     // rsync talks to the host too: printed on the line before
-    const rs = lines.findIndex((l) => l.startsWith('rsync '))
-    expect(lines[rs - 1]).toMatch(/^echo "\+ rsync /)
+    const rs = lines.map((l, i) => [l, i] as const).filter(([l]) => l.trimStart().startsWith('rsync '))
+    expect(rs.length).toBeGreaterThan(2)
+    for (const [, i] of rs) expect(lines[i - 1]!.trim()).toMatch(/^echo "\+ rsync /)
+  })
+})
+
+describe('deploy: package and crawler files', () => {
+  it('the server needs only ws at runtime: three is a dev dependency (bundled into the client)', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['ws'])
+    expect(pkg.devDependencies?.three).toBeDefined()
+  })
+
+  it('the sitemap lists the start page and the privacy page', () => {
+    const map = readFileSync(new URL('../../client/public/sitemap.xml', import.meta.url), 'utf8')
+    const locs = [...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
+    expect(locs).toEqual(['https://billard.celox.io/', 'https://billard.celox.io/datenschutz.html'])
   })
 })

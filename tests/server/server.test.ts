@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,9 +34,9 @@ async function boot(o: Partial<Parameters<typeof start>[0]> = {}): Promise<Runni
   return s
 }
 
-function get(port: number, path: string): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+function get(port: number, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((ok, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, method: 'GET', headers }, (res) => {
       let body = ''
       res.on('data', (d) => (body += d))
       res.on('end', () => ok({ status: res.statusCode ?? 0, headers: res.headers, body }))
@@ -163,6 +163,31 @@ describe('server: static files', () => {
     expect(d.headers['content-type']).toBe('text/html; charset=utf-8')
     expect(d.body).toContain('Datenschutz')
     expect((await get(s.port, '/impressum.html')).status).toBe(404)
+  })
+
+  it('sends Last-Modified and answers If-Modified-Since with 304 (no body) while the file has not changed', async () => {
+    const s = await boot()
+    const f = join(dir, 'site', 'cached.txt')
+    writeFileSync(f, 'one')
+    utimesSync(f, new Date('2026-11-01T10:00:00.700Z'), new Date('2026-11-01T10:00:00.700Z'))
+    const first = await get(s.port, '/cached.txt')
+    expect(first.status).toBe(200)
+    expect(first.headers['last-modified']).toBe('Sun, 01 Nov 2026 10:00:00 GMT')
+    const again = await get(s.port, '/cached.txt', { 'if-modified-since': first.headers['last-modified'] as string })
+    expect(again.status).toBe(304)
+    expect(again.body).toBe('')
+    expect(again.headers['cache-control']).toBe('no-cache')
+    expect(again.headers['last-modified']).toBe(first.headers['last-modified'])
+    // a later date than the file: still not modified; an earlier one or garbage: the full file
+    expect((await get(s.port, '/cached.txt', { 'if-modified-since': 'Mon, 02 Nov 2026 10:00:00 GMT' })).status).toBe(304)
+    const older = await get(s.port, '/cached.txt', { 'if-modified-since': 'Sun, 01 Nov 2026 09:59:59 GMT' })
+    expect([older.status, older.body]).toEqual([200, 'one'])
+    expect((await get(s.port, '/cached.txt', { 'if-modified-since': 'yesterday' })).status).toBe(200)
+    // the file changes (a deploy): the old date no longer matches
+    writeFileSync(f, 'two')
+    utimesSync(f, new Date('2026-11-02T12:00:00Z'), new Date('2026-11-02T12:00:00Z'))
+    const changed = await get(s.port, '/cached.txt', { 'if-modified-since': first.headers['last-modified'] as string })
+    expect([changed.status, changed.body]).toEqual([200, 'two'])
   })
 
   it('the content security policy is sent only with the debug option csp (production: nginx sends it)', async () => {
