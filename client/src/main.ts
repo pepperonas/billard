@@ -185,6 +185,7 @@ const host = createGameHost({
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     noRepick: params.get('debug') === '1' && params.get('norepick') === '1',
     sound: audio.sink,
+    ownStroke: () => hud.stroke(),
     ...(mode === 'online' && online?.seat != null
       ? {
           // own strokes through the server, the opponent's from it; training never runs online
@@ -234,6 +235,8 @@ const hud = createHud({
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
   recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
   busy: () => hudDefer && (host.session.striking || host.session.playing()),
+  // debug &hintstay=1: the hint never counts strokes (the browser check's broken variant)
+  hintStay: params.get('debug') === '1' && params.get('hintstay') === '1',
 })
 const flow = createFlow({
   session: () => host.session,
@@ -315,7 +318,7 @@ const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
-  play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done }),
+  play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done, hint: hud.hintState() }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,

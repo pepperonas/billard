@@ -112,8 +112,11 @@ export function createTableUi(root: { prompt: HTMLElement; spots: HTMLElement },
   }
 }
 
-/** The prompt line for the current phase (null: nothing to say). */
-export function promptFor(o: { phase: string; zone: 'kitchen' | 'd' | 'anywhere' | null; call: number | null; nomination: number | null; nominate: boolean; free: boolean; coarse: boolean; callOrder: number[] }): string | null {
+/**
+ * The prompt line for the current phase (null: nothing to say). `replace`: a placed cue ball can still be moved until
+ * the stroke — said last, after placing, calling and nominating.
+ */
+export function promptFor(o: { phase: string; zone: 'kitchen' | 'd' | 'anywhere' | null; call: number | null; nomination: number | null; nominate: boolean; free: boolean; coarse: boolean; callOrder: number[]; replace?: boolean }): string | null {
   if (o.phase === 'place') {
     const k: Key = o.zone === 'kitchen' ? 'place.kitchen' : o.zone === 'd' ? 'place.d' : 'place.anywhere'
     return o.coarse ? t(k) : `${t(k)} ${t('place.keys')}`
@@ -124,5 +127,6 @@ export function promptFor(o: { phase: string; zone: 'kitchen' | 'd' | 'anywhere'
     if (o.nomination !== null) return tf('nominate.chosen', { ball: ballName(o.nomination) })
     return `${t(o.free ? 'nominate.free' : 'nominate.prompt')}. ${t('nominate.help')}`
   }
+  if (o.replace) return t(o.coarse ? 'place.again' : 'place.againKeys')
   return null
 }

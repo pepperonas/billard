@@ -5,6 +5,7 @@ import { attr, prop, txt } from './retext.ts'
 import { AI_LEVELS, cleanName, EIGHT_RULES, NAME_MAX, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
+import { CONTROLS_HELP } from './hint.ts'
 
 /**
  * What the start menu sets up: the game, the mode (two players, against the computer, training), the players' names as
@@ -269,7 +270,7 @@ function legalFooter(): HTMLElement {
  * The pause menu (Escape or the menu button): resume (also Escape), settings, a new game (not online), the main menu.
  * `rules`: the 8-ball rules played, as a line („Regeln: Offiziell (WPA)“); none for snooker and training.
  */
-export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void; main(): void; online?: boolean; rules?: () => string }): Modal {
+export function pauseMenu(o: { resume(): void; settings(): void; controls?: () => void; newGame(): void; main(): void; online?: boolean; rules?: () => string }): Modal {
   let m: Modal | null = null
   const close = (f: () => void) => () => {
     m?.close()
@@ -284,9 +285,34 @@ export function pauseMenu(o: { resume(): void; settings(): void; newGame(): void
     buttons: [
       { label: () => t('menu.resume'), primary: true, id: 'pause-resume', onClick: close(o.resume) },
       { label: () => t('menu.settings'), id: 'pause-settings', onClick: o.settings },
+      ...(o.controls ? [{ label: () => t('menu.controls'), id: 'pause-controls', onClick: o.controls }] : []),
       ...(o.online ? [] : [{ label: () => t('menu.newGame'), id: 'pause-new', onClick: close(o.newGame) }]),
       { label: () => t(o.online ? 'online.leave' : 'menu.main'), id: 'pause-main', onClick: close(o.main) },
     ],
+  })
+  return m
+}
+
+/**
+ * The controls help (pause menu → „Bedienung“): what the aiming hint used to say and the ball-in-hand gestures, in
+ * short lines per section. Stacked over the pause menu; Escape or „Fertig“ closes it and gives the focus back.
+ */
+export function controlsHelp(): Modal {
+  const body = document.createElement('div')
+  body.className = 'controls-help'
+  for (const s of CONTROLS_HELP) {
+    const h = txt(document.createElement('h3'), () => t(s.title))
+    const ul = document.createElement('ul')
+    for (const k of s.lines) ul.append(txt(document.createElement('li'), () => t(k)))
+    body.append(h, ul)
+  }
+  let m: Modal | null = null
+  m = openModal({
+    title: () => t('menu.controls'),
+    className: 'menu controls',
+    body,
+    dismissible: true,
+    buttons: [{ label: () => t('settings.done'), primary: true, id: 'controls-done', onClick: () => m?.close() }],
   })
   return m
 }

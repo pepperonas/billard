@@ -2268,6 +2268,69 @@ await check('break note: after an 8-ball break that pots a stripe, one banner sa
 }, { width: 1440, height: 900 })
 
 // Broken (--counter): the tray's balls drawn 30 px wide.
+// --- round 2, task 7: the aiming hint gets out of the way on a phone ----------------------------------------------------
+// A phone shows the one-line hint until the person has struck twice (counted per device in localStorage), then it hides
+// by visibility and the camera's safe area stops counting it; a reload keeps it hidden; the pause menu's „Bedienung“
+// card says what it said. Broken (--counter, debug &hintstay=1): strokes are not counted, the hint stays.
+await check('hint 390: the touch hint hides after two own strokes (also after a reload), the safe area drops it, the pause menu has the controls help', 'hint stays', async (ctx) => {
+  const q = `table=pool${COUNTER ? '&hintstay=1' : ''}`
+  const { page, errors } = await open(ctx, q)
+  const hintBox = () => page.evaluate(() => {
+    const el = document.getElementById('hint')
+    const r = el.getBoundingClientRect()
+    return { vis: getComputedStyle(el).visibility, off: el.classList.contains('off') || el.hidden, top: r.top, bottom: r.bottom, w: r.width, h: r.height, text: el.textContent, state: window.__billard.state().hint }
+  })
+  await page.waitForFunction(() => window.__billard.state().hint.on, null, { timeout: 10_000 }).catch(() => {})
+  const first = await hintBox()
+  console.log(`  first visit: ${JSON.stringify(first)}`)
+  assert(first.state.coarse, 'the phone context is not a coarse pointer')
+  assert(first.state.on && first.vis === 'visible' && !first.off, `hint: not shown on the first visit ${JSON.stringify(first)}`)
+  assert(first.h <= 30 && first.w <= 390 * 0.9, `hint: not one compact line (${first.w.toFixed(0)}×${first.h.toFixed(0)} px)`)
+  // at the break the placed cue ball can still be moved: the prompt line says so, the hint sits under it
+  const pr = await page.evaluate(() => { const el = document.getElementById('prompt'); const r = el.getBoundingClientRect(); return { text: el.textContent, off: el.classList.contains('off'), bottom: r.bottom } })
+  assert(!pr.off && /Long-press|Lang drücken/.test(pr.text), `no move-the-cue-ball prompt at the break: ${JSON.stringify(pr)}`)
+  assert(first.top >= pr.bottom, `hint (top ${first.top}) overlaps the prompt line (bottom ${pr.bottom})`)
+  for (let i = 0; i < 2; i++) {
+    const n = (await state(page)).shots
+    if ((await state(page)).phase === 'place') await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), `stroke ${i + 1} was refused`)
+    await page.waitForFunction((k) => window.__billard.state().shots > k && !window.__billard.state().playing, n, { timeout: 30_000 })
+    await page.waitForTimeout(600)
+    if ((await state(page)).phase === 'decide') await page.click('.modal-buttons button')
+  }
+  if ((await state(page)).phase === 'place') await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 15_000 })
+  await page.waitForTimeout(400)
+  const after = await hintBox()
+  const s = await state(page)
+  console.log(`  after two strokes: ${JSON.stringify(after)}, safe ${JSON.stringify(s.safe)}`)
+  assert(!after.state.on && after.vis === 'hidden', `hint stays after two strokes (counted ${after.state.strokes}, visibility ${after.vis})`)
+  const stored = await page.evaluate(() => localStorage.getItem('billard-hint-seen'))
+  assert(stored === '2', `the count is not stored: ${stored}`)
+  // the hint's place (still laid out, only invisible) lies below the top the camera keeps free
+  assert(s.safe && s.safe.top * 844 < after.bottom - 4, `safe area still counts the hint (top ${(s.safe?.top * 844).toFixed(0)} px, hint bottom ${after.bottom.toFixed(0)} px)`)
+  await page.reload()
+  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
+  if ((await state(page)).phase === 'place') await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
+  await page.waitForTimeout(800)
+  const later = await hintBox()
+  // never shown on this visit: still [hidden] from the page (or hidden by visibility)
+  assert(!later.state.on && (later.vis === 'hidden' || later.h === 0), `hint back after a reload (${JSON.stringify(later.state)})`)
+  // the controls help: a finger-sized button in the pause menu, a card with the gestures, keyboard-operable
+  await page.click('#menu-btn')
+  await page.waitForSelector('#pause-controls', { timeout: 5000 })
+  const btn = await page.evaluate(() => { const r = document.getElementById('pause-controls').getBoundingClientRect(); return { w: r.width, h: r.height } })
+  assert(btn.w >= 44 && btn.h >= 44, `controls button too small: ${JSON.stringify(btn)}`)
+  await page.click('#pause-controls')
+  await page.waitForSelector('.controls-help li', { timeout: 5000 })
+  const help = await page.evaluate(() => ({ lines: [...document.querySelectorAll('.controls-help li')].map((l) => l.textContent), focus: document.activeElement?.id, inside: [...document.querySelectorAll('.menu.controls')].every((p) => { const r = p.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }) }))
+  assert(help.lines.length >= 10 && help.inside, `controls help incomplete: ${JSON.stringify(help)}`)
+  assert(help.focus === 'controls-done', `the help card does not take the focus: ${help.focus}`)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.controls-help') && document.getElementById('pause-resume'), null, { timeout: 5000 })
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, PHONE_VP, ...PHONE_EXTRA)
+
 await check('tray 390: after the potting break and with both groups (8 balls each) the trays stay inside the window, above the prompt line', 'tray layout', async (ctx) => {
   const big = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.sb-tray .ball-icon { width: 30px !important; height: 30px !important }' })))
   const { page, sbBefore } = await pottingBreak(ctx, COUNTER ? big : null)

@@ -44,7 +44,9 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   d.flow.frame(busy)
   const menu = d.menuUp()
   d.hud.frame({
-    hint: s.canAim() && !d.flow.promptShown() && !menu,
+    // the aiming hint gives way to a prompt, except the reminder that the placed cue ball can still be moved
+    hint: s.canAim() && (!d.flow.promptShown() || d.flow.promptRepick()) && !menu,
+    hintBelow: d.flow.promptRepick(),
     training: s.mode === 'training' && !menu,
     undo: s.undoable() > 0,
     replace: s.canReplace() && !menu,

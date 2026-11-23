@@ -1,5 +1,6 @@
 import type { GuideLevel } from '../params.ts'
 import { onLang, t, type Key } from '../i18n.ts'
+import { HintMemory, hintShown } from '../ui/hint.ts'
 import type { CamMode } from '../render/camera.ts'
 
 const CAM_KEY: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv' }
@@ -21,6 +22,16 @@ export interface HudOptions {
   replay: () => void
   /** A stroke starts or runs: `update` then waits for the first quiet frame (no DOM change mid-stroke). */
   busy?: () => boolean
+  /** Debug (`&hintstay=1`): own strokes are not counted, the hint stays on a phone (the e2e counter variant). */
+  hintStay?: boolean
+}
+
+function localStore(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -39,8 +50,11 @@ export function createHud(o: HudOptions) {
   const recallBtn = document.getElementById('recall-btn') as HTMLButtonElement
   const replayBtn = document.getElementById('replay-btn') as HTMLButtonElement
   const hint = document.getElementById('hint')!
+  const promptEl = document.getElementById('prompt')!
   box.hidden = o.hidden
   const coarse = matchMedia('(pointer: coarse)').matches
+  // a phone shows the hint only until the person has struck twice (per device): it covered the table
+  const memory = new HintMemory(localStore())
   menuBtn.addEventListener('click', o.menu)
   camBtn.addEventListener('click', o.cycleCam)
   undoBtn.addEventListener('click', o.undo)
@@ -83,29 +97,36 @@ export function createHud(o: HudOptions) {
     text(replaceBtn, t('hud.replace'))
     attr(replaceBtn, 'title', t('hud.replaceHelp'))
     text(recallBtn, t('call.change'))
-    const aimHint = t(coarse ? 'hint.aimTouch' : 'hint.aim')
-    text(hint, `${aimHint} ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])}${coarse ? '' : ' (G)'}`)
+    // one short line: a phone only the two gestures; a mouse also the guide level and where the help is
+    text(hint, coarse ? t('hint.aimTouch') : `${t('hint.aim')} · ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])} (G) · ${t('hint.help')}`)
   }
   update()
   onLang(update)
   return {
     update,
+    /** An own stroke was accepted: counted for the hint (it then hides at the next quiet frame). */
+    stroke(): void {
+      if (!o.hintStay) memory.stroke()
+    },
+    /** Debug: the hint's count and whether it shows now. */
+    hintState: () => ({ strokes: memory.strokes, coarse, on: hintOn }),
     /**
      * Per frame: the hint while aiming (and nothing else is asked), training buttons, "move the cue ball", "call
      * again". Nothing changes while a stroke starts and runs (`busy`): any layout change in those frames cost a
      * 70–110 ms frame; showing and hiding goes through `visibility` (class `off`), never `display`.
      */
-    frame(s: { hint: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
+    frame(s: { hint: boolean; hintBelow?: boolean; training: boolean; undo: boolean; replace: boolean; recall: boolean; replay: boolean; menu: boolean; busy: boolean }): void {
       if (o.hidden || s.busy) return
       if (dirty) update()
       if (box.classList.contains('off') !== s.menu) box.classList.toggle('off', s.menu)
       // the replay button keeps its place in the bar (visibility only, never display)
       if (replayBtn.classList.contains('off') === s.replay) replayBtn.classList.toggle('off', !s.replay)
       if (replayBtn.disabled === s.replay) replayBtn.disabled = !s.replay
-      if (s.hint !== hintOn) {
-        hintOn = s.hint
+      const want = hintShown({ wanted: s.hint, coarse, strokes: memory.strokes })
+      if (want !== hintOn) {
+        hintOn = want
         hint.hidden = false
-        hint.classList.toggle('off', !s.hint)
+        hint.classList.toggle('off', !want)
       }
       const show = s.training || s.replace || s.recall
       actions.hidden = false
@@ -120,6 +141,14 @@ export function createHud(o: HudOptions) {
       vis(recallBtn, s.recall)
       if (undoBtn.disabled === s.undo) undoBtn.disabled = !s.undo
       if (hint.classList.contains('lifted') !== show) hint.classList.toggle('lifted', show)
+      // on a phone the hint moves under the prompt line while that only says the placed ball can still be moved
+      const below = !!s.hintBelow && want
+      if (hint.classList.contains('below') !== below) hint.classList.toggle('below', below)
+      if (below) {
+        // the prompt line's height depends on its text and the width: the hint sits 8 px under its bottom
+        const v = `${Math.round(promptEl.getBoundingClientRect().bottom + 8)}px`
+        if (hint.style.getPropertyValue('--hint-top') !== v) hint.style.setProperty('--hint-top', v)
+      }
     },
   }
 }

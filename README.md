@@ -60,6 +60,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Die Anzeige am Schieber zeigt immer die Erhöhung, mit der gestoßen wird. Hebt die Bande die Queue an, merkt sich das Spiel den eigenen Wunschwert und gibt ihn zurück, sobald die Queue wieder frei liegt; ↑/↓ verändern diesen Wunschwert.
 - Zu zweit am selben Gerät behält jeder Spieler sein eigenes Effet und seine eigene Erhöhung. Der Computer (und online der Gegner) stößt mit eigenen Werten und verändert die eigenen nicht. Ein neues Spiel beginnt mit den Grundwerten.
 - Zielhilfe: `G` schaltet Linie → Geisterkugel → aus (auch in den Einstellungen).
+- Der Hinweis zum Zielen steht auf dem Handy nur, bis man zweimal gestoßen hat (das Gerät merkt es sich), am Rechner als kurze Zeile unten links. Alles Weitere steht im Pausenmenü unter „Bedienung“.
 
 **Kamera**
 - `C` oder der Kamera-Knopf wechselt Zielen → Oben → TV.
@@ -67,7 +68,7 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Wiederholung: `R` oder der Knopf zeigt den letzten Stoß aus der TV-Kamera, jede Taste bricht ab. Knappe Momente laufen kurz in Zeitlupe (nicht bei „Bewegung reduzieren“).
 
 **Tastatur und Gamepad**
-- Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß, `0` setzt Effet und Erhöhung zurück. `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
+- Tastatur: `←`/`→` zielen (Umschalt: fein), `↑`/`↓` Erhöhung, `W`/`A`/`S`/`D` Effet, Leertaste halten = Queue zurückziehen, loslassen = Stoß, `0` setzt Effet und Erhöhung zurück, `M` nimmt einen gesetzten Spielball wieder auf (Ball in Hand). `Esc` öffnet das Pausenmenü. Alles ist ohne Maus bedienbar.
 - Gamepad (Standardbelegung): linker Stick zielen, rechter Stick Effet, LT/RT Erhöhung, A halten = ausholen, LB fein, rechten Stick drücken (R3) = Effet und Erhöhung zurücksetzen, Steuerkreuz hoch/runter Zoom.
 
 **Regeln (8-Ball)**
@@ -77,7 +78,8 @@ Ohne Parameter öffnet das Startmenü (Spiel, Modus, Stärke, Namen). Nützliche
 - Alles andere gilt in beiden Varianten gleich, auch die Ansage der Tasche für die 8.
 
 **Regeln am Tisch**
-- Ball in Hand: den Spielball auf dem Tuch an seinen Platz ziehen (oder Pfeiltasten, dann `Enter`). Erlaubt ist je nach Lage der ganze Tisch, das Kopffeld (8-Ball, Break) oder das D (Snooker). Ein roter Ring zeigt einen ungültigen Platz, der nicht übernommen wird.
+- Ball in Hand: den Spielball auf dem Tuch an seinen Platz ziehen oder dorthin tippen (oder Pfeiltasten, dann `Enter`). Erlaubt ist je nach Lage der ganze Tisch, das Kopffeld (8-Ball, Break) oder das D (Snooker). Ein roter Ring zeigt einen ungültigen Platz, der nicht übernommen wird.
+- Danach lässt sich der Spielball bis zum Stoß beliebig oft neu setzen: lang drücken (etwa eine halbe Sekunde), dann ziehen; Alt + Ziehen; `M`, dann Pfeiltasten und `Enter`; oder der Knopf „Ball neu setzen“. Eine Zeile über dem Tisch erinnert daran.
 - Ansage (8-Ball): ist die 8 dran, wechselt die Kamera nach oben und die Taschen tragen die Nummern 1–6 – antippen oder Taste drücken.
 - Nominieren (Snooker): ist eine Farbe dran (oder ein Free Ball), erscheint die Farbleiste. Ohne Wahl zählt die zuerst berührte Farbe.
 - Nach einem Foul fragt ein Dialog nach der Entscheidung (weiterspielen, zurückgeben, neu aufstellen …); er lässt sich mit Tab und `Enter` bedienen.

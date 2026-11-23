@@ -106,6 +106,8 @@ export interface SessionDeps {
   eightRules?: EightRules
   /** The sound: playback events (once per pass — live, and again in a replay), the cue tip (not in a replay), rolling. */
   sound?: SoundSink
+  /** A stroke of the person at this page (not the computer's, not the online opponent's) was accepted (the hint's count). */
+  ownStroke?: () => void
 }
 
 type Ctl = ShotController | TrainingController
@@ -328,6 +330,7 @@ export function createSession(d: SessionDeps) {
         }
         pendingResult = r
         if (strike) strike.ready = true
+        if (!byAi) d.ownStroke?.()
         // the stroke camera is chosen once, now that the whole stroke is known (the result comes during the cue's
         // forward stroke): every ball that moves, over all its path. Until now the camera kept its pose
         if (!d.oldCam) {
