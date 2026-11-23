@@ -6,7 +6,7 @@ import { ballTexture, type BallLook } from './balltex.ts'
 import { toThree } from './coords.ts'
 import type { Quality } from './quality.ts'
 import { detail } from './table.ts'
-import { dropHole, insidePolygon, tableDims, tableSides } from './table-geom.ts'
+import { dropHole, insidePolygon, pocketRadius, pocketRest, tableDims, tableSides } from './table-geom.ts'
 
 const G = 9.81
 
@@ -54,21 +54,22 @@ export function ballLook(kind: GameKind, id: number): BallLook {
   return { color: POOL_COLOURS[(id - 1) % 8]!, stripe: id > 8, number: id }
 }
 
-/** Duration of the visible sink into the pocket (s). */
-export const DROP_TIME = 0.28
-/** How deep the ball sinks (in radii below its resting height) before it is hidden in the pocket. */
-const DROP_DEPTH = 3.2
 /** A ball creeping into the pocket still gets there briskly (m/s). */
 const MIN_POT_SPEED = 0.6
 
-export type DropPath = { p0: Vec2; z0: number; dir: Vec2; dist: number; speed: number; tEdge: number; R: number }
+/**
+ * The way of a potted ball. `radius(z)` = inner radius of the pocket at height z (pocketRadius), `rest` = the height
+ * of its bottom when it lies in the bag (pocketRest).
+ */
+export type DropPath = { p0: Vec2; z0: number; dir: Vec2; dist: number; speed: number; tEdge: number; R: number; radius: (z: number) => number; rest: number }
 
 /**
  * The way of a potted ball: from the capture point straight towards the pocket centre `c` (never beyond), at its entry
- * speed (at least MIN_POT_SPEED); it stays at its height until its centre is over the drop hole (`tEdge`), then sinks
- * (see the capture contract in table-geom.ts: on middle pockets capture happens up to ~4 cm before the hole).
+ * speed (at least MIN_POT_SPEED); it stays at its height until its centre is over the drop hole (`tEdge`), then falls
+ * freely (see the capture contract in table-geom.ts: on middle pockets capture happens up to ~4 cm before the hole) and
+ * comes to rest in the bag at `rest`.
  */
-export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number): DropPath {
+export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number): DropPath {
   const dx = c.x - p0.x
   const dy = c.y - p0.y
   const dist = Math.hypot(dx, dy)
@@ -81,22 +82,40 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
       edge = d
       break
     }
-  return { p0, z0, dir, dist, speed: v, tEdge: edge / v, R }
+  return { p0, z0, dir, dist, speed: v, tEdge: edge / v, R, radius, rest: Math.min(rest, z0) }
+}
+
+/** Time of the free fall from the hole edge to the bag: √(2·depth/g) (pool ~0.19 s, snooker ~0.21 s). */
+export function fallTime(p: DropPath): number {
+  return Math.sqrt((2 * (p.z0 - p.rest)) / G)
 }
 
 export type Pose = { x: number; y: number; z: number; opacity: number; visible: boolean }
 
-/** Pose `t` seconds after capture: rolling to the hole, then sinking quadratically (gravity-like), fading a little. */
+/**
+ * Pose `t` seconds after capture: rolling to the hole, then falling freely under gravity into the bag, where it stays
+ * (visible, no fade). On the way down the ball is held inside the pocket: its distance from the axis never exceeds
+ * what the lining or the bag leaves at any height the ball covers (it slides down the wall, it never pokes through).
+ */
 export function dropPose(p: DropPath, t: number): Pose {
   const d = Math.min(p.speed * t, p.dist)
-  const x = p.p0.x + p.dir.x * d
-  const y = p.p0.y + p.dir.y * d
-  if (t <= p.tEdge) return { x, y, z: p.z0, opacity: 1, visible: true }
-  const k = (t - p.tEdge) / DROP_TIME
-  if (k > 1) return { x, y, z: p.z0 - DROP_DEPTH * p.R, opacity: 0, visible: false }
-  const fade = k < 0.5 ? 0 : (k - 0.5) / 0.5
-  return { x, y, z: p.z0 - DROP_DEPTH * p.R * k * k, opacity: 1 - 0.55 * fade * fade, visible: true }
+  let off = p.dist - d
+  const tau = t - p.tEdge
+  const z = tau <= 0 ? p.z0 : Math.max(p.rest, p.z0 - 0.5 * G * tau * tau)
+  if (tau > 0) {
+    // the narrowest half-width the sphere needs, over its height: R·√(1 − ((h − R)/R)²) against the pocket's radius
+    for (let k = 0; k <= 8; k++) {
+      const h = (2 * p.R * k) / 8
+      const half = Math.sqrt(Math.max(0, p.R * p.R - (h - p.R) * (h - p.R)))
+      off = Math.min(off, Math.max(0, p.radius(z + h) - half))
+    }
+  }
+  const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
+  return { x: c.x - p.dir.x * off, y: c.y - p.dir.y * off, z, opacity: 1, visible: true }
 }
+
+/** A gap in snapshot time longer than this (s) is a jump (a skipped replay), not a frame (a frame steps at most MAX_DT 0.1 s). */
+const JUMP = 0.25
 
 /** Longest time a ball that left the table stays in view (s), and the fade at the end of its flight. */
 export const FLY_MAX = 1.5
@@ -432,15 +451,19 @@ export class BallSet {
         const h = t - st.prev.t
         st.vel = { x: (b.x - st.prev.x) / h, y: (b.y - st.prev.y) / h, z: (b.z - st.prev.z) / h }
       }
-      st.anim = 0
+      // seen potted with no time passed since it was on the table (a ball-in-hand preview withdrawn at rest) or after
+      // a jump in time (a replay skipped to the rest): no animation, the ball is where it ended (in the bag, or gone)
+      const gap = st.prev ? t - st.prev.t : 0
+      st.anim = gap < 1e-6 || gap > JUMP ? Infinity : 0
       if (b.out) {
         st.phase = 'fly'
         st.fly = flight({ x: b.x, y: b.y, z: b.z, vx: st.vel.x, vy: st.vel.y, vz: st.vel.z }, this.surface, tableDims(this.table).floor)
       } else {
         st.phase = 'drop'
         const k = this.nearestPocket(b)
-        const c = this.table.pockets[k]!.c
-        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), c, this.hole(k), this.R)
+        const pk = this.table.pockets[k]!
+        const kind = this.table.kind
+        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), pk.c, this.hole(k), this.R, (z) => pocketRadius(kind, pk.r, z), pocketRest(kind, pk.r, this.R))
       }
     } else st.anim += dt
     if (st.phase === 'drop' && st.drop) {
@@ -448,7 +471,6 @@ export class BallSet {
       st.w.multiplyScalar(Math.exp(-3 * dt))
       integrateSpin(st.mesh.quaternion, st.w, dt)
       this.show(st, pose)
-      if (!pose.visible) st.phase = 'gone'
     } else if (st.phase === 'fly' && st.fly) {
       const pose = flyPose(st.fly, st.anim)
       integrateSpin(st.mesh.quaternion, st.w, dt)

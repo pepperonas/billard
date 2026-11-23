@@ -1,14 +1,16 @@
-import { pointsRemaining, type Game, type Group, type Player, type SnookerOn } from '../../../shared/game/index.ts'
+import { pointsRemaining, type EightState, type Game, type Group, type Player, type SnookerOn, type SnookerState, type Verdict } from '../../../shared/game/index.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { ballLook } from '../render/balls.ts'
+import { trayModel, type PotStroke, type TrayBall } from '../game/tray.ts'
 
 /**
- * The scoreboard: a pure model from the game (what to show) and its DOM. 8-ball: per player the group and small icons
- * of that group's balls still on the table (the 8 once the group is cleared); snooker: points, the break, the points
+ * The scoreboard: a pure model from the game (what to show) and its DOM. Per player a tray of small ball icons
+ * (game/tray.ts): 8-ball the group with its potted balls filled (the open table: what each potted), snooker the reds
+ * and colours potted with counts; 8-ball also the group's name; snooker: points, the break, the points
  * still on the table and the ball on; both: who is at the table, ball in hand, the winner. Training has no players.
  */
-export type PlayerView = { name: string; active: boolean; score?: number; group?: Group | null; balls?: number[] }
+export type PlayerView = { name: string; active: boolean; score?: number; group?: Group | null; tray?: TrayBall[] }
 export type HudModel = {
   mode: 'match' | 'training'
   kind: Game['kind']
@@ -19,29 +21,44 @@ export type HudModel = {
   over: { winner: Player; name: string } | null
 }
 
-const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
-const GROUP_IDS: Record<Group, number[]> = { solids: range(1, 7), stripes: range(9, 15) }
-
-export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [string, string] }): HudModel {
+/** `pots`: the shot controller's log of who potted what (for the trays; none = empty trays at the open table). */
+export function hudModel(o: { mode: 'match' | 'training'; game: Game; names: [string, string]; pots?: readonly PotStroke[] }): HudModel {
   const g = o.game
   const r = g.rules
   if (o.mode === 'training')
     return { mode: 'training', kind: g.kind, players: [{ name: o.names[0], active: false }, { name: o.names[1], active: false }], ballInHand: null, over: null }
-  const on = new Set(g.world.balls.filter((b) => !b.potted).map((b) => b.id))
+  const trays = trayModel(g, o.pots ?? [])
   const over = r.phase === 'over' && r.winner !== null ? { winner: r.winner, name: o.names[r.winner] } : null
   const player = (p: Player): PlayerView => {
     const base = { name: o.names[p], active: r.phase !== 'over' && r.turn === p }
-    if (r.kind === '8ball') {
-      const group = r.groups[p]
-      const left = group ? GROUP_IDS[group].filter((id) => on.has(id)) : []
-      return { ...base, group, balls: group && left.length === 0 ? [8] : left }
-    }
-    return { ...base, score: r.scores[p] }
+    if (r.kind === '8ball') return { ...base, group: r.groups[p], tray: trays[p] }
+    return { ...base, score: r.scores[p], tray: trays[p] }
   }
   const m: HudModel = { mode: 'match', kind: g.kind, players: [player(0), player(1)], ballInHand: r.ballInHand === 'none' ? null : r.ballInHand, over }
   if (r.kind === '8ball') m.eight = { breakShot: r.phase === 'break', open: r.groups[0] === null }
   else m.snooker = { breakPoints: r.breakPoints, remaining: pointsRemaining(r, g.world), on: r.on, freeBall: r.freeBall }
   return m
+}
+
+/**
+ * The note after a legal 8-ball break that potted balls and keeps the breaker at the table, in plain words: what went
+ * down and what follows — „Halbe versenkt – Tisch bleibt offen, du bist weiter am Zug“ (WPA: the table stays open) or,
+ * where the rules gave the breaker a group on the break (a pub variant), „… – du spielst die Halben, weiter am Zug“.
+ * `potted`: the stroke's object balls pocketed (game/tray.ts `potsOf`). `other`: the name of the breaker when it is not
+ * a person at this screen (the computer, the online opponent) — the note then names him instead of „du“. Null for
+ * anything else.
+ */
+export function breakNote(v: Verdict<EightState> | Verdict<SnookerState>, potted: number[], other: string | null = null): string | null {
+  const st = v.state
+  if (st.kind !== '8ball' || !v.notes.includes('legalBreak') || v.foul !== null || !v.continues) return null
+  const solids = potted.filter((id) => id >= 1 && id <= 7).length
+  const stripes = potted.filter((id) => id >= 9 && id <= 15).length
+  if (!solids && !stripes) return null
+  const what = solids && stripes ? t('break.both') : solids ? t(solids > 1 ? 'break.solids' : 'break.solid') : t(stripes > 1 ? 'break.stripes' : 'break.stripe')
+  const group = st.groups[st.turn]
+  const g = group ? t(group === 'solids' ? 'hud.solids' : 'hud.stripes') : ''
+  const next = other !== null ? (group ? tf('break.groupName', { name: other, group: g }) : tf('break.openName', { name: other })) : group ? tf('break.group', { group: g }) : t('break.open')
+  return `${what} – ${next}`
 }
 
 /** The computer's name with its strength: „Computer (Profi)“ / "Computer (Pro)". */
@@ -85,6 +102,32 @@ export function ballIcon(kind: Game['kind'], id: number): HTMLElement {
   return el
 }
 
+/**
+ * A player's tray: the ball icons (dimmed where not potted yet), snooker with the count after each. Read out as one
+ * line: „Versenkt: 9, 12“ / „Versenkt: 3 × Rot, 1 × Schwarz“ (nothing potted: „Versenkt: keine“).
+ */
+export function trayEl(kind: Game['kind'], tray: TrayBall[]): HTMLElement {
+  const el = document.createElement('span')
+  el.className = 'sb-tray'
+  el.setAttribute('role', 'img')
+  const said: string[] = []
+  for (const b of tray) {
+    const icon = ballIcon(kind, b.id)
+    if (!b.on) icon.classList.add('dim')
+    el.append(icon)
+    if (b.n !== undefined) {
+      const n = document.createElement('span')
+      n.className = 'tray-n'
+      n.textContent = String(b.n)
+      n.setAttribute('aria-hidden', 'true')
+      el.append(n)
+      said.push(`${b.n} × ${b.id <= 15 ? t('on.red') : ballName(b.id)}`)
+    } else if (b.on) said.push(ballName(b.id))
+  }
+  el.setAttribute('aria-label', `${t('hud.potted')}: ${said.length ? said.join(', ') : t('hud.pottedNone')}`)
+  return el
+}
+
 /** The scoreboard into `root`: rebuilt only when what it shows changed (it is fed every frame). */
 export function createScoreboard(root: HTMLElement): { render(m: HudModel | null): void; refresh(): void } {
   let last = ''
@@ -119,11 +162,15 @@ export function createScoreboard(root: HTMLElement): { render(m: HudModel | null
       }
       el.append(top)
       if (m.kind === 'snooker') {
+        // the score and the tray share a row: the card keeps its height
+        const line = document.createElement('div')
+        line.className = 'sb-line'
         const sc = document.createElement('span')
         sc.className = 'sb-score'
         sc.textContent = String(p.score ?? 0)
         sc.setAttribute('aria-label', `${t('hud.points')}: ${p.score ?? 0}`)
-        el.append(sc)
+        line.append(sc, trayEl('snooker', p.tray ?? []))
+        el.append(line)
       } else {
         const g = document.createElement('div')
         g.className = 'sb-group'
@@ -131,12 +178,9 @@ export function createScoreboard(root: HTMLElement): { render(m: HudModel | null
           const lab = document.createElement('span')
           lab.className = 'sb-glabel'
           lab.textContent = t(p.group === 'solids' ? 'hud.solids' : 'hud.stripes')
-          const icons = document.createElement('span')
-          icons.className = 'sb-balls'
-          icons.setAttribute('aria-label', `${t('hud.ballsLeft')}: ${(p.balls ?? []).map(ballName).join(', ')}`)
-          for (const id of p.balls ?? []) icons.append(ballIcon('8ball', id))
-          g.append(lab, icons)
+          g.append(lab)
         }
+        g.append(trayEl('8ball', p.tray ?? []))
         el.append(g)
       }
       return el

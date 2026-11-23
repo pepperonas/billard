@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newGame, type Game } from '../../shared/game/index.ts'
-import { hudModel, playerNames, turnChange } from '../../client/src/ui/hud.ts'
+import { breakNote, hudModel, playerNames, turnChange } from '../../client/src/ui/hud.ts'
+import type { EightState, Verdict } from '../../shared/game/index.ts'
 import { setLang } from '../../client/src/i18n.ts'
 
 const ball = (g: Game, id: number) => g.world.balls.find((b) => b.id === id)!
@@ -13,20 +14,28 @@ describe('hud model', () => {
     expect(m.players.map((p) => [p.name, p.active])).toEqual([['Ada', true], ['Bo', false]])
     expect(m.eight).toEqual({ breakShot: true, open: true })
     expect(m.players[0].group).toBeNull()
-    expect(m.players[0].balls).toEqual([])
+    expect(m.players[0].tray).toEqual([])
     expect(m.ballInHand).toBe('kitchen')
     expect(m.over).toBeNull()
   })
-  it('8-ball groups: each player sees the balls of his group still on the table; a cleared group shows the 8', () => {
+  it('8-ball groups: each player\'s tray is his group and the 8, potted ones filled', () => {
     const g = newGame('8ball', 1, 0)
     g.rules = { ...g.rules, phase: 'groups', groups: ['stripes', 'solids'], turn: 1, ballInHand: 'none' } as Game['rules']
     for (const id of [9, 10, 2]) ball(g, id).potted = true
     const m = hudModel({ mode: 'match', game: g, names })
-    expect(m.players[0]).toMatchObject({ group: 'stripes', active: false, balls: [11, 12, 13, 14, 15] })
-    expect(m.players[1]).toMatchObject({ group: 'solids', active: true, balls: [1, 3, 4, 5, 6, 7] })
+    expect(m.players[0]).toMatchObject({ group: 'stripes', active: false })
+    expect(m.players[0].tray!.filter((b) => b.on).map((b) => b.id)).toEqual([9, 10])
+    expect(m.players[1]).toMatchObject({ group: 'solids', active: true })
+    expect(m.players[1].tray!.map((b) => b.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
     expect(m.eight?.open).toBe(false)
-    for (const id of [1, 3, 4, 5, 6, 7]) ball(g, id).potted = true
-    expect(hudModel({ mode: 'match', game: g, names }).players[1].balls).toEqual([8])
+  })
+  it('8-ball open table: the trays come from the pot log (who potted what)', () => {
+    const g = newGame('8ball', 1, 0)
+    g.rules = { ...g.rules, phase: 'open', ballInHand: 'none' } as Game['rules']
+    ball(g, 12).potted = true
+    const m = hudModel({ mode: 'match', game: g, names, pots: [{ shooter: 0, ids: [12], foul: false }] })
+    expect(m.players[0].tray).toEqual([{ id: 12, on: true }])
+    expect(m.players[1].tray).toEqual([])
   })
   it('snooker: scores, break, points remaining, ball on and free ball', () => {
     const g = newGame('snooker', 2, 1)
@@ -77,5 +86,39 @@ describe('hud model', () => {
     g.rules = { ...g.rules, phase: 'over', winner: 1 } as Game['rules']
     expect(hudModel({ mode: 'match', game: g, names: playerNames(names, { player: 1, level: 1 }) }).over).toEqual({ winner: 1, name: 'Computer (Amateur)' })
     setLang('de')
+  })
+})
+
+describe('break note', () => {
+  const open = (turn: 0 | 1, groups: EightState['groups'] = [null, null]): Verdict<EightState> => ({
+    state: { kind: '8ball', turn, phase: 'open', groups, ballInHand: 'none', winner: null, options: [] },
+    foul: null, continues: true, placements: [], notes: ['legalBreak'],
+  })
+  it('names what went down in plain words, the table open, the breaker on (DE and EN)', () => {
+    setLang('de')
+    expect(breakNote(open(0), [11])).toBe('Halbe versenkt – Tisch bleibt offen, du bist weiter am Zug')
+    expect(breakNote(open(0), [2, 4])).toBe('Volle versenkt – Tisch bleibt offen, du bist weiter am Zug')
+    expect(breakNote(open(0), [3, 12])).toBe('Volle und Halbe versenkt – Tisch bleibt offen, du bist weiter am Zug')
+    setLang('en')
+    expect(breakNote(open(0), [11])).toBe('Stripe potted – table stays open, your turn again')
+    expect(breakNote(open(0), [11, 13])).toBe('Stripes potted – table stays open, your turn again')
+    expect(breakNote(open(0), [3, 12])).toBe('Solid and stripe potted – table stays open, your turn again')
+    setLang('de')
+  })
+  it('names the computer or the opponent instead of „du“; a group given on the break (pub variant) is said', () => {
+    setLang('de')
+    expect(breakNote(open(1), [11], 'Computer (Profi)')).toBe('Halbe versenkt – Tisch bleibt offen, Computer (Profi) ist weiter am Zug')
+    expect(breakNote(open(0, ['stripes', 'solids']), [11])).toBe('Halbe versenkt – du spielst die Halbe, weiter am Zug')
+  })
+  it('nothing for a foul, an illegal break, a break without pots, a later stroke or snooker', () => {
+    expect(breakNote({ ...open(0), foul: 'cueBallPotted', continues: false }, [11])).toBeNull()
+    // a foul that (in some variant) still left the breaker on: no „well done“ note over it
+    expect(breakNote({ ...open(0), foul: 'objectBallOffTable' }, [11])).toBeNull()
+    expect(breakNote({ ...open(0), notes: ['illegalBreak'] }, [11])).toBeNull()
+    expect(breakNote({ ...open(0), continues: false }, [])).toBeNull()
+    expect(breakNote({ ...open(0), notes: [] }, [11])).toBeNull()
+    expect(breakNote(open(0), [8])).toBeNull()
+    const g = newGame('snooker', 1, 0)
+    expect(breakNote({ state: g.rules as never, foul: null, continues: true, placements: [], notes: ['legalBreak'] }, [1])).toBeNull()
   })
 })

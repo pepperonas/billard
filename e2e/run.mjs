@@ -1969,6 +1969,96 @@ await check('phone portrait with safe areas (47 px top, 34 px bottom): no HUD bu
   assert(cue && !overlap(toast, { left: cue.x - 60, right: cue.x + 60, top: cue.y - 60, bottom: cue.y + 60 }), `safe area: the toast covers the cue ball ${JSON.stringify({ toast, cue })}`)
 }, { width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true })
 
+// --- the tray of potted balls and the 8-ball break note (polish task 5) --------------------------------------------------
+/**
+ * A full-power 8-ball break on seed 1, aimed a little below the rack's axis: it pots a stripe and keeps the breaker at
+ * the table (WPA: the table stays open). Returns once the balls rest; `window.__banners` lists every banner text shown.
+ */
+async function pottingBreak(ctx, init = null) {
+  const { page, errors } = await open(ctx, 'table=pool', init)
+  await page.evaluate(() => {
+    window.__banners = []
+    const poll = () => {
+      const b = document.getElementById('banner')
+      if (b.classList.contains('show') && window.__banners.at(-1) !== b.textContent) window.__banners.push(b.textContent)
+      requestAnimationFrame(poll)
+    }
+    poll()
+  })
+  await page.waitForFunction(() => window.__billard.state().settled)
+  const sb = await page.evaluate(() => document.getElementById('scoreboard').getBoundingClientRect().height)
+  assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+  await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
+  await page.waitForFunction(() => window.__banners.length > 0, null, { timeout: 5000 }).catch(() => {})
+  return { page, errors, sbBefore: sb }
+}
+/** The tray icons of both players: id (from the colour's ball number), dimmed, visible, their boxes. */
+const trays = (page) => page.evaluate(() => [0, 1].map((p) => [...document.querySelectorAll(`#scoreboard .sb-player.p${p} .sb-tray .ball-icon`)].map((el) => {
+  const r = el.getBoundingClientRect()
+  const cs = getComputedStyle(el)
+  return { n: el.dataset.n ?? null, dim: el.classList.contains('dim'), visible: cs.visibility === 'visible' && Number(cs.opacity) > 0.9 && r.width >= 10, left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+})))
+
+// Broken (--counter): a style hides the tray.
+await check('tray: after an 8-ball break that pots a stripe, the breaker\'s tray shows that ball, filled', 'tray does not show', async (ctx) => {
+  const hide = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.sb-tray { visibility: hidden !important }' })))
+  const { page, errors } = await pottingBreak(ctx, COUNTER ? hide : null)
+  const g = await page.evaluate(() => window.__billard.game())
+  const [a, b] = await trays(page)
+  console.log(`  tray model ${JSON.stringify(g.hud.players.map((p) => p.tray))}; icons ${JSON.stringify([a.map((x) => x.n), b.map((x) => x.n)])}`)
+  assert(g.hud.players[0].tray.length >= 1 && g.hud.players[0].tray.every((x) => x.on), `the break potted nothing for the breaker: ${JSON.stringify(g.hud.players[0].tray)}`)
+  assert(a.length === g.hud.players[0].tray.length && b.length === 0, `tray does not match the model: ${a.length} / ${b.length} icons`)
+  assert(a.every((x) => x.visible && !x.dim), `tray does not show the potted ball: ${JSON.stringify(a)}`)
+  assert(a.every((x, i) => x.n === String(g.hud.players[0].tray[i].id)), `tray shows other balls: ${JSON.stringify(a.map((x) => x.n))}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, { width: 1440, height: 900 })
+
+// Broken (--counter): the banner's text is put back to the bare rule note („Legal break“) whenever it shows.
+await check('break note: after an 8-ball break that pots a stripe, one banner says so in plain words, the table open, the breaker on', 'break note missing', async (ctx) => {
+  const old = () => document.addEventListener('DOMContentLoaded', () => {
+    const b = document.getElementById('banner')
+    new MutationObserver(() => {
+      if (b.textContent !== 'Legal break') b.textContent = 'Legal break'
+    }).observe(b, { childList: true, characterData: true, subtree: true })
+  })
+  const { page } = await pottingBreak(ctx, COUNTER ? old : null)
+  const banners = await page.evaluate(() => window.__banners)
+  console.log(`  banners ${JSON.stringify(banners)}`)
+  const want = /^(Stripes? potted – table stays open, your turn again|Halbe versenkt – Tisch bleibt offen, du bist weiter am Zug)$/
+  assert(banners.length === 1, `break note missing: ${banners.length} banners ${JSON.stringify(banners)}`)
+  assert(want.test(banners[0]), `break note missing: the banner said ${JSON.stringify(banners[0])}`)
+  // and the breaker is really still at the table, the table open
+  const g = await page.evaluate(() => window.__billard.game())
+  assert(g.hud.players[0].active && g.hud.eight.open, `the breaker is not on / the table not open: ${JSON.stringify(g.hud)}`)
+}, { width: 1440, height: 900 })
+
+// Broken (--counter): the tray's balls drawn 30 px wide.
+await check('tray 390: after the potting break and with both groups (8 balls each) the trays stay inside the window, above the prompt line', 'tray layout', async (ctx) => {
+  const big = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.sb-tray .ball-icon { width: 30px !important; height: 30px !important }' })))
+  const { page, sbBefore } = await pottingBreak(ctx, COUNTER ? big : null)
+  const measure = () => page.evaluate(() => {
+    const sb = document.getElementById('scoreboard').getBoundingClientRect()
+    return { w: innerWidth, sw: document.documentElement.scrollWidth, sbBottom: sb.bottom, sbH: sb.height, sbLeft: sb.left, sbRight: sb.right, safeT: parseFloat(getComputedStyle(document.getElementById('hud')).top) }
+  })
+  const check1 = async (label) => {
+    const m = await measure()
+    const t = (await trays(page)).flat()
+    // the prompt and the hint sit at safe-top + 128 px on a phone: the scoreboard must end above them
+    const line = m.safeT + 128
+    console.log(`  ${label}: ${t.length} icons, scoreboard ${m.sbH.toFixed(0)} px high (before the break ${sbBefore.toFixed(0)}), bottom ${m.sbBottom.toFixed(0)} / line ${line}, page ${m.sw}/${m.w}`)
+    assert(t.length > 0, `${label}: no tray icons`)
+    assert(m.sw <= m.w, `tray layout (${label}): the page overflows sideways (${m.sw} > ${m.w})`)
+    assert(t.every((x) => x.left >= m.sbLeft - 0.5 && x.right <= m.sbRight + 0.5 && x.top >= 0), `tray layout (${label}): an icon outside the scoreboard`)
+    assert(m.sbBottom <= line, `tray layout (${label}): the scoreboard runs down to ${m.sbBottom.toFixed(0)} px, over the prompt line at ${line}`)
+    return m
+  }
+  const open1 = await check1('open table')
+  assert(open1.sbH <= sbBefore + 1, `tray layout (open table): the scoreboard grew from ${sbBefore.toFixed(0)} to ${open1.sbH.toFixed(0)} px`)
+  await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['stripes', 'solids'] }, [1, 3, 9, 10, 11]))
+  await page.waitForFunction(() => document.querySelectorAll('#scoreboard .sb-tray .ball-icon').length === 16, null, { timeout: 5000 }).catch(() => {})
+  await check1('groups')
+}, PHONE_VP, ...PHONE_EXTRA)
+
 // --- the phone preset (plan ruling „Phone targets“; the full measurement is `npm run perf -- --mobile`) ----------------
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
 const PHONE = [{ width: 390, height: 844 }, { deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE_UA }]

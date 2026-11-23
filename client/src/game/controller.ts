@@ -16,6 +16,7 @@ import type { Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordSnaps, type Snapshot } from '../playback.ts'
 import { placeOk } from './placement.ts'
 import { isClose, slowWindow, stopTime, type Moment, type SlowWindow } from './replay.ts'
+import { PotLog, potsOf } from './tray.ts'
 import type { Shot } from '../../../shared/game/index.ts'
 import type { NetError } from '../../../shared/net/index.ts'
 
@@ -90,6 +91,8 @@ export class ShotController {
   private rest: Snapshot | null = null
   private last: LastShot | null = null
   private readonly listeners = new Set<() => void>()
+  /** Who potted what in this game's strokes (the tray of potted balls; the game state does not know the shooter). */
+  readonly pots = new PotLog()
 
   constructor(
     kind: GameKind,
@@ -198,6 +201,7 @@ export class ShotController {
     if (this.running) return { ok: false, reason: 'busy' }
     this.running = true
     this.emit()
+    const shooter = this.game.rules.turn
     let out: Awaited<ReturnType<ShotRunner['run']>>
     try {
       out = await this.runner.run(this.game, input)
@@ -221,6 +225,7 @@ export class ShotController {
       return { ok: false, reason: 'failed' }
     }
     this.game = out.game
+    this.pots.add(shooter, potsOf(out.result.events), out.result.verdict.foul !== null)
     this.clearChoices()
     this.pb = pb
     this.last = lastShotOf(pb, out.result.events, this.game.world)
@@ -273,6 +278,8 @@ export class ShotController {
   adopt(game: Game): boolean {
     if (this.running) return false
     if (game.shotNo !== this.game.shotNo) this.last = null
+    // a new frame (online: a rematch) starts its tray afresh
+    if (game.shotNo === 0 || game.shotNo < this.game.shotNo) this.pots.clear()
     this.game = game
     this.pb = null
     this.clearChoices()
@@ -310,6 +317,7 @@ export class ShotController {
     this.running = false
     this.pb = null
     this.last = null
+    this.pots.clear()
     this.clearChoices()
     this.emit()
   }

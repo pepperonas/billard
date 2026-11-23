@@ -51,7 +51,15 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 .active .sb-score { color: var(--gold); }
 .sb-group { display: flex; align-items: center; gap: 7px; min-height: 16px; }
 .sb-glabel { font: 650 11px/1 system-ui, sans-serif; color: var(--ink-mute); text-transform: uppercase; letter-spacing: .08em; }
-.sb-balls { display: flex; gap: 3px; flex-wrap: wrap; }
+.sb-line { display: flex; align-items: center; gap: 10px; }
+.p1 .sb-line { flex-direction: row-reverse; }
+/* the tray of potted balls: changed only at rest, by rebuilding the board's children (never display while a stroke runs) */
+.sb-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-height: 16px; }
+.p1 .sb-tray { justify-content: flex-end; }
+.sb-tray .ball-icon { position: relative; width: 16px; height: 16px; }
+.sb-tray .ball-icon[data-n]::after { content: attr(data-n); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 9px; height: 9px; border-radius: 50%; background: #f7f3ea; color: #18130d; font: 800 7px/9px system-ui, sans-serif; text-align: center; letter-spacing: -.04em; }
+.sb-tray .ball-icon.dim { opacity: .28; filter: saturate(.4); box-shadow: inset 0 0 0 1px rgba(241, 236, 226, .5); }
+.tray-n { font: 700 12px/1 system-ui, sans-serif; color: var(--ink-soft); font-variant-numeric: tabular-nums; margin: 0 5px 0 0; }
 .ball-icon { flex: none; display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, .55), transparent 46%), var(--c); box-shadow: inset 0 -2px 3px rgba(0, 0, 0, .4), 0 0 0 1px rgba(0, 0, 0, .35); }
 .ball-icon.stripe { background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, .6), transparent 46%), linear-gradient(#f4efe4 0 27%, var(--c) 27% 73%, #f4efe4 73%); }
 .sb-mid:empty, .sb-mid:has(> .sb-state:empty:only-child) { display: none; }
@@ -122,8 +130,11 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
   .sb-mid { min-width: 0; padding: 3px 8px; flex: none; }
   .sb-rem { font-size: 10px; }
   .sb-group, .p1 .sb-group { flex-direction: column; align-items: inherit; gap: 4px; }
-  .sb-player.p1 .sb-balls { justify-content: flex-end; }
   .ball-icon { width: 12px; height: 12px; }
+  .sb-tray { gap: 2px; min-height: 13px; }
+  .sb-tray .ball-icon { width: 13px; height: 13px; }
+  .sb-tray .ball-icon[data-n]::after { width: 8px; height: 8px; font-size: 6px; line-height: 8px; }
+  .sb-line { gap: 6px; }
   #prompt { top: calc(var(--safe-t) + 128px); }
   #note { top: auto; bottom: calc(var(--safe-b) + 140px); }
 }

@@ -403,3 +403,61 @@ export function rayExit(c: Vec2, dir: Vec2, poly: Vec2[]): Vec2 {
   }
   return { x: c.x + best * dir.x, y: c.y + best * dir.y }
 }
+
+/**
+ * The pocket below the cloth, as a lathe profile round the pocket centre `c` (radius as a multiple of the capture
+ * radius `r`, height z below the cloth): the leather lining ends in a round throat of radius r at `bottom`, the bag
+ * (pool: an open net, snooker: a deeper leather pocket ending in a net) follows `bag` down to its lowest point. Shared
+ * by the pocket meshes (table.ts) and the pot animation, which lets a potted ball come to rest inside it (balls.ts).
+ */
+export function pocketBag(kind: Table['kind']): { bottom: number; bag: [number, number][] } {
+  const bottom = kind === 'pool' ? -0.032 : -0.075
+  const bag: [number, number][] = kind === 'pool'
+    ? [[1, bottom], [1.08, bottom - 0.035], [1.02, bottom - 0.08], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]]
+    : [[1, bottom], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]]
+  return { bottom, bag }
+}
+
+/** Where the lining starts below the cloth wrap (m): above it the ball is still over the hole edge, no wall. */
+export const LINING_TOP = -0.014
+
+/**
+ * Inner radius of the pocket at height `z` (m) for a pocket of capture radius `r`: unbounded above the lining, `r` along
+ * the lining down to the throat, the bag below (linear between its points), 0 under its lowest point.
+ */
+export function pocketRadius(kind: Table['kind'], r: number, z: number): number {
+  if (z >= LINING_TOP) return Infinity
+  const { bottom, bag } = pocketBag(kind)
+  if (z >= bottom) return r
+  for (let i = 1; i < bag.length; i++) {
+    const [s0, z0] = bag[i - 1]!
+    const [s1, z1] = bag[i]!
+    if (z >= z1) return r * (s0 + ((s1 - s0) * (z - z0)) / (z1 - z0))
+  }
+  return 0
+}
+
+/**
+ * Lowest height of a ball's BOTTOM (m below the cloth) at which a ball of radius `R`, centred on the pocket's axis,
+ * still fits inside the bag of a pocket of capture radius `r`: its sphere clears every segment of the profile. This is
+ * where a potted ball comes to rest.
+ */
+export function pocketRest(kind: Table['kind'], r: number, R: number): number {
+  const { bottom, bag } = pocketBag(kind)
+  const prof: [number, number][] = [[r, LINING_TOP], ...bag.map(([s, z]): [number, number] => [s * r, z])]
+  // distance from the ball centre (0, zc) in the (radius, height) half-plane to the segment a–b
+  const clear = (zc: number) => {
+    for (let i = 1; i < prof.length; i++) {
+      const [ax, az] = prof[i - 1]!
+      const [bx, bz] = prof[i]!
+      const ex = bx - ax
+      const ez = bz - az
+      const k = Math.max(0, Math.min(1, (-ax * ex + (zc - az) * ez) / (ex * ex + ez * ez)))
+      if (Math.hypot(ax + ex * k, az + ez * k - zc) < R - 1e-9) return false
+    }
+    return true
+  }
+  let z = bottom
+  while (clear(z - 0.0002 + R) && z > bag[bag.length - 1]![1]) z -= 0.0002
+  return z
+}

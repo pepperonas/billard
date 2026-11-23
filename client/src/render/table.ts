@@ -11,6 +11,7 @@ import {
   cushionProfile,
   cushionRows,
   depthAt,
+  pocketBag,
   farArc,
   offsetSide,
   platePolygon,
@@ -495,7 +496,7 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, side
     return { x: q.x + (tx - q.x) * s, y: q.y + (ty - q.y) * s, z }
   }
   const pool = t.kind === 'pool'
-  const bottom = pool ? -0.032 : -0.075 // where the leather ends and the bag begins
+  const { bottom, bag } = pocketBag(t.kind) // where the leather ends and the bag begins, and the bag
   const rows: P3[][] = [
     cols,
     cols.map((q) => ({ ...q, z: Math.min(q.z, -0.014) })),
@@ -521,9 +522,6 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net', Geo>, t: Table, side
 
   // the bag
   const a0 = Math.atan2(cols[0]!.y - c.y, cols[0]!.x - c.x)
-  const bag: [number, number][] = pool
-    ? [[1, bottom], [1.08, bottom - 0.035], [1.02, bottom - 0.08], [0.8, -0.15], [0.45, -0.172], [0.05, -0.18]]
-    : [[1, bottom], [1.05, -0.11], [0.98, -0.15], [0.75, -0.185], [0.4, -0.205], [0.04, -0.212]]
   const nrows = bag.map(([sc, z]) => {
     const ring: P3[] = []
     for (let k = 0; k <= dt.lathe; k++) {

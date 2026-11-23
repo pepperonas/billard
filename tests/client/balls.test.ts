@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { BallSet, ballLook, dropPath, dropPose, DROP_TIME, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
+import { BallSet, ballLook, dropPath, dropPose, fallTime, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
 import { BALL_TEX, NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
-import { dropHole, insidePolygon, tableSides } from '../../client/src/render/table-geom.ts'
+import { dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableSides } from '../../client/src/render/table-geom.ts'
+
+const pocketRadiusFn = (kind: 'pool' | 'snooker', r: number) => (z: number) => pocketRadius(kind, r, z)
 import type { Snapshot } from '../../client/src/playback.ts'
 
 describe('spin integration', () => {
@@ -128,41 +130,101 @@ describe('ball texture (equirectangular, three.js sphere UVs)', () => {
 })
 
 describe('pocket drop', () => {
-  const t = makeTable('pool')
-  const sides = tableSides(t)
-  const R = t.R
-
-  for (const p of [0, 4]) {
-    it(`pocket ${p}: rolls towards the centre, sinks only after crossing the hole edge, ends below the cloth`, () => {
+  for (const kind of ['pool', 'snooker'] as const) {
+    const t = makeTable(kind)
+    const sides = tableSides(t)
+    const R = t.R
+    for (const p of [0, 4]) {
       const pk = t.pockets[p]!
       const hole = dropHole(t, sides, p, 24)
       // capture point: on the capture circle, on the side towards the table centre
       const l = Math.hypot(pk.c.x, pk.c.y)
       const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
-      const path = dropPath(p0, 0, 1.5, pk.c, hole, R)
-      let sunk = false
-      for (let k = 0; k <= 200; k++) {
-        const s = dropPose(path, (k / 200) * (path.tEdge + DROP_TIME))
-        if (s.z < -1e-9) {
-          sunk = true
-          expect(insidePolygon({ x: s.x, y: s.y }, hole) || Math.hypot(s.x - pk.c.x, s.y - pk.c.y) < 1e-6).toBe(true)
-        } else expect(sunk).toBe(false)
-        // never past the pocket centre
-        expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThanOrEqual(Math.hypot(p0.x - pk.c.x, p0.y - pk.c.y) + 1e-12)
-      }
-      const end = dropPose(path, path.tEdge + DROP_TIME)
-      expect(end.z).toBeLessThan(-2 * R)
-      expect(dropPose(path, path.tEdge + DROP_TIME + 0.01).visible).toBe(false)
-      expect(dropPose(path, path.tEdge * 0.5).visible).toBe(true)
-      expect(dropPose(path, path.tEdge * 0.5).opacity).toBe(1)
-    })
+      const rest = pocketRest(kind, pk.r, R)
+      const path = dropPath(p0, 0, 1.5, pk.c, hole, R, pocketRadiusFn(kind, pk.r), rest)
+
+      it(`${kind} pocket ${p}: rolls towards the centre, sinks only after crossing the hole edge, never past the centre`, () => {
+        let sunk = false
+        for (let k = 0; k <= 200; k++) {
+          const s = dropPose(path, (k / 200) * (path.tEdge + fallTime(path)))
+          if (s.z < -1e-9) {
+            sunk = true
+            expect(insidePolygon({ x: s.x, y: s.y }, hole) || Math.hypot(s.x - pk.c.x, s.y - pk.c.y) < 1e-6).toBe(true)
+          } else expect(sunk).toBe(false)
+          expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThanOrEqual(Math.hypot(p0.x - pk.c.x, p0.y - pk.c.y) + 1e-12)
+        }
+      })
+
+      it(`${kind} pocket ${p}: falls with real gravity (½·g·τ²), no fade`, () => {
+        for (const tau of [0.02, 0.05, 0.08, 0.12]) {
+          const s = dropPose(path, path.tEdge + tau)
+          expect(s.z).toBeCloseTo(-0.5 * 9.81 * tau * tau, 9)
+          expect(s.opacity).toBe(1)
+          expect(s.visible).toBe(true)
+        }
+        // the fall to the bag takes √(2·depth/g): 0.19 s (pool) / 0.21 s (snooker), not the old quarter-g 0.28 s
+        expect(fallTime(path)).toBeCloseTo(Math.sqrt((-2 * rest) / 9.81), 9)
+        expect(fallTime(path)).toBeLessThan(0.22)
+      })
+
+      it(`${kind} pocket ${p}: comes to rest in the bag and stays there, visible`, () => {
+        const end = dropPose(path, path.tEdge + fallTime(path))
+        expect(end.z).toBeCloseTo(rest, 9)
+        for (const later of [0.01, 0.5, 5, 60]) {
+          const s = dropPose(path, path.tEdge + fallTime(path) + later)
+          expect(s).toMatchObject({ z: rest, opacity: 1, visible: true })
+          expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThan(1e-9)
+        }
+        // deep: below the leather, not hanging just under the cloth
+        expect(rest).toBeLessThan(pocketBag(kind).bottom - 2 * R)
+      })
+
+      it(`${kind} pocket ${p}: the ball never pokes through the lining or the bag`, () => {
+        // slow and fast entries: the horizontal offset is held inside the pocket's radius at every height of the ball
+        for (const v of [0, 0.6, 1.5, 4]) {
+          const q = dropPath(p0, 0, v, pk.c, hole, R, pocketRadiusFn(kind, pk.r), rest)
+          for (let k = 0; k <= 400; k++) {
+            const s = dropPose(q, (k / 400) * (q.tEdge + fallTime(q) + 0.1))
+            const off = Math.hypot(s.x - pk.c.x, s.y - pk.c.y)
+            for (const h of [0, 0.5, 1, 1.5, 2]) {
+              const z = s.z + h * R
+              const half = Math.sqrt(Math.max(0, R * R - (z - s.z - R) ** 2))
+              expect(off + half, `v ${v} k ${k} h ${h}`).toBeLessThanOrEqual(pocketRadius(kind, pk.r, z) + 1e-9)
+            }
+          }
+        }
+      })
+    }
   }
 
+  it('a ball still far off the axis when it falls (a hand-made slow path) slides down the wall, never through it', () => {
+    const t = makeTable('pool')
+    const pk = t.pockets[0]!
+    const hole = dropHole(t, tableSides(t), 0, 24)
+    const l = Math.hypot(pk.c.x, pk.c.y)
+    const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
+    const base = dropPath(p0, 0, 1, pk.c, hole, t.R, pocketRadiusFn('pool', pk.r), pocketRest('pool', pk.r, t.R))
+    const slow = { ...base, speed: 0.05, tEdge: 0 }
+    let squeezed = false
+    for (let k = 0; k <= 300; k++) {
+      const s = dropPose(slow, (k / 300) * 0.4)
+      const off = Math.hypot(s.x - pk.c.x, s.y - pk.c.y)
+      if (off < slow.dist - 0.05 * (k / 300) * 0.4 - 1e-9) squeezed = true
+      for (const h of [0, 0.5, 1, 1.5, 2]) {
+        const z = s.z + h * t.R
+        const half = Math.sqrt(Math.max(0, t.R * t.R - (z - s.z - t.R) ** 2))
+        expect(off + half, `k ${k} h ${h}`).toBeLessThanOrEqual(pocketRadius('pool', pk.r, z) + 1e-9)
+      }
+    }
+    expect(squeezed).toBe(true)
+  })
+
   it('a slow ball still gets there in a short time (minimum speed)', () => {
+    const t = makeTable('pool')
     const pk = t.pockets[4]!
-    const hole = dropHole(t, sides, 4, 24)
+    const hole = dropHole(t, tableSides(t), 4, 24)
     const p0 = { x: pk.c.x, y: pk.c.y - Math.sign(pk.c.y) * pk.r * 0.95 }
-    const path = dropPath(p0, 0, 0, pk.c, hole, R)
+    const path = dropPath(p0, 0, 0, pk.c, hole, t.R, pocketRadiusFn('pool', pk.r), pocketRest('pool', pk.r, t.R))
     expect(path.tEdge).toBeLessThan(0.2)
   })
 })
@@ -231,7 +293,7 @@ describe('BallSet', () => {
     set.dispose()
   })
 
-  it('a ball potted during playback stays visible while it drops, then disappears', () => {
+  it('a ball potted during playback drops, then stays visible in the pocket until the next playback starts', () => {
     const set = new BallSet('8ball', t.R, 'low', t, () => null)
     const c = t.pockets[4]!.c
     const y0 = c.y - Math.sign(c.y) * t.pockets[4]!.r * 0.95
@@ -243,11 +305,37 @@ describe('BallSet', () => {
     for (let k = 0; k < 60; k++) {
       tt += 0.016
       set.update(snap(tt, c.x, true), 0.016)
-      if (set.mesh(3)!.visible) low = Math.min(low, set.mesh(3)!.position.y)
+      expect(set.mesh(3)!.visible, `frame ${k}`).toBe(true)
+      low = Math.min(low, set.mesh(3)!.position.y)
+      expect((set.mesh(3)!.material as THREE.MeshPhysicalMaterial).opacity).toBe(1)
     }
-    expect(low).toBeLessThan(0)
+    // resting deep in the bag, on the pocket's axis (three: x = sim x, z = −sim y)
+    const rest = pocketRest('pool', t.pockets[4]!.r, t.R)
+    expect(set.mesh(3)!.position.y).toBeCloseTo(rest + t.R, 9)
+    expect(low).toBeCloseTo(rest + t.R, 9)
+    expect(set.mesh(3)!.position.x).toBeCloseTo(c.x, 9)
+    expect(set.mesh(3)!.position.z).toBeCloseTo(-c.y, 9)
+    // the rest picture after the stroke (same time, the frames go on): still there
+    for (let k = 0; k < 30; k++) set.update(snap(tt, c.x, true), 0.016)
+    expect(set.mesh(3)!.visible).toBe(true)
+    // the next stroke's playback starts (its clock back at 0): gone
+    set.update(snap(0, c.x, true), 0)
     expect(set.mesh(3)!.visible).toBe(false)
     set.dispose()
+  })
+
+  it('a ball found potted after a jump in time (a skipped replay) or with no time passing is shown at rest at once', () => {
+    const c = t.pockets[4]!.c
+    const rest = pocketRest('pool', t.pockets[4]!.r, t.R)
+    const y0 = c.y - Math.sign(c.y) * t.pockets[4]!.r * 0.95
+    for (const [t1, label] of [[2.5, 'jump'], [1, 'no time']] as const) {
+      const set = new BallSet('8ball', t.R, 'low', t, () => null)
+      set.update({ t: 1, balls: [{ id: 3, x: c.x - 0.3, y: 0, z: 0, wx: 0, wy: 0, wz: 0, potted: false, out: false }] }, 0.016)
+      set.update({ t: t1, balls: [{ id: 3, x: c.x, y: y0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0.016)
+      expect(set.mesh(3)!.visible, label).toBe(true)
+      expect(set.mesh(3)!.position.y, label).toBeCloseTo(rest + t.R, 9)
+      set.dispose()
+    }
   })
 
   it('a new set (level swap, context restore) takes over orientations and a running drop from the old one', () => {

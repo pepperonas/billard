@@ -7,7 +7,8 @@ import { toThree } from '../render/coords.ts'
 import { toScreen } from '../render/picking.ts'
 import { createAnnouncer, createBanner } from '../ui/announce.ts'
 import { closeAll, decisionDialog, gameOverDialog, lobbyDialog, messageDialog, modalOpen, openModal, type Modal } from '../ui/dialogs.ts'
-import { ballIcon, createScoreboard, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
+import { ballIcon, breakNote, createScoreboard, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
+import { potsOf } from '../game/tray.ts'
 import { displayName, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
 import { cleanName, saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
 import { createTableUi, promptFor } from '../ui/table-ui.ts'
@@ -211,8 +212,18 @@ export function createFlow(d: FlowDeps) {
     if (s.mode === 'training') return
     const v = r.verdict
     const parts: string[] = []
-    if (v.foul) parts.push(foulText(v.foul))
-    for (const n of v.notes) if (!(v.foul && (n === 'won' || n === 'lost'))) parts.push(noteText(n))
+    // a legal 8-ball break with pots: one note in plain words (what went down, the table open, the breaker on) instead
+    // of „Gültiger Anstoß“
+    const st = v.state
+    const ai = s.aiState()
+    const on = s.online
+    const remote = (ai && ai.player === st.turn) || (on && on.seat !== null && on.seat !== st.turn)
+    const plain = breakNote(v, potsOf(r.events), remote ? shownNames()[st.turn] : null)
+    if (plain) parts.push(plain)
+    else {
+      if (v.foul) parts.push(foulText(v.foul))
+      for (const n of v.notes) if (!(v.foul && (n === 'won' || n === 'lost'))) parts.push(noteText(n))
+    }
     if (parts.length) {
       lastBanner = parts.join(' · ')
       banner.show(lastBanner, v.foul ? 'foul' : 'note')
@@ -282,7 +293,7 @@ export function createFlow(d: FlowDeps) {
       const g = s.shots.game
       const menu = d.menuOpen()
       const on = s.online
-      let model = menu ? null : hudModel({ mode: s.mode === 'training' ? 'training' : 'match', game: g, names })
+      let model = menu ? null : hudModel({ mode: s.mode === 'training' ? 'training' : 'match', game: g, names, pots: s.shots instanceof ShotController ? s.shots.pots.strokes : undefined })
       // online the frame can also end by a forfeit (the rules are not over then): the scoreboard names the winner
       if (model && on?.over && !model.over) model = { ...model, players: [{ ...model.players[0], active: false }, { ...model.players[1], active: false }], over: { winner: on.over.winner, name: names[on.over.winner] } }
       board.render(model)
@@ -467,6 +478,13 @@ export function createFlow(d: FlowDeps) {
         return true
       },
       banner: (text: string) => banner.show(text, 'foul'),
+      /** Adds strokes to the pot log (who potted what: the trays), for screenshots. */
+      pots(strokes: { shooter: 0 | 1; ids: number[]; foul: boolean }[]): boolean {
+        const s = d.session()
+        if (!(s.shots instanceof ShotController)) return false
+        for (const x of strokes) s.shots.pots.add(x.shooter, x.ids, x.foul)
+        return true
+      },
       /** Calls pocket number n (1–6, as on the hotspots). */
       call: (n: number) => {
         const s = d.session()
