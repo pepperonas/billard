@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
+import { SKIP_OVERRIDE } from '../../client/src/render/post.ts'
 import { buildLighting, cameraTarget, kelvinColor, LAMP_FADE, LampFade, lampBlocks, lampBox, lampSize, lampTarget, SHADOW_MARGIN, spotHeight, updateLamp } from '../../client/src/render/lighting.ts'
 import { buildRoom, metreUV } from '../../client/src/render/room.ts'
 import { disposeTree } from '../../client/src/render/dispose.ts'
@@ -436,6 +437,28 @@ describe('the lamp hangs higher and fades when it blocks the view', () => {
     // blocked again: ≤ 0.05 within 0.3 s at 60 fps
     for (let i = 0; i < 18; i++) updateLamp(lamp, t, blocked, 1 / 60)
     expect(f().opacity).toBeLessThanOrEqual(0.05)
+    disposeTree(group)
+  })
+})
+
+describe('a faded lamp leaves no trace', () => {
+  it('the diffuser glow fades with the lamp (an HDR emitter at low opacity still adds light)', () => {
+    const t = tables[0]!
+    const { lamp, group } = buildLighting(t, 'high')
+    const diff = lamp.getObjectByName('lamp-diffuser') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+    const base = diff.material.emissiveIntensity
+    expect(base).toBeGreaterThan(1)
+    const low = camAt(new THREE.Vector3(0, 0.8, 2.5), new THREE.Vector3(0, 0, 0))
+    updateLamp(lamp, t, low, 1 / 60)
+    expect(diff.material.emissiveIntensity).toBe(base)
+    expect(lamp.userData[SKIP_OVERRIDE]).toBe(false)
+    const f = lamp.userData.fade as LampFade
+    f.opacity = 0.05
+    updateLamp(lamp, t, low, 0)
+    // what the diffuser adds over the cloth: opacity × emissive ≤ opacity² × base
+    expect(diff.material.opacity * diff.material.emissiveIntensity).toBeCloseTo(0.05 * 0.05 * base, 9)
+    // the AO / depth passes draw it as a solid surface (override material): they must skip it while it fades
+    expect(lamp.userData[SKIP_OVERRIDE]).toBe(true)
     disposeTree(group)
   })
 })

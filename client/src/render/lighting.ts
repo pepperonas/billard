@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
 import { QUALITY, type Quality } from './quality.ts'
 import type { P3 } from './table-geom.ts'
+import { SKIP_OVERRIDE } from './post.ts'
 
 /**
  * The dark club: one rectangular billiard lamp over the table. The key light is a neutral warm white (3800 K) so the
@@ -150,9 +151,15 @@ export function updateLamp(lamp: THREE.Object3D, t: Table, camera: THREE.Camera,
   const blocked = lampBlocks(camera.position, cameraTarget(camera, look), t)
   f.update(Math.min(lampTarget(t, camera.position.y), blocked ? 0 : 1), dt)
   lamp.visible = f.visible
+  // fading: out of the passes that redraw the scene with an override material (they ignore opacity, see post.ts)
+  lamp.userData[SKIP_OVERRIDE] = f.opacity < 0.999
   lamp.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.Material | undefined
-    if (m) m.opacity = (m.userData.base ?? 1) * f.opacity
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
+    if (!m) return
+    m.opacity = (m.userData.base ?? 1) * f.opacity
+    // the diffuser glows at several times white (HDR): blended at opacity α it would still add α × that over the cloth,
+    // a bright lamp-shaped patch while the lamp fades; its glow fades too, so it adds α² × that
+    if (m.userData.baseEmissive !== undefined) m.emissiveIntensity = m.userData.baseEmissive * f.opacity
   })
 }
 
@@ -289,6 +296,7 @@ function hood(w: number, d: number, h: number, x: number, y0: number): THREE.Buf
 function fading<T extends THREE.Material>(m: T): T {
   m.transparent = true
   m.userData.base = m.opacity
+  if ((m as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial) m.userData.baseEmissive = (m as unknown as THREE.MeshStandardMaterial).emissiveIntensity
   return m
 }
 

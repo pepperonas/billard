@@ -72,8 +72,55 @@ const VignetteShader = {
     }`,
 }
 
+/**
+ * `userData` key: an object with it set is left out of the passes that redraw the scene with an override material
+ * (GTAO's normal/depth pass, the bokeh depth pass). Those ignore the material's opacity and would draw a faded
+ * transparent object (the lamp) as a solid surface: occlusion round it and a sharp edge in the depth of field.
+ */
+export const SKIP_OVERRIDE = 'skipOverride'
+
+/** Runs `draw` with every visible object flagged SKIP_OVERRIDE hidden, then shows them again (also on a throw). */
+export function hidingSkipped(scene: THREE.Object3D, draw: () => void): void {
+  const hidden: THREE.Object3D[] = []
+  scene.traverseVisible((o) => {
+    if (o.userData[SKIP_OVERRIDE] === true) hidden.push(o)
+  })
+  for (const o of hidden) o.visible = false
+  try {
+    draw()
+  } finally {
+    for (const o of hidden) o.visible = true
+  }
+}
+
+/** Bokeh whose depth pass leaves out the objects flagged SKIP_OVERRIDE. */
+class FadeAwareBokeh extends BokehPass {
+  constructor(
+    private readonly skipScene: THREE.Scene,
+    camera: THREE.Camera,
+    params: ConstructorParameters<typeof BokehPass>[2],
+  ) {
+    super(skipScene, camera, params)
+  }
+  override render(...a: Parameters<BokehPass['render']>): void {
+    hidingSkipped(this.skipScene, () => super.render(...a))
+  }
+}
+
 /** GTAO at a fraction of the picture's resolution (normals, occlusion and denoise); the blend samples it bilinearly. */
 class HalfGTAO extends GTAOPass {
+  constructor(
+    private readonly skipScene: THREE.Scene,
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+  ) {
+    super(skipScene, camera, width, height)
+  }
+  /** The normal/depth pass leaves out the objects flagged SKIP_OVERRIDE (the blend reads the full picture). */
+  override render(...a: Parameters<GTAOPass['render']>): void {
+    hidingSkipped(this.skipScene, () => super.render(...a))
+  }
   resScale = 0.5
   override setSize(width: number, height: number): void {
     super.setSize(Math.max(1, Math.round(width * this.resScale)), Math.max(1, Math.round(height * this.resScale)))
@@ -166,7 +213,7 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
         const b = POST.bloom
         pass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), b.strength, b.radius, b.threshold)
       } else if (name === 'bokeh') {
-        bokeh = new BokehPass(scene, camera, { focus: 3, aperture: POST.bokeh.aperture, maxblur: POST.bokeh.maxblur })
+        bokeh = new FadeAwareBokeh(scene, camera, { focus: 3, aperture: POST.bokeh.aperture, maxblur: POST.bokeh.maxblur })
         // starts off; `setDof` turns it on (the composer skips disabled passes, no swap, no draw)
         bokeh.enabled = false
         pass = bokeh

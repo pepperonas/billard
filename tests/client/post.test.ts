@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { msaaSamples, Post, passesFor, type Chain, type PassName } from '../../client/src/render/post.ts'
+import { hidingSkipped, msaaSamples, Post, passesFor, SKIP_OVERRIDE, type Chain, type PassName } from '../../client/src/render/post.ts'
 import { LEVELS, QUALITY } from '../../client/src/render/quality.ts'
 
 describe('post-processing chain per level', () => {
@@ -161,5 +161,34 @@ describe('anti-aliasing per chain', () => {
     post.setSize(900, 600, 1)
     expect(built).toEqual([4, 0])
     expect(freed).toBe(1)
+  })
+})
+
+describe('override-material passes skip a faded lamp', () => {
+  it('hidingSkipped hides objects flagged SKIP_OVERRIDE during the draw and restores them after', () => {
+    const scene = new THREE.Scene()
+    const lamp = new THREE.Group()
+    const shade = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())
+    lamp.add(shade)
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(), new THREE.MeshBasicMaterial())
+    scene.add(lamp, ball)
+    let seen: boolean[] = []
+    lamp.userData[SKIP_OVERRIDE] = true
+    hidingSkipped(scene, () => (seen = [lamp.visible, ball.visible]))
+    expect(seen).toEqual([false, true])
+    expect(lamp.visible).toBe(true)
+    // not flagged: drawn as before
+    lamp.userData[SKIP_OVERRIDE] = false
+    hidingSkipped(scene, () => (seen = [lamp.visible, ball.visible]))
+    expect(seen).toEqual([true, true])
+    // already hidden stays hidden afterwards
+    lamp.userData[SKIP_OVERRIDE] = true
+    lamp.visible = false
+    hidingSkipped(scene, () => {})
+    expect(lamp.visible).toBe(false)
+    // restored even when the draw throws
+    lamp.visible = true
+    expect(() => hidingSkipped(scene, () => { throw new Error('x') })).toThrow('x')
+    expect(lamp.visible).toBe(true)
   })
 })
