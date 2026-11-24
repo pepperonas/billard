@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { buildLighting, kelvinColor, LAMP_FADE, LampFade, lampSize, lampTarget, SHADOW_MARGIN, updateLamp } from '../../client/src/render/lighting.ts'
+import { buildLighting, cameraTarget, kelvinColor, LAMP_FADE, LampFade, lampBlocks, lampBox, lampSize, lampTarget, SHADOW_MARGIN, spotHeight, updateLamp } from '../../client/src/render/lighting.ts'
 import { buildRoom, metreUV } from '../../client/src/render/room.ts'
 import { disposeTree } from '../../client/src/render/dispose.ts'
 import { LEVELS, QUALITY, type Quality } from '../../client/src/render/quality.ts'
@@ -117,11 +117,14 @@ describe('lamp fade', () => {
   it('updateLamp scales every material by its own base opacity and hides the lamp from the top view', () => {
     const t = tables[1]!
     const { lamp, group } = buildLighting(t, 'medium')
-    updateLamp(lamp, t, 0.8, 1 / 60)
+    // low beside the table, looking across under the lamp
+    const low = camAt(new THREE.Vector3(0, 0.8, 2.5), new THREE.Vector3(0, 0, 0))
+    updateLamp(lamp, t, low, 1 / 60)
     expect(lamp.visible).toBe(true)
     const diff = lamp.getObjectByName('lamp-diffuser') as THREE.Mesh
     expect((diff.material as THREE.Material).opacity).toBe(1)
-    for (let i = 0; i < 120; i++) updateLamp(lamp, t, 4, 1 / 60)
+    const top = camAt(new THREE.Vector3(0, 4, 0.01), new THREE.Vector3(0, 0, 0))
+    for (let i = 0; i < 120; i++) updateLamp(lamp, t, top, 1 / 60)
     expect(lamp.visible).toBe(false)
     expect((diff.material as THREE.Material).opacity).toBeLessThan(0.01)
     disposeTree(group)
@@ -338,5 +341,101 @@ describe('disposeTree', () => {
     disposeTree(root)
     expect([...counts.values()]).toEqual([1, 1, 1])
     expect(spy).toHaveBeenCalledTimes(1)
+  })
+})
+
+function camAt(pos: THREE.Vector3, look: THREE.Vector3): THREE.PerspectiveCamera {
+  const c = new THREE.PerspectiveCamera(40, 1.6, 0.05, 50)
+  c.position.copy(pos)
+  c.lookAt(look)
+  c.updateMatrixWorld()
+  return c
+}
+
+describe('the lamp hangs higher and fades when it blocks the view', () => {
+  it('hangs 1.2 m (pool) / 1.3 m (snooker) above the cloth, the key light moved up with it', () => {
+    const pool = tables.find((t) => t.kind === 'pool')!
+    const snooker = tables.find((t) => t.kind === 'snooker')!
+    expect(lampSize(pool).bottom).toBe(1.2)
+    expect(lampSize(snooker).bottom).toBe(1.3)
+    expect(spotHeight(pool)).toBeCloseTo(2.3 + 0.28, 9)
+    expect(spotHeight(snooker)).toBeCloseTo(2.9 + 0.3, 9)
+    for (const t of tables) {
+      const { group, lamp, shadowLight } = buildLighting(t, 'high')
+      const box = new THREE.Box3().setFromObject(lamp.getObjectByName('lamp-shade')!)
+      expect(box.min.y).toBeCloseTo(lampSize(t).bottom, 6)
+      expect(shadowLight.position.y).toBe(spotHeight(t))
+      // centre illuminance (intensity / H²) unchanged by the move
+      expect(shadowLight.intensity / spotHeight(t) ** 2).toBeCloseTo(7, 9)
+      // the padded box holds the shade
+      const b = lampBox(t)
+      expect(b.min.x).toBeLessThan(box.min.x)
+      expect(b.max.x).toBeGreaterThan(box.max.x)
+      expect(b.min.z).toBeLessThan(box.min.z)
+      expect(b.max.z).toBeGreaterThan(box.max.z)
+      expect(b.min.y).toBeLessThan(box.min.y)
+      expect(b.max.y).toBeGreaterThan(box.max.y)
+      disposeTree(group)
+    }
+  })
+
+  it('lampBlocks: a sight line under the lamp → false, one through the shade → true', () => {
+    for (const t of tables) {
+      const l = lampSize(t)
+      // low camera at the table's end looking down the cloth: the line stays under the lamp
+      expect(lampBlocks({ x: -t.length / 2 - 0.6, y: 0.7, z: 0 }, { x: t.length / 4, y: 0, z: 0 }, t)).toBe(false)
+      // low camera beside the table looking across
+      expect(lampBlocks({ x: 0, y: 0.8, z: 2.5 }, { x: 0, y: 0, z: 0 }, t)).toBe(false)
+      // the stroke camera above and behind the cue ball looking at the far end through the shade
+      expect(lampBlocks({ x: -t.length / 2 - 0.4, y: l.bottom + 0.6, z: 0 }, { x: t.length / 3, y: 0, z: 0 }, t)).toBe(true)
+      // straight down through the middle of the lamp
+      expect(lampBlocks({ x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 0 }, t)).toBe(true)
+      // a camera inside the box counts as blocked
+      expect(lampBlocks({ x: 0, y: l.bottom + 0.05, z: 0 }, { x: 0, y: 0, z: 0 }, t)).toBe(true)
+      // a segment that ends before it reaches the lamp: false
+      expect(lampBlocks({ x: -t.length / 2 - 0.4, y: l.bottom + 0.6, z: 0 }, { x: -t.length / 2 - 0.3, y: l.bottom + 0.5, z: 0 }, t)).toBe(false)
+      // beside the lamp: past its long side
+      expect(lampBlocks({ x: 0, y: 3, z: l.width / 2 + 0.3 }, { x: 0, y: 0, z: l.width / 2 + 0.3 }, t)).toBe(false)
+    }
+  })
+
+  it('a camera high above: the height fade already takes the lamp away, lampBlocks agrees', () => {
+    for (const t of tables) {
+      expect(lampTarget(t, 4)).toBe(0)
+      expect(lampBlocks({ x: 0, y: 4, z: 0.01 }, { x: 0, y: 0, z: 0 }, t)).toBe(true)
+    }
+  })
+
+  it('cameraTarget: where the line of sight meets the cloth; level or up → 10 m ahead', () => {
+    const c = camAt(new THREE.Vector3(-2, 1.5, 0), new THREE.Vector3(1, 0, 0))
+    const p = cameraTarget(c)
+    expect(p.x).toBeCloseTo(1, 6)
+    expect(p.y).toBeCloseTo(0, 6)
+    expect(p.z).toBeCloseTo(0, 6)
+    const level = camAt(new THREE.Vector3(0, 1, 0), new THREE.Vector3(5, 1, 0))
+    expect(cameraTarget(level).distanceTo(level.position)).toBeCloseTo(10, 6)
+  })
+
+  it('updateLamp fades the lamp out when it blocks the view, through the same smoothing, and back when it no longer does', () => {
+    const t = tables[0]!
+    const l = lampSize(t)
+    const { lamp, group } = buildLighting(t, 'medium')
+    // below the height fade, but the lamp between the camera and the far end
+    const blocked = camAt(new THREE.Vector3(-l.length / 2 - 0.4, l.bottom + l.depth + 0.04, 0), new THREE.Vector3(t.length / 2, 0, 0))
+    expect(lampTarget(t, blocked.position.y)).toBe(1)
+    const f = () => lamp.userData.fade as LampFade
+    updateLamp(lamp, t, blocked, 1 / 60)
+    expect(f().opacity).toBe(0)
+    const clear = camAt(new THREE.Vector3(-t.length / 2 - 0.6, 0.7, 0), new THREE.Vector3(t.length / 4, 0, 0))
+    updateLamp(lamp, t, clear, 1 / 60)
+    // eased, not popped
+    expect(f().opacity).toBeGreaterThan(0)
+    expect(f().opacity).toBeLessThan(0.3)
+    for (let i = 0; i < 60; i++) updateLamp(lamp, t, clear, 1 / 60)
+    expect(f().opacity).toBeGreaterThan(0.99)
+    // blocked again: ≤ 0.05 within 0.3 s at 60 fps
+    for (let i = 0; i < 18; i++) updateLamp(lamp, t, blocked, 1 / 60)
+    expect(f().opacity).toBeLessThanOrEqual(0.05)
+    disposeTree(group)
   })
 })

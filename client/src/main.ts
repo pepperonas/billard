@@ -457,7 +457,7 @@ function frame(now: number): void {
   if (!context.lost) {
     context.tick(raw)
     if (frames > 0 && !noWarm) warmer.tick()
-    updateLamp(stage().lamp, host.ts.table, camera.position.y, dt)
+    updateLamp(stage().lamp, host.ts.table, camera, dt)
     post.render()
     frames++
   }

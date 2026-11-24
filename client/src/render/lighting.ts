@@ -4,6 +4,7 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
 import { QUALITY, type Quality } from './quality.ts'
+import type { P3 } from './table-geom.ts'
 
 /**
  * The dark club: one rectangular billiard lamp over the table. The key light is a neutral warm white (3800 K) so the
@@ -44,21 +45,73 @@ export function lampSize(t: Table): { length: number; width: number; bottom: num
   return {
     length: 0.72 * t.length,
     width: 0.36 * t.width,
-    bottom: t.kind === 'pool' ? 0.92 : 1.0,
+    // high enough that the aim camera's stroke pose looks under it in most strokes (it used to hang at 0.92 / 1.0 m
+    // and covered the far half of a long stroke); where it still stands in the way it fades (lampBlocks)
+    bottom: t.kind === 'pool' ? 1.2 : 1.3,
     depth: 0.17,
   }
 }
 
-/** Height of the shadow-casting spot above the cloth (m). */
+/** Height of the shadow-casting spot above the cloth (m): it moved up with the lamp (by 0.28 / 0.3 m). */
 export function spotHeight(t: Table): number {
-  return t.kind === 'pool' ? 2.3 : 2.9
+  return t.kind === 'pool' ? 2.58 : 3.2
+}
+
+/** Padding round the lamp's box (m) for lampBlocks: the hood's rim, the bridge bar, a little air. */
+export const LAMP_PAD = 0.05
+
+/** The lamp's box in three.js space (y up, cloth at 0): the hoods with their bridge bar, padded by LAMP_PAD. */
+export function lampBox(t: Table): { min: THREE.Vector3; max: THREE.Vector3 } {
+  const l = lampSize(t)
+  return {
+    min: new THREE.Vector3(-l.length / 2 - LAMP_PAD, l.bottom - LAMP_PAD, -l.width / 2 - LAMP_PAD),
+    max: new THREE.Vector3(l.length / 2 + LAMP_PAD, l.bottom + l.depth + 0.025 + LAMP_PAD, l.width / 2 + LAMP_PAD),
+  }
+}
+
+/**
+ * Whether the lamp stands between the camera and what it shows (pure, three.js space, y up): true when the segment
+ * from `cam` to `target` crosses the lamp's padded box (slab test). The thin suspension rods above are not counted.
+ */
+export function lampBlocks(cam: P3, target: P3, t: Table): boolean {
+  const b = lampBox(t)
+  let t0 = 0
+  let t1 = 1
+  for (const k of ['x', 'y', 'z'] as const) {
+    const o = cam[k]
+    const d = target[k] - o
+    const lo = b.min[k]
+    const hi = b.max[k]
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return false
+      continue
+    }
+    let a = (lo - o) / d
+    let c = (hi - o) / d
+    if (a > c) [a, c] = [c, a]
+    t0 = Math.max(t0, a)
+    t1 = Math.min(t1, c)
+    if (t0 > t1) return false
+  }
+  return true
+}
+
+/**
+ * What the camera shows: the point where its line of sight meets the cloth (three.js, y = 0), or a point 10 m ahead
+ * when it looks level or up.
+ */
+export function cameraTarget(cam: THREE.Camera, out = new THREE.Vector3()): THREE.Vector3 {
+  cam.getWorldDirection(out)
+  const pos = cam.position
+  if (out.y < -1e-3) return out.multiplyScalar(-pos.y / out.y).add(pos)
+  return out.multiplyScalar(10).add(pos)
 }
 
 /**
  * Fading the lamp out for cameras above it (the top view, the high spectator view): seen from above it is only a
  * dark roof across the picture. Fully there up to `start` above the shade's top, gone `band` higher, smooth between.
  */
-export const LAMP_FADE = { start: 0.05, band: 0.3, tau: 0.12, hideBelow: 0.01, showAbove: 0.03 } as const
+export const LAMP_FADE = { start: 0.05, band: 0.3, tau: 0.1, hideBelow: 0.01, showAbove: 0.03 } as const
 
 /** Target opacity of the lamp for a camera at height `y` (three.js, cloth at 0). */
 export function lampTarget(t: Table, y: number): number {
@@ -85,10 +138,17 @@ export class LampFade {
   }
 }
 
-/** Per frame: fade the lamp for the camera height. Every lamp material is transparent from the start (no recompile). */
-export function updateLamp(lamp: THREE.Object3D, t: Table, cameraY: number, dt: number): void {
+const look = new THREE.Vector3()
+
+/**
+ * Per frame: fade the lamp for a camera above it and for a camera it stands in front of (lampBlocks between the camera
+ * and the point it looks at on the cloth), through the same smoothing. Every lamp material is transparent from the
+ * start (no recompile).
+ */
+export function updateLamp(lamp: THREE.Object3D, t: Table, camera: THREE.Camera, dt: number): void {
   const f = (lamp.userData.fade ??= new LampFade()) as LampFade
-  f.update(lampTarget(t, cameraY), dt)
+  const blocked = lampBlocks(camera.position, cameraTarget(camera, look), t)
+  f.update(Math.min(lampTarget(t, camera.position.y), blocked ? 0 : 1), dt)
   lamp.visible = f.visible
   lamp.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined
