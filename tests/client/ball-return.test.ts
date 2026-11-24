@@ -154,10 +154,11 @@ describe('BallSet ball return', () => {
       const m = set.mesh(3)!
       const p = at(set, 3)
       if (!m.visible) continue
-      // in the hole: it sinks into the dark (fades), never seen with its top below HOLE_SIGHT
+      // in the hole: it sinks into the dark (its material darkens, it never fades), never seen with its top below HOLE_SIGHT
       if (Math.hypot(p.x - pk.c.x, p.y - pk.c.y) < pk.r + 0.01) {
         expect(p.z + 2 * R, `frame ${k}`).toBeGreaterThanOrEqual(HOLE_SIGHT - 1e-9)
-        if ((m.material as THREE.MeshPhysicalMaterial).opacity < 0.5) fading = true
+        expect((m.material as THREE.MeshPhysicalMaterial).opacity, `frame ${k}`).toBe(1)
+        if (m.userData.shade < 0.5) fading = true
       } else if (near(p, tr.entry) < 0.05) atEntry = true
     }
     expect(fading).toBe(true)

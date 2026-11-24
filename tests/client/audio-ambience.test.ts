@@ -93,6 +93,18 @@ describe('background sounds (ambience)', () => {
     expect(r.audio.state().room).toBe(0)
   })
 
+  it('the drop thud plays through the voice pool on the voices bus (also with the background sounds off), never with sound off', () => {
+    const r = rig()
+    r.audio.unlockNow()
+    r.audio.setAmbience(false)
+    r.audio.sink.thud(2, false)
+    r.audio.sink.thud(1, true)
+    expect(r.audio.state().voices).toBe(2)
+    r.audio.setLevel(1, false)
+    r.audio.sink.thud(3, false)
+    expect(r.audio.state().voices).toBe(2)
+  })
+
   it('debug ignoreAmbience (the e2e counter): the switch changes nothing', () => {
     const r = rig(undefined, true)
     r.audio.unlockNow()

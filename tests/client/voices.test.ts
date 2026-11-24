@@ -3,7 +3,7 @@ import { newGame, poolSpots } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/simulate.ts'
 import { recordSnaps, Playback, type Snapshot } from '../../client/src/playback.ts'
 import { PlayClock, Replay } from '../../client/src/game/replay.ts'
-import { CLACK, clackFor, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairResonances, returnVoice, rollGain, rollSpeed, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
+import { CLACK, clackFor, cueVoice, CUT_HARD, CUT_SOFT, EventCursor, gainFor, HEAR, MAX_VOICES, pairResonances, returnVoice, rollGain, rollSpeed, thudVoice, transientCut, voiceFor, VOICE, VoicePool, type TableKind } from '../../client/src/audio/voices.ts'
 import { makeTable } from '../../shared/sim/table.ts'
 import { RETURN_TIME } from '../../client/src/render/ball-return.ts'
 
@@ -192,6 +192,32 @@ describe('ball return roll', () => {
     // quieter than the softest pot the table makes, low
     expect(v.gain).toBeLessThan(0.12)
     expect(v.freq).toBeLessThan(400)
+  })
+})
+
+describe('drop thud', () => {
+  it('a low, short, dull knock: louder with speed, never above its cap; soft (the snooker net) quieter and lower; silent below hearing', () => {
+    const v = thudVoice(2, false)!
+    expect(v.kind).toBe('thud')
+    expect(v.freq).toBeLessThan(200)
+    expect(v.dur).toBeLessThanOrEqual(0.12)
+    expect(v.cut).toBeLessThanOrEqual(600)
+    let prev = 0
+    for (const s of [0.4, 0.8, 1.5, 2.5]) {
+      const g = thudVoice(s, false)!.gain
+      expect(g).toBeGreaterThan(prev)
+      expect(g).toBeLessThanOrEqual(VOICE.thud.cap)
+      prev = g
+    }
+    expect(thudVoice(VOICE.thud.ref, false)!.gain).toBe(VOICE.thud.cap)
+    expect(thudVoice(8, false)!.gain).toBe(VOICE.thud.cap)
+    const soft = thudVoice(2, true)!
+    expect(soft.gain).toBeLessThan(v.gain)
+    expect(soft.freq).toBeLessThan(v.freq)
+    expect(thudVoice(0.001, false)).toBeNull()
+    expect(thudVoice(Number.NaN, false)).toBeNull()
+    // quieter than the pot itself (the pocket voice is the pot; this is the ball inside the pocket)
+    expect(VOICE.thud.cap).toBeLessThan(VOICE.pocket.cap)
   })
 })
 

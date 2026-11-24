@@ -1,6 +1,6 @@
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
-import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
+import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, thudVoice, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
 import type { Playback } from '../playback.ts'
 
 /**
@@ -25,6 +25,8 @@ export interface SoundSink {
   roll(speedSum: number): void
   /** A potted ball sets off down the pool ball return. */
   returnRoll(): void
+  /** A potted ball knocks inside the pocket (the back wall, or landing; `soft`: in a net) at `speed` m/s. */
+  thud(speed: number, soft: boolean): void
 }
 
 /** Events are scheduled this far ahead (s) so a whole frame's worth can be spread over the frame. */
@@ -269,6 +271,11 @@ export class Synth {
         this.burst(brown, 'lowpass', f, 0.7, when, end, out, 1, 0.06, v.dur)
         this.osc('sine', f / 2, when, end, out, 0.25, 0.06, v.dur * 0.8)
         break
+      case 'thud':
+        // a ball knocking inside the pocket: a short low tone falling a little, under a puff of low-passed noise
+        this.osc('sine', f, when, end, out, 0.9, 0.0015, 0.035, 0.75)
+        this.burst(brown, 'lowpass', v.cut ?? 400, 0.7, when, end, out, 0.6, 0.002, 0.03)
+        break
       case 'cue':
         // leather tip on phenolic: a short band-passed tick, a tone and a little body
         this.burst(white, 'bandpass', f * 1.6, 1.2, when, end, out, 0.8, 0.0005, 0.008)
@@ -466,6 +473,11 @@ export function createAudio(o: AudioDeps) {
     returnRoll() {
       if (!ctx || !synth || ctx.state !== 'running') return
       const v = returnVoice()
+      if (v) synth.play(v, ctx.currentTime + 0.005)
+    },
+    thud(speed, soft) {
+      if (!ctx || !synth || ctx.state !== 'running') return
+      const v = thudVoice(speed, soft)
       if (v) synth.play(v, ctx.currentTime + 0.005)
     },
   }

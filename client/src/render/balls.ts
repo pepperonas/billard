@@ -7,7 +7,7 @@ import { toThree } from './coords.ts'
 import type { Quality } from './quality.ts'
 import { detail } from './table.ts'
 import { RETURN_TIME, returnPose, troughFor, type Trough } from './ball-return.ts'
-import { HOLE_SIGHT, dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableDims, tableSides, type P3 } from './table-geom.ts'
+import { HOLE_SIGHT, LINING_TOP, dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableDims, tableSides, type P3 } from './table-geom.ts'
 
 const G = 9.81
 
@@ -55,22 +55,137 @@ export function ballLook(kind: GameKind, id: number): BallLook {
   return { color: POOL_COLOURS[(id - 1) % 8]!, stripe: id > 8, number: id }
 }
 
-/** A ball creeping into the pocket still gets there briskly (m/s). */
-const MIN_POT_SPEED = 0.6
+/**
+ * Darkens a ball's material to the light `k` (0–1) it gets: colour (`base` × k), specular, environment and clearcoat —
+ * a ball deep in a dark hole shows neither colour nor highlights. Values only: clearcoat stays above 0, which three.js
+ * keys its program on, so this never rebuilds a shader.
+ */
+export function shadeMaterial(mat: THREE.MeshPhysicalMaterial, base: THREE.Color, k: number): void {
+  mat.color.copy(base).multiplyScalar(k)
+  mat.specularIntensity = k
+  mat.envMapIntensity = k
+  mat.clearcoat = Math.max(1e-3, k)
+}
+
+/** A ball creeping into the pocket still gets there (m/s): slow enough that it drops over the front edge. */
+const MIN_POT_SPEED = 0.2
+
+/**
+ * The drop's constants: `e` restitution of the back of the pocket (leather on wood, a dull knock: it takes most of the
+ * ball's forward speed), `hitMin` the slowest contact that counts as a hit (m/s, a slower touch is a graze, no knock),
+ * `dt` the step of the precomputed path (s), `settle` how long the path runs on after landing (s): the bag's narrowing
+ * walls carry the ball to its lowest point, the slot's axis, in that time.
+ */
+export const DROP = { e: 0.3, hitMin: 0.35, dt: 0.001, settle: 0.15 } as const
+
+/** Sphere heights sampled for the wall test (17 rows from its bottom to its top). */
+const ROWS = 16
 
 /**
  * The way of a potted ball. `radius(z)` = inner radius of the pocket at height z (pocketRadius), `rest` = the height
- * of its bottom when it lies in the bag (pocketRest).
+ * of its bottom when it lies in the bag (pocketRest). The horizontal motion along the line `dir` through the pocket
+ * centre is precomputed (`s`: its place from the centre, every `DROP.dt` s from `tEdge`); its height is ballistic.
+ * `lip` = the front edge of the hole on that line (from the centre, < 0), `rTop` = the pocket's radius at the lining's
+ * top, `rBack` = the back of the hole on the line (above the lining the back of the pocket is a wall there, up to the
+ * rail), `funnel` = where the leather below the front edge has widened to `rTop` (it slopes from the lip down to it).
+ * `wallHit` = its first hit on the back of the pocket, `land` = when it reaches the bottom of the bag (both for the
+ * sound). `dark`: pool, the material darkens with depth (`shade`).
  */
-export type DropPath = { p0: Vec2; z0: number; dir: Vec2; dist: number; speed: number; tEdge: number; R: number; radius: (z: number) => number; rest: number }
+export type DropPath = {
+  p0: Vec2
+  z0: number
+  dir: Vec2
+  dist: number
+  speed: number
+  tEdge: number
+  /** How far it rolls before its centre is over the hole (m; then it waits `wait` s at the edge, see `dropPath`). */
+  edge: number
+  R: number
+  radius: (z: number) => number
+  rest: number
+  lip: number
+  rTop: number
+  rBack: number
+  funnel: number
+  dark: boolean
+  s: Float64Array
+  wallHit?: { t: number; speed: number }
+  land?: { t: number; speed: number }
+}
+
+type Walls = { lip: number; R: number; radius: (z: number) => number; rTop: number; rBack: number; funnel: number }
 
 /**
- * The way of a potted ball: from the capture point straight towards the pocket centre `c` (never beyond), at its entry
- * speed (at least MIN_POT_SPEED); it stays at its height until its centre is over the drop hole (`tEdge`), then falls
- * freely (see the capture contract in table-geom.ts: on middle pockets capture happens up to ~4 cm before the hole) and
- * comes to rest in the bag at `rest`.
+ * The pocket's wall on the far side (`far`) or the near side at height z, as a distance from the axis: above the lining
+ * the back of the hole is a wall and the front is open (the lip holds it there); below it the leather slopes from the
+ * front edge to the throat, then the lining and the bag.
  */
-export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number): DropPath {
+function wallAt(p: Walls, z: number, far: boolean): number {
+  if (z >= LINING_TOP) return far ? p.rBack : Infinity
+  if (!far && z >= p.funnel) return Math.min(p.radius(z), -p.lip + ((p.rTop + p.lip) * (LINING_TOP - z)) / (LINING_TOP - p.funnel))
+  return p.radius(z)
+}
+
+/** How far from the axis (≥ 0) a ball with its bottom at `z` may be, on the far or the near side (17 rows of the sphere). */
+function wallLimit(p: Walls, z: number, far: boolean): number {
+  let lim = Infinity
+  for (let k = 0; k <= ROWS; k++) {
+    const h = (2 * p.R * k) / ROWS
+    const half = Math.sqrt(Math.max(0, p.R * p.R - (h - p.R) * (h - p.R)))
+    lim = Math.min(lim, wallAt(p, z + h, far) - half)
+  }
+  return Math.max(0, lim)
+}
+
+/**
+ * The front edge of the hole: a vertical face from the cloth (z = 0) down to the lining's top at `lip`. A ball whose
+ * centre is past it may not cut into it: its centre keeps the distance R from that face. Returns the least place along
+ * the line for a ball with its bottom at `z` (−Infinity when the face does not reach it).
+ */
+function lipLimit(p: { lip: number; R: number }, z: number): number {
+  const zc = z + p.R
+  const dz = zc > 0 ? zc : zc < LINING_TOP ? LINING_TOP - zc : 0
+  if (dz >= p.R) return -Infinity
+  return p.lip + Math.sqrt(p.R * p.R - dz * dz)
+}
+
+/** How far from `c` along `dir` the hole ends (0.5 mm steps, then bisected to 1 µm; `max` if it does not). */
+function exitAlong(c: Vec2, dir: Vec2, hole: Vec2[], max: number): number {
+  const at = (d: number) => insidePolygon({ x: c.x + dir.x * d, y: c.y + dir.y * d }, hole)
+  if (!at(0)) return 0
+  let d = 0
+  while (d < max && at(d + 0.0005)) d += 0.0005
+  if (d >= max) return max
+  let lo = d
+  let hi = d + 0.0005
+  while (hi - lo > 1e-6) {
+    const m = (lo + hi) / 2
+    if (at(m)) lo = m
+    else hi = m
+  }
+  return lo
+}
+
+/** Holds a place along the line inside the pocket at height z: the lip, then the near and the far wall. */
+function hold(p: Walls, s: number, z: number): number {
+  s = Math.max(s, lipLimit(p, z))
+  const near = wallLimit(p, z, false)
+  const far = wallLimit(p, z, true)
+  return Math.min(Math.max(s, -near), far)
+}
+
+/**
+ * The way of a potted ball: from the capture point along the line through the pocket centre `c`, at its entry speed
+ * (at least MIN_POT_SPEED). It rolls on at its height until its centre is over the drop hole (`tEdge`, see the capture
+ * contract in table-geom.ts: on middle pockets capture happens up to ~4 cm before the hole), then falls freely: its
+ * height is ½·g·τ² below, its forward speed is kept. It rolls over the front edge (the lip pushes a slow ball forward
+ * as it sinks), a fast one flies on and hits the back of the pocket (restitution `DROP.e`, a little rebound) and falls
+ * on; the walls and the bag hold it, a slow one never reaches the back. It comes to rest in the bag at `rest`, at the
+ * slot's axis (within `DROP.settle` after landing). `opts.dark`: pool, the ball darkens with depth (`dropPose`'s `shade`);
+ * `opts.leather`: the height where the leather lining ends in its throat (`pocketBag(kind).bottom`; default: no slope);
+ * `opts.wait`: seconds it stays on the edge before it tips in (another ball is still falling in the hole below it).
+ */
+export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number, opts: { dark?: boolean; leather?: number; wait?: number } = {}): DropPath {
   const dx = c.x - p0.x
   const dy = c.y - p0.y
   const dist = Math.hypot(dx, dy)
@@ -83,36 +198,86 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
       edge = d
       break
     }
-  return { p0, z0, dir, dist, speed: v, tEdge: edge / v, R, radius, rest: Math.min(rest, z0) }
+  // the front edge and the back of the hole on the line, from the centre
+  const lip = -exitAlong(c, { x: -dir.x, y: -dir.y }, hole, dist + 2 * R)
+  const back = exitAlong(c, dir, hole, dist + 4 * R)
+  const tEdge = edge / v + Math.max(0, opts.wait ?? 0)
+  const zRest = Math.min(rest, z0)
+  const rTop = radius(LINING_TOP - 1e-9)
+  const geo: Walls = { lip, R, radius, rTop, rBack: Math.min(rTop, back), funnel: Math.min(LINING_TOP - 1e-6, opts.leather ?? LINING_TOP - 1e-6) }
+  const fall = Math.sqrt((2 * (z0 - zRest)) / G)
+  const n = Math.ceil((fall + DROP.settle) / DROP.dt) + 1
+  const s = new Float64Array(n)
+  let x = edge - dist
+  let vs = v
+  let wallHit: DropPath['wallHit']
+  for (let i = 0; i < n; i++) {
+    const tau = i * DROP.dt
+    if (i > 0) x += vs * DROP.dt
+    const z = Math.max(zRest, z0 - 0.5 * G * tau * tau)
+    x = Math.max(x, lipLimit(geo, z))
+    const near = wallLimit(geo, z, false)
+    const far = wallLimit(geo, z, true)
+    if (x > far) {
+      x = far
+      if (vs > 0) {
+        if (!wallHit && vs >= DROP.hitMin && tau <= fall) wallHit = { t: tEdge + tau, speed: vs }
+        vs = -DROP.e * vs
+      }
+    }
+    if (x < -near) {
+      x = -near
+      if (vs < 0) vs = -DROP.e * vs
+    }
+    s[i] = x
+  }
+  // at rest at the bag's lowest point (the bag's own walls have already brought it there, within rounding)
+  s[n - 1] = 0
+  return {
+    p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, s,
+    ...(wallHit ? { wallHit } : {}),
+    ...(fall > 0 ? { land: { t: tEdge + fall, speed: G * fall } } : {}),
+  }
 }
 
-/** Time of the free fall from the hole edge to the bag: √(2·depth/g) (pool ~0.11 s, snooker ~0.10 s). */
+/** Time of the free fall from the hole edge to the bag: √(2·depth/g) (pool ~0.21 s, snooker ~0.19 s). */
 export function fallTime(p: DropPath): number {
   return Math.sqrt((2 * (p.z0 - p.rest)) / G)
 }
 
-export type Pose = { x: number; y: number; z: number; opacity: number; visible: boolean }
+/** Seconds after capture from which the ball lies still in the bag (snooker: at its slot). */
+export function dropEnd(p: DropPath): number {
+  return p.tEdge + (p.s.length - 1) * DROP.dt
+}
 
 /**
- * Pose `t` seconds after capture: rolling to the hole, then falling freely under gravity into the bag, where it stays
- * (visible, no fade). On the way down the ball is held inside the pocket: its distance from the axis never exceeds
- * what the lining or the bag leaves at any height the ball covers (it slides down the wall, it never pokes through).
+ * The pose of a ball: sim centre x, y, bottom height z, `opacity` (a flight off the table fades at its end), `shade`
+ * (0–1, the light it gets: a potted pool ball darkens as it sinks into the hole — material, not transparency).
+ */
+export type Pose = { x: number; y: number; z: number; opacity: number; visible: boolean; shade: number }
+
+/**
+ * Pose `t` seconds after capture: rolling to the hole, then the precomputed fall (see `dropPath`), held inside the
+ * pocket at every height of the ball (its distance from the axis never exceeds what the lining or the bag leaves; it
+ * never pokes through). Always fully opaque; pool: `shade` = `holeSight` of its height (dark at HOLE_SIGHT).
  */
 export function dropPose(p: DropPath, t: number): Pose {
-  const d = Math.min(p.speed * t, p.dist)
-  let off = p.dist - d
   const tau = t - p.tEdge
-  const z = tau <= 0 ? p.z0 : Math.max(p.rest, p.z0 - 0.5 * G * tau * tau)
-  if (tau > 0) {
-    // the narrowest half-width the sphere needs, over its height: R·√(1 − ((h − R)/R)²) against the pocket's radius
-    for (let k = 0; k <= 8; k++) {
-      const h = (2 * p.R * k) / 8
-      const half = Math.sqrt(Math.max(0, p.R * p.R - (h - p.R) * (h - p.R)))
-      off = Math.min(off, Math.max(0, p.radius(z + h) - half))
-    }
+  let s: number
+  let z: number
+  if (tau <= 0) {
+    s = Math.min(p.speed * Math.max(0, t), p.edge) - p.dist
+    z = p.z0
+  } else {
+    const f = tau / DROP.dt
+    const i = Math.floor(f)
+    const last = p.s.length - 1
+    s = i >= last ? p.s[last]! : p.s[i]! + (p.s[i + 1]! - p.s[i]!) * (f - i)
+    z = Math.max(p.rest, p.z0 - 0.5 * G * tau * tau)
+    if (i < last) s = hold(p, s, z)
   }
   const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
-  return { x: c.x - p.dir.x * off, y: c.y - p.dir.y * off, z, opacity: 1, visible: true }
+  return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: p.dark ? holeSight(z, p.R) : 1 }
 }
 
 /**
@@ -174,8 +339,21 @@ export function useNoReturn(on: boolean): void {
   noReturn = on
 }
 
+let oldFade = false
+/** Debug only (`&oldfade=1`): a potted pool ball fades out in the hole as before sicht task 2 (the e2e check's broken variant). */
+export function useOldFade(on: boolean): void {
+  oldFade = on
+}
+
+/** A dull knock of a potted ball (the sound): against the back of the pocket or landing at the bottom; `soft` = in a net. */
+export type Thud = { speed: number; soft: boolean }
+
 /** A gap in snapshot time longer than this (s) is a jump (a skipped replay), not a frame (a frame steps at most MAX_DT 0.1 s). */
 const JUMP = 0.25
+
+const NO_THUDS: Thud[] = []
+/** A ball tips into a pocket only once one still falling there has dropped this far below it (m). */
+const CLEAR = 0.003
 
 /** Longest time a ball that left the table stays in view (s), and the fade at the end of its flight. */
 export const FLY_MAX = 1.5
@@ -226,7 +404,7 @@ export function flyPose(p: FlightPath, t: number): Pose {
   const at = (j: number, c: number) => p.pts[3 * j + c]!
   const lerp = (c: number) => at(i, c) + (at(Math.min(i + 1, n), c) - at(i, c)) * k
   const left = p.end - t
-  return { x: lerp(0), y: lerp(1), z: lerp(2), opacity: Math.max(0, Math.min(1, left / FLY_FADE)), visible: t < p.end }
+  return { x: lerp(0), y: lerp(1), z: lerp(2), opacity: Math.max(0, Math.min(1, left / FLY_FADE)), visible: t < p.end, shade: 1 }
 }
 
 /**
@@ -255,7 +433,7 @@ type Phase = 'table' | 'drop' | 'fly' | 'ret' | 'gone'
  * A ball in the pool ball return: `t` s since it set off, toward slot `slot`; `from` null = it came out of the hole (it
  * runs the trough from its entry, `returnPose`), else it rolls from `from` (a slot it held before) in SLIDE_TIME.
  */
-type Ret = { t: number; slot: number; from: P3 | null }
+type Ret = { t: number; slot: number; from: P3 | null; land?: { t: number; speed: number } }
 type State = {
   id: number
   /** The return's list version (`BallSet.ver`) at which this potted ball had nothing left to do: settled in its slot, or hidden and unlisted. */
@@ -269,9 +447,15 @@ type State = {
   w: THREE.Vector3
   anim: number
   drop: DropPath | null
+  /** The pocket of the running drop (pool: a second ball into it takes the lane beside it). */
+  pocket: number
   fly: FlightPath | null
   ret: Ret | null
   look: BallLook
+  /** The material's own colour (before the shade): the ball's colour, white once its numbered texture is painted. */
+  base: THREE.Color
+  /** The light the ball gets now (0–1): `Pose.shade`, applied to colour, specular and clearcoat. */
+  shade: number
 }
 
 const SHADOW_VERT = /* glsl */ `
@@ -356,6 +540,8 @@ export class BallSet {
   private ver = 0
   /** Balls that set off into the trough since `takeStarts` (the sound's roll). */
   private starts = 0
+  /** Knocks of potted balls since `takeThuds` (the sound's drop thud). */
+  private thuds: Thud[] = []
   /** `prefers-reduced-motion`: a ball is in its slot at once. */
   reduced = false
   private lastT = -Infinity
@@ -404,9 +590,10 @@ export class BallSet {
       mesh.receiveShadow = q !== 'low'
       mesh.quaternion.copy(startOrientation(id))
       mesh.visible = false
+      mesh.userData.shade = 1
       this.group.add(mesh)
       this.order.push(id)
-      this.states.set(id, { id, idle: -1, mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, fly: null, ret: null, look })
+      this.states.set(id, { id, idle: -1, mesh, mat, phase: 'gone', prev: null, vel: { x: 0, y: 0, z: 0 }, w: new THREE.Vector3(), anim: 0, drop: null, pocket: -1, fly: null, ret: null, look, base: new THREE.Color(look.color), shade: 1 })
     }
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
     this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)
@@ -445,7 +632,8 @@ export class BallSet {
     if (tex) {
       this.painted.push(tex)
       st.mat.map = tex
-      st.mat.color.set(0xfffdf8)
+      st.base.set(0xfffdf8)
+      this.applyShade(st, st.shade)
     }
     return this.pending.length > 0
   }
@@ -481,12 +669,14 @@ export class BallSet {
       st.mesh.position.copy(o.mesh.position)
       st.mesh.visible = o.mesh.visible
       st.mat.opacity = o.mat.opacity
+      this.applyShade(st, o.shade)
       st.phase = o.phase
       st.prev = o.prev && { ...o.prev }
       st.vel = { ...o.vel }
       st.w.copy(o.w)
       st.anim = o.anim
       st.drop = o.drop
+      st.pocket = o.pocket
       st.fly = o.fly
       st.ret = o.ret && { ...o.ret }
       st.idle = -1
@@ -530,6 +720,14 @@ export class BallSet {
     const n = this.starts
     this.starts = 0
     return n
+  }
+
+  /** The drop knocks (a wall hit, a landing) reached since the last call, on the playback's clock (empty: none). */
+  takeThuds(): Thud[] {
+    if (!this.thuds.length) return NO_THUDS
+    const t = this.thuds
+    this.thuds = []
+    return t
   }
 
   /** Slot of ball `id` in the return: its place among the listed balls potted now; -1 if it is not listed. */
@@ -601,7 +799,7 @@ export class BallSet {
       st.phase = 'table'
       st.w.copy(simOmegaToThree({ x: b.wx, y: b.wy, z: b.wz }))
       integrateSpin(st.mesh.quaternion, st.w, dt)
-      this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 1, visible: true })
+      this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 1, visible: true, shade: 1 })
       return
     }
     // potted and nothing changed since it came to rest in its slot (or was hidden, unlisted): nothing to do
@@ -630,11 +828,12 @@ export class BallSet {
         // pool: into the deep hole on its axis; a ball that falls again (the cue ball placed and potted once more)
         // gives up its old slot, it goes to the end when it comes out
         st.phase = 'drop'
-        const pk = this.table.pockets[this.nearestPocket(b)]!
+        const k = this.nearestPocket(b)
+        const pk = this.table.pockets[k]!
         this.base = this.base.filter((x) => x !== b.id)
         this.appended = this.appended.filter((x) => x !== b.id)
         this.ver++
-        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), pk.c, this.hole(this.nearestPocket(b)), this.R, (z) => pocketRadius('pool', pk.r, z), pocketRest('pool', pk.r, this.R))
+        st.drop = this.dropFor(st, b, k, pk.c, (z) => pocketRadius('pool', pk.r, z), pocketRest('pool', pk.r, this.R), true)
       } else {
         st.phase = 'drop'
         const k = this.nearestPocket(b)
@@ -645,14 +844,24 @@ export class BallSet {
         const n = this.inPocket[k] ?? 0
         this.inPocket[k] = n + 1
         const s = stackSlot(kind, pk, this.R, n)
-        st.drop = dropPath({ x: b.x, y: b.y }, Math.max(0, b.z), Math.hypot(st.vel.x, st.vel.y), s.c, this.hole(k), this.R, s.radius, s.rest)
+        st.drop = this.dropFor(st, b, k, s.c, s.radius, s.rest, false)
       }
-    } else st.anim += dt
+    } else {
+      const a0 = st.anim
+      st.anim += dt
+      // the knocks the drop passed this frame (a jump in time has none: anim is Infinity from the start)
+      const d = st.phase === 'drop' ? st.drop : null
+      if (d && Number.isFinite(st.anim)) {
+        if (d.wallHit && a0 < d.wallHit.t && st.anim >= d.wallHit.t) this.thuds.push({ speed: d.wallHit.speed, soft: false })
+        if (d.land && !this.trough && a0 < d.land.t && st.anim >= d.land.t) this.thuds.push({ speed: d.land.speed, soft: true })
+      }
+    }
     if (st.phase === 'drop' && st.drop && this.trough) {
       const tHide = hideTime(st.drop)
       if (st.anim >= tHide) {
         // out of sight in the hole: it comes back in the ball return (unless `&noreturn=1`)
         st.phase = 'gone'
+        const drop = st.drop
         st.drop = null
         if (!noReturn) {
           if (!this.base.includes(b.id) && !this.appended.includes(b.id)) {
@@ -662,14 +871,20 @@ export class BallSet {
           const slot = this.slotOf(b.id)
           st.phase = 'ret'
           st.ret = { t: st.anim - tHide, slot, from: null }
+          // it lands at the bottom of the hole out of sight (heard, on the playback's clock)
+          const land = drop.land
+          if (land && Number.isFinite(st.anim) && !this.reduced) st.ret.land = { t: land.t - tHide, speed: land.speed }
           if (!this.reduced && st.ret.t < RETURN_TIME) this.starts++
           st.w.set(0, 0, 0)
           this.showReturn(st, 0)
-        } else this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+        } else this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false, shade: 1 })
         return
       }
       const pose = dropPose(st.drop, st.anim)
-      pose.opacity = holeSight(pose.z, this.R)
+      if (oldFade) {
+        pose.opacity = pose.shade
+        pose.shade = 1
+      }
       st.w.multiplyScalar(Math.exp(-3 * dt))
       integrateSpin(st.mesh.quaternion, st.w, dt)
       this.show(st, pose)
@@ -694,7 +909,7 @@ export class BallSet {
       st.ret = { t: Infinity, slot: this.slotOf(b.id), from: null }
       this.showReturn(st, dt, b)
     } else {
-      this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+      this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false, shade: 1 })
       st.idle = this.ver
     }
   }
@@ -710,13 +925,17 @@ export class BallSet {
     if (slot < 0) {
       st.phase = 'gone'
       st.ret = null
-      if (b) this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false })
+      if (b) this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false, shade: 1 })
       else st.mesh.visible = false
       st.idle = this.ver
       return
     }
     const at = Math.min(slot, tr.slots.length - 1)
     r.t += dt
+    if (r.land && r.t >= r.land.t) {
+      this.thuds.push({ speed: r.land.speed, soft: false })
+      r.land = undefined
+    }
     if (slot !== r.slot) {
       // a ball before it left the trough (or the order changed): it rolls on from where it is
       r.from = r.t === Infinity || !st.mesh.visible ? null : this.simPos(st)
@@ -748,7 +967,7 @@ export class BallSet {
       st.w.set(-vy / this.R, 0, -vx / this.R)
       integrateSpin(st.mesh.quaternion, st.w, dt)
     }
-    this.show(st, { x, y, z, opacity: 1, visible: true })
+    this.show(st, { x, y, z, opacity: 1, visible: true, shade: 1 })
     if (settled) st.idle = this.ver
   }
 
@@ -763,6 +982,40 @@ export class BallSet {
     if (!p.visible) return
     st.mesh.position.copy(toThree({ x: p.x, y: p.y }, p.z, this.R))
     st.mat.opacity = p.opacity
+    if (p.shade !== st.shade) this.applyShade(st, p.shade)
+  }
+
+  /**
+   * The light ball `st` gets (0–1): its colour, specular and clearcoat scaled — a ball deep in a dark hole shows
+   * neither colour nor highlights. Values only, never a switch that rebuilds the program (clearcoat stays above 0).
+   */
+  private applyShade(st: State, k: number): void {
+    st.shade = k
+    st.mesh.userData.shade = k
+    shadeMaterial(st.mat, st.base, k)
+  }
+
+  /**
+   * The drop of ball `st` (captured at `b`) into pocket `k`, along the line to `c`. Another ball still falling in that
+   * pocket: this one waits on the edge until the other's top is `CLEAR` below its own bottom, so the two never pass
+   * through each other — the second ball is held back by the first, as on a real table. (A ball resting at the bottom of
+   * a snooker net is far below already: no wait.)
+   */
+  private dropFor(st: State, b: BallSnap, k: number, c: Vec2, radius: (z: number) => number, rest: number, dark: boolean): DropPath {
+    const opts = { dark, leather: pocketBag(this.table.kind).bottom }
+    const v = Math.hypot(st.vel.x, st.vel.y)
+    const z0 = Math.max(0, b.z)
+    const free = dropPath({ x: b.x, y: b.y }, z0, v, c, this.hole(k), this.R, radius, rest, opts)
+    st.pocket = k
+    let clear = 0
+    for (const o of this.states.values()) {
+      const d = o.drop
+      if (o === st || o.phase !== 'drop' || !d || o.pocket !== k || !Number.isFinite(o.anim)) continue
+      // when the other ball's top is CLEAR below this one's bottom (its own clock, then from now)
+      const below = d.z0 - (z0 - 2 * this.R - CLEAR)
+      clear = Math.max(clear, d.tEdge + Math.sqrt((2 * Math.max(0, below)) / G) - o.anim)
+    }
+    return clear > free.tEdge ? dropPath({ x: b.x, y: b.y }, z0, v, c, this.hole(k), this.R, radius, rest, { ...opts, wait: clear - free.tEdge }) : free
   }
 
   private nearestPocket(p: Vec2): number {

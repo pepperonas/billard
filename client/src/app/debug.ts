@@ -1,5 +1,5 @@
 import type { AiLevel } from '../../../shared/ai/index.ts'
-import { DefaultLoadingManager, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
+import { DefaultLoadingManager, Vector3, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Snapshot } from '../playback.ts'
 import { tableCorners, type CameraRig, type CamMode } from '../render/camera.ts'
@@ -204,14 +204,17 @@ export function installDebug(d: DebugDeps): Debug {
       /** The table's pockets (sim: centre, capture radius) and, on pool, the ball return's slots (`troughFor`). */
       pockets: () => d.table().pockets.map((p) => ({ x: p.c.x, y: p.c.y, r: p.r })),
       troughSlots: () => (d.table().kind === 'pool' ? troughFor(d.table(), d.table().R).slots.map((s) => ({ ...s })) : null),
-      /** Where ball `id`'s mesh is drawn now in sim space (x, y on the cloth, z = height of its bottom above the cloth). */
+      /**
+       * Where ball `id`'s mesh is drawn now in sim space (x, y on the cloth, z = height of its bottom above the cloth),
+       * its material's opacity and the light it gets (`shade`, 0–1: a potted pool ball darkens in the hole).
+       */
       meshSim: (id: number) => {
-        const m = d.scene.getObjectByName(`ball-${id}`)
+        const m = d.scene.getObjectByName(`ball-${id}`) as (Object3D & { material?: { opacity: number } }) | undefined
         if (!m) return null
         m.updateWorldMatrix(true, false)
         const c = m.getWorldPosition(new Vector3())
         const s = fromThree(c, d.table().R)
-        return { x: s.p.x, y: s.p.y, z: s.z, visible: m.visible }
+        return { x: s.p.x, y: s.p.y, z: s.z, visible: m.visible, opacity: m.material?.opacity ?? 1, shade: (m.userData.shade as number | undefined) ?? 1 }
       },
       /** The placement ring now (`{ p, state: 'hint' | 'ok' | 'bad', zone }`) or null. */
       marker: () => d.session().marker(),

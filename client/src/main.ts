@@ -5,7 +5,7 @@ import { CAM_MODES } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
 import { useOldPockets } from './render/table-geom.ts'
-import { useNoReturn, type BallSet } from './render/balls.ts'
+import { useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
@@ -58,6 +58,8 @@ useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
 // debug `&noreturn=1`: potted pool balls stay hidden after the drop, nothing comes back in the ball return (the e2e
 // check's broken variant)
 useNoReturn(params.get('debug') === '1' && params.get('noreturn') === '1')
+// debug `&oldfade=1`: a potted pool ball fades out in the hole instead of darkening (the e2e check's broken variant)
+useOldFade(params.get('debug') === '1' && params.get('oldfade') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
@@ -429,6 +431,8 @@ function frame(now: number): void {
     showBalls(st.balls, step)
     // a quiet roll for each ball that sets off into the ball return
     for (let n = st.balls.takeStarts(); n > 0; n--) audio.sink.returnRoll()
+    // a dull knock where a potted ball hits the back of the pocket or lands (on the playback clock: slow motion, replays)
+    for (const th of st.balls.takeThuds()) audio.sink.thud(th.speed, th.soft)
   }
   st.cue.pose(view === null ? session.cueView() : null)
   frameUi(uiDeps, host.ts, session, time)
@@ -437,6 +441,7 @@ function frame(now: number): void {
   if (prep) {
     showBalls(prep.balls, step)
     prep.balls.takeStarts()
+    prep.balls.takeThuds()
   }
   if (view === null) {
     const a = host.session.action()

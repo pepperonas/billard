@@ -13,7 +13,7 @@ import type { Playback, Snapshot } from '../playback.ts'
  * comes up, the transient's low-pass opens) and snappier (shorter attack), never higher.
  */
 export type TableKind = 'pool' | 'snooker'
-export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue' | 'returnRoll'
+export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue' | 'returnRoll' | 'thud'
 
 /**
  * The ball clack's synthesis parameters (all from the pair and the hit speed, see `clackFor`): the knock band `hi`
@@ -74,6 +74,7 @@ export const VOICE = {
   land: { ref: 2.5, cap: 0.45, exp: 1 },
   pocket: { ref: 3, cap: 0.5, exp: 0.8 },
   cue: { ref: 8, cap: 0.45, exp: 0.9 },
+  thud: { ref: 3, cap: 0.3, exp: 1 },
 } as const
 
 const keep = (v: Voice): Voice | null => (v.gain >= HEAR ? v : null)
@@ -192,6 +193,18 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
 export function cueVoice(power: number): Voice | null {
   const p = VOICE.cue
   return keep({ kind: 'cue', gain: gainFor(power, p.ref, p.cap, p.exp), freq: 1100 + 900 * hard(power, p.ref), dur: 0.05 })
+}
+
+/**
+ * A potted ball inside the pocket: against the back of the pocket or landing at the bottom of the hole (`soft`: in a
+ * snooker net, quieter and lower) at `speed` m/s — a low, short, dull knock (a low tone under 200 Hz and a little
+ * low-passed noise under 600 Hz), louder with the speed.
+ */
+export function thudVoice(speed: number, soft: boolean): Voice | null {
+  const p = VOICE.thud
+  const g = gainFor(speed, p.ref, p.cap, p.exp) * (soft ? 0.55 : 1)
+  const h = hard(speed, p.ref)
+  return keep({ kind: 'thud', gain: g, freq: (soft ? 85 : 120) + 40 * h, dur: soft ? 0.1 : 0.08, cut: (soft ? 300 : 420) + 150 * h })
 }
 
 /** Seconds a ball rolls down the pool ball return (= `RETURN_TIME` in render/ball-return.ts, pinned by a test). */

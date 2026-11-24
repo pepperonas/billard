@@ -504,7 +504,7 @@ async function discShareAt(page, s, hue) {
  * corner pocket in direction `dir` (a unit vector), the cue ball 0.3 m behind it; waits until the stroke rests and the
  * ball is potted.
  */
-async function potInTraining(ctx, table, qs, id, at, dir) {
+async function potInTraining(ctx, table, qs, id, at, dir, beforeShot = null) {
   const { page, errors } = await open(ctx, `table=${table}&q=${process.env.POCKET_Q ?? 'medium'}${qs}`, null, false)
   await page.evaluate((t) => window.__billard.setGame(t === 'pool' ? '8ball' : 'snooker', 'training'), table)
   await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready, null, { timeout: 20_000 })
@@ -513,6 +513,7 @@ async function potInTraining(ctx, table, qs, id, at, dir) {
   assert(await page.evaluate((p) => window.__billard.move(0, p), { x: at.x - 0.3 * dir.x, y: at.y - 0.3 * dir.y }), 'could not place the cue ball')
   await page.evaluate((dir) => window.__billard.aim({ dir, a: 0, b: 0 }), dir)
   await page.waitForTimeout(200)
+  if (beforeShot) await beforeShot(page)
   await page.evaluate(() => window.__billard.shoot(0.12))
   await page.waitForFunction(() => window.__billard.state().shots >= 1 && !window.__billard.state().playing, null, { timeout: 20_000 })
   const potted = (await state(page)).balls.find((b) => b.id === id)
@@ -555,6 +556,36 @@ await check('pool: a potted ball leaves the hole and lies in the ball return, se
   const h = await discShareAt(page, hole, [195, 265])
   console.log(`  pool: ${(h.share * 100).toFixed(1)} % of the pocket's ${h.pixels} hole pixels show blue`)
   assert(h.pixels >= 40 && h.share < 0.01, `the potted ball still shows in its hole: ${(h.share * 100).toFixed(1)} % of ${h.pixels} px blue`)
+})
+
+// Sicht task 2 (pool): a potted ball drops into the hole over the lip and is never faded — it darkens in the dark hole
+// (its material, `shade`), then rolls into the ball return. Training, the aim camera: the blue 2 is sent into the far
+// right corner, its mesh is sampled every frame (`meshSim`: opacity, shade, height) from the release until it is in
+// the return. Broken (--counter): `&oldfade=1`, the ball fades out in the hole as before.
+await check('pool: a potted ball drops into the hole at full opacity, darkens, and reaches the ball return', 'the potted ball faded', async (ctx) => {
+  const u = Math.SQRT1_2
+  const { page } = await potInTraining(ctx, 'pool', `&cam=aim${COUNTER ? '&oldfade=1' : ''}`, 2, { x: 1.27 - 0.12, y: 0.635 - 0.12 }, { x: u, y: u }, (page) =>
+    page.evaluate(() => {
+      window.__drop = []
+      const tick = () => {
+        const m = window.__billard.meshSim(2)
+        if (m) window.__drop.push(m)
+        if (window.__drop.length < 3000) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }),
+  )
+  await page.waitForFunction(() => window.__billard.state().returned.includes(2), null, { timeout: 5000 }).catch(() => {})
+  const returned = (await state(page)).returned
+  const samples = await page.evaluate(() => window.__drop)
+  const inHole = samples.filter((m) => m.visible && m.z < -0.001 && m.x > 1.1 && m.y > 0.5)
+  const low = Math.min(...samples.filter((m) => m.visible).map((m) => m.opacity))
+  const dark = Math.min(...inHole.map((m) => m.shade))
+  console.log(`  pool drop: ${samples.length} frames, ${inHole.length} in the hole, lowest opacity ${low.toFixed(3)}, darkest shade ${dark.toFixed(2)}, deepest ${(Math.min(...inHole.map((m) => m.z)) * 100).toFixed(1)} cm`)
+  assert(inHole.length >= 3, `the drop was not seen: ${inHole.length} frames with the ball in the hole`)
+  assert(low >= 1, `the potted ball faded: opacity down to ${low.toFixed(3)}`)
+  assert(dark < 0.5, `the ball did not darken in the hole: shade down to ${dark.toFixed(2)} only`)
+  assert(returned.includes(2), `the potted ball never reached the return: returned ${JSON.stringify(returned)}`)
 })
 
 // Ball return task 3 (snooker): deep net pockets, open mesh. Training: the blue (19) is sent into the near right corner

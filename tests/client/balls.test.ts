@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
 import { troughFor } from '../../client/src/render/ball-return.ts'
 import { toThree } from '../../client/src/render/coords.ts'
-import { BallSet, ballLook, dropPath, dropPose, fallTime, stackSlot, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
+import { BallSet, ballLook, dropEnd, dropPath, dropPose, fallTime, stackSlot, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
 import { BALL_TEX, NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
 import { HOLE_SIGHT, dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableSides, useOldPockets } from '../../client/src/render/table-geom.ts'
 
@@ -145,15 +145,17 @@ describe('pocket drop', () => {
       const rest = pocketRest(kind, pk.r, R)
       const path = dropPath(p0, 0, 1.5, pk.c, hole, R, pocketRadiusFn(kind, pk.r), rest)
 
-      it(`${kind} pocket ${p}: rolls towards the centre, sinks only after crossing the hole edge, never past the centre`, () => {
+      it(`${kind} pocket ${p}: rolls in along the line through the centre, sinks only after crossing the hole edge, stays over the hole`, () => {
         let sunk = false
         for (let k = 0; k <= 200; k++) {
           const s = dropPose(path, (k / 200) * (path.tEdge + fallTime(path)))
           if (s.z < -1e-9) {
             sunk = true
-            expect(insidePolygon({ x: s.x, y: s.y }, hole) || Math.hypot(s.x - pk.c.x, s.y - pk.c.y) < 1e-6).toBe(true)
+            // over the hole while any of it is above the lining (deeper, a rebound may carry it under the shelf, in the tube)
+            if (s.z + 2 * R > -0.014) expect(insidePolygon({ x: s.x, y: s.y }, hole) || Math.hypot(s.x - pk.c.x, s.y - pk.c.y) < 1e-6, `k ${k}`).toBe(true)
           } else expect(sunk).toBe(false)
-          expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThanOrEqual(Math.hypot(p0.x - pk.c.x, p0.y - pk.c.y) + 1e-12)
+          // on the line from the capture point through the centre (it may fly past the centre to the back of the pocket)
+          expect(Math.abs((s.x - p0.x) * path.dir.y - (s.y - p0.y) * path.dir.x)).toBeLessThan(1e-12)
         }
       })
 
@@ -173,8 +175,10 @@ describe('pocket drop', () => {
       it(`${kind} pocket ${p}: comes to rest in the bag and stays there, visible`, () => {
         const end = dropPose(path, path.tEdge + fallTime(path))
         expect(end.z).toBeCloseTo(rest, 9)
-        for (const later of [0.01, 0.5, 5, 60]) {
-          const s = dropPose(path, path.tEdge + fallTime(path) + later)
+        // it lands, then rolls to the bag's lowest point within DROP.settle
+        expect(dropEnd(path)).toBeLessThanOrEqual(path.tEdge + fallTime(path) + 0.151)
+        for (const later of [0, 0.5, 5, 60]) {
+          const s = dropPose(path, dropEnd(path) + later)
           expect(s).toMatchObject({ z: rest, opacity: 1, visible: true })
           expect(Math.hypot(s.x - pk.c.x, s.y - pk.c.y)).toBeLessThan(1e-9)
         }
@@ -208,19 +212,19 @@ describe('pocket drop', () => {
     }
   }
 
-  it('a ball still far off the axis when it falls (a hand-made slow path) slides down the wall, never through it', () => {
+  it('a slow ball still far off the axis when it falls slides down the front edge and the wall, never through it', () => {
     const t = makeTable('pool')
     const pk = t.pockets[0]!
     const hole = dropHole(t, tableSides(t), 0, 24)
     const l = Math.hypot(pk.c.x, pk.c.y)
     const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
-    const base = dropPath(p0, 0, 1, pk.c, hole, t.R, pocketRadiusFn('pool', pk.r), pocketRest('pool', pk.r, t.R))
-    const slow = { ...base, speed: 0.05, tEdge: 0 }
+    const slow = dropPath(p0, 0, 0, pk.c, hole, t.R, pocketRadiusFn('pool', pk.r), pocketRest('pool', pk.r, t.R))
     let squeezed = false
     for (let k = 0; k <= 300; k++) {
       const s = dropPose(slow, (k / 300) * 0.4)
       const off = Math.hypot(s.x - pk.c.x, s.y - pk.c.y)
-      if (off < slow.dist - 0.05 * (k / 300) * 0.4 - 1e-9) squeezed = true
+      // pushed in faster than its own speed (0.2 m/s) would carry it
+      if (off < slow.dist - slow.speed * (k / 300) * 0.4 - 1e-9) squeezed = true
       for (const h of [0, 0.5, 1, 1.5, 2]) {
         const z = s.z + h * t.R
         const half = Math.sqrt(Math.max(0, t.R * t.R - (z - s.z - t.R) ** 2))
@@ -238,7 +242,7 @@ describe('pocket drop', () => {
     const p0 = { x: pk.c.x - (pk.c.x / l) * pk.r * 0.98, y: pk.c.y - (pk.c.y / l) * pk.r * 0.98 }
     for (const n of [1, 2]) {
       const s = stackSlot('pool', pk, t.R, n)
-      const slow = { ...dropPath(p0, 0, 1, s.c, hole, t.R, s.radius, s.rest), speed: 0.03, tEdge: 0 }
+      const slow = dropPath(p0, 0, 0, s.c, hole, t.R, s.radius, s.rest)
       for (let k = 0; k <= 300; k++) {
         const q = dropPose(slow, (k / 300) * 0.4)
         const off = Math.hypot(q.x - pk.c.x, q.y - pk.c.y)
@@ -331,7 +335,8 @@ describe('pocket drop', () => {
     const hole = dropHole(t, tableSides(t), 4, 24)
     const p0 = { x: pk.c.x, y: pk.c.y - Math.sign(pk.c.y) * pk.r * 0.95 }
     const path = dropPath(p0, 0, 0, pk.c, hole, t.R, pocketRadiusFn('pool', pk.r), pocketRest('pool', pk.r, t.R))
-    expect(path.tEdge).toBeLessThan(0.2)
+    // at MIN_POT_SPEED 0.2 m/s: slow enough to drop over the front edge, quick enough to be gone within 0.6 s (drop.test.ts)
+    expect(path.tEdge).toBeLessThan(0.25)
   })
 })
 
