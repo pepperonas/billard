@@ -367,7 +367,7 @@ padState = () => pad.state()
 if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), blocked })
 let frames = 0
 const debug = installDebug({
-  params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels,
+  params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
   play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done, hint: hud.hintState() }),

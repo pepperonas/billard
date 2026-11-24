@@ -59,6 +59,10 @@ export class AutoQuality {
   private ceiling: number
   /** The ceiling as constructed (a step down lowers `ceiling`; `pin(null)` restores it). */
   private autoCeiling: number
+  /** The level automatic quality steps up to at most (as constructed). */
+  get max(): Quality {
+    return LEVELS[this.autoCeiling]!
+  }
   private time = 0
   private frames: number[] = []
   private fast = 0

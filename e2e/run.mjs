@@ -3145,6 +3145,19 @@ await check('phone preset: automatic quality picks medium, without ambient occlu
   assert(q.level === 'medium', `phone: level ${q.level}, not medium`)
   assert(!q.passes.includes('gtao') && !q.passes.includes('bokeh'), `phone: passes ${q.passes.join(' ')}`)
 }, ...PHONE)
+// iPadOS 13+ reports a Mac user agent; only Mac platform + more than one touch point gives an iPad away. Emulated like
+// Playwright's "iPad Pro 11" (834×1194, DPR 2, touch) with the Mac UA, platform MacIntel and 5 touch points. The tablet
+// starts at medium (not the M1's high) and its ceiling is high. Counter: the detection forced to desktop (one touch point).
+const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
+const IPAD = [{ width: 834, height: 1194 }, { deviceScaleFactor: 2, hasTouch: true, isMobile: true, userAgent: IPAD_UA }]
+await check('iPad (Mac user agent, 5 touch points): automatic quality starts at medium with a ceiling of high, the touch hint applies', 'ipad:', async (ctx) => {
+  const touch = COUNTER ? 1 : 5
+  const { page } = await open(ctx, 'table=pool', `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => ${touch} })`)
+  const q = await page.evaluate(() => ({ level: window.__quality.level(), ceiling: window.__quality.ceiling(), coarse: window.__billard.state().hint.coarse }))
+  assert(q.level === 'medium', `ipad: starts at ${q.level}, not medium (taken for a desktop)`)
+  assert(q.ceiling === 'high', `ipad: ceiling ${q.ceiling}, not high`)
+  assert(q.coarse, 'ipad: the touch hint does not apply (not a coarse pointer)')
+}, ...IPAD)
 await check('phone preset: median frame ≤ 33.4 ms while aiming at medium (4× CPU)', 'phone: aiming median', async (ctx) => {
   // q=ultra at DPR 3 does NOT miss on this machine's GPU (median 16.7 ms, the CPU throttle does not slow the GPU), so
   // the broken variant is a slow page instead: 40 ms of main-thread work in every animation frame

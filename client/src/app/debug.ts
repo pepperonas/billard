@@ -30,6 +30,8 @@ export interface DebugDeps {
   kind: () => string
   post: Post
   levels: () => LevelSwap<Stage>
+  /** The level automatic quality steps up to at most on this device. */
+  ceiling: () => Quality
   stage: () => Stage
   shots: () => number
   playing: () => boolean
@@ -73,6 +75,7 @@ export interface DebugDeps {
 
 type QualityHook = {
   level: () => Quality
+  ceiling: () => Quality
   passes: () => string[]
   pending: () => boolean
   swaps: number
@@ -129,6 +132,7 @@ export function installDebug(d: DebugDeps): Debug {
     w.__balls = { t: 0, frozen: false, ...info }
     w.__quality = {
       level: () => d.levels().level,
+      ceiling: () => d.ceiling(),
       passes: () => d.post.passes,
       pending: () => d.levels().pending,
       swaps: 0,

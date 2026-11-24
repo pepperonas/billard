@@ -1,7 +1,8 @@
 import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three'
 import { rendererName, startLevel } from '../render/gpu.ts'
 import { EXPOSURE } from '../render/lighting.ts'
-import { AUTO_MAX, AutoQuality } from '../render/quality.ts'
+import { AutoQuality } from '../render/quality.ts'
+import { deviceClass, qualityCeiling } from './device.ts'
 
 /**
  * The renderer and automatic quality. antialias (MSAA on the default framebuffer) is fixed at context creation, so it
@@ -20,8 +21,8 @@ export function createRenderer(canvas: HTMLCanvasElement, params: URLSearchParam
   // ?q= pins a level; without it the graphics chip picks the start level and automatic quality moves on from there;
   // phones step up to medium at most (the spec: no ambient occlusion, no depth of field on phones)
   const asked = (['low', 'medium', 'high', 'ultra'] as const).find((q) => q === params.get('q'))
-  const mobile = /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)
-  const auto = new AutoQuality(asked, startLevel(rendererName(renderer.getContext()), mobile), mobile ? 'medium' : AUTO_MAX)
+  const device = deviceClass(navigator)
+  const auto = new AutoQuality(asked, startLevel(rendererName(renderer.getContext()), device !== 'desktop'), qualityCeiling(device))
   // the renderer tone-maps only when it draws to the screen (low); with a chain the OutputPass applies the same ACES
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = EXPOSURE
