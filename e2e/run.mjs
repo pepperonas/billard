@@ -606,6 +606,48 @@ await check('snooker: a ball potted into a near corner lies deep in the net, see
   assert(r.share >= 0.15, `potted ball not seen in the net: ${(r.share * 100).toFixed(1)} % of its disc shows its colour`)
 })
 
+// Net pile (snooker): two reds potted into the same corner one after the other in training lie in the net without
+// intersecting — the red from the first stroke stays in the net and the second piles on it (`netSlot`). Both meshes are
+// sampled every frame of the second stroke (`meshSim`); wherever both are below the cloth their centres stay at least
+// 2R − 0.5 mm apart, and at rest both are visible deep in the net. Broken (--counter): `&flatnet=1`, every ball goes to
+// the net's bottom slot (they share it).
+await check('snooker: two reds potted into one corner pile up in the net without intersecting', 'the reds intersect in the net', async (ctx) => {
+  const u = Math.SQRT1_2
+  const at = { x: 1.7845 - 0.12, y: -0.889 + 0.12 }
+  const dir = { x: u, y: -u }
+  const { page } = await potInTraining(ctx, 'snooker', COUNTER ? '&flatnet=1' : '', 1, at, dir)
+  assert(await page.evaluate(([id, at]) => window.__billard.move(id, at), [2, at]), 'could not place the second red')
+  assert(await page.evaluate((p) => window.__billard.move(0, p), { x: at.x - 0.3 * dir.x, y: at.y - 0.3 * dir.y }), 'could not place the cue ball')
+  await page.evaluate((dir) => window.__billard.aim({ dir, a: 0, b: 0 }), dir)
+  await page.waitForTimeout(200)
+  await page.evaluate(() => {
+    window.__pile = []
+    const tick = () => {
+      const a = window.__billard.meshSim(1)
+      const b = window.__billard.meshSim(2)
+      if (a && b) window.__pile.push({ a, b })
+      if (window.__pile.length < 3000) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  await page.evaluate(() => window.__billard.shoot(0.12))
+  await page.waitForFunction(() => window.__billard.state().shots >= 2 && !window.__billard.state().playing, null, { timeout: 20_000 })
+  const second = (await state(page)).balls.find((b) => b.id === 2)
+  assert(second?.potted, `the second red was not potted: ${JSON.stringify(second)}`)
+  await page.waitForTimeout(800)
+  const R = 0.02625
+  const samples = await page.evaluate(() => window.__pile)
+  const both = samples.filter(({ a, b }) => a.visible && b.visible && (a.z < -0.014 || b.z < -0.014))
+  const gap = Math.min(...both.map(({ a, b }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)))
+  const a = await page.evaluate(() => window.__billard.meshSim(1))
+  const b = await page.evaluate(() => window.__billard.meshSim(2))
+  const end = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+  console.log(`  snooker pile: ${both.length} frames with a red in the net, closest centres ${(gap * 1000).toFixed(1)} mm, at rest ${(end * 1000).toFixed(1)} mm (2R ${(2 * R * 1000).toFixed(1)} mm), bottoms ${(a.z * 100).toFixed(1)} / ${(b.z * 100).toFixed(1)} cm`)
+  assert(both.length >= 3, `the second drop was not seen: ${both.length} frames`)
+  assert(a.visible && b.visible && a.z < -0.1 && b.z < -0.05, `the reds are not both in the net: ${JSON.stringify({ a, b })}`)
+  assert(gap >= 2 * R - 0.0005 && end >= 2 * R - 0.0005, `the reds intersect in the net: centres ${(Math.min(gap, end) * 1000).toFixed(1)} mm apart, 2R is ${(2 * R * 1000).toFixed(1)} mm`)
+})
+
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------
 await check('context loss: after WEBGL_lose_context and restore the scene draws again', 'never came back', async (ctx) => {
   // broken: the restore never reaches the page

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
 import { troughFor } from '../../client/src/render/ball-return.ts'
 import { toThree } from '../../client/src/render/coords.ts'
-import { BallSet, ballLook, dropEnd, dropPath, dropPose, fallTime, stackSlot, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
+import { BallSet, ballLook, dropEnd, dropPath, dropPose, fallTime, netSlot, stackSlot, flight, FLY_FADE, FLY_MAX, flyPose, integrateSpin, shadowFade, simOmegaToThree } from '../../client/src/render/balls.ts'
 import { BALL_TEX, NUMBER_RADIUS, paintBall, STRIPE_HALF } from '../../client/src/render/balltex.ts'
 import { HOLE_SIGHT, dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableSides, useOldPockets } from '../../client/src/render/table-geom.ts'
 
@@ -167,9 +167,9 @@ describe('pocket drop', () => {
           expect(s.opacity).toBe(1)
           expect(s.visible).toBe(true)
         }
-        // the fall to the bottom takes √(2·depth/g): ~0.21 s down the pool hole, ~0.19 s into the snooker net
+        // the fall to the bottom takes √(2·depth/g): ~0.21 s down the pool hole, ~0.215 s into the snooker net
         expect(fallTime(path)).toBeCloseTo(Math.sqrt((-2 * rest) / 9.81), 9)
-        expect(fallTime(path)).toBeLessThan(kind === 'pool' ? 0.22 : 0.2)
+        expect(fallTime(path)).toBeLessThan(0.22)
       })
 
       it(`${kind} pocket ${p}: comes to rest in the bag and stays there, visible`, () => {
@@ -404,7 +404,7 @@ describe('BallSet', () => {
     set.dispose()
   })
 
-  it('snooker: a ball potted during playback drops, then stays visible in the pocket until the next playback starts', () => {
+  it('snooker: a ball potted during playback drops, then stays visible in the net, also through the next playback (it is still potted)', () => {
     const t = makeTable('snooker')
     const set = new BallSet('snooker', t.R, 'low', t, () => null)
     const c = t.pockets[4]!.c
@@ -421,8 +421,8 @@ describe('BallSet', () => {
       low = Math.min(low, set.mesh(3)!.position.y)
       expect((set.mesh(3)!.material as THREE.MeshPhysicalMaterial).opacity).toBe(1)
     }
-    // resting in the cup, the first slot: beside the axis along the rail (three: x = sim x, z = −sim y)
-    const slot = stackSlot('snooker', t.pockets[4]!, t.R, 0)
+    // resting in the net, the first slot: at the bottom on the axis (three: x = sim x, z = −sim y)
+    const slot = netSlot(t.pockets[4]!, t.R, 0)!
     expect(set.mesh(3)!.position.y).toBeCloseTo(slot.rest + t.R, 9)
     expect(low).toBeCloseTo(slot.rest + t.R, 9)
     expect(set.mesh(3)!.position.x).toBeCloseTo(slot.c.x, 9)
@@ -430,9 +430,11 @@ describe('BallSet', () => {
     // the rest picture after the stroke (same time, the frames go on): still there
     for (let k = 0; k < 30; k++) set.update(snap(tt, c.x, true), 0.016)
     expect(set.mesh(3)!.visible).toBe(true)
-    // the next stroke's playback starts (its clock back at 0): gone
-    set.update(snap(0, c.x, true), 0)
-    expect(set.mesh(3)!.visible).toBe(false)
+    // the next stroke's playback starts (its clock back at 0): still lying there (a red stays potted; the world keeps
+    // a potted ball where it was captured)
+    set.update({ t: 0, balls: [{ id: 3, x: c.x, y: y0, z: 0, wx: 0, wy: 0, wz: 0, potted: true, out: false }] }, 0)
+    expect(set.mesh(3)!.visible).toBe(true)
+    expect(set.mesh(3)!.position.y).toBeCloseTo(slot.rest + t.R, 9)
     set.dispose()
   })
 
@@ -448,7 +450,7 @@ describe('BallSet', () => {
       if (kind === 'pool') {
         const s0 = troughFor(tb, tb.R).slots[0]!
         expect(set.mesh(3)!.position.toArray()).toEqual(toThree({ x: s0.x, y: s0.y }, s0.z, tb.R).toArray())
-      } else expect(set.mesh(3)!.position.y).toBeCloseTo(stackSlot(kind, tb.pockets[4]!, tb.R, 0).rest + tb.R, 9)
+      } else expect(set.mesh(3)!.position.y).toBeCloseTo(netSlot(tb.pockets[4]!, tb.R, 0)!.rest + tb.R, 9)
       set.dispose()
     })
 
@@ -477,45 +479,6 @@ describe('BallSet', () => {
     expect(set.returned).toEqual([3, 5])
     set.dispose()
   })
-
-  {
-    const kind = 'snooker'
-    it('snooker: two balls in one pocket in one stroke both stay visible side by side inside the cup (a snooker corner has room for one: they share it)', () => {
-      const tb = makeTable(kind)
-      const pk = tb.pockets[0]!
-      const set = new BallSet('snooker', tb.R, 'low', tb, () => null)
-      const l = Math.hypot(pk.c.x, pk.c.y)
-      const at = (d: number) => ({ x: pk.c.x - (pk.c.x / l) * d, y: pk.c.y - (pk.c.y / l) * d })
-      const ball = (id: number, d: number, potted: boolean) => ({ id, ...at(d), z: 0, wx: 0, wy: 0, wz: 0, potted, out: false })
-      set.update({ t: 0, balls: [ball(3, pk.r + 0.03, false), ball(5, pk.r + 0.08, false)] }, 0)
-      set.update({ t: 0.02, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r + 0.06, false)] }, 0.02)
-      set.update({ t: 0.04, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r * 0.95, true)] }, 0.02)
-      // inside the bag (measured from the pocket's real axis) on every frame of the way down and at rest
-      const inside = (m: THREE.Vector3, label: string) => {
-        const off = Math.hypot(m.x - pk.c.x, -m.z - pk.c.y)
-        for (const h of [-1, -0.5, 0, 0.5, 1]) {
-          const z = m.y + h * tb.R
-          expect(off + Math.sqrt(tb.R * tb.R - (h * tb.R) ** 2), label).toBeLessThanOrEqual(pocketRadius(kind, pk.r, z) + 1e-9)
-        }
-      }
-      for (let k = 0; k < 80; k++) {
-        set.update({ t: 0.06 + k * 0.004, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r * 0.95, true)] }, 0.004)
-        inside(set.mesh(3)!.position, `3 frame ${k}`)
-        inside(set.mesh(5)!.position, `5 frame ${k}`)
-      }
-      for (let k = 0; k < 80; k++) set.update({ t: 0.38 + k * 0.016, balls: [ball(3, pk.r * 0.95, true), ball(5, pk.r * 0.95, true)] }, 0.016)
-      const a = set.mesh(3)!.position
-      const b = set.mesh(5)!.position
-      expect(set.mesh(3)!.visible && set.mesh(5)!.visible).toBe(true)
-      // side by side at the same height (neither on the other), as far apart as the throat allows
-      expect(Math.abs(a.y - b.y)).toBeLessThan(1e-9)
-      expect(a.distanceTo(b)).toBeCloseTo(2 * Math.min(tb.R, pk.r - tb.R - 0.0005), 9)
-      expect(a.distanceTo(b)).toBeGreaterThan(1.3 * tb.R)
-      inside(a, 'rest 3')
-      inside(b, 'rest 5')
-      set.dispose()
-    })
-  }
 
   it('a new set (level swap, context restore) takes over orientations and a running drop from the old one', () => {
     const a = new BallSet('8ball', t.R, 'low', t, () => null, null)

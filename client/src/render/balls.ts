@@ -7,7 +7,7 @@ import { toThree } from './coords.ts'
 import type { Quality } from './quality.ts'
 import { detail } from './table.ts'
 import { RETURN_TIME, returnPose, troughFor, type Trough } from './ball-return.ts'
-import { HOLE_SIGHT, LINING_TOP, dropHole, insidePolygon, pocketBag, pocketRadius, pocketRest, tableDims, tableSides, type P3 } from './table-geom.ts'
+import { HOLE_SIGHT, LINING_TOP, dropHole, insidePolygon, pocketBag, oldPocketsOn, pocketClear, pocketRadius, pocketRest, tableDims, tableSides, type P3 } from './table-geom.ts'
 
 const G = 9.81
 
@@ -111,7 +111,17 @@ export type DropPath = {
   s: Float64Array
   wallHit?: { t: number; speed: number }
   land?: { t: number; speed: number }
+  /** Snooker: the slot in the net it falls to and the balls lying there already (see `NetFall`). */
+  net?: NetFall
 }
+
+/**
+ * A ball falling into a snooker net onto the balls already in it. Its path (`DropPath`) runs down the pocket's axis
+ * to the slot's height; `dropPose` moves it out to the slot's side as it falls (`slot.s` along `slot.u`, eased in
+ * over the fall, never further than the net leaves at its height: `netFit`), and lifts it onto any ball in `below`
+ * it would cut into (their resting centres), so it never passes through one.
+ */
+export type NetFall = { slot: NetSlot; r: number; below: P3[] }
 
 type Walls = { lip: number; R: number; radius: (z: number) => number; rTop: number; rBack: number; funnel: number }
 
@@ -185,7 +195,7 @@ function hold(p: Walls, s: number, z: number): number {
  * `opts.leather`: the height where the leather lining ends in its throat (`pocketBag(kind).bottom`; default: no slope);
  * `opts.wait`: seconds it stays on the edge before it tips in (another ball is still falling in the hole below it).
  */
-export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number, opts: { dark?: boolean; leather?: number; wait?: number } = {}): DropPath {
+export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number, opts: { dark?: boolean; leather?: number; wait?: number; net?: NetFall } = {}): DropPath {
   const dx = c.x - p0.x
   const dy = c.y - p0.y
   const dist = Math.hypot(dx, dy)
@@ -237,6 +247,7 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
     p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, s,
     ...(wallHit ? { wallHit } : {}),
     ...(fall > 0 ? { land: { t: tEdge + fall, speed: G * fall } } : {}),
+    ...(opts.net ? { net: opts.net } : {}),
   }
 }
 
@@ -277,17 +288,56 @@ export function dropPose(p: DropPath, t: number): Pose {
     if (i < last) s = hold(p, s, z)
   }
   const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
+  if (p.net) return netPose(p, p.net, c, s, z, tau)
   return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: p.dark ? holeSight(z, p.R) : 1 }
 }
 
 /**
- * Balls potted into one pocket in one stroke lie side by side in its shallow cup, along the rail (across the line
- * from the table into the pocket, so both show from the top and tv cameras): the first `s` to one side of the axis, the
- * second `s` to the other, s = min(R, r − R − STACK_MARGIN) (it must still pass the throat of radius r on its shifted
- * axis; the first to the side away from the table's long axis). Where the throat is wide enough (pool, about the
- * snooker middle pockets: r ≥ 2R) they touch; a snooker corner (r = 1.7 R) has room for only one, the two share it
- * with an overlap. From the third on they share the second's place.
- * No ball rests on another: every ball stays in the cup, its top about level with the cloth.
+ * `dropPose` of a ball falling into a snooker net (see `NetFall`): at `s` along the path's line from the pocket axis
+ * `c`, its bottom at `z`, `tau` s after it left the edge. At the end of its path: exactly its slot.
+ */
+function netPose(p: DropPath, n: NetFall, c: Vec2, s: number, z: number, tau: number): Pose {
+  const pose = { x: 0, y: 0, z, opacity: 1, visible: true, shade: 1 }
+  const end = (p.s.length - 1) * DROP.dt
+  if (tau >= end) {
+    pose.x = n.slot.c.x
+    pose.y = n.slot.c.y
+    pose.z = n.slot.rest
+    return pose
+  }
+  const R = p.R
+  const D = 2 * R + NET_GAP
+  // eased out to the side over the fall (smoothstep over the time to the slot's height), nothing before it drops
+  const f = Math.max(0, Math.min(1, tau / Math.max(1e-6, fallTime(p))))
+  const want = n.slot.s * f * f * (3 - 2 * f)
+  const side = n.slot.side
+  const u = n.slot.u
+  for (let it = 0; it < 4; it++) {
+    // the path's own walls hold it on the cloth and in the lining's top; below, the net
+    const fit = z < LINING_TOP ? netFit(n.r, R, z) : Infinity
+    const a = Math.sign(s) * Math.min(Math.abs(s), fit)
+    const lat = Math.min(want, Math.sqrt(Math.max(0, fit * fit - a * a)))
+    pose.x = c.x + p.dir.x * a + u.x * side * lat
+    pose.y = c.y + p.dir.y * a + u.y * side * lat
+    // onto a ball below it would cut into: lifted until they touch
+    let lift = z
+    for (const b of n.below) {
+      const h = Math.hypot(pose.x - b.x, pose.y - b.y)
+      if (h < D) lift = Math.max(lift, b.z - R + Math.sqrt(D * D - h * h))
+    }
+    if (lift === z) break
+    z = lift
+  }
+  pose.z = z
+  return pose
+}
+
+/**
+ * Lanes in a shallow cup (no longer used by the ball set: pool balls leave the hole for the ball return, snooker balls
+ * pile up in the net, see `netSlot`): balls potted into one pocket in one stroke lie side by side, along the rail: the
+ * first `s` to one side of the axis, the second `s` to the other, s = min(R, r − R − STACK_MARGIN) (it must still pass
+ * the throat of radius r on its shifted axis; the first to the side away from the table's long axis). Where the throat
+ * is wide enough (r ≥ 2R) they touch; a narrower one makes them overlap. From the third on they share the second's place.
  */
 const STACK_MARGIN = 0.0005
 const STACK_MAX = 1
@@ -314,6 +364,78 @@ export function stackSlot(kind: GameKind | 'pool' | 'snooker', pk: { c: Vec2; r:
   }
 }
 
+/** Least gap between two balls resting in one snooker net (m): they touch, never intersect. */
+export const NET_GAP = 0.0002
+
+/**
+ * How far (m, ≥ 0) from the axis of a snooker pocket of capture radius `r` the centre of a ball with its bottom at `z`
+ * may be: its whole sphere inside the lining and the net (`pocketClear`; 0.5 mm steps, bisected to 10 µm).
+ */
+export function netFit(r: number, R: number, z: number): number {
+  const zc = z + R
+  if (!pocketClear('snooker', r, R, 0, zc)) return 0
+  // walk out from the axis to the first contact with the wall (clear also holds outside the bag), then bisect
+  let lo = 0
+  while (lo < 2 * r && pocketClear('snooker', r, R, lo + 0.0005, zc)) lo += 0.0005
+  let hi = lo + 0.0005
+  while (hi - lo > 1e-5) {
+    const m = (lo + hi) / 2
+    if (pocketClear('snooker', r, R, m, zc)) lo = m
+    else hi = m
+  }
+  return lo
+}
+
+/**
+ * Where the n-th ball (0 = the bottom) lying in a snooker net comes to rest: the first at the bottom on the axis, the
+ * next ones pile up on it, alternately to either side in the net's sag against its wall (pairs side by side, along
+ * the rail: across the line into the pocket, so the pile shows from the side through the net), as low as the net and
+ * every ball below let it: each centre at least 2R + NET_GAP from every other. `centre` = its centre (sim, z the centre
+ * height), `rest` = the height of its bottom, `side` = +1 / −1 / 0 along `u` (the rail direction), `s` = its distance
+ * from the axis. Null once the net is full (the ball's top would reach NET_TOP): such a ball is not shown. Cached per
+ * pocket and count.
+ */
+export type NetSlot = { c: Vec2; centre: P3; rest: number; s: number; side: number; u: Vec2 }
+const netCache = new Map<string, (NetSlot | null)[]>()
+/** The highest a ball's top may lie in a net (m): below the lining's top, so it never sticks out of the throat. */
+const NET_TOP = LINING_TOP - 0.002
+export function netSlot(pk: { c: Vec2; r: number }, R: number, n: number): NetSlot | null {
+  const key = `${pk.c.x},${pk.c.y},${pk.r},${R},${oldPocketsOn() ? 1 : 0}`
+  let list = netCache.get(key)
+  if (!list) netCache.set(key, (list = []))
+  const l = Math.hypot(pk.c.x, pk.c.y) || 1
+  const u = { x: -pk.c.y / l, y: pk.c.x / l }
+  const away = Math.sign(u.y * pk.c.y) || 1
+  while (list.length <= n) {
+    const i = list.length
+    if (i === 0) {
+      const rest = pocketRest('snooker', pk.r, R, 0)
+      list.push({ c: { ...pk.c }, centre: { x: pk.c.x, y: pk.c.y, z: rest + R }, rest, s: 0, side: 0, u })
+      continue
+    }
+    const side = i % 2 === 1 ? away : -away
+    const below = list as NetSlot[]
+    if (list[i - 1] === null) {
+      list.push(null)
+      continue
+    }
+    let z = list[0]!.rest
+    let slot: NetSlot | null = null
+    for (; z + 2 * R <= NET_TOP; z += 0.0001) {
+      const s = Math.min(netFit(pk.r, R, z), 2 * R)
+      const c = { x: pk.c.x + u.x * side * s, y: pk.c.y + u.y * side * s }
+      let ok = true
+      for (const b of below) if (Math.hypot(c.x - b.centre.x, c.y - b.centre.y, z + R - b.centre.z) < 2 * R + NET_GAP) ok = false
+      if (ok) {
+        slot = { c, centre: { x: c.x, y: c.y, z: z + R }, rest: z, s, side, u }
+        break
+      }
+    }
+    list.push(slot!)
+  }
+  return list[n]!
+}
+
 /**
  * Pool: how much of a falling ball is still seen in the dark hole, from the height of its bottom `z`: 1 while its top
  * is above the leather's end, fading to 0 at `HOLE_SIGHT` (it sinks into the dark tube), 0 below.
@@ -337,6 +459,12 @@ let noReturn = false
 /** Debug only (`&noreturn=1`): potted pool balls stay hidden after the drop (the e2e check's broken variant). */
 export function useNoReturn(on: boolean): void {
   noReturn = on
+}
+
+let flatNet = false
+/** Debug only (`&flatnet=1`): every ball in a snooker net goes to its bottom slot (the e2e check's broken variant: they intersect). */
+export function useFlatNet(on: boolean): void {
+  flatNet = on
 }
 
 let oldFade = false
@@ -524,8 +652,13 @@ export class BallSet {
   private readonly shadows: THREE.InstancedMesh
   private readonly fade: THREE.InstancedBufferAttribute
   private readonly holes = new Map<number, Vec2[]>()
-  /** Balls sent into each pocket since the last reset (a stroke's playback): the stacking order (snooker). */
-  private inPocket: number[] = []
+  /**
+   * Snooker: the balls lying in each pocket's net, bottom first (`netSlot` order). Kept across strokes and replays: a
+   * reset only marks it for `reconcile` with the next snapshot (balls no longer potted leave, the others keep their order).
+   */
+  private nets: number[][] = []
+  /** The next snapshot is the first after a reset: the nets are reconciled with it. */
+  private fresh = true
   /** Pool: the ball return at the head end (null on snooker). */
   private readonly trough: Trough | null
   /** The ids `setReturn` was given (the balls in the return when the playback started, or now at rest). */
@@ -656,7 +789,8 @@ export class BallSet {
    */
   carry(from: BallSet): void {
     this.lastT = from.lastT
-    this.inPocket = [...from.inPocket]
+    this.nets = from.nets.map((n) => [...n])
+    this.fresh = from.fresh
     this.given = [...from.given]
     this.base = [...from.base]
     this.appended = [...from.appended]
@@ -747,7 +881,7 @@ export class BallSet {
   /** Forget all animation state: the next snapshot is shown as it is (a potted ball is simply hidden). */
   reset(): void {
     this.lastT = -Infinity
-    this.inPocket = []
+    this.fresh = true
     this.base = [...this.given]
     this.appended = []
     this.ver++
@@ -770,10 +904,15 @@ export class BallSet {
         this.potted[b.id] = b.potted
         this.ver++
       }
+    if (this.fresh) {
+      this.fresh = false
+      if (!this.trough) this.reconcile(s)
+    }
     for (const b of s.balls) {
       const st = this.states.get(b.id)
       if (st) this.updateBall(st, b, s.t, dt)
     }
+    if (!this.trough) this.holdBack()
     this.lastT = s.t
     for (let i = 0; i < this.order.length; i++) {
       const st = this.states.get(this.order[i]!)!
@@ -791,6 +930,7 @@ export class BallSet {
 
   private updateBall(st: State, b: BallSnap, t: number, dt: number): void {
     if (!b.potted) {
+      if (!this.trough && st.phase === 'drop') this.leaveNet(st.id)
       if (st.prev && t - st.prev.t > 1e-6) {
         const h = t - st.prev.t
         st.vel = { x: (b.x - st.prev.x) / h, y: (b.y - st.prev.y) / h, z: (b.z - st.prev.z) / h }
@@ -838,13 +978,17 @@ export class BallSet {
         st.phase = 'drop'
         const k = this.nearestPocket(b)
         const pk = this.table.pockets[k]!
-        const kind = this.table.kind
-        // the n-th ball in this pocket in this stroke lies beside the one before it in the cup (stackSlot), so both stay
-        // visible; its walls are measured from its own, shifted axis
-        const n = this.inPocket[k] ?? 0
-        this.inPocket[k] = n + 1
-        const s = stackSlot(kind, pk, this.R, n)
-        st.drop = this.dropFor(st, b, k, s.c, s.radius, s.rest, false)
+        // onto the pile in this pocket's net (balls from earlier strokes included): the next slot (netSlot)
+        const net = (this.nets[k] ??= [])
+        this.leaveNet(b.id)
+        net.push(b.id)
+        st.drop = this.netDrop(st, b, k, net.length - 1)
+        if (!st.drop) {
+          // the net is full: not shown
+          st.phase = 'gone'
+          this.show(st, { x: b.x, y: b.y, z: b.z, opacity: 0, visible: false, shade: 1 })
+          return
+        }
       }
     } else {
       const a0 = st.anim
@@ -996,13 +1140,117 @@ export class BallSet {
   }
 
   /**
+   * Snooker: a ball still on the cloth or at the lip of a pocket (its bottom above the lining's top) is held back
+   * towards the table by a ball before it in the same pocket that is still in its way (a fast one bouncing back off the
+   * back of the pocket under the lip): moved back along its path's line until the two touch (centres 2R + NET_GAP).
+   * As the other falls away it rolls on, continuously.
+   */
+  private holdBack(): void {
+    const D = 2 * this.R + NET_GAP
+    for (const net of this.nets) {
+      if (!net || net.length < 2) continue
+      for (let j = 1; j < net.length; j++) {
+        const a = this.states.get(net[j]!)
+        if (!a || a.phase !== 'drop' || !a.drop || !a.mesh.visible) continue
+        const p = this.simPos(a)
+        if (p.z < LINING_TOP) continue
+        const d = a.drop.dir
+        let moved = false
+        for (let i = 0; i < j; i++) {
+          const o = this.states.get(net[i]!)
+          if (!o || o.phase !== 'drop' || !o.mesh.visible) continue
+          const q = this.simPos(o)
+          const wx = p.x - q.x
+          const wy = p.y - q.y
+          const wz = p.z - q.z
+          const w2 = wx * wx + wy * wy + wz * wz
+          if (w2 >= D * D) continue
+          const wd = wx * d.x + wy * d.y
+          const x = wd + Math.sqrt(Math.max(0, wd * wd - w2 + D * D))
+          p.x -= x * d.x
+          p.y -= x * d.y
+          moved = true
+        }
+        if (moved) a.mesh.position.copy(toThree({ x: p.x, y: p.y }, p.z, this.R))
+      }
+    }
+  }
+
+  /**
+   * Snooker: the drop of ball `st` (captured at `b`) into the net of pocket `k`, to slot `n` (null: the net is full),
+   * falling onto the balls in the slots below it.
+   */
+  private netDrop(st: State, b: Pick<BallSnap, 'x' | 'y' | 'z'>, k: number, n: number): DropPath | null {
+    const pk = this.table.pockets[k]!
+    if (flatNet) n = 0
+    const slot = netSlot(pk, this.R, n)
+    if (!slot) return null
+    const below: P3[] = []
+    for (let i = 0; i < n; i++) below.push(netSlot(pk, this.R, i)!.centre)
+    return this.dropFor(st, b, k, pk.c, (z) => pocketRadius('snooker', pk.r, z), slot.rest, false, { slot, r: pk.r, below })
+  }
+
+  /** Snooker: ball `id` leaves its net (respotted, in the hand, a replay before its pot); the balls above it sink. */
+  private leaveNet(id: number): void {
+    for (let k = 0; k < this.nets.length; k++) {
+      const net = this.nets[k]
+      const i = net ? net.indexOf(id) : -1
+      if (!net || i < 0) continue
+      net.splice(i, 1)
+      for (let j = i; j < net.length; j++) this.settleInNet(net[j]!, k, j)
+    }
+  }
+
+  /** Snooker: ball `id` lies still in slot `n` of pocket `k`'s net (no animation: a reconcile, a ball below it left). */
+  private settleInNet(id: number, k: number, n: number, at?: Vec2): void {
+    const st = this.states.get(id)
+    if (!st) return
+    const p = at ?? st.drop?.p0 ?? this.table.pockets[k]!.c
+    const drop = this.netDrop(st, { x: p.x, y: p.y, z: 0 }, k, n)
+    st.prev = null
+    if (!drop) {
+      st.phase = 'gone'
+      st.drop = null
+      st.mesh.visible = false
+      return
+    }
+    st.phase = 'drop'
+    st.drop = drop
+    st.anim = Infinity
+    this.show(st, dropPose(drop, Infinity))
+  }
+
+  /**
+   * Snooker, the first snapshot after a reset (a new stroke's playback, a replay, a reload, a new game): the nets hold
+   * the balls potted in it — each lying in a pocket's capture circle, not the cue ball (in the hand) — in the order they
+   * had (new ones after them, by id); every one shown at rest in its slot.
+   */
+  private reconcile(s: Snapshot): void {
+    const where = new Map<number, number>()
+    const at = new Map<number, Vec2>()
+    for (const b of s.balls) {
+      if (!b.potted || b.out || b.id === 0) continue
+      const k = this.table.pockets.findIndex((p) => Math.hypot(b.x - p.c.x, b.y - p.c.y) < p.r + 1e-6)
+      if (k >= 0) {
+        where.set(b.id, k)
+        at.set(b.id, b)
+      }
+    }
+    this.nets = this.table.pockets.map((_, k) => (this.nets[k] ?? []).filter((id) => where.get(id) === k))
+    const known = new Set(this.nets.flat())
+    for (const id of [...where.keys()].sort((a, b) => a - b)) if (!known.has(id)) this.nets[where.get(id)!]!.push(id)
+    this.nets.forEach((net, k) => net.forEach((id, n) => this.settleInNet(id, k, n, at.get(id))))
+  }
+
+  /**
    * The drop of ball `st` (captured at `b`) into pocket `k`, along the line to `c`. Another ball still falling in that
    * pocket: this one waits on the edge until the other's top is `CLEAR` below its own bottom, so the two never pass
-   * through each other — the second ball is held back by the first, as on a real table. (A ball resting at the bottom of
-   * a snooker net is far below already: no wait.)
+   * through each other — the second ball is held back by the first, as on a real table. Into a snooker net (`net`) it
+   * also waits until the other lies still in its slot when it comes down to that ball's top. (A ball resting in the net
+   * already: no wait.)
    */
-  private dropFor(st: State, b: BallSnap, k: number, c: Vec2, radius: (z: number) => number, rest: number, dark: boolean): DropPath {
-    const opts = { dark, leather: pocketBag(this.table.kind).bottom }
+  private dropFor(st: State, b: Pick<BallSnap, 'x' | 'y' | 'z'>, k: number, c: Vec2, radius: (z: number) => number, rest: number, dark: boolean, net?: NetFall): DropPath {
+    const opts = { dark, leather: pocketBag(this.table.kind).bottom, ...(net ? { net } : {}) }
     const v = Math.hypot(st.vel.x, st.vel.y)
     const z0 = Math.max(0, b.z)
     const free = dropPath({ x: b.x, y: b.y }, z0, v, c, this.hole(k), this.R, radius, rest, opts)
@@ -1014,6 +1262,9 @@ export class BallSet {
       // when the other ball's top is CLEAR below this one's bottom (its own clock, then from now)
       const below = d.z0 - (z0 - 2 * this.R - CLEAR)
       clear = Math.max(clear, d.tEdge + Math.sqrt((2 * Math.max(0, below)) / G) - o.anim)
+      // a snooker net: the other ball lies still in its slot before this one comes down to its top (it falls onto a
+      // ball at rest, never onto one still rolling to its place in the sag)
+      if (net && d.net) clear = Math.max(clear, dropEnd(d) - o.anim - Math.sqrt((2 * Math.max(0, z0 - (d.rest + 2 * this.R))) / G))
     }
     return clear > free.tEdge ? dropPath({ x: b.x, y: b.y }, z0, v, c, this.hole(k), this.R, radius, rest, { ...opts, wait: clear - free.tEdge }) : free
   }

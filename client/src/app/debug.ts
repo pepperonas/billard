@@ -173,6 +173,13 @@ export function installDebug(d: DebugDeps): Debug {
       /** Strike with the aim now (pull in m), zoom the camera on now, start / skip the replay, move a ball (training). */
       shoot: (pull: number) => d.session().debugShoot(pull),
       zoom: (f: number) => d.rig.zoomBy(f),
+      /**
+       * Screenshots only: every camera mode looks from `pos` at `look` (sim: x, y on the cloth, z up; `fov` degrees);
+       * null gives the modes their own poses back.
+       */
+      lookFrom: (pos: { x: number; y: number; z: number } | null, look?: { x: number; y: number; z: number }, fov = 40) => {
+        d.rig.poseHook = pos && look ? (_m, p) => ({ ...p, pos: new Vector3(pos.x, pos.z, -pos.y), look: new Vector3(look.x, look.z, -look.y), fov }) : null
+      },
       replay: () => d.session().toggleReplay(),
       move: (id: number, p: { x: number; y: number }) => d.session().debugMove(id, p),
       /** Where a ball resting at sim point (x, y) shows on screen (CSS px): pointer checks aim at table spots. */

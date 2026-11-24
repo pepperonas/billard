@@ -411,8 +411,8 @@ export function rayExit(c: Vec2, dir: Vec2, poly: Vec2[]): Vec2 {
  * potted ball come to rest inside it (balls.ts).
  *
  * Pool: a deep, dark hole (the ball falls out of sight and comes back in the ball return). Snooker: a short dark leather
- * throat over a deep net bag hanging in a notch of the frieze (`friezeNotches`): the ball falls about 17 cm and rests
- * at the bottom of the net, seen through its open mesh from the side, as on a real table. Measured (round 2, task 1):
+ * throat over a deep net bag hanging in a notch of the frieze (`friezeNotches`): the ball falls about 23 cm and rests
+ * at the bottom of the net (more balls pile up on it: balls.ts `netSlot`), seen through its open mesh from the side, as on a real table. Measured (round 2, task 1):
  * from above, through the pocket opening, the tv camera sees a far pocket's ball only while its bottom is above about
  * −5.5 cm (snooker) — a deep ball is seen from the side, through the net, in a near pocket.
  */
@@ -421,11 +421,12 @@ export function pocketBag(kind: Table['kind']): { readonly bottom: number; reado
 }
 // one constant per kind (read every frame for a falling or resting ball: no allocation). Pool: a short leather drop
 // into a deep, dark tube (a coin-op table's hole: the ball falls out of sight and comes back in the ball return, see
-// ball-return.ts); snooker: a dark leather throat down to 6 cm, then a deep net bag, a little wider than the throat in
-// its middle (the net sags), closing round at its bottom 19 cm below the cloth.
+// ball-return.ts); snooker: a dark leather throat down to 6 cm, then a deep net bag sagging to 1.28 × the throat in
+// its middle (two balls lie side by side there: a corner's 1.12 × held only one, a second ball intersected it),
+// closing round at its bottom 22.6 cm below the cloth (above the cabinet's bottom panel at −25 cm).
 const BAGS = {
   pool: { bottom: -0.032, bag: [[1, -0.032], [1, -0.2], [0.7, -0.212], [0.04, -0.218]] },
-  snooker: { bottom: -0.06, bag: [[1, -0.06], [1.08, -0.085], [1.12, -0.12], [1.1, -0.15], [0.95, -0.17], [0.6, -0.183], [0.04, -0.188]] },
+  snooker: { bottom: -0.06, bag: [[1, -0.06], [1.12, -0.08], [1.24, -0.11], [1.28, -0.15], [1.22, -0.185], [1.0, -0.208], [0.55, -0.222], [0.04, -0.226]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
 // the old pockets (debug `&oldpocket=1`: the e2e checks' broken variant): pool the deep bags before round 2; snooker the
 // closed, flat cup of round 2 (a ball rests with its top about level with the cloth; no notch in the frieze)
@@ -507,20 +508,29 @@ export function pocketRadius(kind: Table['kind'], r: number, z: number): number 
  */
 export function pocketRest(kind: Table['kind'], r: number, R: number, s = 0): number {
   const { bottom, bag } = pocketBag(kind)
-  const prof: [number, number][] = [[r, LINING_TOP], ...bag.map(([q, z]): [number, number] => [q * r, z])]
-  // distance from the ball centre (s, zc) in the (radius, height) half-plane to the segment a–b
-  const clear = (zc: number) => {
-    for (let i = 1; i < prof.length; i++) {
-      const [ax, az] = prof[i - 1]!
-      const [bx, bz] = prof[i]!
-      const ex = bx - ax
-      const ez = bz - az
-      const k = Math.max(0, Math.min(1, ((s - ax) * ex + (zc - az) * ez) / (ex * ex + ez * ez)))
-      if (Math.hypot(ax + ex * k - s, az + ez * k - zc) < R - 1e-9) return false
-    }
-    return true
-  }
   let z = bottom
-  while (clear(z - 0.0002 + R) && z > bag[bag.length - 1]![1]) z -= 0.0002
+  while (pocketClear(kind, r, R, s, z - 0.0002 + R) && z > bag[bag.length - 1]![1]) z -= 0.0002
   return z
+}
+
+/**
+ * Whether a ball of radius `R` with its centre `s` (m) off the pocket's axis at height `zc` (m) clears the inside of the
+ * bag of a pocket of capture radius `r` (the lining below LINING_TOP and the bag; the nearest point of a surface of
+ * revolution lies in the meridian half-plane through the ball's centre, so the profile is checked from (s, zc)).
+ */
+export function pocketClear(kind: Table['kind'], r: number, R: number, s: number, zc: number): boolean {
+  const { bag } = pocketBag(kind)
+  let ax = r
+  let az = LINING_TOP
+  for (let i = 0; i < bag.length; i++) {
+    const bx = bag[i]![0] * r
+    const bz = bag[i]![1]
+    const ex = bx - ax
+    const ez = bz - az
+    const k = Math.max(0, Math.min(1, ((s - ax) * ex + (zc - az) * ez) / (ex * ex + ez * ez)))
+    if (Math.hypot(ax + ex * k - s, az + ez * k - zc) < R - 1e-9) return false
+    ax = bx
+    az = bz
+  }
+  return true
 }

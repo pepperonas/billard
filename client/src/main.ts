@@ -5,7 +5,7 @@ import { CAM_MODES } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
 import { useOldPockets } from './render/table-geom.ts'
-import { useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
+import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
@@ -60,6 +60,7 @@ useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
 useNoReturn(params.get('debug') === '1' && params.get('noreturn') === '1')
 // debug `&oldfade=1`: a potted pool ball fades out in the hole instead of darkening (the e2e check's broken variant)
 useOldFade(params.get('debug') === '1' && params.get('oldfade') === '1')
+useFlatNet(params.get('debug') === '1' && params.get('flatnet') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
