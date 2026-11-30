@@ -24,13 +24,25 @@
 
 </div>
 
+<!-- GitHub -->
+<p align="center">
+  <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
+  <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
+  <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
+  <img alt="Hauptsprache" src="https://img.shields.io/github/languages/top/pepperonas/billard?logo=typescript&logoColor=white">
+  <a href="LICENSE"><img alt="Lizenz" src="https://img.shields.io/github/license/pepperonas/billard?label=Lizenz"></a>
+  <a href="https://github.com/pepperonas/billard/stargazers"><img alt="Sterne" src="https://img.shields.io/github/stars/pepperonas/billard?label=Sterne&style=flat&logo=github"></a>
+  <a href="https://github.com/pepperonas/billard/issues"><img alt="Issues" src="https://img.shields.io/github/issues/pepperonas/billard?label=Issues&logo=github"></a>
+</p>
+
 <!-- Stand -->
 <p align="center">
   <a href="https://billard.celox.io"><img alt="Website" src="https://img.shields.io/website?url=https%3A%2F%2Fbillard.celox.io&label=billard.celox.io&up_message=online&down_message=offline&logo=googlechrome&logoColor=white"></a>
   <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-0D1A14">
   <img alt="Live seit" src="https://img.shields.io/badge/live%20seit-2026--11--23-2E9E5B">
   <img alt="Stand" src="https://img.shields.io/badge/Schritte-8%20von%208%20fertig-2E9E5B">
-  <img alt="Repository" src="https://img.shields.io/badge/Repository-privat-555555?logo=github&logoColor=white">
+  <a href="LICENSE"><img alt="Lizenz MIT" src="https://img.shields.io/badge/Code-MIT-2E9E5B"></a>
+  <a href="client/public/assets/LICENSES.md"><img alt="Texturen CC0" src="https://img.shields.io/badge/Texturen%20%26%20HDRI-CC0-2E9E5B"></a>
 </p>
 
 <!-- Technik -->
@@ -83,7 +95,7 @@
   <a href="https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard"><img alt="Spenden" src="https://img.shields.io/badge/spenden-PayPal-00457C?logo=paypal&logoColor=white"></a>
 </p>
 
-Billard rechnet jeden Stoß mit einer eigenen Physik: Gleiten und Rollen auf dem Tuch, Kugel-Kugel-Stöße mit Throw, Banden nach Mathavan, Effet, Squirt, Massé und Sprung. Browser und Server rechnen dabei bitgleich, deshalb kann der Server im Online-Spiel jeden Stoß nachrechnen. Darauf liegen die Regeln von 8-Ball und Snooker, ein Computergegner in vier Stärken und eine Three.js-Szene mit Lampe, Bar und Holzboden.
+Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß läuft durch eine eigene Physik: Gleiten und Rollen auf dem Tuch, Kugel-Kugel-Stöße mit Throw, Banden nach Mathavan, Effet, Squirt, Massé und Sprung. Browser und Server rechnen dabei bitgleich, deshalb kann der Server im Online-Spiel jeden Stoß nachrechnen. Darauf liegen die Regeln von 8-Ball und Snooker, ein Computergegner in vier Stärken und eine Three.js-Szene mit Lampe, Bar und Holzboden. Der Ton wird erzeugt, nicht abgespielt.
 
 ## Bilder
 
@@ -94,13 +106,22 @@ Billard rechnet jeden Stoß mit einer eigenen Physik: Gleiten und Rollen auf dem
   <img src="docs/screenshots/snooker-tv-spiel.jpg" alt="Snooker aus der TV-Kamera: Spielball im D, Zielhilfe auf Braun, die Roten im Dreieck" width="100%">
 </p>
 
+<p align="center">
+  <img src="docs/sicht/drop/strip-pool-corner-tv-1440.jpg" alt="Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander" width="100%">
+  <br><sub>Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander: sie rollt mit ihrem Tempo über die Kante und fällt mit echter Schwerkraft, ausgeblendet wird nichts.</sub>
+</p>
+
 | | |
 |---|---|
-| ![Snooker im Club](docs/screenshots/snooker-film.png) | ![Das Dreieck aus der Nähe](docs/screenshots/pool-rack.png) |
-| ![Die Zielkamera hinter dem Spielball](docs/screenshots/pool-cam-aim.png) | ![Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander](docs/sicht/drop/strip-pool-corner-tv-1440.jpg) |
+| ![Die Kugelrückgabe unter der Kopfbande, sechs versenkte Kugeln in der Reihenfolge, in der sie gefallen sind](docs/screenshots/pool-kugelrueckgabe.jpg) | ![Drei Rote im Netz einer Snooker-Ecktasche, übereinander gestapelt](docs/screenshots/snooker-netz.jpg) |
+| <sub>**Kugelrückgabe (Pool):** die versenkten Kugeln rollen unter der Kopfbande in den Holzkasten, in der Reihenfolge, in der sie gefallen sind.</sub> | <sub>**Netz (Snooker):** Kugeln in einer Tasche stapeln sich, ohne sich zu durchdringen, und bleiben über mehrere Stöße liegen.</sub> |
+| ![Zielkamera mit Controller: die Queue steht um die eingestellte Kraft zurückgezogen, darüber „Kraft 60 %“](docs/screenshots/controller-kraft.jpg) | ![Snooker im Club](docs/screenshots/snooker-film.png) |
+| <sub>**Controller:** Kraft mit Stick oder Steuerkreuz einstellen, dann A bzw. ✕ antippen. Die Queue zeigt den Ausholweg.</sub> | <sub>**Snooker im Club:** Tuch, lackiertes Kirschholz, Lampe und Bar.</sub> |
+| ![Das Dreieck aus der Nähe](docs/screenshots/pool-rack.png) | ![Die Zielkamera hinter dem Spielball](docs/screenshots/pool-cam-aim.png) |
 
 ## Inhalt
 
+- [Was drinsteckt](#was-drinsteckt) – Physik, Regeln, Computer, Online, Ton, Tests
 - [Spielen](#spielen) – Modi, Gegner, online
 - [Bedienung](#bedienung) – Zielen und Stoßen, Kamera, Tastatur
 - [Controller](#controller-playstation-und-xbox) – PlayStation und Xbox, ein Controller für beide
@@ -113,8 +134,36 @@ Billard rechnet jeden Stoß mit einer eigenen Physik: Gleiten und Rollen auf dem
 - [Aufbau](#aufbau)
 - [Messwerte](#messwerte)
 - [Ausrollen](#ausrollen)
+- [Wie es gebaut wurde](#wie-es-gebaut-wurde)
 - [Stand](#stand)
-- [Lizenzen](#lizenzen) · [Unterstützen](#unterstützen)
+- [Mitmachen und Fehler melden](#mitmachen-und-fehler-melden)
+- [Danke](#danke) · [Lizenz](#lizenz) · [Unterstützen](#unterstützen)
+
+## Was drinsteckt
+
+**Physik, die sich selbst prüft.** Die Simulation in `shared/sim` rechnet in festen Schritten von 1 ms und teilt einen Schritt weiter auf, sobald eine Kugel mehr als ein Viertel ihres Radius zurücklegen würde. Im Kern gibt es nur `+ − × ÷` und `sqrt`, keine Winkelfunktionen und keinen Zufall außer einem Generator mit Startwert. Deshalb rechnen Node und Chromium bitgleich: 1000 zufällige Stöße mit 4916 Ereignissen ergeben in beiden dieselbe Prüfsumme (`npm run e2e:determinism`), und ein Gegentest verschiebt absichtlich einen Wert und muss die Abweichung melden.
+
+**Was eine Kugel alles kann.** Gemessen und in Tests festgehalten, damit sich nichts unbemerkt verschiebt:
+
+- **Throw:** ein 30°-Schnitt mit 2 m/s lenkt die Objektkugel um 3,43° ab (geschoben), mit Nachlauf oder Rückläufer um 1,72°.
+- **Squirt:** seitliches Effet (halber Radius) schickt den Spielball 2,0° neben die Ziellinie, danach zieht ihn der Effet zurück.
+- **Massé und Sprung:** erhöhte Queue, Stoß gegen den Schiefer; bei 34° und kräftigem Stoß springt der Spielball 7,3 cm hoch.
+- **Bande nach Mathavan:** der Stoß in die Bande wird in 40 Teilschritten integriert, Kompression und Restitution getrennt, Reibung an Bandenkante und Tuch. Eine rollende Kugel mit 1 m/s kommt mit 0,726 m/s zurück; mit Effet ändert sich der Abprallwinkel um bis zu 17°.
+- **Taschen:** Schnäbel als echte Kanten, Fang über die Fallkante, eine Kugel kann an der Kante klappern oder liegen bleiben.
+
+**Regeln, wie sie gespielt werden.** 8-Ball nach WPA (Ansage der 8, Kopffeld, offener Tisch nach dem Anstoß) und als Kneipenvariante, Snooker nach WPBSA mit Miss-Regel samt Ausnahme, Free Ball, wieder aufgesetzter Schwarzer und Wiederaufsetzen der Farben. Die Regeln sind reine Funktionen über die Ereignisliste eines Stoßes; Browser, Computer und Server benutzen dieselben.
+
+**Ein Computer, der nicht schummelt.** Vier Stärken, die sich nur in Streuung und Suchbreite unterscheiden. Er spielt mit derselben Physik und plant jeden Stoß mit der Erhöhung, mit der er ihn auch spielt. Er denkt in einem eigenen Web Worker, im Median 1,0 bis 1,2 s auf der höchsten Stufe, und bei gleichem Startwert wählt er in Node und Chromium denselben Stoß. Auf 40 Stellungen locht der Anfänger 20 %, der Profi 90 %.
+
+**Ein Server, der nachrechnet.** Online schickt der Browser nur die Eingabe eines Stoßes. Der Server prüft, ob der Spieler dran ist, rechnet den Stoß selbst und verteilt das Ergebnis mit einer Prüfsumme. Weicht ein Browser ab, übernimmt er den Stand des Servers. Dazu Stoßuhr, Rückkehr nach einem Verbindungsabbruch und eine Versionsprüfung, damit nie zwei verschiedene Physiken gegeneinander spielen.
+
+**Ton ohne eine einzige Audiodatei.** Jeder Klack wird aus Rauschen und zwei Resonanzen je Kugelpaar erzeugt, sein Klang hängt vom Tempo ab. Dazu Banden, Taschen, das Leder der Queue, Rollgeräusch, die Kugelrückgabe und ein Raum mit Gemurmel und Gläsern. Beim Anstoß sind 25 von 29 Kugelberührungen hörbar, der Pegel bleibt unter −1 dBFS.
+
+**App und offline.** Als PWA installierbar; nach dem ersten Besuch laufen Computer, zu zweit und Training ohne Netz. Der Offline-Vorrat sind 23 Dateien mit 2,0 MB.
+
+**Controller.** PlayStation- und Xbox-Controller mit passenden Tastensymbolen, Menüs und Dialoge per Steuerkreuz, die Stoßkraft stufenlos einstellbar.
+
+**Tests, die zeigen, dass sie etwas prüfen.** Rund 1300 Vitest-Tests in 84 Dateien decken Physik, Regeln, Computer, Netz, Server und Client-Logik ab; neue Zusicherungen werden mit Mutationsproben geprüft (Code absichtlich kaputt machen, der Test muss rot werden). Über 100 Browser-Prüfungen spielen das Spiel in Chromium mit echter GPU: stoßen, Ball in Hand, Ansage, Entscheidungen, zwei Browser im Online-Duell, offline, Handy, Controller. `node e2e/run.mjs --counter` baut jede geprüfte Funktion einzeln kaputt, und jede Prüfung muss dabei mit genau ihrer Meldung scheitern.
 
 ## Spielen
 
@@ -363,6 +412,14 @@ deploy/deploy.sh setup    # nur beim ersten Mal: Nutzer, systemd-Dienst und ngin
 
 Ein Node-Prozess (`billard.service`, 127.0.0.1:4279) liefert Spiel und Duell-Server; nginx (`billard.celox.io`, Wildcard-Zertifikat) vermittelt nur. Kein Zustand auf der Platte, also nichts zu sichern – ein Neustart beendet laufende Online-Räume. Neue Seiten werden erst ausgeliefert, wenn der neue Server antwortet; die Bundles der vorigen Version bleiben einen Deploy lang liegen, damit offene Tabs weiterlaufen.
 
+## Wie es gebaut wurde
+
+Am Anfang stand ein Entwurf ([`docs/superpowers/specs/2026-11-19-billard-design.md`](docs/superpowers/specs/2026-11-19-billard-design.md)) mit Zielen und ausdrücklichen Anti-Zielen: keine Physik, die „spielig“ statt billardig wirkt, keine Online-Partien, die auseinanderlaufen, kein Download über 15 MB. Daraus wurden acht Schritte, jeder mit einem eigenen Plan in [`docs/superpowers/plans/`](docs/superpowers/plans/) – vom Physikkern über Regeln, Szene, Bedienung, Computer und Online bis zur PWA.
+
+Jeder Schritt endete mit einer Durchsicht. Was dabei auffiel, bekam einen eigenen Plan („offene Punkte“) und wurde abgearbeitet, bevor der nächste Schritt begann; spätere Runden (Feinschliff, Taschen und Kugelrückgabe, Controller) liefen genauso. Zahlen werden gemessen statt geschätzt und mit ihrer Herleitung in [`CLAUDE.md`](CLAUDE.md) festgehalten: Abprallwinkel, Prüfsummen, Denkzeiten, Bildraten, Pegel. Wo eine Messung eine Annahme widerlegt hat, steht auch das dort.
+
+Gebaut wurde das Spiel von Martin Pfeffer zusammen mit Claude Code.
+
 ## Stand
 
 | Schritt | Inhalt | Status |
@@ -376,15 +433,29 @@ Ein Node-Prozess (`billard.service`, 127.0.0.1:4279) liefert Spiel und Duell-Ser
 | 7 | Online-Duell mit Raumcode, Server rechnet nach | fertig |
 | 8 | PWA, Handy-Leistung, Deploy auf billard.celox.io | fertig (live seit 2026-11-23) |
 
-Danach: Kneipenregeln, Taschenlöcher und Kugelrückgabe (Pool), Netze (Snooker), echteres Einlochen, Anzeigetafel über Taschen, höhere Lampe, Schalter für Hintergrundgeräusche, Controller, iPad-Erkennung.
+Danach: Kneipenregeln, Taschenlöcher und Kugelrückgabe (Pool), Netze (Snooker), echteres Einlochen, Anzeigetafel über Taschen, höhere Lampe, Schalter für Hintergrundgeräusche, Controller mit einstellbarer Stoßkraft, iPad-Erkennung.
 
-## Lizenzen
+## Mitmachen und Fehler melden
 
-Code: privat. Texturen und HDRI sind CC0 von Poly Haven, die Liste steht in [`client/public/assets/LICENSES.md`](client/public/assets/LICENSES.md). Alles Übrige am Tisch und im Raum entsteht zur Laufzeit.
+Fehler, Ideen und Fragen gern als [Issue](https://github.com/pepperonas/billard/issues). Hilfreich sind Browser, Gerät, Spiel (8-Ball oder Snooker) und was zu sehen war; bei Physik oder Regeln am besten die Lage beschreiben oder ein Bildschirmfoto anhängen.
+
+Pull Requests sind willkommen. Vorher bitte `npm test`, `npm run typecheck` und bei Änderungen an `shared/sim` auch `npm run e2e:determinism` laufen lassen – die Physik muss in Node und Chromium bitgleich bleiben. Die Regeln für den Code stehen in [`CLAUDE.md`](CLAUDE.md).
+
+## Danke
+
+- [Poly Haven](https://polyhaven.com) für Holz, Tuch, Leder, Dielen und die HDRI der Bar, alles CC0.
+- [three.js](https://threejs.org) für die Szene, samt der Nachbearbeitung aus `three/addons` (EffectComposer, GTAO, SMAA, Tiefenschärfe).
+- [ws](https://github.com/websockets/ws) für den WebSocket-Server – die einzige Abhängigkeit zur Laufzeit.
+- [Vite](https://vite.dev), [Vitest](https://vitest.dev), [TypeScript](https://www.typescriptlang.org) und [playwright-core](https://playwright.dev) zum Bauen und Prüfen.
+- Die Physik stützt sich auf die Arbeiten von Han (2005) und Mathavan et al. zur Bande.
+
+## Lizenz
+
+Der Code steht unter der [MIT-Lizenz](LICENSE). Texturen und HDRI sind CC0 von Poly Haven, die Liste steht in [`client/public/assets/LICENSES.md`](client/public/assets/LICENSES.md). Alles Übrige am Tisch und im Raum, auch der Ton, entsteht zur Laufzeit.
 
 ## Unterstützen
 
-Wenn dir das Spiel gefällt, freue ich mich über einen [Kaffee](https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard).
+Wenn dir das Spiel gefällt, freue ich mich über einen [Kaffee](https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard) – oder einen Stern auf GitHub.
 
 ---
 
