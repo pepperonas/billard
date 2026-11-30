@@ -28,7 +28,7 @@ describe('pointer helpers', () => {
 describe('keys and gamepad', () => {
   it('keys: ←/→ aim, ↑/↓ elevation, WASD spin, Space pulls, Shift is fine', () => {
     const it1 = keyIntents({ shift: true, held: new Set(['ArrowLeft', 'ArrowUp', 'KeyD', 'KeyS', 'Space']) })
-    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true, zoom: 0, reset: false })
+    expect(it1).toEqual({ turn: 1, elev: 1, spinX: 1, spinY: -1, pull: true, fine: true, zoom: 0, reset: false, power: 0, powerStep: 0, strike: false })
     expect(keyIntents({ shift: false, held: new Set(['Digit0']) }).reset).toBe(true)
     expect(keyIntents({ shift: false, held: new Set(['Numpad0']) }).reset).toBe(true)
     expect(keyIntents({ shift: false, held: new Set() })).toEqual(NO_INTENTS)

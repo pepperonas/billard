@@ -128,7 +128,7 @@ export function padLabels(vendor: PadVendor): Record<PadGlyph, string> {
   return GLYPHS[vendor]
 }
 /** The controls help's controller section (lines with glyph placeholders), for the active vendor. */
-export const PAD_HELP: Key[] = ['help.padAim', 'help.padSpin', 'help.padPull', 'help.padButtons', 'help.padMenu', 'help.padPlace', 'help.padCall']
+export const PAD_HELP: Key[] = ['help.padAim', 'help.padPower', 'help.padPull', 'help.padZoom', 'help.padSpin', 'help.padButtons', 'help.padMenu', 'help.padPlace', 'help.padCall']
 export const padHelpTitle = (v: PadVendor): string => tf('help.pad', { name: v === 'playstation' ? 'PlayStation' : 'Xbox' })
 /** The short line under the table once a pad was used. */
 export const padHintLine = (v: PadVendor): string => tf('hint.pad', padLabels(v))

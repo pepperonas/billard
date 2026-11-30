@@ -25,6 +25,7 @@ import {
   elevView,
   elevStep,
   PlayerAims,
+  PAD_PULL_DEFAULT,
   COMPUTER,
 } from '../../client/src/input/aim.ts'
 
@@ -242,7 +243,7 @@ describe('Aim: wish and shown elevation, reset', () => {
     a.setSpin(0.2, -0.1)
     a.setElev(0.3)
     const v = a.values()
-    expect(v).toEqual({ a: 0.2, b: -0.1, wish: 0.3 })
+    expect(v).toEqual({ a: 0.2, b: -0.1, wish: 0.3, pull: PAD_PULL_DEFAULT })
     const b = new Aim({ x: 0, y: 1 })
     b.setMin(0.4)
     b.load(v)
@@ -293,13 +294,13 @@ describe('PlayerAims: own spin and elevation per person', () => {
     a.setSpin(0.3, 0.1)
     a.setElev(0.4)
     expect(store.use('p1', a)).toBe(true)
-    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV })
+    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV, pull: PAD_PULL_DEFAULT })
     a.setSpin(-0.2, 0)
     a.setElev(0.2)
     store.use('p0', a)
-    expect(a.values()).toEqual({ a: 0.3, b: 0.1, wish: 0.4 })
+    expect(a.values()).toEqual({ a: 0.3, b: 0.1, wish: 0.4, pull: PAD_PULL_DEFAULT })
     store.use('p1', a)
-    expect(a.values()).toEqual({ a: -0.2, b: 0, wish: 0.2 })
+    expect(a.values()).toEqual({ a: -0.2, b: 0, wish: 0.2, pull: PAD_PULL_DEFAULT })
     expect(store.use('p1', a)).toBe(false) // already in use: nothing changes
   })
   it('the computer drives the cue with its own values and never writes them to a person; the person gets theirs back', () => {
@@ -309,14 +310,14 @@ describe('PlayerAims: own spin and elevation per person', () => {
     a.setSpin(0.1, 0.25)
     a.setElev(0.35)
     store.use(COMPUTER, a)
-    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV })
+    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV, pull: PAD_PULL_DEFAULT })
     a.setSpin(-0.15, 0.32)
     a.setElev(0.6)
     store.use('p0', a)
-    expect(a.values()).toEqual({ a: 0.1, b: 0.25, wish: 0.35 })
+    expect(a.values()).toEqual({ a: 0.1, b: 0.25, wish: 0.35, pull: PAD_PULL_DEFAULT })
     // the computer's own values are not kept between its turns either
     store.use(COMPUTER, a)
-    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV })
+    expect(a.values()).toEqual({ a: 0, b: 0, wish: DEFAULT_ELEV, pull: PAD_PULL_DEFAULT })
   })
   it('a reset of one person leaves the other person alone', () => {
     const a = new Aim({ x: 1, y: 0 })

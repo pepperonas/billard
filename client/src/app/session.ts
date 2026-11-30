@@ -12,7 +12,7 @@ import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { returnOrder } from '../game/return-order.ts'
-import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
+import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, padPercent, padPullNext, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepads } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
 import { KeyInput } from '../input/keys.ts'
@@ -71,6 +71,11 @@ export interface SessionDeps {
   blocked: () => boolean
   /** The controllers' aim intents this frame (app/pad-ui.ts: an A the UI used is no pull); default: the pads as read. */
   padIntents?: () => Intents
+  /**
+   * A controller was used and plays with the power control (not the old A-held pull, debug `&padhold=1`): the cue stands
+   * drawn back to the set power while the person aims, and the spin panel shows it in percent.
+   */
+  padPower?: () => boolean
   setCam: (m: CamMode) => void
   /** The camera the player picked (the aim camera hands over to tv during a shot). */
   chosenCam: () => CamMode
@@ -324,6 +329,16 @@ export function createSession(d: SessionDeps) {
     newAim()
   }
 
+  /** The pad's A tapped: strikes with the set power, as a pull released at that length would. */
+  function padStrike(): void {
+    if (aim.blocked) {
+      d.note('cueBlocked')
+      return
+    }
+    fire(aim.padPull, aim.padPull)
+  }
+  /** The pull the cue stands drawn back by: a pull in progress, else the pad's set power once a pad is used. */
+  const cueBack = (): number => (gesture === null && !keyPulling && canAim() && d.padPower?.() ? aim.padPull : aim.state.pull)
   function fire(pull: number, shownPull: number): void {
     const shot = aimToShot({ ...aim.state, pull })
     launch(shots.inputFor(shot), shownPull)
@@ -694,7 +709,7 @@ export function createSession(d: SessionDeps) {
       const k = Math.min(1, strike.t / STRIKE_TIME)
       return view((REST_GAP + strike.from) * (1 - k * k))
     }
-    return cueUp() ? view(REST_GAP + aim.state.pull) : null
+    return cueUp() ? view(REST_GAP + cueBack()) : null
   }
   function pullAxis(): { back: { x: number; y: number }; pxPerM: number } {
     const p = cuePos()
@@ -850,6 +865,12 @@ export function createSession(d: SessionDeps) {
       moved = true
     }
     if (moved) aimChanged()
+    // the pad's power: the stick at a rate, the D-pad in steps; an A tap strikes with it (not while another pull runs)
+    if (it.power || it.powerStep) aim.setPadPull(padPullNext(aim.padPull, it.power, it.powerStep, it.fine, dt))
+    if (it.strike && gesture === null && !keyPulling) {
+      padStrike()
+      return
+    }
     if (it.pull && !needFresh) {
       if (!keyPulling) {
         keyPulling = true
@@ -1151,8 +1172,8 @@ export function createSession(d: SessionDeps) {
       listeners.add(cb)
     },
     spinMax: SPIN_MAX,
-    read: () => ({ a: aim.state.a, b: aim.state.b, elev: aim.state.elev, wish: aim.wished, min: aim.min }),
-    debugState: () => (interactive ? { ...aim.state, min: aim.min, wish: aim.wished, owner: people.owner, ...pullAxis(), cueVisible: cueView() !== null, striking: strike !== null } : null),
+    read: () => ({ a: aim.state.a, b: aim.state.b, elev: aim.state.elev, wish: aim.wished, min: aim.min, power: d.padPower?.() ? padPercent(aim.padPull) : null }),
+    debugState: () => (interactive ? { ...aim.state, min: aim.min, wish: aim.wished, owner: people.owner, padPull: aim.padPull, ...pullAxis(), cueVisible: cueView() !== null, striking: strike !== null } : null),
     /**
      * Moves the playback on by `dt` (capped frame step). Returns the step the balls moved by (0 while frozen) and
      * whether a playback ran this frame.

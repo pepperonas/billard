@@ -1,4 +1,4 @@
-import { num, onLang, t } from '../i18n.ts'
+import { num, onLang, t, tf } from '../i18n.ts'
 import { ELEV_MAX_DEG, elevStep, elevView } from '../input/aim.ts'
 
 /**
@@ -7,11 +7,13 @@ import { ELEV_MAX_DEG, elevStep, elevView } from '../input/aim.ts'
  * it and Enter centres it. The slider sets the cue elevation in degrees (0–71°, ELEV_MAX_DEG); it cannot go below the current
  * minimum (the cue has to clear a rail or a ball), and when that minimum lifts the cue the slider shows it. The thumb
  * and the label always show the elevation the stroke uses; the wish is kept by the session and comes back when the
- * minimum falls again. The ↺ button (top left of the panel) resets the spin and the elevation.
+ * minimum falls again. The ↺ button (top left of the panel) resets the spin and the elevation. Once a controller was
+ * used, a line above the panel (`#pad-power`) shows its set power in percent (visibility only, written at rest when it
+ * changes).
  */
 export interface SpinDeps {
-  /** Current spin (a, b) and elevation (sine), the minimum (sine). */
-  read(): { a: number; b: number; elev: number; wish: number; min: number }
+  /** Current spin (a, b) and elevation (sine), the minimum (sine); the controller's power in percent (null: no pad used). */
+  read(): { a: number; b: number; elev: number; wish: number; min: number; power?: number | null }
   setSpin(a: number, b: number): void
   /** The wished elevation as a sine. */
   setElev(sine: number): void
@@ -78,7 +80,11 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
     d.reset()
     show()
   })
-  root.append(disc, elevBox, reset)
+  const power = document.createElement('div')
+  power.id = 'pad-power'
+  power.className = 'off'
+  power.setAttribute('aria-live', 'off')
+  root.append(disc, elevBox, reset, power)
 
   // the disc: pointer sets the tip position (ball radius = the disc radius)
   const setFrom = (e: PointerEvent) => {
@@ -133,6 +139,8 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
   })
 
   let last = ''
+  /** The power percent the line shows (null: no pad used). */
+  let shownPower: number | null = null
   onLang(() => {
     disc.title = t('spin.help')
     range.setAttribute('aria-label', t('elev.label'))
@@ -142,7 +150,8 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
   function show(): void {
     const s = d.read()
     const { deg: e, minDeg: min, raised } = elevView(s.elev, s.wish, s.min)
-    const key = `${s.a.toFixed(3)}|${s.b.toFixed(3)}|${e}|${min}|${raised}`
+    const pw = s.power ?? null
+    const key = `${s.a.toFixed(3)}|${s.b.toFixed(3)}|${e}|${min}|${raised}|${pw}`
     if (key === last) return
     last = key
     dot.style.left = `${50 + s.a * 50}%`
@@ -157,6 +166,11 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
     out.textContent = `${e}°`
     elevBox.classList.toggle('raised', raised)
     elevBox.title = raised ? t('elev.raised') : t('elev.label')
+    shownPower = pw
+    if (pw !== null) {
+      power.textContent = tf('pad.power', { p: String(pw) })
+      power.setAttribute('aria-label', tf('pad.powerLabel', { p: String(pw) }))
+    }
   }
 
   return {
@@ -165,6 +179,8 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
       // the ↺ follows the same rule as key 0: only while aiming (visibility only, the DOM rule during a stroke)
       reset.classList.toggle('off', !visible)
       if (visible) show()
+      // a class toggle to the state it has is no DOM change: once per frame is free
+      power.classList.toggle('off', !visible || shownPower === null)
     },
   }
 }

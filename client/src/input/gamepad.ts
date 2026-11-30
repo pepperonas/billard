@@ -1,10 +1,11 @@
 import { mergeIntents, NO_INTENTS, type Intents } from './intents.ts'
 
 /**
- * A gamepad in the standard mapping: left stick aims (sideways), right stick moves the spin point, LT/RT lower and
- * raise the cue, A held = draw the cue back, released = the stroke; LB (held) aims finely; D-pad up / down zoom in /
- * out (the shoulder buttons are taken: LB fine aim, LT/RT elevation); the right stick pressed (button 11) resets spin
- * and elevation.
+ * A gamepad in the standard mapping, as raw intents: left stick sideways aims, up / down sets the power (`power`: only
+ * while the vertical part is the larger one, so aiming sideways does not move the power); right stick moves the spin
+ * point, LT/RT lower and raise the cue, LB (held) aims finely, the right stick pressed (button 11) resets spin and
+ * elevation. `pull` (A held) and `zoom` (D-pad up / down) are the raw buttons: the router (app/pad-ui.ts) turns A into
+ * a tap that strikes with the set power, the D-pad into power steps, and LB + D-pad into the zoom.
  */
 export const DEADZONE = 0.15
 export const dz = (v: number | undefined) => (v === undefined || Math.abs(v) < DEADZONE ? 0 : (v - Math.sign(v) * DEADZONE) / (1 - DEADZONE))
@@ -24,7 +25,15 @@ export function padIntents(p: PadLike | null): Intents {
     fine: p.buttons[4]?.pressed ?? false,
     zoom: b(13) - b(12),
     reset: p.buttons[11]?.pressed ?? false,
+    power: vertical(p.axes[0], p.axes[1]),
+    powerStep: 0,
+    strike: false,
   }
+}
+/** The left stick's power rate (+ = up = more): its vertical part, only when larger than the sideways one. */
+function vertical(x: number | undefined, y: number | undefined): number {
+  const v = dz(y)
+  return v !== 0 && Math.abs(y ?? 0) > Math.abs(x ?? 0) ? -v : 0
 }
 
 /** A slot of `navigator.getGamepads()`: null, or a pad that may be disconnected. */

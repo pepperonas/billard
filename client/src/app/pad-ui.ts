@@ -14,7 +14,10 @@ import { dismissTop, topModal } from '../ui/dialogs.ts'
  * - `call` (the 8-ball call's hotspots): directions move between them, A calls, B leaves the focus;
  * - `place` (ball in hand): the left stick moves the cue ball at a rate, the D-pad steps (as the arrows), A places;
  * - `table`: Start pauses, X the camera, Y the replay, RB picks a placed cue ball up again; the D-pad ←/→ reaches the
- *   nomination bar (the stick aims), A on a focused colour nominates — otherwise A is the pull.
+ *   nomination bar (the stick aims), A on a focused colour nominates. Otherwise the power control: the left stick
+ *   up / down changes the set power at a rate (gamepad.ts), D-pad ↑/↓ steps it by 1 % (again after 400 ms, then every
+ *   60 ms), LB + D-pad ↑/↓ zooms, and an A tap strikes with the set power (`strike`, one per press; holding means
+ *   nothing). `hold` (debug `&padhold=1`, the old control): A held draws the cue back, the D-pad zooms, no power.
  * A press counts only for the context it started in (`PadEdges.swallow` at every change), and an A the UI used
  * (activate, place, skip) is not a pull until it is let go: a dialog's A never becomes a stroke.
  */
@@ -27,6 +30,9 @@ export const PLACE_RATE = 0.5
 /** One D-pad step while placing (m), as an arrow key; LB (fine) as Shift. */
 export const PLACE_STEP = 0.02
 export const PLACE_FINE = 0.005
+/** A D-pad ↑/↓ held at the table steps the power again after this long (ms), then every `POWER_REPEAT_EVERY` ms. */
+export const POWER_REPEAT_AFTER = 400
+export const POWER_REPEAT_EVERY = 60
 
 export interface PadEnv {
   poll(): { intents: Intents; pads: PadLike[] }
@@ -59,17 +65,28 @@ export class PadRouter {
   /** A was used by the UI and is still held: not a pull. */
   private aUsed = false
   private prevPull = false
+  /** A D-pad ↑/↓ was already held when the table came back: it steps nothing until let go. */
+  private swallowedPower = false
   private prevCount = 0
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
+  /** The D-pad ↑/↓ held for the power steps (+1 up, −1 down, 0 none), when it steps next (ms), steps this frame. */
+  private powerDir = 0
+  private powerNext = Infinity
+  private steps = 0
+  /** A tapped at the table this frame (the new control): the stroke with the set power. */
+  private strikeNow = false
   /** `state()`'s object, rebuilt only when a field changes (the HUD asks every resting frame). */
   private st: { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean } | null = null
 
-  /** `vendor`: the glyphs forced whatever pad is pressed (debug `&padvendor=`, the e2e counter variant). */
+  /**
+   * `vendor`: the glyphs forced whatever pad is pressed (debug `&padvendor=`, the e2e counter variant); `hold`: the old
+   * control, A held draws the cue back (debug `&padhold=1`, the counter of the power checks).
+   */
   constructor(
     private readonly env: PadEnv,
-    private readonly opts: { vendor?: PadVendor } = {},
+    private readonly opts: { vendor?: PadVendor; hold?: boolean } = {},
   ) {
     if (opts.vendor) this.vendor = opts.vendor
   }
@@ -86,6 +103,27 @@ export class PadRouter {
     const presses = this.edges.update(pads, now)
     if (this.edges.lastId && !this.opts.vendor) this.vendor = padVendor(this.edges.lastId)
     if (!intents.pull) this.aUsed = false
+    this.strikeNow = false
+    const hold = this.opts.hold === true
+    // the power steps: D-pad ↑/↓ (not with LB: that zooms), counted at the table only; a direction held into the table
+    // from another context steps nothing until it is let go (as `PadEdges.swallow`)
+    const want = hold || intents.fine ? 0 : dpadVertical(pads)
+    this.steps = 0
+    if (want !== this.powerDir || ctx !== 'table') {
+      const fresh = this.powerDir === 0 || want !== this.powerDir
+      this.powerDir = want
+      this.powerNext = Infinity
+      if (want !== 0 && ctx === 'table' && fresh && !this.swallowedPower && !this.env.focused()) {
+        this.steps = want
+        this.powerNext = now + POWER_REPEAT_AFTER
+      }
+      this.swallowedPower = ctx !== 'table' && want !== 0
+    } else if (want !== 0 && now >= this.powerNext) {
+      while (now >= this.powerNext) {
+        this.steps += want
+        this.powerNext += POWER_REPEAT_EVERY
+      }
+    }
     // a pad that leaves while its A draws the cue back: the pull is dropped, no stroke from a lost controller
     if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
     for (const b of presses) {
@@ -101,11 +139,18 @@ export class PadRouter {
       }
     }
     // the D-pad moves the focus in the call (and at the table while a table button has it), steps the ball while placing,
-    // skips a replay: no zoom there (the arrows do not zoom either)
-    const pull = intents.pull && !this.aUsed
-    const zoom = ctx === 'call' || ctx === 'place' || ctx === 'replay' || (ctx === 'table' && intents.zoom !== 0 && this.env.focused()) ? 0 : intents.zoom
+    // skips a replay: no zoom there (the arrows do not zoom either). The new control: at the table only LB + D-pad zooms
+    const pull = hold && intents.pull && !this.aUsed
+    const zoom =
+      ctx === 'call' || ctx === 'place' || ctx === 'replay' || (!hold && !intents.fine) || (ctx === 'table' && intents.zoom !== 0 && this.env.focused()) ? 0 : intents.zoom
+    const power = hold || ctx !== 'table' ? 0 : intents.power
+    const powerStep = this.steps
+    const strike = this.strikeNow
     // nothing masked: the pads' own intents (no new object per frame)
-    this.out = pull === intents.pull && zoom === intents.zoom ? intents : { ...intents, pull, zoom }
+    this.out =
+      pull === intents.pull && zoom === intents.zoom && power === intents.power && powerStep === intents.powerStep && strike === intents.strike
+        ? intents
+        : { ...intents, pull, zoom, power, powerStep, strike }
     this.prevPull = this.out.pull
     this.prevCount = pads.length
   }
@@ -159,7 +204,8 @@ export class PadRouter {
     else if (b === 'a' && has) {
       this.aUsed = true
       e.activate('table')
-    } else if (b === 'b' && has) e.back('table')
+    } else if (b === 'a' && !this.opts.hold) this.strikeNow = true
+    else if (b === 'b' && has) e.back('table')
   }
 
   /** The pads' aim intents for the session: an A the UI used is no pull, the D-pad does not zoom during the call. */
@@ -173,6 +219,17 @@ export class PadRouter {
     if (st && st.vendor === this.vendor && st.lastButton === this.lastButton && st.context === this.ctx) return st
     return (this.st = { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx, used: this.lastButton !== null })
   }
+}
+
+/** D-pad ↑/↓ over every pad: +1 up, −1 down, 0 neither or both. */
+function dpadVertical(pads: readonly PadLike[]): number {
+  let up = false
+  let down = false
+  for (const p of pads) {
+    if (p.buttons[12]?.pressed) up = true
+    if (p.buttons[13]?.pressed) down = true
+  }
+  return up === down ? 0 : up ? 1 : -1
 }
 
 // --- the page --------------------------------------------------------------------------------------------------------
@@ -199,6 +256,8 @@ export interface PadUiDeps {
   noFocus?: boolean
   /** Debug (`&padvendor=`): the glyphs forced whatever pad is pressed. */
   vendor?: PadVendor
+  /** Debug (`&padhold=1`): the old control, A held draws the cue back. */
+  hold?: boolean
 }
 
 const SPOTS = '#pocket-spots'
@@ -313,5 +372,5 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     focused: () => !!(document.activeElement as HTMLElement | null)?.closest?.(TABLE_ROOTS) && active('table') !== null,
     cancelPull: () => d.session().cancelPull(),
   }
-  return new PadRouter(env, d.vendor ? { vendor: d.vendor } : {})
+  return new PadRouter(env, { ...(d.vendor ? { vendor: d.vendor } : {}), ...(d.hold ? { hold: true } : {}) })
 }

@@ -23,6 +23,24 @@ export const DEFAULT_ELEV = 0.087
 export const CANCEL_PULL = 0.01
 /** Fine aim turns by this fraction of the normal rotation. */
 export const FINE = 0.1
+/** The controller's power (its pull, set by stick and D-pad, struck by an A tap): a new game starts at 35 % of PULL_MAX. */
+export const PAD_PULL_DEFAULT = 0.35 * PULL_MAX
+/** Full stick deflection takes this long from 0 to PULL_MAX (s); LB (fine) a quarter of the rate. */
+export const PAD_POWER_TIME = 0.6
+/** One D-pad step: this share of PULL_MAX. */
+export const PAD_STEP = 0.01
+/**
+ * The controller's next pull: `rate` (stick, −1…1) for `dt` seconds plus `steps` D-pad steps, clamped to the gesture
+ * minimum (CANCEL_PULL: under it there is no stroke) and PULL_MAX.
+ */
+export function padPullNext(pull: number, rate: number, steps: number, fine: boolean, dt: number): number {
+  const next = pull + rate * (PULL_MAX / PAD_POWER_TIME) * dt * (fine ? 0.25 : 1) + steps * PAD_STEP * PULL_MAX
+  return clamp(next, CANCEL_PULL, PULL_MAX)
+}
+/** The controller's power as shown: whole percent of PULL_MAX. */
+export function padPercent(pull: number): number {
+  return Math.round((pull / PULL_MAX) * 100)
+}
 export type AimState = { dir: Vec2; pull: number /* m, 0..PULL_MAX */; a: number; b: number; elev: number; fine: boolean }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
@@ -123,6 +141,8 @@ export class Aim {
   /** No elevation up to ELEV_MAX clears the rails and balls in this direction: no stroke (the minimum shows ELEV_MAX). */
   blocked = false
   private wish = DEFAULT_ELEV
+  /** The controller's set pull (m): drawn back while a pad is used, an A tap strikes with it. */
+  padPull = PAD_PULL_DEFAULT
 
   constructor(dir: Vec2) {
     this.state = { dir: { ...dir }, pull: 0, a: 0, b: 0, elev: DEFAULT_ELEV, fine: false }
@@ -154,33 +174,38 @@ export class Aim {
   setPull(p: number): void {
     this.state.pull = clamp(p, 0, PULL_MAX)
   }
+  /** The controller's set pull, clamped to CANCEL_PULL…PULL_MAX. */
+  setPadPull(p: number): void {
+    this.padPull = clamp(p, CANCEL_PULL, PULL_MAX)
+  }
   /** The wished elevation (sine): what the player asked for, before the minimum lifts it. */
   get wished(): number {
     return this.wish
   }
-  /** The person-owned part of the aim: spin and the wished elevation (not the direction, not the pull). */
+  /** The person-owned part of the aim: spin, the wished elevation and the controller's power (not the direction, not the pull). */
   values(): AimValues {
-    return { a: this.state.a, b: this.state.b, wish: this.wish }
+    return { a: this.state.a, b: this.state.b, wish: this.wish, pull: this.padPull }
   }
-  /** Takes over a person's (or the defaults') spin and wished elevation; the shown elevation keeps the minimum. */
+  /** Takes over a person's (or the defaults') values; the shown elevation keeps the minimum. */
   load(v: AimValues): void {
     this.setSpin(v.a, v.b)
     this.setElev(v.wish)
+    this.setPadPull(v.pull)
   }
-  /** Spin to the centre, the wish back to DEFAULT_ELEV (the reset button, key 0, the right stick pressed). */
+  /** Spin to the centre, the wish back to DEFAULT_ELEV (the reset button, key 0, the right stick pressed); the power stays. */
   reset(): void {
-    this.load(DEFAULT_VALUES)
+    this.load({ ...DEFAULT_VALUES, pull: this.padPull })
   }
 }
 
-/** Spin and the wished elevation: what each person keeps between turns. */
-export type AimValues = { a: number; b: number; wish: number }
-export const DEFAULT_VALUES: Readonly<AimValues> = Object.freeze({ a: 0, b: 0, wish: DEFAULT_ELEV })
+/** Spin, the wished elevation and the controller's power (`pull`, m): what each person keeps between turns. */
+export type AimValues = { a: number; b: number; wish: number; pull: number }
+export const DEFAULT_VALUES: Readonly<AimValues> = Object.freeze({ a: 0, b: 0, wish: DEFAULT_ELEV, pull: PAD_PULL_DEFAULT })
 /** The key of the computer's (or the online opponent's) turn: its values are never kept, never given to a person. */
 export const COMPUTER = 'computer'
 
 /**
- * Own spin and elevation per person (hot seat: player 0 and player 1 each keep theirs; training: one set). `use(key,
+ * Own spin, elevation and controller power per person (hot seat: player 0 and player 1 each keep theirs; training: one set). `use(key,
  * aim)` hands the aim to `key`: the values of whoever used it are kept (unless it was the computer), then `key`'s own
  * values (or the defaults) are loaded. The computer always starts from the defaults and leaves nothing behind.
  */

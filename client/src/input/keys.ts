@@ -25,6 +25,9 @@ export function keyIntents(e: { shift: boolean; held: ReadonlySet<string> }): In
     fine: e.shift,
     zoom: (ZOOM_OUT.some((c) => h.has(c)) ? 1 : 0) - (ZOOM_IN.some((c) => h.has(c)) ? 1 : 0),
     reset: RESET.some((c) => h.has(c)),
+    power: 0,
+    powerStep: 0,
+    strike: false,
   }
 }
 

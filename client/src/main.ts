@@ -181,6 +181,8 @@ const showToast = () => {
   updateToast.removeAttribute('aria-hidden')
   updateToast.tabIndex = 0
 }
+/** Debug `&padhold=1`: the controller's old control, A held draws the cue back (the counter of the pad power checks). */
+const padHold = params.get('debug') === '1' && params.get('padhold') === '1'
 const pwa = createPwa({
   win: window,
   register: import.meta.env.PROD && !(params.get('debug') === '1' && params.get('nosw') === '1'),
@@ -197,6 +199,7 @@ const host = createGameHost({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     padIntents: () => pad.intents(),
+    padPower: () => !padHold && (padState?.().used ?? false),
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
@@ -357,6 +360,7 @@ const pad = createPadUi({
   ...(padDebug && params.get('nopad') === '1' ? { poll: () => ({ intents: NO_INTENTS, pads: [] }) } : {}),
   noFocus: padDebug && params.get('nopadfocus') === '1',
   ...(padForced === 'xbox' || padForced === 'playstation' ? { vendor: padForced } : {}),
+  hold: padHold,
   off: () => view !== null || hudHidden || menuUp || onlineWaiting(),
   pause: () => flow.pause(),
   cycleCam: () => {

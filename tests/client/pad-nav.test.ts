@@ -166,9 +166,9 @@ function env(ctx: PadContext = 'table') {
 }
 
 describe('PadRouter', () => {
-  it('at the table: Start pauses, X camera, Y replay, RB re-pick; A is the pull', () => {
+  it('at the table: Start pauses, X camera, Y replay, RB re-pick; A is the pull (old control `hold`)', () => {
     const e = env('table')
-    const r = new PadRouter(e)
+    const r = new PadRouter(e, { hold: true })
     for (const [i, t] of [[9, 0], [2, 20], [3, 40], [5, 60]] as const) {
       e.set([press(pad(), i)])
       r.frame(t)
@@ -181,9 +181,9 @@ describe('PadRouter', () => {
     expect(r.intents().pull).toBe(true)
     expect(e.log).toHaveLength(4)
   })
-  it('in a dialog: the D-pad and the stick move the focus, A activates, B and Start go back; the A press never becomes a pull', () => {
+  it('in a dialog: the D-pad and the stick move the focus, A activates, B and Start go back; the A press never becomes a pull (old control `hold`)', () => {
     const e = env('modal')
-    const r = new PadRouter(e)
+    const r = new PadRouter(e, { hold: true })
     e.set([press(pad(), 13)])
     r.frame(0)
     e.set([stick(pad(), 0.8, 0)])
@@ -307,8 +307,14 @@ describe('PadRouter', () => {
     r.frame(10)
     e.set([press(pad(), 13)])
     r.frame(20)
-    // nothing focused: ↓ zooms as before, no focus move
+    // nothing focused: ↓ is a power step, no focus move, no zoom (LB + ↓ zooms)
     expect(e.log).toEqual(['move table down'])
+    expect(r.intents().zoom).toBe(0)
+    expect(r.intents().powerStep).toBe(-1)
+    e.set([pad()])
+    r.frame(30)
+    e.set([press(press(pad(), 4), 13)])
+    r.frame(40)
     expect(r.intents().zoom).not.toBe(0)
   })
   it('a replay: any press skips it and does nothing else; the stick alone does not skip, the D-pad does not zoom', () => {
@@ -325,9 +331,9 @@ describe('PadRouter', () => {
     r.frame(20)
     expect(e.log).toEqual(['skip', 'skip'])
   })
-  it('a pad that leaves while its A is held cancels the pull (no stroke from a lost controller)', () => {
+  it('a pad that leaves while its A is held cancels the pull (no stroke from a lost controller; old control `hold`)', () => {
     const e = env('table')
-    const r = new PadRouter(e)
+    const r = new PadRouter(e, { hold: true })
     e.set([press(pad(0), 0), pad(1)])
     r.frame(0)
     e.set([pad(1)])

@@ -248,6 +248,9 @@ legend { padding: 0; margin-bottom: 7px; font: 650 12px/1 system-ui, sans-serif;
 #spin-reset:active .spin-reset-face { background: rgba(60, 46, 30, .95); }
 #spin-reset:focus-visible { outline: none; }
 #spin-reset.off { visibility: hidden; pointer-events: none; }
+/* the controller's set power: a pill above the panel (absolute: no layout change when it shows), visibility only */
+#pad-power { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 5px 10px; border-radius: 12px; background: rgba(20, 16, 12, .78); border: 1px solid rgba(241, 236, 226, .22); color: #f1ece2; font: 600 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+#pad-power.off { visibility: hidden; }
 #spin-reset:focus-visible .spin-reset-face { outline: 2px solid #f0c27a; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { #spin-reset .spin-reset-face { transition: none; } }
 
