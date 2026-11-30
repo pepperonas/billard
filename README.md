@@ -16,10 +16,10 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1177](https://img.shields.io/badge/Unit--Tests-1177-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 21,5k](https://img.shields.io/badge/Codezeilen-21%2C5k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 20,9k](https://img.shields.io/badge/Testcode-20%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 91](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-91-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1192](https://img.shields.io/badge/Unit--Tests-1192-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 21,7k](https://img.shields.io/badge/Codezeilen-21%2C7k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 21,2k](https://img.shields.io/badge/Testcode-21%2C2k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 92](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-92-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
@@ -187,12 +187,14 @@ Die Hinweise zeigen die Tasten des Controllers, der zuletzt benutzt wurde: Sony-
 
 | | PlayStation | Xbox |
 |---|---|---|
-| Zielen (fein: halten) | linker Stick (L1) | linker Stick (LB) |
+| Zielen (fein: halten) | linker Stick ← → (L1) | linker Stick ← → (LB) |
+| Stoßkraft stufenlos (fein: halten) | linker Stick ↑ ↓ (L1) | linker Stick ↑ ↓ (LB) |
+| Stoßkraft in 1-%-Schritten | Steuerkreuz ↑ ↓ | Steuerkreuz ↑ ↓ |
+| Stoßen mit der eingestellten Kraft | ✕ antippen | A antippen |
 | Effet | rechter Stick | rechter Stick |
 | Queue anheben / senken | R2 / L2 | RT / LT |
-| Ausholen und stoßen | ✕ halten, loslassen | A halten, loslassen |
 | Effet und Erhöhung zurück | R3 | R3 (rechten Stick drücken) |
-| Zoom | Steuerkreuz ↑ ↓ | Steuerkreuz ↑ ↓ |
+| Zoom | L1 + Steuerkreuz ↑ ↓ | LB + Steuerkreuz ↑ ↓ |
 | Kamera | □ | X |
 | Wiederholung (oder abbrechen) | △ | Y |
 | Pause / Menü | Options | Menu |
@@ -200,11 +202,14 @@ Die Hinweise zeigen die Tasten des Controllers, der zuletzt benutzt wurde: Sony-
 | Ball in Hand: schieben, setzen | linker Stick (oder Steuerkreuz in kleinen Schritten), ✕ | linker Stick (oder Steuerkreuz), A |
 | Ball in Hand neu setzen | R1 | RB |
 
+- **Stoßkraft:** Statt ✕/A zu halten, stellt man die Kraft ein und tippt dann ✕/A an. Der linke Stick nach oben erhöht sie, nach unten senkt er sie, in beide Richtungen und jederzeit; voll ausgelenkt geht es in 0,6 s von 0 auf 100 %, mit L1/LB gehalten ein Viertel so schnell. Der Stick verändert die Kraft nur, wenn er mehr nach oben oder unten als zur Seite zeigt, so wandert sie beim Zielen nicht mit. Das Steuerkreuz ↑ ↓ ändert sie um je 1 %, gehalten nach 400 ms alle 60 ms. Die Kraft ist ein Ausholweg und läuft durch dieselbe Kennlinie wie die Maus: gleiche Weite, gleich starker Stoß. Unter der kleinsten Ausholweite gibt es keinen Stoß, deshalb geht sie nicht tiefer.
+- Jede Person behält ihre eigene Kraft, wie Effet und Erhöhung; eine neue Partie beginnt bei 35 %. R3 setzt nur Effet und Erhöhung zurück, die Kraft bleibt. Der Computer und der Online-Gegner verändern sie nicht.
+- Sobald ein Controller benutzt wurde, steht die Queue beim Zielen um die eingestellte Kraft zurückgezogen, und über dem Effet-Feld steht „Kraft 60 %“. Ein Antippen von ✕/A holt bis dorthin aus und stößt; Halten hat keine Bedeutung und löst keinen zweiten Stoß aus. Maus, Tastatur und Touch bleiben wie bisher.
 - **Menüs und Dialoge:** Steuerkreuz oder linker Stick wählt das nächste Element in dieser Richtung, ✕/A bestätigt, ○/B oder Options/Menu geht zurück. ←/→ auf einem Umschalter oder Schieber wirkt wie mit der Tastatur. Gehaltene Richtungen wiederholen nach 400 ms alle 120 ms.
 - Die Entscheidung nach einem Foul lässt sich nicht wegdrücken, nur wählen.
 - **Ansage (8-Ball):** Steuerkreuz wählt die Tasche, ✕/A sagt sie an. **Farbwahl (Snooker):** Steuerkreuz ←/→ springt in die Farbleiste, ✕/A wählt.
-- Steuerkreuz ←/→ erreicht auch die Knöpfe unten links („Zurück“ und „Aufstellen“ im Training, „Ball neu setzen“, „Nochmal ansagen“) und den Hinweis auf eine neue Version. Ohne gewählten Knopf bleibt ✕/A das Ausholen.
-- Ein ✕/A, das einen Dialog bedient, wird nie zum Stoß. Reißt die Verbindung eines Controllers mitten im Ausholen ab, entfällt der Stoß.
+- Steuerkreuz ←/→ erreicht auch die Knöpfe unten links („Zurück“ und „Aufstellen“ im Training, „Ball neu setzen“, „Nochmal ansagen“) und den Hinweis auf eine neue Version. Ohne gewählten Knopf bleibt ✕/A der Stoß.
+- Ein ✕/A, das einen Dialog bedient, wird nie zum Stoß.
 
 ## Regeln
 
