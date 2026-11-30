@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.6.0] - 2026-12-01
+
+### Changed
+- The background sounds are real bar recordings now: a random mix of three calm bars (quiet talking, glasses, cutlery) with six-second cross-fades, so no seam and no gap is heard, and real glass clinks instead of the synthetic ones. The recordings load only once the sound plays and are kept offline afterwards; without them the old synthetic room plays.
+
+### Fixed
+- The changelog opens at its top instead of somewhere in the middle.
+
 ## [1.5.0] - 2026-11-30
 
 ### Added

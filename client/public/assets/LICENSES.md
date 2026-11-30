@@ -10,3 +10,15 @@ Alles Übrige am Tisch (Netze, Abnutzung des Tuchs, Messing, Markierungen) und d
 | tex/leather-* | https://polyhaven.com/a/brown_leather | Taschen: Lederauskleidung |
 | tex/floor-* | https://polyhaven.com/a/wood_floor | Raumboden: Eichendielen (Farbe dunkel getönt, Rauheit für den Glanz) |
 | env/warm_bar-512.hdr | https://polyhaven.com/a/warm_bar | Umgebung (nur Spiegelungen, geringe Stärke): nächtliche Bar |
+
+## Ton / Sound
+
+Die Dateien in `amb/` sind aus Aufnahmen unter CC0 1.0 von freesound.org erzeugt (ruhige Abschnitte geschnitten, Band 90 Hz–9 kHz, gleiche Lautheit, MP3); gebaut von `tools/ambience/build.mjs`. Alle Spielgeräusche entstehen zur Laufzeit.
+
+| Datei | Quelle | Verwendung |
+|---|---|---|
+| amb/room-1…3 | https://freesound.org/s/173920/ (Matias44, „Murmur – restaurant“) | Hintergrund: Gemurmel |
+| amb/room-4…6 | https://freesound.org/s/275639/ (rbn_yng, „Wine Bar Ambience, Light Talking“) | Hintergrund: Weinbar |
+| amb/room-7…8 | https://freesound.org/s/461062/ (Juan.Solo, „Ambiente bar Bizietes“) | Hintergrund: Bar mit Tresen und Geschirr |
+| amb/clink-1…4 | https://freesound.org/s/325195/ (EpicWizard, „Drinking Glasses contact“) | Gläserklirren |
+| amb/clink-5…7 | https://freesound.org/s/325194/ (EpicWizard, „Wine Glasses on contact“) | Gläserklirren |

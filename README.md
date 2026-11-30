@@ -16,17 +16,17 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1214](https://img.shields.io/badge/Unit--Tests-1214-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 22,6k](https://img.shields.io/badge/Codezeilen-22%2C6k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 21,7k](https://img.shields.io/badge/Testcode-21%2C7k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 100](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-100-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1224](https://img.shields.io/badge/Unit--Tests-1224-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 22,8k](https://img.shields.io/badge/Codezeilen-22%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 21,9k](https://img.shields.io/badge/Testcode-21%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 101](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-101-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.5.0" src="https://img.shields.io/badge/Version-1.5.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.6.0" src="https://img.shields.io/badge/Version-1.6.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -96,7 +96,7 @@
   <a href="https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard"><img alt="Spenden" src="https://img.shields.io/badge/spenden-PayPal-00457C?logo=paypal&logoColor=white"></a>
 </p>
 
-Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß läuft durch eine eigene Physik: Gleiten und Rollen auf dem Tuch, Kugel-Kugel-Stöße mit Throw, Banden nach Mathavan, Effet, Squirt, Massé und Sprung. Browser und Server rechnen dabei bitgleich, deshalb kann der Server im Online-Spiel jeden Stoß nachrechnen. Darauf liegen die Regeln von 8-Ball und Snooker, ein Computergegner in vier Stärken und eine Three.js-Szene mit Lampe, Bar und Holzboden. Der Ton wird erzeugt, nicht abgespielt.
+Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß läuft durch eine eigene Physik: Gleiten und Rollen auf dem Tuch, Kugel-Kugel-Stöße mit Throw, Banden nach Mathavan, Effet, Squirt, Massé und Sprung. Browser und Server rechnen dabei bitgleich, deshalb kann der Server im Online-Spiel jeden Stoß nachrechnen. Darauf liegen die Regeln von 8-Ball und Snooker, ein Computergegner in vier Stärken und eine Three.js-Szene mit Lampe, Bar und Holzboden. Die Spielgeräusche werden erzeugt, nicht abgespielt; im Hintergrund läuft eine echte Bar.
 
 ## Bilder
 
@@ -158,7 +158,7 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 **Ein Server, der nachrechnet.** Online schickt der Browser nur die Eingabe eines Stoßes. Der Server prüft, ob der Spieler dran ist, rechnet den Stoß selbst und verteilt das Ergebnis mit einer Prüfsumme. Weicht ein Browser ab, übernimmt er den Stand des Servers. Dazu Stoßuhr, Rückkehr nach einem Verbindungsabbruch und eine Versionsprüfung, damit nie zwei verschiedene Physiken gegeneinander spielen.
 
-**Ton ohne eine einzige Audiodatei.** Jeder Klack wird aus Rauschen und zwei Resonanzen je Kugelpaar erzeugt, sein Klang hängt vom Tempo ab. Dazu Banden, Taschen, das Leder der Queue, Rollgeräusch, die Kugelrückgabe und ein Raum mit Gemurmel und Gläsern. Beim Anstoß sind 25 von 29 Kugelberührungen hörbar, der Pegel bleibt unter −1 dBFS.
+**Spielgeräusche ohne Audiodatei, eine echte Bar im Hintergrund.** Jeder Klack wird aus Rauschen und zwei Resonanzen je Kugelpaar erzeugt, sein Klang hängt vom Tempo ab. Dazu Banden, Taschen, das Leder der Queue, Rollgeräusch und die Kugelrückgabe. Im Hintergrund läuft ein endloser Zufallsmix aus Aufnahmen dreier Bars mit leisem Gläserklirren (CC0, freesound.org), Stück für Stück mit sechs Sekunden Überblendung, ohne hörbare Naht. Beim Anstoß sind 25 von 29 Kugelberührungen hörbar, der Pegel bleibt unter −1 dBFS.
 
 **App und offline.** Als PWA installierbar; nach dem ersten Besuch laufen Computer, zu zweit und Training ohne Netz. Der Offline-Vorrat sind 23 Dateien mit 2,0 MB.
 
@@ -296,7 +296,7 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Einlochen ohne Ausblenden:** eine langsame Kugel tropft vorne über die Kante, eine schnelle trifft die Rückwand; eine zweite Kugel wartet an der Kante, solange die erste noch fällt. Dazu ein dumpfer Aufprall im Ton.
 - **Anzeigetafel über Taschen:** liegt eine Tasche unter der Anzeigetafel, wird die Tafel dort als weiches, rundes Fenster durchsichtig (etwa 1,6 × der Taschenradius auf dem Bildschirm). Berechnet wird das nur, wenn die Kamera steht – nie während eines Stoßes.
 - **Lampe:** sie hängt 1,2 m (Pool) bzw. 1,3 m (Snooker) über dem Tuch und blendet aus, wenn sie der Kamera die Sicht auf den Tisch nimmt.
-- **Ton:** alles wird erzeugt, nichts geladen: Kugel-Klack nach Tempo, Banden, Taschen, Queue-Leder, Rollgeräusch, Kugelrückgabe, dazu Raumgemurmel und Gläserklirren. Der Ton startet erst nach der ersten Eingabe.
+- **Ton:** die Spielgeräusche werden erzeugt: Kugel-Klack nach Tempo, Banden, Taschen, Queue-Leder, Rollgeräusch, Kugelrückgabe. Die Bar im Hintergrund sind echte Aufnahmen (Gemurmel aus drei Bars, Gläserklirren), zufällig gemischt und weich überblendet; sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
 - **Einstellungen** (Pausenmenü): Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
 ## Grafik und Geräte

@@ -25,6 +25,14 @@ describe('precachePlan', () => {
     expect(ALL_MEDIA.filter((f) => !lowMedium.has(f)).length).toBeGreaterThan(2)
   })
 
+  it('the recorded room (assets/amb) is never installed up front, the worker stores it on first use like high media', () => {
+    const amb = ['assets/amb/files.json', 'assets/amb/room-1.mp3', 'assets/amb/clink-1.mp3']
+    const { list, content } = precachePlan([...ALL, ...amb], bytes())
+    for (const f of amb) expect(list, f).not.toContain(f)
+    for (const f of amb) expect(content, f).toContain(f + ':')
+    expect(readFileSync(join(ROOT, 'client/public/sw.js'), 'utf8')).toContain('const MEDIA = /\\/assets\\/(tex|env|amb)\\//')
+  })
+
   it('the low/medium set follows the level table (no hand-kept list)', () => {
     const { list } = precachePlan(ALL, bytes())
     const media = list.filter((f) => /^assets\/(tex|env)\//.test(f)).sort()

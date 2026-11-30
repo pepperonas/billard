@@ -18,8 +18,8 @@ export function injectPrecache(source: string, files: string[], content = ''): s
   return source.replace("'__VERSION__'", `'${version}'`).replace('[] /* __PRECACHE__ */', JSON.stringify(sorted))
 }
 
-/** Textures and the light map: fixed names, so their content must go into the version. */
-const MEDIA = /^assets\/(tex|env)\//
+/** Textures, the light map and the recorded room: fixed names, so their content must go into the version. */
+const MEDIA = /^assets\/(tex|env|amb)\//
 /** The bundles Vite names by content hash (the same rule as the server's immutable header). */
 const HASHED = /^assets\/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|wasm)$/
 /** Files for other sites, never loaded by the game: the link preview image, the crawler files. */

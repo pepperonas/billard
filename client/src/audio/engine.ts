@@ -2,6 +2,7 @@ import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
 import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, thudVoice, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
 import type { Playback } from '../playback.ts'
+import { AHEAD as AMB_AHEAD, Ambience } from './ambience.ts'
 
 /**
  * The synthesized sound (no files): every voice is built from oscillators and noise on the fly, parameters from
@@ -406,12 +407,40 @@ export function createAudio(o: AudioDeps) {
   let synth: Synth | null = null
   let pendingRoll = 0
   let clinkTimer: ReturnType<typeof setTimeout> | null = null
+  let ambTimer: ReturnType<typeof setInterval> | null = null
+  /** The recorded room (assets/amb); null where it cannot run (no fetch/decoder), the synthetic room then plays. */
+  let amb: Ambience | null = null
 
   function scheduleClink(): void {
     clinkTimer = setTimeout(() => {
-      if (ambience && ctx && synth && ctx.state === 'running' && !win.document.hidden) synth.clink(ctx.currentTime + 0.02, 0.008 + 0.008 * Math.random())
+      if (ambience && on && ctx && synth && ctx.state === 'running' && !win.document.hidden) {
+        const at = ctx.currentTime + 0.02
+        if (!amb?.clink(at)) synth.clink(at, 0.008 + 0.008 * Math.random())
+      }
       scheduleClink()
     }, 6000 + 14000 * Math.random())
+  }
+
+  /** Starts the recorded room; if its files cannot be had (offline before the first visit), the synthetic room plays. */
+  function startAmbience(c: AudioContext, s: Synth): void {
+    const fetchFn = win.fetch?.bind(win)
+    if (!fetchFn || typeof c.decodeAudioData !== 'function') {
+      s.startRoom()
+      return
+    }
+    const load = (url: string) => fetchFn(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+    amb = new Ambience(c, s.mix.room, load)
+    void amb.start().then((ok) => {
+      if (!ok || ctx !== c) {
+        if (ctx === c) s.startRoom()
+        return
+      }
+      const plan = () => {
+        if (ambience && on && c.state === 'running' && !win.document.hidden) amb?.fill(c.currentTime + AMB_AHEAD)
+      }
+      plan()
+      ambTimer = setInterval(plan, 1000)
+    })
   }
 
   const quiet = o.quiet ?? (() => true)
@@ -431,7 +460,7 @@ export function createAudio(o: AudioDeps) {
     synth = new Synth(ctx, mix, makeNoise(ctx))
     synth.startRoll()
     mix.setAmbience(ambience, undefined, true) // before startRoom: the room never sounds while the setting is off
-    synth.startRoom()
+    startAmbience(ctx, synth)
     mix.setLevel(volume, on)
     void ctx.resume()
     if (win.document.hidden) void ctx.suspend()
@@ -516,12 +545,14 @@ export function createAudio(o: AudioDeps) {
       if (ctx && synth) synth.hush(ctx.currentTime)
     },
     /** For the debug hook and the e2e check. */
-    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0, ambience, room: synth?.mix.room.gain.value ?? 0 }),
+    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0, ambience, room: synth?.mix.room.gain.value ?? 0, recorded: amb?.ok ?? false, clinks: amb?.hasClinks ?? false }),
     dispose(): void {
       win.removeEventListener('pointerdown', gesture, true)
       win.removeEventListener('keydown', gesture, true)
       win.document.removeEventListener('visibilitychange', onVisibility)
       if (clinkTimer) clearTimeout(clinkTimer)
+      if (ambTimer) clearInterval(ambTimer)
+      amb?.stop()
       synth?.dispose()
       void ctx?.close()
     },
@@ -595,8 +626,8 @@ function report(r: Rendered, extra: Record<string, unknown> = {}) {
   return { peak, clipped, seconds: r.samples.length / 48000, dropped: r.dropped, evicted: r.evicted, played: r.played.length, ...extra, wav: btoa(bin) }
 }
 
-/** A 16-bit PCM mono WAV of the samples (clamped to ±1). */
-export function wav(samples: Float32Array, sampleRate = 48000): Uint8Array {
+/** A 16-bit PCM WAV of the samples (clamped to ±1; `channels` 2 = interleaved stereo). */
+export function wav(samples: Float32Array, sampleRate = 48000, channels = 1): Uint8Array {
   const n = samples.length
   const out = new Uint8Array(44 + 2 * n)
   const v = new DataView(out.buffer)
@@ -607,10 +638,10 @@ export function wav(samples: Float32Array, sampleRate = 48000): Uint8Array {
   str(12, 'fmt ')
   v.setUint32(16, 16, true)
   v.setUint16(20, 1, true)
-  v.setUint16(22, 1, true)
+  v.setUint16(22, channels, true)
   v.setUint32(24, sampleRate, true)
-  v.setUint32(28, 2 * sampleRate, true)
-  v.setUint16(32, 2, true)
+  v.setUint32(28, 2 * channels * sampleRate, true)
+  v.setUint16(32, 2 * channels, true)
   v.setUint16(34, 16, true)
   str(36, 'data')
   v.setUint32(40, 2 * n, true)
@@ -656,4 +687,38 @@ export async function renderStroke(l: { playback: Playback; power: number } | nu
 /** Debug: the listening demo rendered offline. */
 export async function renderDemoReport() {
   return report(await renderDemo())
+}
+
+/**
+ * Debug: `seconds` of the recorded room, rendered offline in stereo through the real player and mixer (volume 1, a
+ * clink every 7 s), with a seeded random mix: the piece list, the peak and a stereo WAV as base64.
+ */
+export async function renderAmbience(seconds = 90, seed = 1) {
+  const rate = 48000
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate)
+  const mix = new Mixer(ctx)
+  mix.master.gain.value = 1
+  mix.silent = false
+  let x = seed >>> 0
+  const rand = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296)
+  const load = (url: string) => fetch(url).then((r) => r.arrayBuffer())
+  const amb = new Ambience(ctx, mix.room, load, 'assets/amb/', rand)
+  if (!(await amb.start())) return null
+  await amb.loadAll()
+  amb.fill(seconds)
+  for (let t = 4; t < seconds; t += 7) amb.clink(t)
+  const buf = await ctx.startRendering()
+  const l = buf.getChannelData(0)
+  const r = buf.getChannelData(1)
+  const inter = new Float32Array(l.length * 2)
+  let peak = 0
+  for (let i = 0; i < l.length; i++) {
+    inter[2 * i] = l[i]!
+    inter[2 * i + 1] = r[i]!
+    peak = Math.max(peak, Math.abs(l[i]!), Math.abs(r[i]!))
+  }
+  const bytes = wav(inter, rate, 2)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return { peak, seconds, wav: btoa(bin) }
 }

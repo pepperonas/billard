@@ -4,7 +4,8 @@
 // than 20 ball-ball contacts of the pool break play within 30 dB of the loudest contact, or if any ball-ball contact got
 // no voice of its own or the voice limit dropped or evicted any voice. Also writes a listening demo
 // (temp/audio/demo-hits.wav: a soft kiss, a medium and a hard hit, a cushion, a jaw and a pocket drop, 0.6 s apart)
-// and prints the decay of each of its hits and the spectrum of its three ball hits (e2e/spectrum.mjs).
+// and prints the decay of each of its hits and the spectrum of its three ball hits (e2e/spectrum.mjs), and 90 s of the
+// recorded room's random mix (temp/audio/ambience.wav, stereo, through the real player).
 import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -32,7 +33,7 @@ if (!process.argv.includes('--no-build')) {
   const b = spawnSync('npm', ['run', 'build'], { stdio: 'inherit' })
   if (b.status !== 0) process.exit(b.status ?? 1)
 }
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream' }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.mp3': 'audio/mpeg', '.json': 'application/json' }
 const server = createServer((req, res) => {
   let file = join(DIST, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, ''))
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
@@ -108,6 +109,25 @@ for (const table of ['pool', 'snooker']) {
     const dgood = ddb <= -1 && d.clipped === 0
     if (!dgood) bad++
     console.log(`${dgood ? '✓' : '✗'} demo: ${dfile} — peak ${ddb.toFixed(2)} dBFS, clipped ${d.clipped}`)
+  }
+  await page.close()
+}
+// the recorded room: 90 s of the random mix through the real player (seeded), written as a stereo WAV for listening
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await page.goto(`${BASE}?debug=1&table=pool&q=low`)
+  await page.waitForFunction(() => window.__billard?.state().ready, null, { timeout: 40_000 })
+  const a = await page.evaluate(() => window.__billard.audio.renderAmbience(90, 7))
+  if (!a) {
+    bad++
+    console.log('✗ ambience: the recorded room did not load')
+  } else {
+    const file = join(OUT, 'ambience.wav')
+    writeFileSync(file, Buffer.from(a.wav, 'base64'))
+    const db = 20 * Math.log10(a.peak)
+    const ok = db <= -1
+    if (!ok) bad++
+    console.log(`${ok ? '✓' : '✗'} ambience: ${file} — ${a.seconds} s, peak ${db.toFixed(2)} dBFS`)
   }
   await page.close()
 }

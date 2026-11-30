@@ -1,0 +1,54 @@
+{
+  "license": "CC0 1.0 (freesound.org, each sound page states Creative Commons 0)",
+  "note": "The public high-quality preview (128 kbit/s MP3) of each sound is the source: the originals need a freesound login.",
+  "ambience": [
+    {
+      "key": "a",
+      "id": 173920,
+      "title": "Murmullo - restaurante / Murmur - restaurant",
+      "author": "Matias44",
+      "preview": "https://cdn.freesound.org/previews/173/173920_2800886-hq.mp3",
+      "pieces": 3
+    },
+    {
+      "key": "b",
+      "id": 275639,
+      "title": "Wine Bar Ambience, Light Talking, Around 20 People",
+      "author": "rbn_yng",
+      "preview": "https://cdn.freesound.org/previews/275/275639_3095330-hq.mp3",
+      "pieces": 3,
+      "mono": "left"
+    },
+    {
+      "key": "c",
+      "id": 461062,
+      "title": "Ambiente bar Bizietes viernes hora del almuerzo",
+      "author": "Juan.Solo",
+      "preview": "https://cdn.freesound.org/previews/461/461062_8423797-hq.mp3",
+      "pieces": 2
+    }
+  ],
+  "clinks": [
+    {
+      "id": 325195,
+      "title": "Drinking Glasses contact (Clink)",
+      "author": "EpicWizard",
+      "preview": "https://cdn.freesound.org/previews/325/325195_2291325-hq.mp3",
+      "pieces": 4
+    },
+    {
+      "id": 325194,
+      "title": "Wine Glasses on contact (Clink)",
+      "author": "EpicWizard",
+      "preview": "https://cdn.freesound.org/previews/325/325194_2291325-hq.mp3",
+      "pieces": 3
+    }
+  ],
+  "sha256": {
+    "173920_2800886-hq.mp3": "259c1b19f04e277dae68adc96d67195643519a9cede2fb694c6c0eb66946cdef",
+    "275639_3095330-hq.mp3": "33e7b515edd6a03d11b7d51b84cfcda2bb07848ce73f9addd8b9d4dae0b235fd",
+    "461062_8423797-hq.mp3": "27b2de26f86429a4f08d08cd40ab87b024bc8fdbd04cffe9a1e63ec8b05cbf5c",
+    "325195_2291325-hq.mp3": "e70ca4bd87b301b633d9ecb3788e3be093860ae680856ac57a93567662bf8cd5",
+    "325194_2291325-hq.mp3": "a420ad144a6e0acc5c3106563f205a5d12a97c0dc61de78390af1b7918d2c5c1"
+  }
+}

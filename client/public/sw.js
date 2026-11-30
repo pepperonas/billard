@@ -5,7 +5,7 @@ const PREFIX = 'billard-'
 const CACHE = PREFIX + VERSION
 /** Stored last by install: a cache without it is a broken install and never counts as a previous version. */
 const COMPLETE = './__complete__'
-const MEDIA = /\/assets\/(tex|env)\//
+const MEDIA = /\/assets\/(tex|env|amb)\//
 
 self.addEventListener('install', (event) => {
   // cache: 'reload' fetches past the HTTP cache, so a new version never stores old bytes. addAll is all or nothing:

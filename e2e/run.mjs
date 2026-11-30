@@ -1252,6 +1252,19 @@ await check('background sounds: the settings segment switches the room off (gain
   assert(back.ambience === true && back.room > 0.9, `ambience: switching it on did not bring the room back: ${JSON.stringify(back)}`)
 })
 
+// Broken (--counter): the recordings are not served (assets/amb aborted), the page falls back to the synthetic room.
+await check('background sounds: the recorded bar room (assets/amb) loads after the first gesture and its glass clinks are ready', 'recorded room:', async (ctx) => {
+  if (COUNTER) await ctx.route('**/assets/amb/**', (r) => r.abort())
+  const { page } = await open(ctx, 'table=pool', null, false)
+  await page.waitForFunction(() => window.__billard.state().frames > 10)
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 30_000 })
+  const ok = await page.waitForFunction(() => window.__billard.audio.state().recorded && window.__billard.audio.state().clinks, null, { timeout: 15_000 }).then(() => true, () => false)
+  assert(ok, `recorded room: not loaded ${JSON.stringify(await page.evaluate(() => window.__billard.audio.state()))}`)
+})
+
 await check('background sounds (390×844, touch): the segment has targets of at least 44 px and stays inside the dialog', 'ambience layout:', async (ctx) => {
   const { page } = await open(ctx, 'table=pool', COUNTER ? () => document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = '#settings-ambience .seg span{min-height:24px!important}'; document.head.append(st) }) : null, false)
   await page.waitForFunction(() => window.__billard.state().frames > 10)
@@ -2838,7 +2851,7 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
 }, undefined, DE)
 
 // broken (--counter): the source chip's address bent as it appears
-await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.5.0 first in English', 'about: links', async (ctx) => {
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.6.0 first in English', 'about: links', async (ctx) => {
   const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
   const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
   await page.waitForSelector('#menu-about')
@@ -2858,7 +2871,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     focus: document.activeElement?.id,
   }))
   assert(a.title === 'Über die App', `about: title ${a.title}`)
-  assert(a.build && a.version === `Version 1.5.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(a.build && a.version === `Version 1.6.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
   assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
   assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
   const want = [
@@ -2880,8 +2893,8 @@ await check('guide+about: about shows version and build, made by with celox.io, 
   const top = await page.evaluate(() => ({ scroll: document.querySelector('#modal-root .changelog-dialog')?.scrollTop, focus: document.activeElement?.className, h: document.querySelector('#modal-root .changelog-dialog')?.scrollHeight, ch: document.querySelector('#modal-root .changelog-dialog')?.clientHeight }))
   assert(top.scroll === 0 && top.focus === 'changelog' && top.h > top.ch, `about: changelog not opened at its top ${JSON.stringify(top)}`)
   const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
-  assert(cl.title === 'Changelog' && cl.lang === 'en' && cl.h4 === 'Added', `about: changelog ${JSON.stringify(cl)}`)
-  assert(cl.versions[0] === '1.5.0' && /2026-11-30/.test(cl.first) && cl.versions.join(',') === '1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  assert(cl.title === 'Changelog' && cl.lang === 'en' && ['Added', 'Changed', 'Fixed'].includes(cl.h4), `about: changelog ${JSON.stringify(cl)}`)
+  assert(cl.versions[0] === '1.6.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
   await page.click('#about-done')
