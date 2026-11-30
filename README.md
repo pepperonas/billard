@@ -16,16 +16,17 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1192](https://img.shields.io/badge/Unit--Tests-1192-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 21,7k](https://img.shields.io/badge/Codezeilen-21%2C7k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 21,2k](https://img.shields.io/badge/Testcode-21%2C2k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 92](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-92-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1205](https://img.shields.io/badge/Unit--Tests-1205-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 22,4k](https://img.shields.io/badge/Codezeilen-22%2C4k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 21,5k](https://img.shields.io/badge/Testcode-21%2C5k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 96](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-96-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
+  <a href="CHANGELOG.md"><img alt="Version 1.5.0" src="https://img.shields.io/badge/Version-1.5.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -168,6 +169,8 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 ## Spielen
 
 Ohne Parameter öffnet das Startmenü: Spiel (8-Ball oder Snooker), Modus, Stärke, Regeln und Namen. Menü und Einstellungen merkt sich das Spiel im Browser.
+
+**Anleitung im Spiel:** Unter „Spielen“ und „Einstellungen“ stehen im Startmenü „Anleitung“ und „Über die App“. Die Anleitung erklärt in kurzen, aufklappbaren Abschnitten das Stoßen mit Maus, Finger, Tastatur und Controller, Kamera und Wiederholung, die Regeln von 8-Ball (offiziell und Kneipe) und Snooker, alle Modi und ein paar Tipps. „Über die App“ zeigt Version und Build, Quelltext, Datenschutz, Impressum, Lizenzen und die [Änderungen](CHANGELOG.md) (englisch, nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); die Version in `package.json` ist die einzige Quelle).
 
 | Modus | Was passiert |
 |---|---|
