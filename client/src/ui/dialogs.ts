@@ -9,7 +9,7 @@ import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
  */
 /** Texts are functions: they are written again in place after a language change (`retext.ts`). */
 type Text = () => string
-/** `extra`: a smaller secondary button; consecutive extras share a row (the start menu's guide and about). */
+/** `extra`: a quieter secondary button (the start menu's guide and about). */
 export type Button = { label: Text; primary?: boolean; extra?: boolean; id?: string; onClick: () => void }
 export interface ModalOptions {
   title: Text

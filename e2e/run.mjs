@@ -2868,8 +2868,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
 await check('guide+about controller: the guide and about open by D-pad + A, ↓ reads the guide, B closes both and the changelog', 'pad guide:', async (ctx) => {
   const { page, errors } = await open(ctx, COUNTER ? 'nopadfocus=1' : '', [padStub(PS_ID)], false)
   await page.waitForSelector('#menu-guide')
-  // ↓ from „Einstellungen“ lands on one of the pair, ← takes the guide
-  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-guide' || f?.id === 'menu-about', 16) && await padSeek(page, 'left', (f) => f?.id === 'menu-guide', 2), `pad guide: „Anleitung“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-guide', 16), `pad guide: „Anleitung“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
   await page.waitForSelector('#modal-root .guide-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open the guide') })
   // ↓ reads on: the panel scrolls or the next section head takes the focus; A on a head folds it open
@@ -2884,7 +2883,7 @@ await check('guide+about controller: the guide and about open by D-pad + A, ↓ 
   assert(opened && /L-Stick ← →: zielen/.test(opened) && /✕ antippen/.test(opened), 'pad guide: A did not fold „So stößt du“ open with PlayStation glyphs')
   await padTap(page, 'b')
   await page.waitForFunction(() => !document.querySelector('#modal-root .guide-dialog') && document.activeElement?.id === 'menu-guide', null, { timeout: 3000 }).catch(() => { throw new Error('pad guide: B did not close the guide back to its button') })
-  assert(await padSeek(page, 'right', (f) => f?.id === 'menu-about', 3), `pad guide: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-about', 2), `pad guide: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
   await page.waitForSelector('#modal-root .about-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open about') })
   assert(await padSeek(page, 'right', (f) => f?.id === 'about-changelog', 4), `pad guide: the changelog chip not reached (${JSON.stringify(await focusInfo(page))})`)

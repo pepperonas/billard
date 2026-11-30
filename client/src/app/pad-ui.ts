@@ -275,8 +275,7 @@ function candidates(scope: FocusScope): HTMLElement[] {
     const m = topModal()
     if (!m) return []
     // links and the guide's section heads (`<summary>`) too: the about dialog and the guide are fully usable by pad.
-    // Not the start menu's legal footer: ↓ from „Einstellungen“ would pass the half-width guide/about pair for it
-    // (the footer is centred, the pair is not); the same pages are in „Über die App“.
+    // Not the start menu's legal footer (never reachable by pad before; the same pages are in „Über die App“).
     return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]:not(.menu-legal a), summary')].filter(usable)
   }
   const root = document.querySelector<HTMLElement>(scope === 'call' ? SPOTS : NOMS)

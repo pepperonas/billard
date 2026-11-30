@@ -178,9 +178,8 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 .menu-legal a:hover { color: var(--gold); }
 .menu-legal a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 .menu.pause h2 { text-align: center; }
-/* the start menu's guide and about: a pair of quieter buttons side by side under Play and Settings */
-.menu.start .modal-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.menu.start .modal-buttons .btn:not(.extra) { grid-column: 1 / -1; }
+/* the start menu's guide and about: quieter full-width buttons under Play and Settings (full width on purpose: a
+   half-width pair drew the pad's ↓ from the 8-ball rules straight past the names and Play, pad-nav pickFocus) */
 .btn.extra { min-height: 44px; padding: 0 12px; font-size: 15px; font-weight: 600; color: var(--ink-soft); background: transparent; }
 .btn.extra:hover { color: var(--ink); }
 /* the guide (start menu → Anleitung): one <details> per section, the first open */
