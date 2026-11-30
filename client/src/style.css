@@ -232,6 +232,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 .about .btn.donate { display: flex; align-items: center; justify-content: center; margin: 12px auto 0; width: fit-content; min-height: 44px; text-decoration: none; color: var(--ink); border-color: var(--line-gold); }
 /* the changelog (about → Änderungen), always in English */
 .changelog { margin-top: 8px; }
+.changelog:focus { outline: none; }
 .release { padding: 12px 0; border-top: 1px solid rgba(241, 236, 226, .12); }
 .release:first-child { border-top: 0; }
 .release h3 { margin: 0; font: 700 22px/1.2 var(--serif); color: var(--gold); }

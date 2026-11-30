@@ -130,6 +130,9 @@ export function changelogDialog(releases: Release[] = RELEASES): Modal {
   const body = document.createElement('div')
   body.className = 'changelog'
   body.lang = 'en'
+  // Focus the text, not „Done“: the button sits sticky at the end of the scrolling panel,
+  // and focusing it scrolled the panel to somewhere in the middle of the list.
+  body.tabIndex = 0
   for (const r of releases) {
     const sec = document.createElement('section')
     sec.className = 'release'
@@ -166,6 +169,8 @@ export function changelogDialog(releases: Release[] = RELEASES): Modal {
     body,
     dismissible: true,
     buttons: [{ label: () => t('settings.done'), primary: true, id: 'changelog-done', onClick: () => m?.close() }],
+    focus: () => body,
+    focusNoScroll: true,
   })
   return m
 }
