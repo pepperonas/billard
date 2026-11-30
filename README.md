@@ -16,10 +16,10 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1205](https://img.shields.io/badge/Unit--Tests-1205-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 22,4k](https://img.shields.io/badge/Codezeilen-22%2C4k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 21,5k](https://img.shields.io/badge/Testcode-21%2C5k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 96](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-96-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1214](https://img.shields.io/badge/Unit--Tests-1214-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 22,6k](https://img.shields.io/badge/Codezeilen-22%2C6k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 21,7k](https://img.shields.io/badge/Testcode-21%2C7k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 100](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-100-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
@@ -170,7 +170,7 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 Ohne Parameter öffnet das Startmenü: Spiel (8-Ball oder Snooker), Modus, Stärke, Regeln und Namen. Menü und Einstellungen merkt sich das Spiel im Browser.
 
-**Anleitung im Spiel:** Unter „Spielen“ und „Einstellungen“ stehen im Startmenü „Anleitung“ und „Über die App“. Die Anleitung erklärt in kurzen, aufklappbaren Abschnitten das Stoßen mit Maus, Finger, Tastatur und Controller, Kamera und Wiederholung, die Regeln von 8-Ball (offiziell und Kneipe) und Snooker, alle Modi und ein paar Tipps. „Über die App“ zeigt Version und Build, Quelltext, Datenschutz, Impressum, Lizenzen und die [Änderungen](CHANGELOG.md) (englisch, nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); die Version in `package.json` ist die einzige Quelle).
+**Anleitung im Spiel:** Unter „Spielen“ und „Einstellungen“ stehen im Startmenü „Anleitung“ und „Über die App“. Die Anleitung erklärt in kurzen, aufklappbaren Abschnitten das Stoßen mit Maus, Finger, Tastatur und Controller, Kamera und Wiederholung, die Regeln von 8-Ball (offiziell und Kneipe) und Snooker, alle Modi und ein paar Tipps. „Über die App“ zeigt Version und Build, Quelltext, Datenschutz und Impressum (beide als Dialog im Spiel), Lizenzen und die [Änderungen](CHANGELOG.md) (englisch, nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); die Version in `package.json` ist die einzige Quelle).
 
 | Modus | Was passiert |
 |---|---|
@@ -321,7 +321,7 @@ Ein Stufenwechsel baut die neue Szene neben der alten auf und tauscht erst dann,
 
 ## Datenschutz
 
-Keine Cookies, kein Tracking, keine Werbung, keine externen Anfragen. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher des Servers gehalten, solange der Raum besteht. Einstellungen liegen im Browser. Details: [`datenschutz.html`](https://billard.celox.io/datenschutz.html) im Spiel, Impressum auf [celox.io](https://celox.io/impressum).
+Keine Cookies, kein Tracking, keine Werbung, keine externen Anfragen. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher des Servers gehalten, solange der Raum besteht. Einstellungen liegen im Browser. Details: [`datenschutz.html`](https://billard.celox.io/datenschutz.html), Anbieter: [`impressum.html`](https://billard.celox.io/impressum.html). Im Spiel öffnen beide Texte als Dialog (Startmenü unten und „Über die App“), Quelle ist jeweils die Seite selbst.
 
 ## Entwickeln
 

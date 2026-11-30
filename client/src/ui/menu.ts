@@ -1,6 +1,7 @@
 import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { openModal, type Modal } from './dialogs.ts'
+import { bindLegalLinks, LEGAL_PAGES } from './legal.ts'
 import { attr, prop, txt } from './retext.ts'
 import { AI_LEVELS, cleanName, EIGHT_RULES, NAME_MAX, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
@@ -257,10 +258,10 @@ export function menuExtras(o: { guide?: () => void; about?: () => void }): [stri
   return out
 }
 
-/** The legal links under the start menu: the privacy page of this site and the operator's imprint on celox.io. */
-export const LEGAL_LINKS: readonly { key: Key; href: string; external: boolean }[] = [
-  { key: 'menu.privacy', href: './datenschutz.html', external: false },
-  { key: 'menu.imprint', href: 'https://celox.io/impressum', external: true },
+/** The legal links under the start menu: the privacy notice and the imprint, both pages of this site (opened as dialogs). */
+export const LEGAL_LINKS: readonly { id: string; key: Key; href: string }[] = [
+  { id: 'menu-privacy', key: 'menu.privacy', href: LEGAL_PAGES.privacy },
+  { id: 'menu-imprint', key: 'menu.imprint', href: LEGAL_PAGES.imprint },
 ]
 
 function legalFooter(): HTMLElement {
@@ -269,13 +270,12 @@ function legalFooter(): HTMLElement {
   attr(foot, 'aria-label', () => `${t('menu.privacy')} · ${t('menu.imprint')}`)
   for (const l of LEGAL_LINKS) {
     const a = txt(document.createElement('a'), () => t(l.key))
+    a.id = l.id
     a.href = l.href
-    if (l.external) {
-      a.target = '_blank'
-      a.rel = 'noopener'
-    }
     foot.append(a)
   }
+  // a plain click opens the text as a dialog; the address stays for no-JS visitors, crawlers and a new tab
+  bindLegalLinks(foot)
   return foot
 }
 

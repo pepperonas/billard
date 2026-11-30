@@ -256,9 +256,9 @@ describe('deploy: package and crawler files', () => {
     expect(pkg.devDependencies?.three).toBeDefined()
   })
 
-  it('the sitemap lists the start page and the privacy page', () => {
+  it('the sitemap lists the start page, the privacy page and the imprint', () => {
     const map = readFileSync(new URL('../../client/public/sitemap.xml', import.meta.url), 'utf8')
     const locs = [...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
-    expect(locs).toEqual(['https://billard.celox.io/', 'https://billard.celox.io/datenschutz.html'])
+    expect(locs).toEqual(['https://billard.celox.io/', 'https://billard.celox.io/datenschutz.html', 'https://billard.celox.io/impressum.html'])
   })
 })

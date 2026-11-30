@@ -2713,32 +2713,23 @@ await check('pwa: update — build B deployed over A: the toast shows only at re
 })
 
 // legal and link preview (step 8 / task 4), against the production server (its content types): the start menu's footer
-// links the privacy page (same site, with its stylesheet and a way back) and the imprint on celox.io (new tab);
-// robots.txt and sitemap.xml are served; the page names og.jpg, a 1200×630 JPEG of at most 300 KB (WhatsApp drops
-// larger previews), and favicon.ico is served as an icon.
+// links the privacy page and the imprint, both pages of this site (real addresses: no-JS visitors and crawlers reach
+// them; the app opens them as dialogs, checked below); robots.txt and sitemap.xml are served; the page names og.jpg,
+// a 1200×630 JPEG of at most 300 KB (WhatsApp drops larger previews), and favicon.ico is served as an icon.
 // Broken (--counter): the footer is removed from the start menu.
-await check('legal: the start menu links privacy and imprint; the privacy page, robots.txt, sitemap.xml, og.jpg and favicon.ico are served', 'legal:', async (ctx) => {
+await check('legal: the start menu links privacy and imprint; robots.txt, sitemap.xml, og.jpg and favicon.ico are served', 'legal:', async (ctx) => {
   const base = await gameServer()
   // (observed from the document's start: the module builds the menu before DOMContentLoaded)
   const hide = () => new MutationObserver(() => document.querySelector('.menu-legal')?.remove()).observe(document, { childList: true, subtree: true })
   const { page, errors } = await open(ctx, '', COUNTER ? hide : null, false, base)
-  const links = await page.evaluate(() => [...document.querySelectorAll('#modal-root .menu-legal a')].filter((a) => a.getClientRects().length > 0).map((a) => ({ text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel })))
+  const links = await page.evaluate(() => [...document.querySelectorAll('#modal-root .menu-legal a')].filter((a) => a.getClientRects().length > 0).map((a) => ({ id: a.id, text: a.textContent, href: a.getAttribute('href'), target: a.target })))
   assert(links.length === 2, `legal: the start menu shows ${links.length} legal links ${JSON.stringify(links)}`)
-  assert(links[0].href === './datenschutz.html' && /Datenschutz|Privacy/.test(links[0].text), `legal: no privacy link ${JSON.stringify(links[0])}`)
-  assert(links[1].href === 'https://celox.io/impressum' && links[1].target === '_blank' && links[1].rel.includes('noopener'), `legal: no imprint link ${JSON.stringify(links[1])}`)
-  await page.click('#modal-root .menu-legal a[href="./datenschutz.html"]')
-  await page.waitForURL(/datenschutz\.html$/)
-  const legal = await page.evaluate(() => ({ h1: document.querySelector('h1')?.textContent, bg: getComputedStyle(document.body).backgroundColor, back: document.querySelector('a.back')?.getAttribute('href') }))
-  assert(/Datenschutz/.test(legal.h1 ?? '') && legal.bg === 'rgb(13, 26, 20)' && legal.back === './', `legal: the privacy page ${JSON.stringify(legal)}`)
-  // back to the game (without ?debug=1 now: the start menu is what comes back)
-  await page.click('a.back')
-  await page.waitForSelector('#menu-play', { timeout: 40_000 }).catch(() => {
-    throw new Error('legal: the way back from the privacy page does not reach the start menu')
-  })
+  assert(links[0].id === 'menu-privacy' && links[0].href === './datenschutz.html' && /Datenschutz|Privacy/.test(links[0].text) && !links[0].target, `legal: no privacy link ${JSON.stringify(links[0])}`)
+  assert(links[1].id === 'menu-imprint' && links[1].href === './impressum.html' && /Impressum|Imprint/.test(links[1].text) && !links[1].target, `legal: no imprint link ${JSON.stringify(links[1])}`)
   const robots = await page.request.get(base + 'robots.txt')
   assert(robots.ok() && /^text\/plain/.test(robots.headers()['content-type']) && (await robots.text()).includes('Sitemap: https://billard.celox.io/sitemap.xml'), `legal: robots.txt ${robots.status()} ${robots.headers()['content-type']}`)
   const map = await page.request.get(base + 'sitemap.xml')
-  assert(map.ok() && /^application\/xml/.test(map.headers()['content-type']) && (await map.text()).includes('<loc>https://billard.celox.io/</loc>') && (await map.text()).includes('<loc>https://billard.celox.io/datenschutz.html</loc>'), `legal: sitemap.xml ${map.status()} ${map.headers()['content-type']}`)
+  assert(map.ok() && /^application\/xml/.test(map.headers()['content-type']) && (await map.text()).includes('<loc>https://billard.celox.io/</loc>') && (await map.text()).includes('<loc>https://billard.celox.io/datenschutz.html</loc>') && (await map.text()).includes('<loc>https://billard.celox.io/impressum.html</loc>'), `legal: sitemap.xml ${map.status()} ${map.headers()['content-type']}`)
   const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:card"]')?.content, twImage: document.querySelector('meta[name="twitter:image"]')?.content, canonical: document.querySelector('link[rel="canonical"]')?.href }))
   assert(meta.og === 'https://billard.celox.io/og.jpg' && meta.tw === 'summary_large_image' && meta.twImage === meta.og && meta.canonical === 'https://billard.celox.io/', `legal: link preview meta ${JSON.stringify(meta)}`)
   const og = await page.request.get(base + 'og.jpg')
@@ -2755,6 +2746,38 @@ await check('legal: the start menu links privacy and imprint; the privacy page, 
   const ico = await page.request.get(base + 'favicon.ico')
   assert(ico.ok() && ico.headers()['content-type'] === 'image/x-icon' && (await ico.body()).readUInt16LE(2) === 1, `legal: favicon.ico ${ico.status()} ${ico.headers()['content-type']}`)
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// both legal pages standalone, against the production server: text/html, the same look (legal.css: the club's dark
+// ground, the gold title), their favicons, a way back that reaches the start menu; the privacy page names the imprint on
+// this site. Broken (--counter): legal.css is not served.
+await check('legal pages: /datenschutz.html and /impressum.html load standalone with legal.css and lead back to the start menu', 'legal pages:', async (ctx) => {
+  const base = await gameServer()
+  const page = await ctx.newPage()
+  if (COUNTER) await page.route('**/legal.css', (r) => r.abort())
+  for (const [file, h1, text] of [['datenschutz.html', 'Datenschutzerklärung für Billard', '1. Verantwortlicher'], ['impressum.html', 'Impressum', 'Angaben gemäß § 5 DDG']]) {
+    const res = await page.goto(base + file)
+    assert(res.ok() && res.headers()['content-type'] === 'text/html; charset=utf-8', `legal pages: ${file} ${res.status()} ${res.headers()['content-type']}`)
+    const p = await page.evaluate(() => ({
+      h1: document.querySelector('h1')?.textContent,
+      bg: getComputedStyle(document.body).backgroundColor,
+      gold: getComputedStyle(document.querySelector('h1')).color,
+      back: document.querySelector('a.back')?.getAttribute('href'),
+      backH: document.querySelector('a.back')?.getBoundingClientRect().height,
+      icons: [...document.querySelectorAll('link[rel="icon"]')].map((l) => l.getAttribute('href')),
+      text: document.querySelector('main')?.textContent ?? '',
+      imprint: [...document.querySelectorAll('main a')].filter((a) => /Impressum/.test(a.textContent)).map((a) => a.getAttribute('href')),
+    }))
+    assert(p.h1 === h1 && p.bg === 'rgb(13, 26, 20)' && p.gold === 'rgb(240, 194, 122)' && p.back === './' && p.backH >= 44, `legal pages: ${file} looks wrong ${JSON.stringify({ ...p, text: undefined })}`)
+    assert(p.icons.join(',') === './favicon.svg,./favicon.ico' && p.text.includes(text), `legal pages: ${file} ${JSON.stringify(p.icons)}`)
+    if (file === 'datenschutz.html') assert(p.imprint.length === 2 && p.imprint.every((h) => h === './impressum.html'), `legal pages: the privacy page names the imprint at ${p.imprint}`)
+    else assert(/Dieses Spiel ist ein Angebot von celox\.io\./.test(p.text) && /Flughafenstraße 24/.test(p.text) && /16\/470\/02351/.test(p.text), 'legal pages: the imprint text is incomplete')
+  }
+  // the imprint's way back reaches the start menu
+  await page.click('a.back')
+  await page.waitForSelector('#menu-play', { timeout: 40_000 }).catch(() => {
+    throw new Error('legal pages: the way back from the imprint does not reach the start menu')
+  })
 })
 
 // --- start menu: „Anleitung“ and „Über die App“ (1.5.0) --------------------------------------------------------------
@@ -2842,7 +2865,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     ['about-source', 'Quelltext', 'https://github.com/pepperonas/billard', true],
     ['about-changelog', 'Änderungen', null, false],
     ['about-privacy', 'Datenschutz', './datenschutz.html', false],
-    ['about-imprint', 'Impressum', 'https://celox.io/impressum', true],
+    ['about-imprint', 'Impressum', './impressum.html', false],
   ]
   for (const [i, [id, text, href, ext]] of want.entries()) {
     const c = a.chips[i]
@@ -2894,6 +2917,126 @@ await check('guide+about controller: the guide and about open by D-pad + A, ↓ 
   await padTap(page, 'b')
   await page.waitForFunction(() => !document.querySelector('#modal-root .about-dialog') && document.activeElement?.id === 'menu-about', null, { timeout: 3000 }).catch(() => { throw new Error('pad guide: B did not close about back to its button') })
   assert(await page.evaluate(() => !!document.querySelector('#modal-root .menu.start')), 'pad guide: the start menu is gone')
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, undefined, DE)
+
+// --- Datenschutz and Impressum as dialogs (branch rechtliches) --------------------------------------------------------
+/** The open legal dialog: its title, text, where the focus is, its box, the „Fertig“ button's box. */
+const legalState = (page, doc) => page.evaluate((doc) => {
+  const p = document.querySelector(`#modal-root .legal-${doc}`)
+  if (!p) return null
+  const r = p.getBoundingClientRect()
+  const done = document.getElementById('legal-done')?.getBoundingClientRect()
+  const top = [...document.querySelectorAll('#modal-root .modal')].pop()
+  return {
+    title: p.querySelector('h2')?.textContent,
+    text: p.querySelector('.legal-body')?.textContent ?? '',
+    top: top === p,
+    focus: document.activeElement?.className ?? '',
+    inBody: !!document.activeElement?.closest?.('.legal-body'),
+    scroll: p.scrollHeight > p.clientHeight,
+    box: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+    done: done ? { w: done.width, h: done.height, bottom: done.bottom } : null,
+    back: !!p.querySelector('.page-only, a.back'),
+    over: document.documentElement.scrollWidth - innerWidth,
+    url: location.pathname,
+  }
+}, doc)
+const LEGAL = {
+  privacy: { title: 'Datenschutzerklärung für Billard', texts: ['1. Verantwortlicher', 'Berliner Beauftragte für Datenschutz'] },
+  imprint: { title: 'Impressum', texts: ['Angaben gemäß § 5 DDG', 'Flughafenstraße 24', 'Dieses Spiel ist ein Angebot von celox.io.'] },
+}
+function legalOk(s, doc, vp, where) {
+  assert(s, `legal dialogs: ${doc} did not open as a dialog ${where}`)
+  const w = LEGAL[doc]
+  assert(s.top && s.title === w.title && w.texts.every((x) => s.text.includes(x)) && !s.back && s.url === '/', `legal dialogs: ${doc} ${where} ${JSON.stringify({ ...s, text: s.text.slice(0, 80) })}`)
+  assert(s.done && s.done.h >= 44 && s.done.w >= 44 && s.done.bottom <= vp.height + 0.5 && s.box.left >= 0 && s.box.right <= vp.width && s.over <= 0, `legal dialogs: ${doc} ${where} box ${JSON.stringify({ box: s.box, done: s.done, over: s.over })}`)
+}
+for (const [label, vp, extra] of [['1280', { width: 1280, height: 800 }, DE], ['390×844 touch', PHONE_VP, { ...PHONE_EXTRA[0], ...DE }]]) {
+  // broken (--counter): `&nolegal=1`, the links navigate to their pages
+  await check(`legal dialogs (${label}): the start menu's Datenschutz and Impressum open as dialogs (title, text, „Fertig“ ≥ 44 px), the privacy text opens the imprint on top, Escape and „Fertig“ give the focus back`, 'legal dialogs:', async (ctx) => {
+    const { page, errors } = await open(ctx, COUNTER ? 'nolegal=1' : '', null, false)
+    const touch = !!extra.hasTouch
+    const hit = (sel) => (touch ? page.tap(sel) : page.click(sel))
+    await page.waitForSelector('#menu-privacy')
+    const foot = await page.evaluate(() => ['menu-privacy', 'menu-imprint'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { id, w: r.width, h: r.height, bottom: r.bottom } }))
+    for (const f of foot) assert(f.h >= 44 && f.w >= 44, `legal dialogs: footer link ${JSON.stringify(f)}`)
+    await hit('#menu-privacy')
+    await page.waitForSelector('#modal-root .legal-privacy', { timeout: 3000 }).catch(() => {})
+    const s = await legalState(page, 'privacy')
+    legalOk(s, 'privacy', vp, 'from the start menu')
+    const scrolled = await page.evaluate(() => document.querySelector('#modal-root .legal-privacy').scrollTop)
+    assert(s.focus === 'legal-body' && scrolled === 0, `legal dialogs: privacy focus on ${s.focus}, scrolled ${scrolled}`)
+    // the imprint named in the privacy text opens on top; Escape goes back to the privacy text
+    await hit('#modal-root .legal-privacy .legal-body a[href="./impressum.html"]')
+    await page.waitForSelector('#modal-root .legal-imprint', { timeout: 3000 }).catch(() => {})
+    legalOk(await legalState(page, 'imprint'), 'imprint', vp, 'from the privacy text')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#modal-root .legal-imprint'), null, { timeout: 3000 })
+    assert((await legalState(page, 'privacy'))?.top, 'legal dialogs: Escape on the imprint did not go back to the privacy text')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#modal-root .legal-dialog'), null, { timeout: 3000 })
+    assert(await page.evaluate(() => document.activeElement?.id === 'menu-privacy' && !!document.querySelector('#modal-root .menu.start')), 'legal dialogs: Escape did not give the focus back to „Datenschutz“')
+    await hit('#menu-imprint')
+    await page.waitForSelector('#modal-root .legal-imprint', { timeout: 3000 }).catch(() => {})
+    legalOk(await legalState(page, 'imprint'), 'imprint', vp, 'from the start menu')
+    await hit('#legal-done')
+    await page.waitForFunction(() => !document.querySelector('#modal-root .legal-dialog'), null, { timeout: 3000 })
+    assert(await page.evaluate(() => document.activeElement?.id === 'menu-imprint'), 'legal dialogs: „Fertig“ did not give the focus back to „Impressum“')
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  }, vp, extra)
+}
+
+// broken (--counter): `&nolegal=1`, the chips navigate to their pages
+await check('legal dialogs (about): the about chips open Datenschutz and Impressum as dialogs over about and give the focus back', 'legal dialogs:', async (ctx) => {
+  const vp = { width: 1280, height: 800 }
+  const { page, errors } = await open(ctx, COUNTER ? 'nolegal=1' : '', null, false)
+  await page.waitForSelector('#menu-about')
+  await page.click('#menu-about')
+  await page.waitForSelector('#modal-root .about-dialog')
+  for (const [chip, doc, close] of [['about-privacy', 'privacy', 'Escape'], ['about-imprint', 'imprint', 'done']]) {
+    await page.click('#' + chip)
+    await page.waitForSelector(`#modal-root .legal-${doc}`, { timeout: 3000 }).catch(() => {})
+    legalOk(await legalState(page, doc), doc, vp, 'from the about chip')
+    if (close === 'Escape') await page.keyboard.press('Escape')
+    else await page.click('#legal-done')
+    await page.waitForFunction(() => !document.querySelector('#modal-root .legal-dialog'), null, { timeout: 3000 })
+    assert(await page.evaluate((chip) => document.activeElement?.id === chip && !!document.querySelector('#modal-root .about-dialog'), chip), `legal dialogs: closing ${doc} did not give the focus back to its chip`)
+  }
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, undefined, DE)
+
+// broken (--counter): `&nopadfocus=1`, the pad moves and activates no focus
+await check('legal controller: Datenschutz and Impressum open by D-pad + A from the start menu and the about chips, ↓ scrolls, B closes them back to their link', 'pad legal:', async (ctx) => {
+  const { page, errors } = await open(ctx, COUNTER ? 'nopadfocus=1' : '', [padStub(PS_ID)], false)
+  await page.waitForSelector('#menu-privacy')
+  const opened = async (doc, where) => {
+    await padTap(page, 'a')
+    await page.waitForSelector(`#modal-root .legal-${doc}`, { timeout: 3000 }).catch(() => { throw new Error(`pad legal: A did not open ${doc} ${where}`) })
+  }
+  const closed = async (id, where) => {
+    await padTap(page, 'b')
+    await page.waitForFunction((id) => !document.querySelector('#modal-root .legal-dialog') && document.activeElement?.id === id, id, { timeout: 3000 }).catch(() => { throw new Error(`pad legal: B did not close the dialog back to ${id} ${where}`) })
+  }
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-privacy', 16), `pad legal: „Datenschutz“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  await opened('privacy', 'from the start menu')
+  // ↓ reads on: through the links in sight, then the long text scrolls (it opened at its top)
+  const top = () => page.evaluate(() => document.querySelector('#modal-root .legal-privacy').scrollTop)
+  const t0 = await top()
+  for (let i = 0; i < 4 && (await top()) <= t0; i++) await padTap(page, 'down')
+  assert(t0 === 0 && (await top()) > t0, `pad legal: ↓ did not scroll the privacy text (${t0} → ${await top()})`)
+  await closed('menu-privacy', 'from the start menu')
+  assert(await padSeek(page, 'right', (f) => f?.id === 'menu-imprint', 3), `pad legal: „Impressum“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  await opened('imprint', 'from the start menu')
+  await closed('menu-imprint', 'from the start menu')
+  assert(await padSeek(page, 'up', (f) => f?.id === 'menu-about', 4), `pad legal: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForSelector('#modal-root .about-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad legal: A did not open about') })
+  for (const [chip, doc] of [['about-privacy', 'privacy'], ['about-imprint', 'imprint']]) {
+    assert(await padSeek(page, 'right', (f) => f?.id === chip, 5), `pad legal: ${chip} not reached (${JSON.stringify(await focusInfo(page))})`)
+    await opened(doc, 'from the about chip')
+    await closed(chip, 'from the about chip')
+  }
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 }, undefined, DE)
 

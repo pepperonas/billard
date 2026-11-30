@@ -3,6 +3,7 @@ import { t, tf, type Key } from '../i18n.ts'
 import { BUILD } from '../net/version.ts'
 import { parseChangelog, type Release } from './changelog.ts'
 import { openModal, type Modal } from './dialogs.ts'
+import { bindLegalLinks, LEGAL_PAGES } from './legal.ts'
 import { txt } from './retext.ts'
 
 /** The app's semver (package.json via the Vite `define`); "dev" when run from source. */
@@ -14,8 +15,8 @@ export const ABOUT = {
   website: 'https://celox.io',
   websiteLabel: 'celox.io',
   source: 'https://github.com/pepperonas/billard',
-  privacy: './datenschutz.html',
-  imprint: 'https://celox.io/impressum',
+  privacy: LEGAL_PAGES.privacy,
+  imprint: LEGAL_PAGES.imprint,
   donate: 'https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard',
   license: 'https://github.com/pepperonas/billard/blob/main/LICENSE',
   three: 'https://threejs.org',
@@ -23,12 +24,12 @@ export const ABOUT = {
   polyhaven: 'https://polyhaven.com',
 } as const
 
-/** The four link chips: source, changelog (opens the in-app changelog), privacy, imprint. */
+/** The four link chips: source, changelog (opens the in-app changelog), privacy and imprint (open as dialogs, legal.ts). */
 export const ABOUT_CHIPS: readonly { id: string; key: Key; href: string | null; external: boolean }[] = [
   { id: 'about-source', key: 'about.source', href: ABOUT.source, external: true },
   { id: 'about-changelog', key: 'about.changelog', href: null, external: false },
   { id: 'about-privacy', key: 'menu.privacy', href: ABOUT.privacy, external: false },
-  { id: 'about-imprint', key: 'menu.imprint', href: ABOUT.imprint, external: true },
+  { id: 'about-imprint', key: 'menu.imprint', href: ABOUT.imprint, external: false },
 ]
 
 /** CHANGELOG.md, parsed once at load (it is part of the bundle). */
@@ -111,6 +112,7 @@ export function aboutDialog(o: { version?: string; build?: string } = {}): Modal
   const hint = txt(document.createElement('p'), () => t('about.donateHint'))
   hint.className = 'about-donate-hint'
   body.append(head, tag, chips, lic, hint, donate)
+  bindLegalLinks(chips)
   let m: Modal | null = null
   m = openModal({
     title: () => t('about.title'),

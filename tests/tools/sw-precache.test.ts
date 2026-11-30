@@ -6,7 +6,7 @@ import { injectPrecache, precachePlan, PRECACHE_MAX } from '../../tools/sw-preca
 import { levelMedia } from '../../client/src/render/media'
 
 const ROOT = join(__dirname, '../..')
-const SHELL = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-180.png', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'favicon.ico', 'datenschutz.html', 'assets/index-AbCd1234.js', 'assets/index-AbCd1234.css', 'assets/three-Xy_z9876.js', 'assets/worker-QwEr5678.js', 'assets/ai-worker-Zx-c1234.js', 'assets/LICENSES.md']
+const SHELL = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-180.png', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'favicon.ico', 'datenschutz.html', 'impressum.html', 'legal.css', 'assets/index-AbCd1234.js', 'assets/index-AbCd1234.css', 'assets/three-Xy_z9876.js', 'assets/worker-QwEr5678.js', 'assets/ai-worker-Zx-c1234.js', 'assets/LICENSES.md']
 /** Every media file of every level, as the asset build ships them. */
 const ALL_MEDIA = [...new Set(['low', 'medium', 'high', 'ultra'].flatMap((q) => levelMedia(q as 'low')))]
 const NOT_GAME = ['og.jpg', 'robots.txt', 'sitemap.xml']
@@ -66,5 +66,7 @@ describe('precachePlan', () => {
     // what the built worker installs is exactly this plan
     const sw = readFileSync(join(dist, 'sw.js'), 'utf8')
     expect(JSON.parse(/const FILES = (\[.*?\])/.exec(sw)![1]!)).toEqual([...list].sort())
+    // both legal pages and their stylesheet are installed (offline, the links still reach them)
+    for (const f of ['datenschutz.html', 'impressum.html', 'legal.css']) expect(list, f).toContain(f)
   }, 120_000)
 })

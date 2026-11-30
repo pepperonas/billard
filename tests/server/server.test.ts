@@ -147,7 +147,7 @@ describe('server: static files', () => {
     }
   })
 
-  it('serves the crawler files and the privacy page with their content types; unknown paths stay 404', async () => {
+  it('serves the crawler files and both legal pages with their content types; unknown paths stay 404', async () => {
     const s = await boot()
     writeFileSync(join(dir, 'site', 'robots.txt'), 'User-agent: *')
     writeFileSync(join(dir, 'site', 'sitemap.xml'), '<urlset/>')
@@ -162,7 +162,12 @@ describe('server: static files', () => {
     expect(d.status).toBe(200)
     expect(d.headers['content-type']).toBe('text/html; charset=utf-8')
     expect(d.body).toContain('Datenschutz')
-    expect((await get(s.port, '/impressum.html')).status).toBe(404)
+    writeFileSync(join(dir, 'site', 'impressum.html'), '<!doctype html><title>Impressum</title>')
+    const i = await get(s.port, '/impressum.html')
+    expect(i.status).toBe(200)
+    expect(i.headers['content-type']).toBe('text/html; charset=utf-8')
+    expect(i.body).toContain('Impressum')
+    expect((await get(s.port, '/agb.html')).status).toBe(404)
   })
 
   it('sends Last-Modified and answers If-Modified-Since with 304 (no body) while the file has not changed', async () => {

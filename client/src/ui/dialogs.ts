@@ -25,6 +25,8 @@ export interface ModalOptions {
   onClose?: () => void
   /** The element focused first (default: the first button). */
   focus?: () => HTMLElement | null
+  /** Focus it without scrolling (a long text focused as a whole keeps its title in view). */
+  focusNoScroll?: boolean
 }
 export type Modal = { el: HTMLElement; close(): void; readonly open: boolean }
 
@@ -138,7 +140,7 @@ export function openModal(o: ModalOptions): Modal {
   }
   window.addEventListener('keydown', onKey, true)
   stack.push(m)
-  ;(o.focus?.() ?? btns[0] ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel).focus()
+  ;(o.focus?.() ?? btns[0] ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel).focus(o.focusNoScroll ? { preventScroll: true } : undefined)
   changed()
   return m
 }

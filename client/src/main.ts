@@ -42,6 +42,7 @@ import { txt } from './ui/retext.ts'
 import { createPadUi } from './app/pad-ui.ts'
 import type { PadVendor } from './input/pad-nav.ts'
 import { NO_INTENTS } from './input/intents.ts'
+import { setLegalIntercept } from './ui/legal.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
 // demo or game, the flow = menus, dialogs, scoreboard, HUD, context loss, debug hooks), game/ (strokes: rules or
@@ -53,6 +54,8 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
+// debug &nolegal=1 (the e2e counter): Datenschutz and Impressum navigate to their pages instead of opening as dialogs
+setLegalIntercept(!(params.get('debug') === '1' && params.get('nolegal') === '1'))
 // debug `&oldpocket=1`: the deep pocket bags before round 2 (the e2e check's broken variant), before any table is built
 useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
 // debug `&noreturn=1`: potted pool balls stay hidden after the drop, nothing comes back in the ball return (the e2e

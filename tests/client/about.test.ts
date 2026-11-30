@@ -90,12 +90,12 @@ describe('start menu: guide and about', () => {
 })
 
 describe('about links', () => {
-  it('source, changelog (in-app), privacy, imprint; external ones open in a new tab', () => {
+  it('source, changelog (in-app), privacy, imprint (both pages of this site); external ones open in a new tab', () => {
     expect(ABOUT_CHIPS.map((c) => [c.id, c.href, c.external])).toEqual([
       ['about-source', 'https://github.com/pepperonas/billard', true],
       ['about-changelog', null, false],
       ['about-privacy', './datenschutz.html', false],
-      ['about-imprint', 'https://celox.io/impressum', true],
+      ['about-imprint', './impressum.html', false],
     ])
     expect(ABOUT.website).toBe('https://celox.io')
     expect(ABOUT.donate).toBe('https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard')

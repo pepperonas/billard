@@ -274,9 +274,9 @@ function candidates(scope: FocusScope): HTMLElement[] {
   if (scope === 'modal') {
     const m = topModal()
     if (!m) return []
-    // links and the guide's section heads (`<summary>`) too: the about dialog and the guide are fully usable by pad.
-    // Not the start menu's legal footer (never reachable by pad before; the same pages are in „Über die App“).
-    return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]:not(.menu-legal a), summary')].filter(usable)
+    // links and the guide's section heads (`<summary>`) too: the about dialog, the guide and the start menu's legal
+    // links (they open Datenschutz and Impressum as dialogs) are fully usable by pad.
+    return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary')].filter(usable)
   }
   const root = document.querySelector<HTMLElement>(scope === 'call' ? SPOTS : NOMS)
   const own = !root || root.classList.contains('off') || root.classList.contains('gone') ? [] : [...root.querySelectorAll<HTMLElement>('button')]
