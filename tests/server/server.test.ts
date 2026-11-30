@@ -141,7 +141,7 @@ describe('server: static files', () => {
 
   it('serves every file type the build produces with its content type', async () => {
     const s = await boot()
-    for (const [ext, type] of [['wasm', 'application/wasm'], ['ktx2', 'image/ktx2'], ['woff2', 'font/woff2'], ['webmanifest', 'application/manifest+json'], ['svg', 'image/svg+xml'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['ico', 'image/x-icon'], ['webp', 'image/webp'], ['json', 'application/json'], ['css', 'text/css; charset=utf-8']] as const) {
+    for (const [ext, type] of [['wasm', 'application/wasm'], ['ktx2', 'image/ktx2'], ['woff2', 'font/woff2'], ['webmanifest', 'application/manifest+json'], ['svg', 'image/svg+xml'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['ico', 'image/x-icon'], ['mp3', 'audio/mpeg'], ['webp', 'image/webp'], ['json', 'application/json'], ['css', 'text/css; charset=utf-8']] as const) {
       writeFileSync(join(dir, 'site', `f.${ext}`), 'x')
       expect((await get(s.port, `/f.${ext}`)).headers['content-type'], ext).toBe(type)
     }

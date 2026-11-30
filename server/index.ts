@@ -31,6 +31,7 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.hdr': 'image/vnd.radiance',
+  '.mp3': 'audio/mpeg',
   '.ktx2': 'image/ktx2',
   '.md': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
