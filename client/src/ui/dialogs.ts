@@ -9,7 +9,8 @@ import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
  */
 /** Texts are functions: they are written again in place after a language change (`retext.ts`). */
 type Text = () => string
-export type Button = { label: Text; primary?: boolean; id?: string; onClick: () => void }
+/** `extra`: a smaller secondary button; consecutive extras share a row (the start menu's guide and about). */
+export type Button = { label: Text; primary?: boolean; extra?: boolean; id?: string; onClick: () => void }
 export interface ModalOptions {
   title: Text
   /** Extra class on the panel (layout per dialog). */
@@ -75,7 +76,7 @@ export function openModal(o: ModalOptions): Modal {
     for (const b of o.buttons) {
       const el = document.createElement('button')
       el.type = 'button'
-      el.className = b.primary ? 'btn primary' : 'btn'
+      el.className = b.primary ? 'btn primary' : b.extra ? 'btn extra' : 'btn'
       if (b.id) el.id = b.id
       txt(el, b.label)
       el.addEventListener('click', b.onClick)
@@ -101,7 +102,8 @@ export function openModal(o: ModalOptions): Modal {
       window.removeEventListener('keydown', onKey, true)
       o.onClose?.()
       const top = stack[stack.length - 1]
-      if (top) (top.el.querySelector<HTMLElement>(FOCUSABLE) ?? top.el).focus()
+      // back to what opened it when that lies in the dialog below (the menu's „Anleitung“), else its first control
+      if (top) (before && top.el.contains(before) ? before : (top.el.querySelector<HTMLElement>(FOCUSABLE) ?? top.el)).focus()
       else if (before && document.contains(before)) before.focus()
       changed()
     },

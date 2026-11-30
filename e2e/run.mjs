@@ -55,7 +55,7 @@ if (!process.argv.includes('--no-build') && !REMOTE) {
     if (b.status !== 0) process.exit(b.status ?? 1)
   }
 }
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/plain' }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/plain', '.svg': 'image/svg+xml' }
 const server = createServer((req, res) => {
   let file = join(DIST, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, ''))
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
@@ -2756,6 +2756,147 @@ await check('legal: the start menu links privacy and imprint; the privacy page, 
   assert(ico.ok() && ico.headers()['content-type'] === 'image/x-icon' && (await ico.body()).readUInt16LE(2) === 1, `legal: favicon.ico ${ico.status()} ${ico.headers()['content-type']}`)
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
+
+// --- start menu: „Anleitung“ and „Über die App“ (1.5.0) --------------------------------------------------------------
+const DE = { locale: 'de-DE' }
+/** The start menu's buttons in order, their texts and boxes; whether each lies inside the window. */
+const menuButtons = (page) => page.evaluate(() => [...document.querySelectorAll('#modal-root .menu.start .modal-buttons button')].filter((b) => b.getClientRects().length).map((b) => {
+  const r = b.getBoundingClientRect()
+  return { id: b.id, text: b.textContent.trim(), top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height }
+}))
+for (const [label, vp, extra] of [['1280', { width: 1280, height: 800 }, DE], ['390×844 touch', PHONE_VP, { ...PHONE_EXTRA[0], ...DE }]]) {
+  // broken (--counter): `&noguide=1`, the menu without the two buttons
+  await check(`guide+about menu (${label}): „Anleitung“ and „Über die App“ under „Spielen“ and „Einstellungen“, at least 44 px, inside the window`, 'guide menu:', async (ctx) => {
+    const { page, errors } = await open(ctx, COUNTER ? 'noguide=1' : '', null, false)
+    await page.waitForSelector('#menu-play')
+    const b = await menuButtons(page)
+    const ids = b.map((x) => x.id)
+    assert(ids.join(',') === 'menu-play,menu-settings,menu-guide,menu-about', `guide menu: buttons ${ids.join(',')}`)
+    const [, set, guide, about] = b
+    assert(guide.text === 'Anleitung' && about.text === 'Über die App', `guide menu: texts ${guide.text} / ${about.text}`)
+    assert(guide.top >= set.bottom && about.top >= set.bottom, 'guide menu: the new buttons are not under the settings')
+    for (const x of b) assert(x.h >= 44 && x.w >= 44 && x.left >= 0 && x.right <= vp.width, `guide menu: ${x.id} ${x.w}×${x.h} at ${x.left}…${x.right}`)
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    assert(over <= 0, `guide menu: ${over} px sideways overflow`)
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  }, vp, extra)
+}
+
+// broken (--counter): the guide's sections removed as they appear
+await check('guide+about: the guide opens from the menu, seven sections (the first open, each folds), Escape and „Fertig“ close it and give the focus back', 'guide: sections', async (ctx) => {
+  const strip = () => new MutationObserver(() => document.querySelectorAll('.guide-section').forEach((d) => d.remove())).observe(document, { childList: true, subtree: true })
+  const { page, errors } = await open(ctx, '', COUNTER ? strip : null, false)
+  await page.waitForSelector('#menu-guide')
+  await page.click('#menu-guide')
+  await page.waitForSelector('#modal-root .guide-dialog')
+  const g = await page.evaluate(() => ({
+    title: document.querySelector('#modal-root .guide-dialog h2')?.textContent,
+    secs: [...document.querySelectorAll('.guide-section')].map((d) => ({ id: d.dataset.section, open: d.open, title: d.querySelector('summary')?.textContent, n: d.querySelectorAll('li').length })),
+    focus: document.activeElement?.tagName,
+    scroll: (() => { const p = document.querySelector('#modal-root .guide-dialog'); return p.scrollHeight > p.clientHeight })(),
+  }))
+  assert(g.title === 'Anleitung', `guide: title ${g.title}`)
+  assert(g.secs.map((s) => s.id).join(',') === 'about,stroke,camera,eight,snooker,modes,tips', `guide: sections ${JSON.stringify(g.secs)}`)
+  assert(g.secs[0].open && g.secs.slice(1).every((s) => !s.open), `guide: sections open ${g.secs.map((s) => s.open)}`)
+  assert(g.secs[0].title === 'Worum es geht' && g.secs[3].title === '8-Ball' && g.secs.every((s) => s.title), 'guide: sections titled wrong')
+  assert(g.focus === 'SUMMARY', `guide: focus on ${g.focus}`)
+  // the stroke section folds open by a click and shows the controller's glyphs (Xbox before any pad)
+  await page.click('.guide-section[data-section="stroke"] summary')
+  const stroke = await page.evaluate(() => { const d = document.querySelector('.guide-section[data-section="stroke"]'); return { open: d.open, text: d.textContent } })
+  assert(stroke.open && /LS ← →: zielen/.test(stroke.text) && !/\{\w+\}/.test(stroke.text), 'guide: sections — „So stößt du“ did not open with its controller glyphs')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .guide-dialog'))
+  assert(await page.evaluate(() => document.activeElement?.id === 'menu-guide' && !!document.querySelector('#modal-root .menu.start')), 'guide: Escape did not give the focus back to „Anleitung“')
+  await page.click('#menu-guide')
+  await page.click('#guide-done')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .guide-dialog'))
+  assert(await page.evaluate(() => document.activeElement?.id === 'menu-guide'), 'guide: „Fertig“ did not give the focus back')
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, undefined, DE)
+
+// broken (--counter): the source chip's address bent as it appears
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.5.0 first in English', 'about: links', async (ctx) => {
+  const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
+  const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
+  await page.waitForSelector('#menu-about')
+  await page.click('#menu-about')
+  await page.waitForSelector('#modal-root .about-dialog')
+  await page.waitForFunction(() => document.querySelector('.about-icon')?.complete, null, { timeout: 5000 }).catch(() => {})
+  const a = await page.evaluate(() => ({
+    title: document.querySelector('#modal-root .about-dialog h2')?.textContent,
+    version: document.getElementById('about-version')?.textContent,
+    build: window.__billard.pwa.state().build,
+    by: document.querySelector('.about-by')?.textContent,
+    site: document.querySelector('.about-by a')?.getAttribute('href'),
+    icon: (() => { const i = document.querySelector('.about-icon'); return i ? { src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 } : null })(),
+    chips: [...document.querySelectorAll('.about-chips .chip')].map((c) => ({ id: c.id, text: c.textContent, href: c.getAttribute('href'), target: c.target ?? '', rel: c.rel ?? '', h: c.getBoundingClientRect().height })),
+    donate: (() => { const d = document.getElementById('about-donate'); return d ? { href: d.getAttribute('href'), target: d.target, rel: d.rel } : null })(),
+    license: document.querySelector('.about-license')?.textContent,
+    focus: document.activeElement?.id,
+  }))
+  assert(a.title === 'Über die App', `about: title ${a.title}`)
+  assert(a.build && a.version === `Version 1.5.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
+  assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
+  const want = [
+    ['about-source', 'Quelltext', 'https://github.com/pepperonas/billard', true],
+    ['about-changelog', 'Änderungen', null, false],
+    ['about-privacy', 'Datenschutz', './datenschutz.html', false],
+    ['about-imprint', 'Impressum', 'https://celox.io/impressum', true],
+  ]
+  for (const [i, [id, text, href, ext]] of want.entries()) {
+    const c = a.chips[i]
+    assert(c && c.id === id && c.text === text && c.href === href && (!ext || (c.target === '_blank' && c.rel.includes('noopener'))) && c.h >= 44, `about: links ${JSON.stringify(a.chips)}`)
+  }
+  assert(a.donate?.href === 'https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard' && a.donate.target === '_blank' && a.donate.rel.includes('noopener'), `about: donate ${JSON.stringify(a.donate)}`)
+  assert(/MIT-Lizenz/.test(a.license ?? '') && /Poly Haven/.test(a.license ?? '') && /three\.js/.test(a.license ?? '') && /\bws\b/.test(a.license ?? ''), `about: license ${a.license}`)
+  assert(a.focus === 'about-source', `about: focus on ${a.focus}`)
+  await page.click('#about-changelog')
+  await page.waitForSelector('#modal-root .changelog-dialog')
+  const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
+  assert(cl.title === 'Changelog' && cl.lang === 'en' && cl.h4 === 'Added', `about: changelog ${JSON.stringify(cl)}`)
+  assert(cl.versions[0] === '1.5.0' && /2026-11-30/.test(cl.first) && cl.versions.join(',') === '1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
+  await page.click('#about-done')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .about-dialog'))
+  assert(await page.evaluate(() => document.activeElement?.id === 'menu-about'), 'about: „Fertig“ did not give the focus back')
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, undefined, DE)
+
+// broken (--counter): `&nopadfocus=1`, the pad moves and activates no focus
+await check('guide+about controller: the guide and about open by D-pad + A, ↓ reads the guide, B closes both and the changelog', 'pad guide:', async (ctx) => {
+  const { page, errors } = await open(ctx, COUNTER ? 'nopadfocus=1' : '', [padStub(PS_ID)], false)
+  await page.waitForSelector('#menu-guide')
+  // ↓ from „Einstellungen“ lands on one of the pair, ← takes the guide
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-guide' || f?.id === 'menu-about', 16) && await padSeek(page, 'left', (f) => f?.id === 'menu-guide', 2), `pad guide: „Anleitung“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForSelector('#modal-root .guide-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open the guide') })
+  // ↓ reads on: the panel scrolls or the next section head takes the focus; A on a head folds it open
+  const pos = () => page.evaluate(() => ({ top: document.querySelector('#modal-root .guide-dialog').scrollTop, sec: document.activeElement?.closest?.('.guide-section')?.dataset.section ?? null }))
+  const p0 = await pos()
+  await padTap(page, 'down')
+  const p1 = await pos()
+  assert(p1.top > p0.top || p1.sec !== p0.sec, `pad guide: ↓ moved nothing ${JSON.stringify([p0, p1])}`)
+  assert(await padSeek(page, 'down', (f) => f?.text === 'So stößt du', 12), `pad guide: the section heads not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  const opened = await page.evaluate(() => document.querySelector('.guide-section[data-section="stroke"]').open && document.querySelector('.guide-section[data-section="stroke"]').textContent)
+  assert(opened && /L-Stick ← →: zielen/.test(opened) && /✕ antippen/.test(opened), 'pad guide: A did not fold „So stößt du“ open with PlayStation glyphs')
+  await padTap(page, 'b')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .guide-dialog') && document.activeElement?.id === 'menu-guide', null, { timeout: 3000 }).catch(() => { throw new Error('pad guide: B did not close the guide back to its button') })
+  assert(await padSeek(page, 'right', (f) => f?.id === 'menu-about', 3), `pad guide: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForSelector('#modal-root .about-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open about') })
+  assert(await padSeek(page, 'right', (f) => f?.id === 'about-changelog', 4), `pad guide: the changelog chip not reached (${JSON.stringify(await focusInfo(page))})`)
+  await padTap(page, 'a')
+  await page.waitForSelector('#modal-root .changelog-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open the changelog') })
+  await padTap(page, 'b')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'), null, { timeout: 3000 }).catch(() => { throw new Error('pad guide: B did not close the changelog') })
+  await padTap(page, 'b')
+  await page.waitForFunction(() => !document.querySelector('#modal-root .about-dialog') && document.activeElement?.id === 'menu-about', null, { timeout: 3000 }).catch(() => { throw new Error('pad guide: B did not close about back to its button') })
+  assert(await page.evaluate(() => !!document.querySelector('#modal-root .menu.start')), 'pad guide: the start menu is gone')
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+}, undefined, DE)
 
 // a phone in portrait with a notch (47 px) and a home bar (34 px): Chromium cannot emulate env(safe-area-inset-*),
 // so the check sets the page's --inset-* properties that stand for them. No HUD button, the scoreboard, the spin panel

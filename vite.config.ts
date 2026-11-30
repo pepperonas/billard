@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import { swPrecache } from './tools/sw-precache.ts'
 import { buildId } from './tools/build-id.ts'
+import pkg from './package.json' with { type: 'json' }
 
 /**
  * The build version baked into the bundle (`__BUILD__`, `__billard.pwa.state().build`, the `v` of create / join /
@@ -10,7 +11,8 @@ import { buildId } from './tools/build-id.ts'
 export default defineConfig(({ command }) => ({
   root: 'client',
   base: './',
-  define: { __BUILD__: JSON.stringify(command === 'serve' ? (process.env.BILLARD_BUILD ?? 'dev') : buildId()) },
+  // `__VERSION__`: the semver of package.json (the single source; CHANGELOG.md's newest heading is pinned to it)
+  define: { __BUILD__: JSON.stringify(command === 'serve' ? (process.env.BILLARD_BUILD ?? 'dev') : buildId()), __VERSION__: JSON.stringify(pkg.version) },
   // after the build: the service worker gets this build's file list and version
   plugins: [swPrecache()],
   build: {

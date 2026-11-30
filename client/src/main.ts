@@ -275,6 +275,7 @@ const hud = createHud({
 const flow = createFlow({
   session: () => host.session,
   padVendor: () => padState?.().vendor ?? 'xbox',
+  noGuide: params.get('debug') === '1' && params.get('noguide') === '1',
   table: () => host.ts.table,
   camera,
   canvas,

@@ -18,6 +18,8 @@ import type { AiLevel } from '../../../shared/ai/index.ts'
 import type { OnlineGame } from '../net/online.ts'
 import { roomLink, versionNotice } from '../ui/online.ts'
 import { createOnlineHud } from './online-hud.ts'
+import { guideDialog } from '../ui/guide.ts'
+import { aboutDialog } from '../ui/about.ts'
 import { staleDecision } from './decision-dialog.ts'
 
 export interface FlowDeps {
@@ -47,6 +49,8 @@ export interface FlowDeps {
   padVendor?: () => PadVendor
   /** Loads the new version (the version notice's button; app/pwa.ts `reload`, default `location.reload`). */
   reload?: () => void
+  /** Debug (`&noguide=1`, the e2e counter): the start menu without „Anleitung“ and „Über die App“. */
+  noGuide?: boolean
 }
 
 /**
@@ -144,6 +148,7 @@ export function createFlow(d: FlowDeps) {
         d.start(c)
       },
       settings: openSettings,
+      ...(d.noGuide ? {} : { guide: () => void guideDialog(d.padVendor), about: () => void aboutDialog() }),
     })
   }
 

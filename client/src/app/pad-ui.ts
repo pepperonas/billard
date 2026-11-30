@@ -274,11 +274,35 @@ function candidates(scope: FocusScope): HTMLElement[] {
   if (scope === 'modal') {
     const m = topModal()
     if (!m) return []
-    return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea')].filter(usable)
+    // links and the guide's section heads (`<summary>`) too: the about dialog and the guide are fully usable by pad.
+    // Not the start menu's legal footer: ↓ from „Einstellungen“ would pass the half-width guide/about pair for it
+    // (the footer is centred, the pair is not); the same pages are in „Über die App“.
+    return [...m.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]:not(.menu-legal a), summary')].filter(usable)
   }
   const root = document.querySelector<HTMLElement>(scope === 'call' ? SPOTS : NOMS)
   const own = !root || root.classList.contains('off') || root.classList.contains('gone') ? [] : [...root.querySelectorAll<HTMLElement>('button')]
   return [...own, ...document.querySelectorAll<HTMLElement>(TABLE_BTNS)].filter(usable)
+}
+
+/**
+ * ↑/↓ in a scrollable dialog: scrolls the panel by about two thirds of its height when the next focus target lies
+ * beyond what is visible (or there is none and the panel can still move that way). True if it scrolled.
+ */
+function scrollStep(panel: HTMLElement | null, dir: 'up' | 'down', next: HTMLElement | null): boolean {
+  if (!panel || panel.scrollHeight <= panel.clientHeight + 1) return false
+  const box = panel.getBoundingClientRect()
+  const step = Math.max(80, Math.round(panel.clientHeight * 0.66))
+  const room = dir === 'down' ? panel.scrollHeight - panel.clientHeight - panel.scrollTop : panel.scrollTop
+  if (room <= 1) return false
+  if (next) {
+    const r = next.getBoundingClientRect()
+    // a sticky button row (the guide, the changelog) covers the panel's bottom: the text ends above it
+    const row = panel.querySelector<HTMLElement>('.modal-buttons')
+    const bottom = row && !row.contains(next) && getComputedStyle(row).position === 'sticky' ? Math.min(box.bottom, row.getBoundingClientRect().top) : box.bottom
+    if (dir === 'down' ? r.bottom <= bottom : r.top >= box.top) return false
+  }
+  panel.scrollBy({ top: dir === 'down' ? step : -step, behavior: 'auto' })
+  return true
 }
 
 function focusEl(el: HTMLElement): void {
@@ -346,6 +370,9 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       const cur = active(scope)
       if (cur && sideways(cur, dir, all)) return
       const next = pickFocus(cur ? rectOf(cur) : null, dir, all.filter((x) => x !== cur).map((el) => ({ el, r: rectOf(el) })))
+      // a long dialog (the guide, the changelog): ↑/↓ read it — the panel scrolls a step while the next target is
+      // still out of sight, and at its ends; the focus jumps once the target is in view
+      if (scope === 'modal' && (dir === 'up' || dir === 'down') && scrollStep(topModal(), dir, next)) return
       if (next) focusEl(next)
     },
     activate(scope) {
@@ -356,7 +383,7 @@ export function createPadUi(d: PadUiDeps): PadRouter {
         if (first) focusEl(first)
         return
       }
-      if (cur instanceof HTMLButtonElement || (cur instanceof HTMLInputElement && (cur.type === 'radio' || cur.type === 'checkbox'))) cur.click()
+      if (cur instanceof HTMLButtonElement || cur instanceof HTMLAnchorElement || cur.tagName === 'SUMMARY' || (cur instanceof HTMLInputElement && (cur.type === 'radio' || cur.type === 'checkbox'))) cur.click()
       // a nomination or a table button leaves the focus: the next A is the pull
       if (scope === 'table') (document.activeElement as HTMLElement | null)?.blur()
     },

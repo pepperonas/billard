@@ -87,6 +87,9 @@ export function startMenu(o: {
   kind(k: GameKind): void
   play(c: MenuChoice): void
   settings(): void
+  /** „Anleitung“ and „Über die App“ under the settings (both or neither; debug `&noguide=1` leaves them out). */
+  guide?: () => void
+  about?: () => void
   /** The connection state (app/pwa.ts): offline the „Online“ mode is disabled with a hint. */
   net?: { offline(): boolean; onChange(f: () => void): () => void }
 }): Modal {
@@ -236,6 +239,7 @@ export function startMenu(o: {
     buttons: [
       { label: playLabel, primary: true, id: 'menu-play', onClick: play },
       { label: () => t('menu.settings'), id: 'menu-settings', onClick: o.settings },
+      ...menuExtras(o).map(([id, key, f]) => ({ label: () => t(key), id, extra: true, onClick: f })),
     ],
     focus: () => (c.mode === 'online' && room.action === 'join' && codeInput.value.length !== CODE_LENGTH ? codeInput : document.getElementById('menu-play')),
   })
@@ -243,6 +247,14 @@ export function startMenu(o: {
   showMode()
   showNet()
   return m
+}
+
+/** The start menu's buttons under „Spielen“ and „Einstellungen“: the guide and the about dialog (id, label, action). */
+export function menuExtras(o: { guide?: () => void; about?: () => void }): [string, Key, () => void][] {
+  const out: [string, Key, () => void][] = []
+  if (o.guide) out.push(['menu-guide', 'menu.guide', o.guide])
+  if (o.about) out.push(['menu-about', 'menu.about', o.about])
+  return out
 }
 
 /** The legal links under the start menu: the privacy page of this site and the operator's imprint on celox.io. */
