@@ -1863,9 +1863,9 @@ async function padSeek(page, dir, want, max = 12) {
 }
 
 // A whole two-player game start and the change of turn on ONE pad: the start menu by D-pad + A (two players, 8-ball),
-// ball in hand by the stick + A, the break by holding A; then the strokes go on with the same pad until the other
-// player has struck. Broken (--counter): `&nopad=1`, the pad ignored.
-await check('controller: one shared pad — menu, ball in hand by stick + A, the break by holding A, then the other player strikes with it', 'shared pad: the pad did not reach the start menu', async (ctx) => {
+// ball in hand by the stick + A, the break with the power pushed up by the stick and an A tap; then the strokes go on
+// with the same pad (A taps at the set power) until the other player has struck. Broken (--counter): `&nopad=1`.
+await check('controller: one shared pad — menu, ball in hand by stick + A, the break by stick power + A tap, then the other player strikes with it', 'shared pad: the pad did not reach the start menu', async (ctx) => {
   const { page, errors } = await open(ctx, COUNTER ? 'nopad=1' : '', [padStub(PS_ID), tapWorker], false)
   assert((await game(page)).menu, 'no start menu')
   // the game: up until a game radio has the focus, then ←/→ to 8-ball
@@ -1920,11 +1920,18 @@ await check('controller: one shared pad — menu, ball in hand by stick + A, the
     }
     await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
     const n = (await state(page)).shots
-    await padHold(page, 'a', true)
-    await page.waitForTimeout(k === 0 ? 1300 : 700)
-    await padHold(page, 'a', false)
+    // the break at full power: the stick up until the set power reaches 100 % (0.6 s), then let go
+    if (k === 0) {
+      await page.evaluate(() => { window.__pad.axes[1] = -1 })
+      await page.waitForFunction(() => window.__billard.state().aim?.padPull >= 0.3499, null, { timeout: 3000 }).catch(() => {
+        throw new Error('shared pad: the stick did not raise the power to 100 %')
+      })
+      await page.evaluate(() => { window.__pad.axes[1] = 0 })
+      await frames(page)
+    }
+    await padTap(page, 'a')
     await page.waitForFunction((s) => window.__billard.state().shots > s, n, { timeout: 5000 }).catch(() => {
-      throw new Error(`shared pad: holding A made no stroke (stroke ${k + 1})`)
+      throw new Error(`shared pad: an A tap made no stroke (stroke ${k + 1})`)
     })
     await page.waitForFunction(() => !window.__billard.state().playing, null, { timeout: 30_000 })
     const sent = await page.evaluate(() => window.__sent)
@@ -2048,8 +2055,56 @@ await check('controller: training — D-pad to „Undo“, A takes the stroke ba
   assert(!back.aim?.pull && back.shots === after.shots, 'pad undo: the A became a pull or a stroke')
 })
 
+// The power control: in training the stick raises the set power, an A tap strikes; the stroke sent to the worker
+// carries exactly the power of that pull (the mouse's curve); then the stick and the D-pad lower it and the next tap
+// strikes softer. The spin panel's line shows the percent. Broken (--counter): `&padhold=1`, the old A-held pull.
+await check('controller: power up, A tap, power down, A tap — the worker gets the set power, the second softer', 'pad power: the stroke', async (ctx) => {
+  const { page, errors } = await open(ctx, `table=pool${COUNTER ? '&padhold=1' : ''}`, [padStub(XBOX_ID), tapWorker])
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  const rest = () => page.waitForFunction(() => window.__billard.game().mode === 'training' && !window.__billard.state().playing && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 30_000 })
+  await rest()
+  const curve = (pull) => 8 * Math.min(1, pull / 0.35) ** 1.4
+  /** The stick held at `y` for `ms`, then the set pull. */
+  const stickFor = async (y, ms) => {
+    await page.evaluate((v) => { window.__pad.axes[1] = v }, y)
+    await page.waitForTimeout(ms)
+    await page.evaluate(() => { window.__pad.axes[1] = 0 })
+    await frames(page)
+    return (await state(page)).aim.padPull
+  }
+  const strike = async (label) => {
+    const n = await page.evaluate(() => window.__sent.length)
+    await padTap(page, 'a')
+    await page.waitForFunction((k) => window.__sent.length > k, n, { timeout: 5000 }).catch(() => {
+      throw new Error(`pad power: the stroke (${label}): an A tap sent no stroke`)
+    })
+    return page.evaluate(() => window.__sent.at(-1).input.shot.power)
+  }
+  const start = (await state(page)).aim.padPull
+  const up = await stickFor(-1, 250)
+  const p1 = await strike('up')
+  console.log(`  pull ${(start / 0.35 * 100).toFixed(0)} % → ${(up / 0.35 * 100).toFixed(0)} %: power ${p1.toFixed(3)} m/s`)
+  assert(Math.abs(p1 - curve(up)) < 1e-9, `pad power: the stroke after the stick up has power ${p1}, the set pull ${up} gives ${curve(up)}`)
+  assert(up > start + 0.05, `pad power: the stroke — the stick up did not raise the set power (${start} → ${up})`)
+  await rest()
+  await stickFor(1, 200)
+  const before = (await state(page)).aim.padPull
+  await padTap(page, 'down')
+  await padTap(page, 'down')
+  const down = (await state(page)).aim.padPull
+  assert(Math.abs(before - down - 0.007) < 1e-6, `pad power: the stroke — two D-pad steps changed the pull by ${before - down}, not 2 % (0.007 m)`)
+  // the line shows the percent while aiming
+  const line = await page.evaluate(() => { const e = document.getElementById('pad-power'); return { text: e.textContent, vis: getComputedStyle(e).visibility } })
+  assert(line.vis === 'visible' && line.text.includes(String(Math.round(down / 0.35 * 100))), `pad power: the line shows ${JSON.stringify(line)} for ${(down / 0.35 * 100).toFixed(1)} %`)
+  const p2 = await strike('down')
+  console.log(`  then ${(down / 0.35 * 100).toFixed(0)} %: power ${p2.toFixed(3)} m/s`)
+  assert(Math.abs(p2 - curve(down)) < 1e-9 && p2 < p1, `pad power: the stroke after lowering has power ${p2} (set ${curve(down)}), the first ${p1}`)
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
 // The glyphs follow the pad: a Sony pad's help card and hint say ✕, an Xbox pad's A; the pad pressed last decides (a
-// Sony pad, then an Xbox one: A). The first pad press is a held A: the hint is not rewritten under the pull.
+// Sony pad, then an Xbox one: A). The first pad press is an A tap that strikes: the hint is not rewritten under the
+// stroke (a layout change while the table renders a stroke is the 50–85 ms frame).
 // Broken: `&padvendor=` the other vendor.
 /** Start → pause menu → D-pad to „Bedienung“ → A: the help's controller section, then B B back to the table. */
 async function padHelp(page) {
@@ -2076,11 +2131,11 @@ for (const [vendor, id, glyph] of [['playstation', PS_ID, '✕'], ['xbox', XBOX_
     await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 20_000 })
     const mouseHint = await page.evaluate(() => document.getElementById('hint').textContent)
     await padHold(page, 'a', true)
-    await page.waitForFunction(() => window.__billard.state().aim?.pull > 0, null, { timeout: 3000 })
+    await page.waitForFunction(() => window.__billard.state().aim?.striking || window.__billard.state().shots === 1, null, { timeout: 3000 })
     await page.waitForTimeout(150)
-    const midPull = await page.evaluate(() => document.getElementById('hint').textContent)
+    const midStroke = await page.evaluate(() => document.getElementById('hint').textContent)
     await padHold(page, 'a', false)
-    assert(midPull === mouseHint, `glyphs: the hint was rewritten during the pull (${JSON.stringify([mouseHint, midPull])})`)
+    assert(midStroke === mouseHint, `glyphs: the hint was rewritten during the stroke (${JSON.stringify([mouseHint, midStroke])})`)
     await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 5000 })
     await page.waitForFunction(() => !window.__billard.state().playing && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 30_000 })
     const help = await padHelp(page)
@@ -2128,7 +2183,7 @@ await check("computer's turn: a pull on the cue ball, a held Space and a held pa
     await page.waitForTimeout(1000)
     await page.keyboard.up('Space')
   })) failed.push('space')
-  // a pad's A held for a second (the pad plays only for the person)
+  // a pad's A pressed and held for a second (its tap strikes; the pad plays only for the person)
   if (await tryStroke(async (page) => {
     await padHold(page, 'a', true)
     await page.waitForTimeout(1000)

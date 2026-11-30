@@ -65,8 +65,6 @@ export class PadRouter {
   /** A was used by the UI and is still held: not a pull. */
   private aUsed = false
   private prevPull = false
-  /** A D-pad ↑/↓ was already held when the table came back: it steps nothing until let go. */
-  private swallowedPower = false
   private prevCount = 0
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
@@ -109,15 +107,14 @@ export class PadRouter {
     // from another context steps nothing until it is let go (as `PadEdges.swallow`)
     const want = hold || intents.fine ? 0 : dpadVertical(pads)
     this.steps = 0
+    // (held outside the table: `powerDir` follows it with no repeat due, so it steps once let go and pressed again)
     if (want !== this.powerDir || ctx !== 'table') {
-      const fresh = this.powerDir === 0 || want !== this.powerDir
       this.powerDir = want
       this.powerNext = Infinity
-      if (want !== 0 && ctx === 'table' && fresh && !this.swallowedPower && !this.env.focused()) {
+      if (want !== 0 && ctx === 'table' && !this.env.focused()) {
         this.steps = want
         this.powerNext = now + POWER_REPEAT_AFTER
       }
-      this.swallowedPower = ctx !== 'table' && want !== 0
     } else if (want !== 0 && now >= this.powerNext) {
       while (now >= this.powerNext) {
         this.steps += want

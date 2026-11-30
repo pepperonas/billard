@@ -142,6 +142,26 @@ describe('PadRouter: the power control at the table', () => {
     r.frame(580)
     expect(r.intents().powerStep).toBe(1)
   })
+  it('a D-pad ↑ held at the table into a dialog and back repeats neither there nor after it', () => {
+    const e = env('table')
+    const r = new PadRouter(e)
+    r.frame(0)
+    e.set([press(pad(), 12)])
+    r.frame(10)
+    expect(r.intents().powerStep).toBe(1)
+    e.ctx('modal')
+    let n = 0
+    for (let t = 20; t < 1000; t += 16) {
+      r.frame(t)
+      n += Math.abs(r.intents().powerStep)
+    }
+    e.ctx('table')
+    for (let t = 1000; t < 2000; t += 16) {
+      r.frame(t)
+      n += Math.abs(r.intents().powerStep)
+    }
+    expect(n).toBe(0)
+  })
   it('with a table button focused the D-pad moves the focus, it does not step', () => {
     const e = env('table')
     const r = new PadRouter(e)
