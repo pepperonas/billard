@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { AccountStore, cleanTombs, googleSub, MAX_DEVICES, mergeSync, type GoogleConfig } from '../../server/accounts.ts'
+import { AccountStore, cleanTombs, cookieNames, createApi, googleSub, MAX_DEVICES, mergeSync, type GoogleConfig } from '../../server/accounts.ts'
 import { start, type Running } from '../../server/index.ts'
 import { newProfile, type Profile } from '../../client/src/achievements/profiles.ts'
 
@@ -55,6 +55,16 @@ describe('account store', () => {
   it('mergeSync / cleanTombs drop junk', () => {
     expect(cleanTombs({ ok: 3, '': 1, bad: 'x', ['x'.repeat(30)]: 1 })).toEqual({ ok: 3 })
     expect(mergeSync([], [prof('A', { updated: 1 })], { a: 5 })).toEqual([])
+  })
+  it('behind the proxy the cookies carry the __Host- prefix (Secure, Path=/, no Domain): no sibling site can plant them', async () => {
+    expect(cookieNames(true)).toEqual({ acct: '__Host-billard_acct', state: '__Host-billard_gstate' })
+    const api = createApi({ store: new AccountStore(':memory:'), google: { clientId: CLIENT, secret: 's' }, secure: true })
+    const headers: Record<string, unknown> = {}
+    const res = { headersSent: false, writeHead: (_s: number, h: Record<string, unknown>) => Object.assign(headers, h), end: () => {} }
+    await api({ url: '/api/google/start', method: 'GET', headers: { host: 'billard.celox.io' } } as never, res as never, '1.2.3.4')
+    const c = String(headers['set-cookie'])
+    expect(c).toMatch(/^__Host-billard_gstate=[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/)
+    expect(String(headers.location)).toContain(encodeURIComponent('https://billard.celox.io/api/google/callback'))
   })
   it('googleSub checks issuer, audience, expiry and the sub', () => {
     const ok = { iss: 'https://accounts.google.com', aud: CLIENT, exp: 2000, sub: '1234567890' }

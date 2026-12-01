@@ -16,7 +16,7 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1283](https://img.shields.io/badge/Unit--Tests-1283-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1284](https://img.shields.io/badge/Unit--Tests-1284-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![Codezeilen: 24,8k](https://img.shields.io/badge/Codezeilen-24%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 22,7k](https://img.shields.io/badge/Testcode-22%2C7k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)

@@ -9,8 +9,14 @@ import { cleanProfiles, mergeProfile, same, type Profile } from '../client/src/a
  * (counters per field the larger, achievements the union with the earlier date); deleting a profile leaves a
  * tombstone, so another device's older copy does not bring it back.
  */
+/**
+ * Cookie names. Behind the proxy (https) they carry the `__Host-` prefix: the browser then accepts them only Secure,
+ * with Path=/ and without a Domain, so no other *.celox.io site can plant one (a planted state cookie would let an
+ * attacker sign a victim into the attacker's account, and the victim's profiles would be uploaded there).
+ */
 export const COOKIE = 'billard_acct'
 const STATE_COOKIE = 'billard_gstate'
+export const cookieNames = (secure: boolean) => (secure ? { acct: `__Host-${COOKIE}`, state: `__Host-${STATE_COOKIE}` } : { acct: COOKIE, state: STATE_COOKIE })
 const COOKIE_AGE = 2 * 365 * 24 * 3600
 /** A sync carries every profile of a device (24 at most, a few KB each). */
 export const MAX_BODY = 96 * 1024
@@ -189,7 +195,8 @@ export function createApi(o: ApiOptions) {
   const now = o.now ?? (() => Date.now())
   const brake = new Brake(MAX_WRITES)
   const states = new Map<string, { verifier: string; at: number }>()
-  const cookie = (name: string, value: string, age: number, path = '/') => `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${age}${o.secure ? '; Secure' : ''}`
+  const names = cookieNames(o.secure)
+  const cookie = (name: string, value: string, age: number) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${o.secure ? '; Secure' : ''}`
   const send = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string | string[]> = {}) => {
     res.writeHead(status, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(body !== undefined ? { 'content-type': 'application/json; charset=utf-8' } : {}), ...headers })
     res.end(body !== undefined ? JSON.stringify(body) : undefined)
@@ -223,7 +230,7 @@ export function createApi(o: ApiOptions) {
     const url = new URL(req.url ?? '/', 'http://x')
     if (!url.pathname.startsWith('/api/')) return false
     const route = `${req.method} ${url.pathname}`
-    const key = cookieValue(req.headers.cookie, COOKIE)
+    const key = cookieValue(req.headers.cookie, names.acct)
     const t = now()
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       if (!fromThisSite(req.headers)) return send(res, 403, { error: 'origin' }), true
@@ -250,12 +257,12 @@ export function createApi(o: ApiOptions) {
         }
         case 'POST /api/logout':
           if (key && st) st.signOut(key)
-          return send(res, 200, { ok: true }, { 'set-cookie': cookie(COOKIE, '', 0) }), true
+          return send(res, 200, { ok: true }, { 'set-cookie': cookie(names.acct, '', 0) }), true
         case 'DELETE /api/me': {
           const acc = st?.byKey(key) ?? null
           if (acc === null) return send(res, 401, { error: 'signed out' }), true
           st!.remove(acc)
-          return send(res, 200, { ok: true }, { 'set-cookie': cookie(COOKIE, '', 0) }), true
+          return send(res, 200, { ok: true }, { 'set-cookie': cookie(names.acct, '', 0) }), true
         }
         case 'GET /api/me/export': {
           const acc = st?.byKey(key) ?? null
@@ -279,7 +286,7 @@ export function createApi(o: ApiOptions) {
             code_challenge_method: 'S256',
             prompt: 'select_account',
           })
-          return redirect(res, `${GOOGLE_AUTH}?${q}`, { 'set-cookie': cookie(STATE_COOKIE, state, 600, '/api/google') }), true
+          return redirect(res, `${GOOGLE_AUTH}?${q}`, { 'set-cookie': cookie(names.state, state, 600) }), true
         }
         case 'GET /api/google/callback': {
           if (!o.google || !st) return send(res, 404, { error: 'off' }), true
@@ -287,9 +294,9 @@ export function createApi(o: ApiOptions) {
           const code = url.searchParams.get('code') ?? ''
           const s = states.get(state)
           states.delete(state)
-          const clear = cookie(STATE_COOKIE, '', 0, '/api/google')
+          const clear = cookie(names.state, '', 0)
           const fail = () => redirect(res, '/?account=error', { 'set-cookie': clear })
-          if (!s || t - s.at > STATE_TTL || cookieValue(req.headers.cookie, STATE_COOKIE) !== state || !code) return fail(), true
+          if (!s || t - s.at > STATE_TTL || cookieValue(req.headers.cookie, names.state) !== state || !code) return fail(), true
           const f = o.google.fetch ?? ((u: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(u, init))
           const r = await f(GOOGLE_TOKEN, {
             method: 'POST',
@@ -301,7 +308,7 @@ export function createApi(o: ApiOptions) {
           if (!sub) return fail(), true
           if (key) st.signOut(key)
           const { key: fresh } = st.signIn(sub, t)
-          return redirect(res, '/?account=signedin', { 'set-cookie': [clear, cookie(COOKIE, fresh, COOKIE_AGE)] }), true
+          return redirect(res, '/?account=signedin', { 'set-cookie': [clear, cookie(names.acct, fresh, COOKIE_AGE)] }), true
         }
         default:
           return send(res, 404, { error: 'not found' }), true
