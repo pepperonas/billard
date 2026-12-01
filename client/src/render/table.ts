@@ -842,9 +842,9 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'woo
       side: THREE.DoubleSide,
     }),
     net: t.kind === 'pool'
-      ? // pool: the deep hole under the leather (and the inside of the ball return's hood) — a dark, matt lining, so
-        // nothing below the leather reads as a floor
-        new THREE.MeshStandardMaterial({ name: 'hole', color: 0x050403, roughness: 1, side: THREE.DoubleSide })
+      ? // pool: the tube under the leather and the chute's floor the ball lands on (and the inside of the ball return's
+        // hood) — dark, matt rubber, faintly seen in the lamp's light
+        new THREE.MeshStandardMaterial({ name: 'hole', color: 0x1e1712, roughness: 0.85, side: THREE.DoubleSide })
       : // snooker's net hangs from a dark leather throat in a notch of the frieze
         oldPocketsOn()
         ? new THREE.MeshStandardMaterial({ name: 'net', color: 0x2a201a, roughness: 0.9, side: THREE.DoubleSide }) // `&oldpocket=1`: the closed cup

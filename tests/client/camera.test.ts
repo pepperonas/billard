@@ -11,7 +11,7 @@ describe('camera fit: the pool ball return', () => {
   const t = makeTable('pool')
   const box = troughBounds(troughFor(t, t.R), t.R).map((p) => new THREE.Vector3(p.x, p.z, -p.y))
   for (const [name, aspect] of ASPECTS)
-    for (const mode of ['top', 'tv'] as const)
+    for (const mode of ['top', 'tv', 'side', 'far', 'corner', 'end'] as const)
       it(`${mode} ${name}: the overview keeps the ball return at the head end in the picture`, () => {
         for (const p of projectPose(poseFor(mode, t, aspect, {}), aspect, box)) {
           expect(Math.abs(p.x)).toBeLessThanOrEqual(0.96)
@@ -23,7 +23,7 @@ describe('camera fit: the pool ball return', () => {
 describe('camera fit', () => {
   for (const t of tables)
     for (const [name, aspect] of ASPECTS)
-      for (const mode of ['top', 'tv'] as const)
+      for (const mode of ['top', 'tv', 'side', 'far', 'corner', 'end'] as const)
         it(`${t.kind} ${mode} ${name}: the four rail corners are inside the image with ≥ 2 % margin`, () => {
           const pose = poseFor(mode, t, aspect, {})
           const ndc = projectPose(pose, aspect, tableCorners(t))
@@ -323,7 +323,7 @@ describe('safe area (the HUD over the picture)', () => {
   // 390×844: the top bar with the scoreboard ~ 150 px, the spin panel ~ 130 px at the bottom
   const safe: Safe = { top: 150 / 844, bottom: 130 / 844, left: 0, right: 0 }
   for (const t of tables)
-    for (const mode of ['top', 'tv'] as const)
+    for (const mode of ['top', 'tv', 'side', 'far', 'corner', 'end'] as const)
       it(`${t.kind} ${mode} portrait: every rail corner lies between the top bar and the spin panel`, () => {
         const aspect = 390 / 844
         const ndc = projectPose(poseFor(mode, t, aspect, { safe }), aspect, tableCorners(t))

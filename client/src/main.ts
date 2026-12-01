@@ -1,7 +1,7 @@
 import { Color, PerspectiveCamera, Scene } from 'three'
 import { advance, type Clock } from './clock.ts'
 import { setLang, t } from './i18n.ts'
-import { CAM_MODES } from './render/camera.ts'
+import { CAM_MODES, isSpectator } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
 import { useOldPockets } from './render/table-geom.ts'
@@ -463,7 +463,7 @@ function frame(now: number): void {
     const goal = rig.strokeGoal
     if (goal && !strokeGoalSeen && !hudHidden) sbMask.preview(goal)
     strokeGoalSeen = goal !== null
-    if (rig.mode === 'tv') post.setFocus(rig.focusDistance())
+    if (isSpectator(rig.mode)) post.setFocus(rig.focusDistance())
   }
   if (!context.lost) {
     context.tick(raw)

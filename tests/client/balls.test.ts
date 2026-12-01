@@ -184,8 +184,10 @@ describe('pocket drop', () => {
         }
         expect(rest).toBeLessThan(pocketBag(kind).bottom - 0.01)
         if (kind === 'pool') {
-          // a deep, dark hole: the ball rests far out of sight (it comes back in the ball return, see ball-return.ts)
-          expect(rest + 2 * R).toBeLessThan(HOLE_SIGHT - 0.1)
+          // the chute's floor 10 cm down: the ball lands there in sight, its top below the leather (a game ball then
+          // rolls out under the rail and comes back in the ball return, see dropPath's roll and ball-return.ts)
+          expect(rest).toBeCloseTo(-0.1, 2)
+          expect(rest + 2 * R).toBeLessThan(pocketBag(kind).bottom - 0.005)
         } else {
           // deep in the net, below the leather throat (seen through the mesh from the side, table.ts `friezeNotches`)
           expect(rest + 2 * R).toBeLessThan(pocketBag(kind).bottom - 0.05)

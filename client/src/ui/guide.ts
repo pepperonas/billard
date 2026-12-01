@@ -72,7 +72,7 @@ const de: GuideSection[] = [
     blocks: [
       {
         ul: [
-          'Kamera: der Knopf oben rechts oder die Taste C wechselt zwischen Zielen (hinter dem Spielball), Oben und TV.',
+          'Kamera: der Knopf oben rechts oder die Taste C wechselt zwischen Zielen (hinter dem Spielball), Oben, TV und vier Zuschauern rund um den Tisch.',
           'Zoom: Mausrad, zwei Finger oder + und −.',
           'Wiederholung: der Knopf oben rechts oder die Taste R zeigt deinen letzten Stoß noch einmal. Eine beliebige Taste oder ein Tippen bricht ab.',
           'Knappe Momente, etwa wenn eine Kugel an der Tasche wackelt, laufen von selbst kurz in Zeitlupe.',
@@ -221,7 +221,7 @@ const en: GuideSection[] = [
     blocks: [
       {
         ul: [
-          'Camera: the button top right or the key C switches between Aim (behind the cue ball), Top and TV.',
+          'Camera: the button top right or the key C switches between Aim (behind the cue ball), Top, TV and four spectators round the table.',
           'Zoom: mouse wheel, two fingers or + and −.',
           'Replay: the button top right or the key R shows your last stroke again. Any key or a tap skips it.',
           'Close moments, such as a ball rattling in a pocket, play in slow motion by themselves.',

@@ -11,8 +11,40 @@ import { tableDims } from './table-geom.ts'
  * Changes between poses glide on a critically damped spring (no bounce); with reduced motion they jump.
  * The screenshot views of main.ts (?view=…) are separate fixed poses and do not use the rig.
  */
-export type CamMode = 'top' | 'aim' | 'tv'
-export const CAM_MODES: CamMode[] = ['aim', 'top', 'tv']
+export type CamMode = 'top' | 'aim' | 'tv' | 'side' | 'far' | 'corner' | 'end'
+export const CAM_MODES: CamMode[] = ['aim', 'top', 'tv', 'side', 'far', 'corner', 'end']
+
+/**
+ * Spectators round the table (three space, y up; +z = the near long side, +x = the foot end): where each stands (the
+ * horizontal direction from the table towards them) and how steeply they look down (degrees: a standing adult a little
+ * over a metre from the rail looks down ~25–35°). Each frames the whole table from there, leaning gently towards the
+ * moving balls like the tv camera.
+ */
+export const SPECTATORS = {
+  /** standing at the middle of the near long side */
+  side: { h: [0, 0, 1], el: 30 },
+  /** across the table, a little towards the foot end */
+  far: { h: [0, 0, -1], el: 30 },
+  /** at the foot end's near corner */
+  corner: { h: [1, 0, 0.85], el: 31 },
+  /** behind the foot end, along the table (the view down the table a player has before a long shot) */
+  end: { h: [1, 0, 0], el: 24 },
+} as const satisfies Record<string, { h: readonly [number, number, number]; el: number }>
+export type Spectator = keyof typeof SPECTATORS
+/** The spectators' vertical field of view (degrees, landscape). */
+export const SPECTATOR_FOV = 52
+/**
+ * A phone held upright: looking across the long table makes it a stamp in a narrow picture, so each spectator moves to
+ * an end of the table (along its length, as the tv camera does), from a side of their own, and looks down steeper.
+ */
+export const SPECTATORS_PORTRAIT = {
+  side: { h: [-1, 0, 0.15], el: 68 },
+  far: { h: [1, 0, -0.15], el: 68 },
+  corner: { h: [1, 0, 0.25], el: 66 },
+  end: { h: [1, 0, 0], el: 70 },
+} as const satisfies Record<Spectator, { h: readonly [number, number, number]; el: number }>
+/** The cameras of the onlookers (tv and the spectators): depth of field, a gentle lean towards the balls. */
+export const isSpectator = (m: CamMode): boolean => m === 'tv' || m in SPECTATORS
 
 /** Vertical field of view of every rig pose: wider angles stretch the balls near the frame edge into eggs. */
 export const MAX_FOV = 40
@@ -269,6 +301,16 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     0,
     f ? Math.max(-t.width / 2, Math.min(t.width / 2, f.z)) * lean : 0,
   )
+  if (mode !== 'tv') {
+    // a spectator: from where they stand, steeper on a phone held upright (the table must fill a narrow picture)
+    const sp = (portrait ? SPECTATORS_PORTRAIT : SPECTATORS)[mode]
+    const el = sp.el * deg
+    const h = new THREE.Vector3(sp.h[0], sp.h[1], sp.h[2]).normalize()
+    const toCam = h.multiplyScalar(Math.cos(el)).setY(Math.sin(el))
+    // a wider angle than the tv camera's: a spectator stands in the room, a metre or two from the table (with 40° the
+    // camera across the table stood behind the far wall, its wall lamp blinding the picture)
+    return overview(look, toCam, new THREE.Vector3(0, 1, 0), portrait ? TV_PORTRAIT.fov : SPECTATOR_FOV, aspect, t, ctx.safe, zoom)
+  }
   const el = (portrait ? TV_PORTRAIT.el : 36) * deg
   const h = portrait ? new THREE.Vector3(-1, 0, TV_PORTRAIT.side).normalize() : new THREE.Vector3(-0.42, 0, 1).normalize()
   const toCam = h.multiplyScalar(Math.cos(el)).setY(Math.sin(el))
@@ -418,7 +460,7 @@ export class CameraRig {
   private x: number[] | null = null
   private v = new Array<number>(N).fill(0)
   private goal: Pose | null = null
-  private readonly zooms: Record<CamMode, number> = { aim: 1, top: 1, tv: 1 }
+  private readonly zooms: Record<CamMode, number> = { aim: 1, top: 1, tv: 1, side: 1, far: 1, corner: 1, end: 1 }
   /**
    * The spring rate off a stroke: SPRING, or SPRING_RETURN from the end of a hold until the camera has settled on a goal
    * that is not a stroke pose (a hold can end before the stroke pose is dropped: slow motion near the end of a stroke).
@@ -573,6 +615,7 @@ export class CameraRig {
     return [
       poseFor('top', t, this.aspect, ctx),
       poseFor('tv', t, this.aspect, ctx),
+      ...(Object.keys(SPECTATORS) as Spectator[]).map((m) => poseFor(m, t, this.aspect, ctx)),
       poseFor('aim', t, this.aspect, { ...ctx, stroke: { from: cue, to: null } }),
     ]
   }

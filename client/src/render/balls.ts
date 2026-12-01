@@ -113,7 +113,15 @@ export type DropPath = {
   land?: { t: number; speed: number }
   /** Snooker: the slot in the net it falls to and the balls lying there already (see `NetFall`). */
   net?: NetFall
+  /**
+   * Pool: after landing on the chute's floor the ball rolls out along `dir` under the rail: from `s0` at `t0` (s after
+   * the edge) at `v0`, speeding up at `a` down the chute; it is out of sight once past `out` (behind the lining).
+   */
+  roll?: { t0: number; s0: number; v0: number; a: number; out: number }
 }
+
+/** Pool: the chute under the hole — the slowest a landed ball rolls out (m/s) and how it speeds up (m/s², a ~6° slope). */
+export const CHUTE = { vMin: 0.2, keep: 0.3, a: 0.8 } as const
 
 /**
  * A ball falling into a snooker net onto the balls already in it. Its path (`DropPath`) runs down the pocket's axis
@@ -243,12 +251,29 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
   }
   // at rest at the bag's lowest point (the bag's own walls have already brought it there, within rounding)
   s[n - 1] = 0
+  // pool: it does not stay: from the landing it rolls out along the chute, under the rail, out of sight
+  let roll: DropPath['roll']
+  if (opts.dark && !opts.net) {
+    const iLand = Math.min(n - 1, Math.round(fall / DROP.dt))
+    const s0 = s[iLand]!
+    // forward speed at landing (a rebound off the back is turned back outward by the chute's slope)
+    let vl = 0
+    for (let i = 1; i <= iLand; i++) vl = (s[i]! - s[i - 1]!) / DROP.dt
+    roll = { t0: iLand * DROP.dt, s0, v0: Math.max(CHUTE.vMin, CHUTE.keep * Math.abs(vl)), a: CHUTE.a, out: geo.rTop + R + 0.004 }
+  }
   return {
     p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, s,
     ...(wallHit ? { wallHit } : {}),
     ...(fall > 0 ? { land: { t: tEdge + fall, speed: G * fall } } : {}),
     ...(opts.net ? { net: opts.net } : {}),
+    ...(roll ? { roll } : {}),
   }
+}
+
+/** Pool: seconds after the edge at which a rolling-out ball is at `s` along its line (`roll.t0` before it starts). */
+function rollTime(r: NonNullable<DropPath['roll']>, s: number): number {
+  const d = Math.max(0, s - r.s0)
+  return r.t0 + (-r.v0 + Math.sqrt(r.v0 * r.v0 + 2 * r.a * d)) / r.a
 }
 
 /** Time of the free fall from the hole edge to the bag: √(2·depth/g) (pool ~0.21 s, snooker ~0.19 s). */
@@ -276,6 +301,15 @@ export function dropPose(p: DropPath, t: number): Pose {
   const tau = t - p.tEdge
   let s: number
   let z: number
+  if (p.roll && tau >= p.roll.t0) {
+    // pool: rolling out along the chute's floor, under the rail
+    const r = p.roll
+    const u = tau - r.t0
+    s = r.s0 + r.v0 * u + 0.5 * r.a * u * u
+    z = p.rest
+    const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
+    return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: holeSight(z, p.R) * chuteLight(r, s, p.R) }
+  }
   if (tau <= 0) {
     s = Math.min(p.speed * Math.max(0, t), p.edge) - p.dist
     z = p.z0
@@ -448,8 +482,15 @@ export function holeSight(z: number, R: number): number {
 
 /** Pool: seconds after capture at which a ball on `p` drops out of sight (its top below `HOLE_SIGHT`). */
 export function hideTime(p: DropPath): number {
+  if (p.roll) return p.tEdge + rollTime(p.roll, p.roll.out)
   const z = HOLE_SIGHT - 2 * p.R
   return p.tEdge + Math.sqrt((2 * Math.max(0, p.z0 - z)) / G)
+}
+
+/** Pool: the light a ball rolling out on the chute still gets: 1 over the floor, 0 once it is behind the lining. */
+export function chuteLight(r: NonNullable<DropPath['roll']>, s: number, R: number): number {
+  const from = r.out - 2 * R
+  return Math.max(0, Math.min(1, (r.out - s) / (r.out - from)))
 }
 
 /** A ball in the trough that has to move to another slot (one before it left the trough) rolls there in this time (s). */
@@ -1265,6 +1306,8 @@ export class BallSet {
       // a snooker net: the other ball lies still in its slot before this one comes down to its top (it falls onto a
       // ball at rest, never onto one still rolling to its place in the sag)
       if (net && d.net) clear = Math.max(clear, dropEnd(d) - o.anim - Math.sqrt((2 * Math.max(0, z0 - (d.rest + 2 * this.R))) / G))
+      // pool: the other ball has rolled out of the hole (under the rail) before this one lands on the chute's floor
+      if (d.roll) clear = Math.max(clear, hideTime(d) - o.anim - Math.sqrt((2 * Math.max(0, z0 - rest)) / G))
     }
     return clear > free.tEdge ? dropPath({ x: b.x, y: b.y }, z0, v, c, this.hole(k), this.R, radius, rest, { ...opts, wait: clear - free.tEdge }) : free
   }

@@ -420,12 +420,14 @@ export function pocketBag(kind: Table['kind']): { readonly bottom: number; reado
   return (oldPockets ? OLD_BAGS : BAGS)[kind]
 }
 // one constant per kind (read every frame for a falling or resting ball: no allocation). Pool: a short leather drop
-// into a deep, dark tube (a coin-op table's hole: the ball falls out of sight and comes back in the ball return, see
-// ball-return.ts); snooker: a dark leather throat down to 6 cm, then a deep net bag sagging to 1.28 × the throat in
+// onto the chute of a coin-op table 10 cm down (the ball lands, darkens and rolls out under the rail, then comes back
+// in the ball return, see ball-return.ts); snooker: a dark leather throat down to 6 cm, then a deep net bag sagging to 1.28 × the throat in
 // its middle (two balls lie side by side there: a corner's 1.12 × held only one, a second ball intersected it),
 // closing round at its bottom 22.6 cm below the cloth (above the cabinet's bottom panel at −25 cm).
 const BAGS = {
-  pool: { bottom: -0.032, bag: [[1, -0.032], [1, -0.2], [0.7, -0.212], [0.04, -0.218]] },
+  // pool: the leather throat, then a short tube onto the chute's floor 10 cm under the cloth (a falling ball lands there
+  // in sight and rolls out under the rail, see `dropPath`'s roll)
+  pool: { bottom: -0.032, bag: [[1, -0.032], [1, -0.097], [0.5, -0.1], [0.04, -0.101]] },
   snooker: { bottom: -0.06, bag: [[1, -0.06], [1.12, -0.08], [1.24, -0.11], [1.28, -0.15], [1.22, -0.185], [1.0, -0.208], [0.55, -0.222], [0.04, -0.226]] },
 } as const satisfies Record<Table['kind'], { bottom: number; bag: readonly (readonly [number, number])[] }>
 // the old pockets (debug `&oldpocket=1`: the e2e checks' broken variant): pool the deep bags before round 2; snooker the

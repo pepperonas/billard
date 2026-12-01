@@ -4,7 +4,7 @@ import { HintMemory, hintShown, padHintLine, RepickMemory } from '../ui/hint.ts'
 import type { PadVendor } from '../input/pad-nav.ts'
 import type { CamMode } from '../render/camera.ts'
 
-const CAM_KEY: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv' }
+const CAM_KEY: Record<CamMode, Key> = { aim: 'cam.aim', top: 'cam.top', tv: 'cam.tv', side: 'cam.side', far: 'cam.far', corner: 'cam.corner', end: 'cam.end' }
 const GUIDE_KEY: Record<GuideLevel, Key> = { off: 'guides.off', line: 'guides.line', ghost: 'guides.ghost' }
 
 export interface HudOptions {

@@ -1,7 +1,7 @@
 import { safeFrom } from './safe-area.ts'
 import { Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { View } from '../params.ts'
-import { CAM_MODES, CameraRig, type CamMode } from '../render/camera.ts'
+import { CAM_MODES, CameraRig, isSpectator, type CamMode } from '../render/camera.ts'
 import { Post } from '../render/post.ts'
 import { QUALITY, type Quality } from '../render/quality.ts'
 import type { TableScene } from './table-scene.ts'
@@ -21,7 +21,7 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
   let chosen: CamMode = rig.mode
   let lastSafe = ''
   const noSafe = o.params.get('debug') === '1' && o.params.get('nosafe') === '1'
-  const spectator = () => (view === null ? rig.mode === 'tv' : view === 'angle' || view === 'film' || view === 'wide')
+  const spectator = () => (view === null ? isSpectator(rig.mode) : view === 'angle' || view === 'film' || view === 'wide')
   const v = {
     post,
     rig,

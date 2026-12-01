@@ -46,7 +46,8 @@ for (const kind of ['pool', 'snooker'] as const) {
           let front = 0
           while (insidePolygon({ x: pk.c.x - q.dir.x * front, y: pk.c.y - q.dir.y * front }, hole)) front += 0.0001
           const slope = (z: number) => front + ((top - front) * (LINING_TOP - z)) / (LINING_TOP - leather)
-          for (let k = 0; k * 0.005 <= until(q) + 0.2; k++) {
+          // pool: up to the roll on the chute (from there it rolls out through the tube's side, out of sight)
+          for (let k = 0; k * 0.005 <= (q.roll ? q.tEdge + q.roll.t0 : until(q) + 0.2); k++) {
             const s = dropPose(q, k * 0.005)
             const off = Math.hypot(s.x - pk.c.x, s.y - pk.c.y)
             // never into the front edge of the hole (a vertical face from the cloth down to the lining) once past it
@@ -98,11 +99,12 @@ for (const kind of ['pool', 'snooker'] as const) {
       })
 
       it('is out of sight (pool) or at rest in the net (snooker) within 0.6 s, whatever its speed', () => {
-        for (const v of SPEEDS) expect(until(make(v)), `v ${v}`).toBeLessThanOrEqual(0.6)
+        // pool: the slowest pot lands and rolls out in 0.61 s
+        for (const v of SPEEDS) expect(until(make(v)), `v ${v}`).toBeLessThanOrEqual(0.7)
       })
 
       if (kind === 'pool')
-        it('pool: the shade falls monotonically from 1 to 0 by HOLE_SIGHT (the ball sinks into the dark)', () => {
+        it('pool: the shade falls monotonically from 1 to 0 by the time it is out of sight (it sinks, then rolls out under the rail)', () => {
           for (const v of SPEEDS) {
             const q = make(v)
             expect(dropPose(q, 0).shade).toBe(1)
@@ -113,8 +115,13 @@ for (const kind of ['pool', 'snooker'] as const) {
               prev = s.shade
             }
             const end = dropPose(q, hideTime(q))
-            expect(end.z + 2 * R).toBeCloseTo(HOLE_SIGHT, 9)
+            expect(end.z).toBeCloseTo(q.rest, 9)
             expect(end.shade).toBeCloseTo(0, 9)
+            // on the floor it is still seen (darkened), until it rolls behind the lining
+            expect(dropPose(q, q.tEdge + q.roll!.t0).shade).toBeGreaterThan(0.4)
+            // and it leaves sideways, under the rail: out of sight it is off the hole's axis by more than the tube's radius + R
+            const c = { x: q.p0.x + q.dir.x * q.dist, y: q.p0.y + q.dir.y * q.dist }
+            expect(Math.hypot(end.x - c.x, end.y - c.y)).toBeGreaterThan(q.rTop + R)
           }
         })
       else
@@ -173,7 +180,7 @@ describe('BallSet: the drop on screen', () => {
     const base = new THREE.Color(ballLook('8ball', 3).color)
     let prev = 1
     let dark = false
-    pot(set, 'pool', [{ id: 3, at: 0.02 }], 0, 1.5, 0.4, () => {
+    pot(set, 'pool', [{ id: 3, at: 0.02 }], 0, 1.5, 0.9, () => {
       const m = set.mesh(3)!
       expect(mat(set, 3).opacity).toBe(1)
       expect(mat(set, 3).transparent).toBe(true)
@@ -200,7 +207,7 @@ describe('BallSet: the drop on screen', () => {
     try {
       const set = new BallSet('8ball', T.pool.R, 'low', T.pool, () => null, null)
       let faded = false
-      pot(set, 'pool', [{ id: 3, at: 0.02 }], 0, 1.5, 0.3, () => {
+      pot(set, 'pool', [{ id: 3, at: 0.02 }], 0, 1.5, 0.9, () => {
         if (set.mesh(3)!.visible && mat(set, 3).opacity < 0.5) faded = true
         expect(set.mesh(3)!.userData.shade).toBe(1)
       })

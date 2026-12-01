@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.9.0] - 2026-12-01
+
+### Added
+- Four spectator cameras round the table: at the long side, across the table, at the foot corner and behind the foot end. The camera button and key C cycle through them after aim, top and tv; on a phone held upright they look along the table from its ends.
+
+### Changed
+- Potting on the pool table looks real from every camera, also from the top: the ball drops onto the floor of the pocket's chute in sight, darkens, and rolls out under the rail before it comes back in the ball return (it used to stay bright in a black hole and vanish).
+
 ## [1.8.1] - 2026-12-01
 
 ### Fixed
