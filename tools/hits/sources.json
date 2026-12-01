@@ -51,6 +51,16 @@
         "clips": 3,
         "len": 0.7
       }
+    ],
+    "returnRoll": [
+      {
+        "id": 443057,
+        "title": "Inside_Pool_Table",
+        "author": "AmberdeMeillon",
+        "preview": "https://cdn.freesound.org/previews/443/443057_8282799-hq.mp3",
+        "clips": 4,
+        "len": 1.1
+      }
     ]
   },
   "sha256": {
@@ -58,6 +68,7 @@
     "245397_3545231-hq.mp3": "e0f1461c6e274782555734aac1e036587efec952962ae2a97e1bb24ae60431b7",
     "42364_450724-hq.mp3": "fa28e2881ac275f33df3f682da97475c2e3b7823a10e3ee16b9c22d963c097ec",
     "763601_16681807-hq.mp3": "7a68cc9203ecae1381246c9010e81a5b63673138a105ca80718fb82f20720a4f",
-    "365525_5407590-hq.mp3": "acfef569f75721185dcabd21bbfca5763b6961d893af487106dddcb5a6c55189"
+    "365525_5407590-hq.mp3": "acfef569f75721185dcabd21bbfca5763b6961d893af487106dddcb5a6c55189",
+    "443057_8282799-hq.mp3": "b050607ed6837a7783785f75ea3f706deb8fc083ee29b2ec0114dfb30cec371f"
   }
 }

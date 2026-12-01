@@ -217,10 +217,16 @@ export function thudVoice(speed: number, soft: boolean): Voice | null {
 /** Seconds a ball rolls down the pool ball return (= `RETURN_TIME` in render/ball-return.ts, pinned by a test). */
 const RETURN_ROLL = 1.0
 
-/** A ball rolling down the ball return under the table: a quiet, low, muffled roll that dies away. */
-export function returnVoice(): Voice | null {
-  return keep({ kind: 'returnRoll', gain: 0.06, freq: 220, dur: RETURN_ROLL })
+/**
+ * A ball rolling down the ball return under the table: a quiet roll that dies away (a recording when the bank has
+ * one, `seed` 0..1 picks which; else a muffled synthesized roll).
+ */
+export function returnVoice(seed = 0.5): Voice | null {
+  // the clips differ in how the ball drops and rolls, not in loudness (the gain is fixed): any of them, by the seed
+  return keep({ kind: 'returnRoll', gain: RETURN_GAIN, freq: 220, dur: RETURN_ROLL, hard: -1, seed })
 }
+/** The ball return's level: the recording (inside a pool table, the drop into the channel and the roll) is peaky. */
+export const RETURN_GAIN = 0.08
 
 /**
  * The rolling noise's gain for the summed speed (m/s) of the balls rolling on the cloth: soft, monotone, capped.

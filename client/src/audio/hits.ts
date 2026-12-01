@@ -7,8 +7,8 @@
  * that measures each contact's share (renderStroke) renders the stroke twice and must get the same clips both times.
  * A kind without clips (or before they are loaded, or offline before the first visit) is synthesized as before.
  */
-export type HitKind = 'cue' | 'ball' | 'cushion' | 'jaw' | 'pocket' | 'pocketSnooker'
-export const HIT_KINDS: readonly HitKind[] = ['cue', 'ball', 'cushion', 'jaw', 'pocket', 'pocketSnooker']
+export type HitKind = 'cue' | 'ball' | 'cushion' | 'jaw' | 'pocket' | 'pocketSnooker' | 'returnRoll'
+export const HIT_KINDS: readonly HitKind[] = ['cue', 'ball', 'cushion', 'jaw', 'pocket', 'pocketSnooker', 'returnRoll']
 /** files.json: per kind the clips, softest first, each with the level (dB) it was recorded at. */
 export type HitFiles = Partial<Record<HitKind, { file: string; level: number }[]>>
 /** Detune range (±, as a playback-rate factor): enough that two hits never sound like a loop, too little to hear as pitch. */
@@ -23,11 +23,13 @@ export const LEVEL_SPREAD = 3
  * Which clip plays for a hit of strength `hard` (0..1, the impact over the kind's reference speed): the one recorded
  * at the matching strength. An impact's sound pressure grows about linearly with its speed, so the wanted level is
  * the loudest clip's level + 20·log10(hard); of the clips within LEVEL_SPREAD dB of the nearest one, `seed` (0..1)
- * picks. `levels` softest first (dB). Pure.
+ * picks. `levels` softest first (dB). A negative `hard`: any clip, by `seed` alone. Pure.
  */
 export function pickClip(levels: readonly number[], hard: number, seed: number): number {
   const n = levels.length
   if (n <= 1) return 0
+  // a negative strength: the clips differ in kind, not loudness (the ball return) — any of them, by the seed
+  if (hard < 0) return Math.min(n - 1, Math.floor(Math.max(0, Number.isFinite(seed) ? seed : 0) * n))
   const h = Math.min(1, Math.max(1e-3, Number.isFinite(hard) ? hard : 0))
   const s = Math.min(0.999999, Math.max(0, Number.isFinite(seed) ? seed : 0))
   const want = levels[n - 1]! + 20 * Math.log10(h)

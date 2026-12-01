@@ -2927,7 +2927,7 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
 }, undefined, DE)
 
 // broken (--counter): the source chip's address bent as it appears
-await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.7.0 first in English', 'about: links', async (ctx) => {
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.7.1 first in English', 'about: links', async (ctx) => {
   const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
   const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
   await page.waitForSelector('#menu-about')
@@ -2947,7 +2947,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     focus: document.activeElement?.id,
   }))
   assert(a.title === 'Über die App', `about: title ${a.title}`)
-  assert(a.build && a.version === `Version 1.7.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(a.build && a.version === `Version 1.7.1 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
   assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
   assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
   const want = [
@@ -2970,7 +2970,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
   assert(top.scroll === 0 && top.focus === 'changelog' && top.h > top.ch, `about: changelog not opened at its top ${JSON.stringify(top)}`)
   const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
   assert(cl.title === 'Changelog' && cl.lang === 'en' && ['Added', 'Changed', 'Fixed'].includes(cl.h4), `about: changelog ${JSON.stringify(cl)}`)
-  assert(cl.versions[0] === '1.7.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  assert(cl.versions[0] === '1.7.1' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.7.1,1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
   await page.click('#about-done')

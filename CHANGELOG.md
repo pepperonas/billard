@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.7.1] - 2026-12-01
+
+### Changed
+- The pool ball return is a recording too: a microphone inside a pool table, the ball dropping into the channel and rolling down it, four takes played in turn.
+
 ## [1.7.0] - 2026-12-01
 
 ### Added

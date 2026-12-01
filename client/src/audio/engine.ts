@@ -71,7 +71,7 @@ export function makeNoise(ctx: BaseAudioContext): Noise {
 }
 
 /** Which recorded hit a voice kind plays (none: always synthesized). */
-const HIT_OF: Partial<Record<Voice['kind'], HitKind>> = { cue: 'cue', ball: 'ball', cushion: 'cushion', jaw: 'jaw', pocketNet: 'pocket', pocketLeather: 'pocketSnooker' }
+const HIT_OF: Partial<Record<Voice['kind'], HitKind>> = { cue: 'cue', ball: 'ball', cushion: 'cushion', jaw: 'jaw', pocketNet: 'pocket', pocketLeather: 'pocketSnooker', returnRoll: 'returnRoll' }
 
 export class Synth {
   private rollSrc: AudioBufferSourceNode | null = null
@@ -426,6 +426,7 @@ export function createAudio(o: AudioDeps) {
   let ctx: AudioContext | null = null
   let synth: Synth | null = null
   let pendingRoll = 0
+  let returns = 0
   let clinkTimer: ReturnType<typeof setTimeout> | null = null
   let ambTimer: ReturnType<typeof setInterval> | null = null
   /** The recorded room (assets/amb); null where it cannot run (no fetch/decoder), the synthetic room then plays. */
@@ -527,7 +528,8 @@ export function createAudio(o: AudioDeps) {
     },
     returnRoll() {
       if (!ctx || !synth || ctx.state !== 'running') return
-      const v = returnVoice()
+      returns = (returns + 0.618034) % 1 // a different clip each time, evenly spread
+      const v = returnVoice(returns)
       if (v) synth.play(v, ctx.currentTime + 0.005)
     },
     thud(speed, soft) {

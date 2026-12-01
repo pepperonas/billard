@@ -31,4 +31,5 @@ Die Dateien in `hit/` (Spielgeräusche: Queue-Stoß, Kugel an Kugel, Bande, Tasc
 | hit/ball-* | https://freesound.org/s/245397/ (Cymeon, „Billiard Ball percussive hits“) | Kugel an Kugel |
 | hit/cushion-* | https://freesound.org/s/42364/ (mccarthy@bedmas.com, „pool-ball-bounce-off-rail“) | Kugel an der Bande |
 | hit/pocket-* | https://freesound.org/s/763601/ (ChloePieterse, „Pool Ball Sinking“) | Kugel fällt in die Pool-Tasche |
+| hit/returnRoll-* | https://freesound.org/s/443057/ (AmberdeMeillon, „Inside_Pool_Table“) | Kugel rollt durch die Kugelrückgabe |
 | hit/pocketSnooker-* | https://freesound.org/s/365525/ (Caitlin_100, „Potting snooker balls“) | Kugel fällt in die Snooker-Tasche |

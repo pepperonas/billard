@@ -71,11 +71,25 @@ describe('the same event always gets the same seed (offline renders compare two 
 describe('the built hits', () => {
   it('files.json lists clips for every kind it names, softest first, and every clip exists', () => {
     const f = JSON.parse(readFileSync('client/public/assets/hit/files.json', 'utf8')) as Record<string, { file: string; level: number }[]>
-    for (const k of ['cue', 'ball', 'cushion', 'pocket', 'pocketSnooker']) expect(f[k]?.length).toBeGreaterThan(0)
+    for (const k of ['cue', 'ball', 'cushion', 'pocket', 'pocketSnooker', 'returnRoll']) expect(f[k]?.length).toBeGreaterThan(0)
     for (const [k, list] of Object.entries(f)) {
       expect(HIT_KINDS).toContain(k)
       for (let i = 1; i < list.length; i++) expect(list[i]!.level).toBeGreaterThanOrEqual(list[i - 1]!.level)
       for (const c of list) expect(statSync(`client/public/assets/hit/${c.file}`).size).toBeGreaterThan(1000)
     }
+  })
+})
+
+describe('the ball return plays its recordings in turn', () => {
+  it('successive seeds pick every clip of the return roll over a few balls', async () => {
+    const { returnVoice } = await import('../../client/src/audio/voices.ts')
+    const levels = [-40.6, -29, -24.9, -13.7]
+    const seen = new Set<number>()
+    let s = 0
+    for (let i = 0; i < 8; i++) {
+      s = (s + 0.618034) % 1
+      seen.add(pickClip(levels, returnVoice(s)!.hard!, s))
+    }
+    expect(seen.size).toBe(4)
   })
 })
