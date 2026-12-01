@@ -1,0 +1,6 @@
+[Unit]
+Description=Billard — save the accounts' database
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/billard-backup.sh

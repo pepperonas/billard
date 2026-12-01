@@ -57,6 +57,9 @@ if (!process.argv.includes('--no-build') && !REMOTE) {
 }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/plain', '.svg': 'image/svg+xml' }
 const server = createServer((req, res) => {
+  // the account API as the game server answers it without Google credentials (the static server has no accounts)
+  const api = { '/api/google': { enabled: false }, '/api/me': { signedIn: false } }[new URL(req.url, 'http://x').pathname]
+  if (api) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(api))
   let file = join(DIST, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, ''))
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
   if (!file.startsWith(DIST) || !existsSync(file)) return res.writeHead(404).end()
@@ -2884,7 +2887,7 @@ for (const [label, vp, extra] of [['1280', { width: 1280, height: 800 }, DE], ['
     await page.waitForSelector('#menu-play')
     const b = await menuButtons(page)
     const ids = b.map((x) => x.id)
-    assert(ids.join(',') === 'menu-play,menu-settings,menu-guide,menu-about', `guide menu: buttons ${ids.join(',')}`)
+    assert(ids.join(',') === 'menu-play,menu-settings,menu-guide,menu-about,menu-achievements', `guide menu: buttons ${ids.join(',')}`)
     const [, set, guide, about] = b
     assert(guide.text === 'Anleitung' && about.text === 'Über die App', `guide menu: texts ${guide.text} / ${about.text}`)
     assert(guide.top >= set.bottom && about.top >= set.bottom, 'guide menu: the new buttons are not under the settings')
@@ -2928,7 +2931,7 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
 }, undefined, DE)
 
 // broken (--counter): the source chip's address bent as it appears
-await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.9.0 first in English', 'about: links', async (ctx) => {
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.10.0 first in English', 'about: links', async (ctx) => {
   const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
   const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
   await page.waitForSelector('#menu-about')
@@ -2948,7 +2951,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     focus: document.activeElement?.id,
   }))
   assert(a.title === 'Über die App', `about: title ${a.title}`)
-  assert(a.build && a.version === `Version 1.9.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(a.build && a.version === `Version 1.10.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
   assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
   assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
   const want = [
@@ -2971,7 +2974,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
   assert(top.scroll === 0 && top.focus === 'changelog' && top.h > top.ch, `about: changelog not opened at its top ${JSON.stringify(top)}`)
   const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
   assert(cl.title === 'Changelog' && cl.lang === 'en' && ['Added', 'Changed', 'Fixed'].includes(cl.h4), `about: changelog ${JSON.stringify(cl)}`)
-  assert(cl.versions[0] === '1.9.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.9.0,1.8.1,1.8.0,1.7.1,1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  assert(cl.versions[0] === '1.10.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.10.0,1.9.0,1.8.1,1.8.0,1.7.1,1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
   await page.click('#about-done')
@@ -3012,6 +3015,41 @@ await check('guide+about controller: the guide and about open by D-pad + A, ↓ 
   assert(await page.evaluate(() => !!document.querySelector('#modal-root .menu.start')), 'pad guide: the start menu is gone')
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 }, undefined, DE)
+
+// --- achievements (1.10.0): a first stroke unlocks „Angestoßen“ for the player on turn, the toast says it (visibility,
+// never display), the profile is kept in localStorage, and the pause menu's „Erfolge“ lists it as earned with its date.
+// Counter: the toast element removed before the page starts (no toast).
+for (const [label, vp, extra] of [['1280', undefined, {}], ['390', PHONE_VP, PHONE_EXTRA[0]]]) {
+  await check(`achievements (${label}): a first stroke unlocks „Angestoßen“, the toast shows it inside the window, the profile is kept, „Erfolge“ lists it as earned`, 'achievements:', async (ctx) => {
+    const init = COUNTER ? () => document.addEventListener('DOMContentLoaded', () => document.getElementById('ach-toast')?.remove()) : null
+    const { page, errors } = await open(ctx, 'table=pool&lang=de', init)
+    await page.evaluate(() => localStorage.removeItem('billard-profiles'))
+    assert(await page.evaluate(() => window.__billard.shoot(0.12)), 'achievements: the break was refused')
+    await page.waitForFunction(() => window.__billard.state().shots >= 1 && !window.__billard.state().playing, null, { timeout: 20_000 })
+    await page.waitForFunction(() => document.querySelector('#ach-toast.show'), null, { timeout: 4000 }).catch(() => { throw new Error('achievements: no toast after the first stroke') })
+    await page.waitForTimeout(450) // the slide-in settles
+    const t = await page.evaluate(() => {
+      const el = document.getElementById('ach-toast')
+      const r = el.getBoundingClientRect()
+      return { text: el.textContent, vis: getComputedStyle(el).visibility, r: [r.left, r.top, r.right, r.bottom], w: innerWidth, h: innerHeight, display: getComputedStyle(el).display }
+    })
+    assert(/Angestoßen|Cue up/.test(t.text) && t.vis === 'visible', `achievements: toast ${JSON.stringify(t)}`)
+    assert(t.r[0] >= 0 && t.r[1] >= 0 && t.r[2] <= t.w && t.r[3] <= t.h, `achievements: toast outside the window ${JSON.stringify(t)}`)
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('billard-profiles') ?? '[]'))
+    assert(stored.length >= 1 && stored[0].unlocked?.firstStroke, `achievements: profile not stored ${JSON.stringify(stored).slice(0, 200)}`)
+    // a soft break can be a foul: its decision dialog is answered first
+    if (await page.$('#modal-root .decide button')) await page.click('#modal-root .decide button')
+    await page.waitForFunction(() => !document.querySelector('#modal-root .modal-back'), null, { timeout: 5000 })
+    await page.click('#menu-btn')
+    await page.waitForSelector('#pause-achievements')
+    await page.click('#pause-achievements')
+    await page.waitForSelector('#modal-root .ach-dialog')
+    const d = await page.evaluate(() => ({ count: document.getElementById('ach-count')?.textContent, on: !!document.querySelector('.ach.on[data-key="firstStroke"] .ach-meta')?.textContent, over: document.documentElement.scrollWidth > innerWidth }))
+    assert(/^1 von 100|^1 of 100/.test(d.count ?? '') || /von 100|of 100/.test(d.count ?? ''), `achievements: count ${d.count}`)
+    assert(d.on && !d.over, `achievements: list ${JSON.stringify(d)}`)
+    assert(errors.length === 0, `achievements: console errors ${errors.join(' | ')}`)
+  }, vp, extra)
+}
 
 // --- Datenschutz and Impressum as dialogs (branch rechtliches) --------------------------------------------------------
 /** The open legal dialog: its title, text, where the focus is, its box, the „Fertig“ button's box. */

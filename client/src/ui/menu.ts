@@ -91,6 +91,7 @@ export function startMenu(o: {
   settings(): void
   /** „Anleitung“ and „Über die App“ under the settings (both or neither; debug `&noguide=1` leaves them out). */
   guide?: () => void
+  achievements?: () => void
   about?: () => void
   /** The connection state (app/pwa.ts): offline the „Online“ mode is disabled with a hint. */
   net?: { offline(): boolean; onChange(f: () => void): () => void }
@@ -264,10 +265,11 @@ export function startMenu(o: {
 }
 
 /** The start menu's buttons under „Spielen“ and „Einstellungen“: the guide and the about dialog (id, label, action). */
-export function menuExtras(o: { guide?: () => void; about?: () => void }): [string, Key, () => void][] {
+export function menuExtras(o: { guide?: () => void; about?: () => void; achievements?: () => void }): [string, Key, () => void][] {
   const out: [string, Key, () => void][] = []
   if (o.guide) out.push(['menu-guide', 'menu.guide', o.guide])
   if (o.about) out.push(['menu-about', 'menu.about', o.about])
+  if (o.achievements) out.push(['menu-achievements', 'menu.achievements', o.achievements])
   return out
 }
 
@@ -296,7 +298,7 @@ function legalFooter(): HTMLElement {
  * The pause menu (Escape or the menu button): resume (also Escape), settings, a new game (not online), the main menu.
  * `rules`: the 8-ball rules played, as a line („Regeln: Offiziell (WPA)“); none for snooker and training.
  */
-export function pauseMenu(o: { resume(): void; settings(): void; controls?: () => void; newGame(): void; main(): void; online?: boolean; rules?: () => string }): Modal {
+export function pauseMenu(o: { resume(): void; settings(): void; controls?: () => void; achievements?: () => void; newGame(): void; main(): void; online?: boolean; rules?: () => string }): Modal {
   let m: Modal | null = null
   const close = (f: () => void) => () => {
     m?.close()
@@ -312,6 +314,7 @@ export function pauseMenu(o: { resume(): void; settings(): void; controls?: () =
       { label: () => t('menu.resume'), primary: true, id: 'pause-resume', onClick: close(o.resume) },
       { label: () => t('menu.settings'), id: 'pause-settings', onClick: o.settings },
       ...(o.controls ? [{ label: () => t('menu.controls'), id: 'pause-controls', onClick: o.controls }] : []),
+      ...(o.achievements ? [{ label: () => t('menu.achievements'), id: 'pause-achievements', onClick: o.achievements }] : []),
       ...(o.online ? [] : [{ label: () => t('menu.newGame'), id: 'pause-new', onClick: close(o.newGame) }]),
       { label: () => t(o.online ? 'online.leave' : 'menu.main'), id: 'pause-main', onClick: close(o.main) },
     ],

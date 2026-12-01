@@ -42,14 +42,19 @@ if [[ "${1:-}" == "setup" ]]; then
   copy deploy/billard.celox.io.conf /etc/nginx/sites-available/billard.celox.io
   # Linked and tested at once: a broken vHost must not wait in sites-enabled for the next reload (certbot's renew hook).
   remote "$CERTBOT_GUARD; ln -sf /etc/nginx/sites-available/billard.celox.io /etc/nginx/sites-enabled/billard.celox.io && { nginx -t || { rm -f /etc/nginx/sites-enabled/billard.celox.io; exit 1; }; }"
-  remote "systemctl daemon-reload && systemctl enable billard"
+  copy deploy/billard-backup.service /etc/systemd/system/billard-backup.service
+  copy deploy/billard-backup.timer /etc/systemd/system/billard-backup.timer
+  copy deploy/billard-backup.sh /usr/local/sbin/billard-backup.sh
+  # enable --now: enabling alone does not start a timer, and the first night's backup would silently not happen
+  remote "chmod 755 /usr/local/sbin/billard-backup.sh && systemctl daemon-reload && systemctl enable billard && systemctl enable --now billard-backup.timer"
 fi
 
 # Runtime dependencies first, into a staging directory: the running server keeps its node_modules until the swap.
 remote "rm -rf $DIR/.next && mkdir -p $DIR/.next"
 echo "+ rsync -az package.json package-lock.json $HOST:$DIR/.next/" >&2
 rsync -az package.json package-lock.json "$HOST:$DIR/.next/"
-remote "cd $DIR/.next && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null"
+# better-sqlite3 is native: its install script is skipped with the others, then run for it alone (prebuilt binary)
+remote "cd $DIR/.next && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null && npm rebuild better-sqlite3 >/dev/null"
 
 # Only what runs, in an order that never lets a new page meet the old server (it would refuse the new version):
 # 1. the bundles, without --delete: a page or tab still on the previous release loads its chunks, and the new ones

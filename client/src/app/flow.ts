@@ -21,6 +21,20 @@ import { createOnlineHud } from './online-hud.ts'
 import { guideDialog } from '../ui/guide.ts'
 import { aboutDialog } from '../ui/about.ts'
 import { staleDecision } from './decision-dialog.ts'
+import { Achiever, type Seats } from '../achievements/index.ts'
+import { ProfileStore } from '../achievements/profiles.ts'
+import { Account } from '../achievements/account.ts'
+import { achievementsDialog, createAchToast } from '../ui/achievements.ts'
+import type { StrokeDone } from './session.ts'
+import type { CamMode } from '../render/camera.ts'
+
+const profileStorage = (): Storage | null => {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
 
 export interface FlowDeps {
   session: () => Session
@@ -74,7 +88,42 @@ export function createFlow(d: FlowDeps) {
   }
   let choice: MenuChoice = { kind: '8ball', mode: settings.mode, names: [...settings.names], level: settings.aiLevel, eightRules: settings.eightRules }
   const announcer = createAnnouncer(document.getElementById('live')!)
+  // the achievements: profiles by the names on this device, fed by every finished stroke (achievements/)
+  const profiles = new ProfileStore(profileStorage())
+  const achiever = new Achiever(profiles)
+  /** Who plays on each seat at this page: a profile name, null for the computer, the online opponent or nobody. */
+  const seats = (): Seats => {
+    const s = d.session()
+    const me = displayName(settings.names[0], 0)
+    if (s.online) {
+      const out: Seats = [null, null]
+      if (s.online.seat !== null) out[s.online.seat] = me
+      return out
+    }
+    if (s.mode === 'training') return [me, null]
+    const out: Seats = [me, displayName(settings.names[1], 1)]
+    const ai = s.aiState()
+    if (ai) out[ai.player] = null
+    return out
+  }
+  const account = d.hidden ? null : new Account(profiles)
+  const toastEl = document.getElementById('ach-toast')
+  if (toastEl && !d.hidden) achiever.onUnlock(createAchToast(toastEl, (text) => announcer.say(text), () => seats().filter(Boolean).length > 1))
+  const openAchievements = () => void achievementsDialog(profiles, seats().filter((n): n is string => !!n).concat(settings.names.map((n, i) => displayName(n, i as 0 | 1))), account)
   const banner = createBanner(document.getElementById('banner')!, announcer.say)
+  // back from Google (`?account=signedin|error`): the address is cleaned, the profiles synced, the result said once
+  {
+    const u = new URL(location.href)
+    const back = u.searchParams.get('account')
+    if (back !== null) {
+      u.searchParams.delete('account')
+      history.replaceState(history.state, '', u.pathname + (u.search ? u.search : '') + u.hash)
+    }
+    void account?.init().then(() => {
+      if (back === 'signedin' && account.state.signedIn) banner.show(t('acct.welcome'), 'note')
+      else if (back === 'error') banner.show(t('acct.failed'), 'note')
+    })
+  }
   const board = createScoreboard(document.getElementById('scoreboard')!)
   const tableUi = createTableUi(
     { prompt: document.getElementById('prompt')!, spots: document.getElementById('pocket-spots')! },
@@ -149,6 +198,7 @@ export function createFlow(d: FlowDeps) {
       },
       settings: openSettings,
       ...(d.noGuide ? {} : { guide: () => void guideDialog(d.padVendor), about: () => void aboutDialog() }),
+      achievements: openAchievements,
     })
   }
 
@@ -163,6 +213,7 @@ export function createFlow(d: FlowDeps) {
       resume: () => {},
       settings: openSettings,
       controls: () => void controlsHelp(d.padVendor),
+      achievements: openAchievements,
       newGame: () => {
         lastModel = null
         d.restart()
@@ -285,6 +336,22 @@ export function createFlow(d: FlowDeps) {
     openStart,
     pause,
     result,
+    /** A finished stroke (session `stroke`): the achievements count it for the profiles playing. */
+    strokeDone(x: StrokeDone): void {
+      const s = d.session()
+      const ai = s.online ? null : s.aiState()
+      achiever.stroke(x, s.mode === 'training' ? 'training' : s.online ? 'online' : ai ? 'ai' : 'match', seats(), ai ? { player: ai.player, level: ai.level } : null)
+    },
+    cameraUsed(m: CamMode): void {
+      achiever.camera(seats(), m)
+    },
+    replayed(): void {
+      achiever.replay(seats())
+    },
+    frameStart(): void {
+      achiever.frameStart()
+    },
+    achievements: { store: profiles, open: openAchievements },
     names: shownNames,
     /** Whether a prompt line or the nomination bar is shown (the aiming hint gives way to it). */
     promptShown: () => promptShown,

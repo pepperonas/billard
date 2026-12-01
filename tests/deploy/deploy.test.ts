@@ -46,11 +46,14 @@ describe('deploy: systemd unit', () => {
     expect(unit).toMatch(/^Restart=on-failure$/m)
   })
 
-  it('is sandboxed, capped at 512 MB and writes nothing (no state directory, no secrets file)', () => {
+  it('is sandboxed, capped at 512 MB and writes only its state directory; the Google credentials come from an optional root-only file', () => {
     for (const line of ['MemoryMax=512M', 'NoNewPrivileges=true', 'ProtectSystem=strict', 'ProtectHome=true', 'PrivateTmp=true', 'CapabilityBoundingSet=', 'SystemCallFilter=@system-service', 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX'])
       expect(unit, line).toMatch(new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'))
-    expect(unit).not.toMatch(/^StateDirectory/m)
-    expect(unit).not.toMatch(/^EnvironmentFile/m)
+    expect(unit).toMatch(/^StateDirectory=billard$/m)
+    expect(unit).toMatch(/^StateDirectoryMode=0750$/m)
+    expect(unit).toMatch(/^Environment=DATA_DIR=\/var\/lib\/billard$/m)
+    expect(unit).toMatch(/^EnvironmentFile=-\/etc\/billard\/google\.env$/m)
+    expect(unit).not.toMatch(/GOCSPX|GOOGLE_CLIENT_SECRET=/)
     expect(unit).not.toMatch(/--desync|--csp|--clock-ms/)
   })
 })
@@ -250,9 +253,9 @@ describe('deploy: deploy.sh', () => {
 })
 
 describe('deploy: package and crawler files', () => {
-  it('the server needs only ws at runtime: three is a dev dependency (bundled into the client)', () => {
+  it('the server needs only ws and better-sqlite3 (the accounts) at runtime: three is a dev dependency (bundled into the client)', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['ws'])
+    expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual(['better-sqlite3', 'ws'])
     expect(pkg.devDependencies?.three).toBeDefined()
   })
 

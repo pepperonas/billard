@@ -16,17 +16,17 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1249](https://img.shields.io/badge/Unit--Tests-1249-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 23,3k](https://img.shields.io/badge/Codezeilen-23%2C3k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 22,3k](https://img.shields.io/badge/Testcode-22%2C3k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 104](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-104-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1283](https://img.shields.io/badge/Unit--Tests-1283-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 24,8k](https://img.shields.io/badge/Codezeilen-24%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 22,7k](https://img.shields.io/badge/Testcode-22%2C7k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.9.0" src="https://img.shields.io/badge/Version-1.9.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.10.0" src="https://img.shields.io/badge/Version-1.10.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -196,6 +196,14 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 - Der Server rechnet jeden Stoß nach; weicht das Bild im Browser ab, übernimmt der Browser den Stand des Servers.
 - Ein Raum, dem niemand beitritt, verfällt nach 5 Minuten, ein beendetes Spiel nach 5 Minuten, ein Raum ohne Bewegung nach 10.
 
+### Erfolge und Konto
+
+- **100 Erfolge** in zwölf Gruppen (Erste Schritte, Kugeln, Partien, Serien, 8-Ball, Snooker, Technik, Gefühl, gegen den Computer, Online, Training, Ausdauer): vom ersten Stoß über Bandenstoß, Kombination, Sprung und Massé bis zum Break and Run, Century und 147.
+- **Spieler sind Namen:** jeder Name aus dem Startmenü wird ein Spieler auf diesem Gerät, sobald er stößt; zu zweit zählen beide, gegen den Computer und online der eigene Platz. Die Erfolge liegen im Browser, auch ohne Anmeldung.
+- **Meldung:** ein neuer Erfolg erscheint oben rechts als kleine Karte für drei Sekunden (und für Bildschirmleser als Ansage).
+- **Übersicht:** Startmenü oder Pausenmenü → „Erfolge“: je Spieler der Stand „n von 100“, Gruppen zum Aufklappen, je Erfolg Datum oder Fortschritt (etwa 38/100 Kugeln); Spieler umbenennen oder löschen.
+- **Konto (freiwillig):** „Mit Google anmelden“ in der Übersicht gleicht die Spieler mit dem Konto ab, sie stehen dann auf jedem angemeldeten Gerät bereit (Zähler je Feld das Höhere, Erfolge mit dem früheren Datum). Abmelden, Daten exportieren und Konto löschen gehen dort selbst.
+
 ## Bedienung
 
 ### Zielen und Stoßen
@@ -321,7 +329,7 @@ Ein Stufenwechsel baut die neue Szene neben der alten auf und tauscht erst dann,
 
 ## Datenschutz
 
-Keine Cookies, kein Tracking, keine Werbung, keine externen Anfragen. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher des Servers gehalten, solange der Raum besteht. Einstellungen liegen im Browser. Details: [`datenschutz.html`](https://billard.celox.io/datenschutz.html), Anbieter: [`impressum.html`](https://billard.celox.io/impressum.html). Im Spiel öffnen beide Texte als Dialog (Startmenü unten und „Über die App“), Quelle ist jeweils die Seite selbst.
+Kein Tracking, keine Werbung, keine externen Anfragen. Einstellungen, Spieler und Erfolge liegen im Browser. Ein Konto ist freiwillig: Die Anmeldung mit Google speichert nur eine Kennung von Google (keine E-Mail, kein Name) und die Spieler mit Zählern und Erfolgen; ein Cookie hält das Gerät angemeldet, Export und Löschung gehen unter „Erfolge“ selbst. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher des Servers gehalten, solange der Raum besteht. Details: [`datenschutz.html`](https://billard.celox.io/datenschutz.html), Anbieter: [`impressum.html`](https://billard.celox.io/impressum.html). Im Spiel öffnen beide Texte als Dialog (Startmenü unten und „Über die App“), Quelle ist jeweils die Seite selbst.
 
 ## Entwickeln
 

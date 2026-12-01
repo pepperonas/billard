@@ -2,6 +2,16 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.10.0] - 2026-12-01
+
+### Added
+- 100 achievements in twelve groups, from the first stroke to a 147: counted after every stroke for the players at this device, kept in the browser, shown as a small card when one unlocks and listed under „Erfolge“ in the start and pause menus, with the date or the progress towards it.
+- Players: every name from the start menu becomes a player with its own counters and achievements; rename and delete them in the overview.
+- Optional account with Google sign-in: players and achievements sync across devices (the larger counter per field, the earlier unlock date). Only an ID from Google is stored, no e-mail or name; sign out, export and delete the account yourself.
+
+### Changed
+- The privacy notice describes the achievements and the account.
+
 ## [1.9.0] - 2026-12-01
 
 ### Added

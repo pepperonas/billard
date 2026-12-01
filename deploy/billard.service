@@ -17,8 +17,14 @@ Environment=PORT=4279
 Environment=HOST=127.0.0.1
 Environment=ROOT=/opt/billard/dist
 Environment=TRUST_PROXY=1
+Environment=DATA_DIR=/var/lib/billard
+# Google sign-in (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET), root 0600, only on the server; missing: no sign-in.
+EnvironmentFile=-/etc/billard/google.env
 
-# Rooms live in memory only; the service writes nothing (no state directory, no database, no secrets).
+# Rooms live in memory; the accounts' database lives in /var/lib/billard (StateDirectory, the only place it writes),
+# saved every night by billard-backup.timer.
+StateDirectory=billard
+StateDirectoryMode=0750
 UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true

@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three'
-import type { Table, Vec2 } from '../../../shared/sim/index.ts'
+import type { SimEvent, Table, Vec2 } from '../../../shared/sim/index.ts'
 import { gameHash, needsCall, needsNomination, type EightRules, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
 import type { OnlineGame } from '../net/online.ts'
 import { AdoptQueue } from '../net/adopt.ts'
@@ -122,6 +122,21 @@ export interface SessionDeps {
   sound?: SoundSink
   /** A stroke of the person at this page (not the computer's, not the online opponent's) was accepted (the hint's count). */
   ownStroke?: () => void
+  /** Every stroke (own, the computer's, the opponent's, training) once its playback is over: the achievements' input. */
+  stroke?: (x: StrokeDone) => void
+  /** A replay started (the achievements count it). */
+  replayed?: () => void
+}
+
+/** What a finished stroke tells the achievements: the input, the rules around it, the events and where the balls stood. */
+export type StrokeDone = {
+  input: PlayInput
+  before: Game['rules']
+  after: Game['rules']
+  events: SimEvent[]
+  foul: boolean
+  cueStart: { x: number; y: number }
+  posOf: (id: number) => { x: number; y: number } | null
 }
 
 type Ctl = ShotController | TrainingController
@@ -228,6 +243,7 @@ export function createSession(d: SessionDeps) {
   let needFresh = false
   let pointer: { active(): boolean } | null = null
   let pendingResult: (PlayResult & { ok: true }) | null = null
+  let pendingStroke: StrokeDone | null = null
   /** The running stroke's clock (slow motion round its close moment), set when its playback starts. */
   let playClock: PlayClock | null = null
   /** The replay of the last stroke while it runs (tv camera, the game untouched), else null. */
@@ -355,6 +371,9 @@ export function createSession(d: SessionDeps) {
     aim.setPull(0)
     // the return as it is before the stroke (a SyncRunner moves the game on in place): its playback starts from it
     const before = returnNow()
+    const rulesBefore = structuredClone(shots.game.rules)
+    const startPos = new Map(shots.game.world.balls.filter((b) => !b.potted).map((b) => [b.id, { x: b.p.x, y: b.p.y }]))
+    const cueStart = input.place ?? startPos.get(0) ?? { x: 0, y: 0 }
     const failed = () => {
       // the table refused the computer's stroke: a failure of this position (R9: another seed, the fallback, release)
       if (byAi) aiTurn?.refused()
@@ -377,6 +396,7 @@ export function createSession(d: SessionDeps) {
           return failed()
         }
         pendingResult = r
+        pendingStroke = { input, before: rulesBefore, after: structuredClone(shots.game.rules), events: r.events, foul: r.verdict.foul !== null, cueStart, posOf: (id) => startPos.get(id) ?? null }
         if (shots.playback) strokeReturn.set(shots.playback, before)
         if (strike) strike.ready = true
         if (!byAi) d.ownStroke?.()
@@ -448,6 +468,9 @@ export function createSession(d: SessionDeps) {
     d.setCam(d.chosenCam())
     const r = pendingResult
     pendingResult = null
+    const k = pendingStroke
+    pendingStroke = null
+    if (k) d.stroke?.(k)
     if (r) d.result?.(r)
   }
 
@@ -464,6 +487,7 @@ export function createSession(d: SessionDeps) {
     snap = replay.snapshot()
     d.setCam('tv')
     changed()
+    d.replayed?.()
     return true
   }
   /** The replay is over or skipped: back to the position as it is, the player's camera. */

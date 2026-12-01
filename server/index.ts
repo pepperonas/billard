@@ -8,6 +8,7 @@ import { addressKey, clientAddress } from './address.ts'
 import { CSP } from './csp.ts'
 import { Rooms, type Conn } from './rooms.ts'
 import { makeSend } from './send.ts'
+import { AccountStore, createApi, type GoogleConfig } from './accounts.ts'
 
 /** More messages than this in one second from one connection are not a person playing. */
 export const MAX_RATE = 60
@@ -61,6 +62,10 @@ export interface StartOptions {
   desync?: boolean
   /** Debug only: send the production CSP (server/csp.ts) with every file, to check it in a browser without nginx. */
   csp?: boolean
+  /** The accounts' database file (e.g. /var/lib/billard/billard.db); ':memory:' in tests; absent: no accounts. */
+  db?: string
+  /** Google sign-in; absent (no credentials): the API says it is off and the page shows no sign-in. */
+  google?: GoogleConfig | null
 }
 
 /** Serves the built game from `root` and the duel at /ws. */
@@ -78,7 +83,23 @@ export function start(o: StartOptions): Promise<Running> {
   const ipOf = (remote: string | undefined, header: string | string[] | undefined) =>
     clientAddress(remote ?? '?', typeof header === 'string' ? header : undefined, !!o.trustProxy)
 
+  const store = o.db ? new AccountStore(o.db) : null
+  const api = createApi({ store, google: o.google ?? null, secure: !!o.trustProxy })
+
   const http = createServer((req, res) => {
+    if ((req.url ?? '').startsWith('/api/')) {
+      const ip = ipOf(req.socket.remoteAddress, req.headers['x-real-ip'])
+      api(req, res, ip).then(
+        (done) => {
+          if (!done && !res.headersSent) res.writeHead(404).end()
+        },
+        (err) => {
+          console.error('api failed', err)
+          if (!res.headersSent) res.writeHead(500).end()
+        },
+      )
+      return
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405, { allow: 'GET, HEAD' }).end()
     let path: string
     try {
@@ -218,7 +239,10 @@ export function start(o: StartOptions): Promise<Running> {
             clearInterval(ticker)
             for (const ws of wss.clients) ws.terminate()
             wss.close()
-            http.close(() => done())
+            http.close(() => {
+              store?.close()
+              done()
+            })
             http.closeAllConnections()
           }),
       })
@@ -239,6 +263,8 @@ export function main(argv: readonly string[], env: Record<string, string | undef
     clockMs: Number.isFinite(ms) && ms > 0 ? { shot: ms, decide: ms } : undefined,
     desync: argv.includes('--desync'),
     csp: argv.includes('--csp'),
+    db: env.DATA_DIR ? `${env.DATA_DIR}/billard.db` : undefined,
+    google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { clientId: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET } : null,
   }).then((s) => {
     console.log(`pool server on http://${host}:${s.port}`)
     return s

@@ -214,6 +214,8 @@ const host = createGameHost({
     repickLocked: params.get('debug') === '1' && params.get('repicklocked') === '1',
     sound: audio.sink,
     ownStroke: () => hud.stroke(),
+    stroke: (x) => flow.strokeDone(x),
+    replayed: () => flow.replayed(),
     ...(mode === 'online' && online?.seat != null
       ? {
           // own strokes through the server, the opponent's from it; training never runs online
@@ -233,6 +235,7 @@ const host = createGameHost({
   }),
   started(changed) {
     if (changed) debug.swapped()
+    flow.frameStart()
     audio.reset()
     warmer.again()
     setCam(vw.chosen)
@@ -262,6 +265,7 @@ function cycleCam(): void {
   // the choice holds during a stroke too (the aim camera rises behind it); a replay keeps its tv camera
   if (!host.session.replaying) setCam(vw.chosen)
   hud.update()
+  flow.cameraUsed(vw.chosen)
 }
 const blocked = () => menuUp || modalOpen()
 /** The pads' state once the router exists (created further down; the HUD and the help ask for it later). */
