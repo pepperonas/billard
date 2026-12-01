@@ -89,6 +89,8 @@ export interface SessionDeps {
   keepStroke?: boolean
   /** Debug only (`&oldcam=1`): the old stroke camera (cue start and first object ball, set at playback start, no hold). */
   oldCam?: boolean
+  /** Debug only (`&oldaim=1`): the old aim camera (a fixed pose behind the cue ball, the HUD not considered). */
+  oldAim?: boolean
   /** Debug only (`&repicklocked=1`): the placed cue ball can be picked up during the computer's / opponent's turn (e2e counter). */
   repickLocked?: boolean
   /** Debug only (`&norepick=1`): a placed cue ball in hand cannot be picked up again (the e2e counter variant). */
@@ -264,7 +266,8 @@ export function createSession(d: SessionDeps) {
     contact = c
     guide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, s.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
     if (aim.blocked && !wasBlocked && canAim()) d.note('cueBlocked')
-    rig.aim(p, s.dir, s.elev)
+    // what the aim camera keeps clear of the HUD: the ghost ball and the object ball (debug &oldaim=1: the old fixed pose)
+    rig.aim(p, s.dir, s.elev, d.oldAim ? undefined : c?.kind === 'ball' ? [c.ghost, c.ball] : [])
     changed()
   }
   /** Hands the cue to whoever is on turn now (at rest only: a running stroke keeps its cue). True if it changed hands. */

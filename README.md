@@ -16,17 +16,17 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1224](https://img.shields.io/badge/Unit--Tests-1224-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 22,8k](https://img.shields.io/badge/Codezeilen-22%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 21,9k](https://img.shields.io/badge/Testcode-21%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 101](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-101-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1242](https://img.shields.io/badge/Unit--Tests-1242-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 23,2k](https://img.shields.io/badge/Codezeilen-23%2C2k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 22,2k](https://img.shields.io/badge/Testcode-22%2C2k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 104](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-104-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.6.0" src="https://img.shields.io/badge/Version-1.6.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.7.0" src="https://img.shields.io/badge/Version-1.7.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -58,7 +58,7 @@
 </p>
 <p align="center">
   <img alt="WebGL" src="https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white">
-  <img alt="Web Audio" src="https://img.shields.io/badge/Ton-Web%20Audio%2C%20erzeugt-F5BF48">
+  <img alt="Web Audio" src="https://img.shields.io/badge/Ton-echte%20Aufnahmen%20%2B%20Web%20Audio-F5BF48">
   <img alt="Gamepad API" src="https://img.shields.io/badge/Gamepad%20API-Standardbelegung-7F52FF">
   <img alt="Physik" src="https://img.shields.io/badge/Physik-eigen%2C%201%20kHz-0D1A14">
   <img alt="Deterministisch" src="https://img.shields.io/badge/Node%20%3D%20Chromium-bitgleich-2E9E5B">
@@ -296,7 +296,7 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Einlochen ohne Ausblenden:** eine langsame Kugel tropft vorne über die Kante, eine schnelle trifft die Rückwand; eine zweite Kugel wartet an der Kante, solange die erste noch fällt. Dazu ein dumpfer Aufprall im Ton.
 - **Anzeigetafel über Taschen:** liegt eine Tasche unter der Anzeigetafel, wird die Tafel dort als weiches, rundes Fenster durchsichtig (etwa 1,6 × der Taschenradius auf dem Bildschirm). Berechnet wird das nur, wenn die Kamera steht – nie während eines Stoßes.
 - **Lampe:** sie hängt 1,2 m (Pool) bzw. 1,3 m (Snooker) über dem Tuch und blendet aus, wenn sie der Kamera die Sicht auf den Tisch nimmt.
-- **Ton:** die Spielgeräusche werden erzeugt: Kugel-Klack nach Tempo, Banden, Taschen, Queue-Leder, Rollgeräusch, Kugelrückgabe. Die Bar im Hintergrund sind echte Aufnahmen (Gemurmel aus drei Bars, Gläserklirren), zufällig gemischt und weich überblendet; sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
+- **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche. Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch, Kugelrückgabe und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (Gemurmel aus drei Bars, Gläserklirren), zufällig gemischt und weich überblendet; sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
 - **Einstellungen** (Pausenmenü): Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
 ## Grafik und Geräte
@@ -454,7 +454,7 @@ Pull Requests sind willkommen. Vorher bitte `npm test`, `npm run typecheck` und 
 
 ## Lizenz
 
-Der Code steht unter der [MIT-Lizenz](LICENSE). Texturen und HDRI sind CC0 von Poly Haven, die Liste steht in [`client/public/assets/LICENSES.md`](client/public/assets/LICENSES.md). Alles Übrige am Tisch und im Raum, auch der Ton, entsteht zur Laufzeit.
+Der Code steht unter der [MIT-Lizenz](LICENSE). Texturen und HDRI sind CC0 von Poly Haven, die Liste steht in [`client/public/assets/LICENSES.md`](client/public/assets/LICENSES.md). Die Aufnahmen für Bar und Treffer sind CC0 von freesound.org, ebenfalls in dieser Liste. Alles Übrige am Tisch und im Raum entsteht zur Laufzeit.
 
 ## Unterstützen
 

@@ -2,6 +2,7 @@ import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { openModal, type Modal } from './dialogs.ts'
 import { bindLegalLinks, LEGAL_PAGES } from './legal.ts'
+import { addGlide, segBox } from './seg.ts'
 import { attr, prop, txt } from './retext.ts'
 import { AI_LEVELS, cleanName, EIGHT_RULES, NAME_MAX, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
@@ -60,8 +61,7 @@ function segment<T extends string>(legend: Key, name: string, values: readonly [
   const fs = document.createElement('fieldset')
   fs.className = 'seg-row'
   const lg = txt(document.createElement('legend'), () => t(legend))
-  const seg = document.createElement('div')
-  seg.className = 'seg big'
+  const seg = segBox(values.length)
   for (const [v, k] of values) {
     const lab = document.createElement('label')
     const input = document.createElement('input')
@@ -74,6 +74,7 @@ function segment<T extends string>(legend: Key, name: string, values: readonly [
     lab.append(input, txt(document.createElement('span'), () => t(k)))
     seg.append(lab)
   }
+  addGlide(seg)
   fs.append(lg, seg)
   return fs
 }
@@ -167,15 +168,26 @@ export function startMenu(o: {
   })
   codeField.append(codeInput)
   const playLabel = () => (c.mode === 'online' ? t(room.action === 'join' ? 'online.join' : 'online.create') : t('menu.play'))
+  let shown = false
+  /** Shows or hides a row; one that comes in after the menu opened slides in (`.row-in`, only in the open menu, at rest). */
+  const show = (el: HTMLElement, on: boolean) => {
+    const was = !el.classList.contains('gone')
+    el.classList.toggle('gone', !on)
+    if (on && !was && shown) {
+      el.classList.remove('row-in')
+      void el.offsetWidth // restart the animation
+      el.classList.add('row-in')
+    }
+  }
   const showMode = () => {
     const v = menuShows(c.mode, room.action)
-    names.classList.toggle('gone', !v.names)
-    fields[1]!.classList.toggle('gone', !v.name1)
-    levels.classList.toggle('gone', !v.level)
-    help.classList.toggle('gone', !v.help)
-    roomSeg.classList.toggle('gone', !v.room)
-    codeField.classList.toggle('gone', !v.code)
-    rulesSeg.classList.toggle('gone', !rulesShown(c.kind, c.mode, room.action))
+    show(names, v.names)
+    show(fields[1]!, v.name1)
+    show(levels, v.level)
+    show(help, v.help)
+    show(roomSeg, v.room)
+    show(codeField, v.code)
+    show(rulesSeg, rulesShown(c.kind, c.mode, room.action))
     const btn = document.getElementById('menu-play')
     if (btn) btn.textContent = playLabel()
   }
@@ -247,6 +259,7 @@ export function startMenu(o: {
   m.el.append(legalFooter())
   showMode()
   showNet()
+  shown = true
   return m
 }
 

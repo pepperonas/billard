@@ -1,3 +1,4 @@
+import { HIT_KINDS, HitBank, type HitKind } from './hits.ts'
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
 import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, thudVoice, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
@@ -69,10 +70,15 @@ export function makeNoise(ctx: BaseAudioContext): Noise {
   return { white, brown }
 }
 
+/** Which recorded hit a voice kind plays (none: always synthesized). */
+const HIT_OF: Partial<Record<Voice['kind'], HitKind>> = { cue: 'cue', ball: 'ball', cushion: 'cushion', jaw: 'jaw', pocketNet: 'pocket', pocketLeather: 'pocketSnooker' }
+
 export class Synth {
   private rollSrc: AudioBufferSourceNode | null = null
   private rollLp: BiquadFilterNode | null = null
   private lastRoll = -1
+  /** Recorded hits (assets/hit); a kind without clips is synthesized. Set once the bank has loaded. */
+  hits: HitBank | null = null
   /** When set (offline renders), every voice that got a place is noted here. */
   log: { kind: Voice['kind']; gain: number; when: number }[] | null = null
 
@@ -214,6 +220,9 @@ export class Synth {
     out = this.ctx.createGain()
     out.gain.value = v.gain
     out.connect(this.mix.voices)
+    // a recorded hit where the bank has one for this kind (the voice's gain carries the loudness)
+    const hk = HIT_OF[v.kind]
+    if (hk && this.hits?.has(hk) && this.hits.play(this.ctx, hk, when, v.hard ?? 0.5, v.seed ?? 0.5, out) > 0) return
     const { white, brown } = this.noise
     const f = v.freq
     switch (v.kind) {
@@ -389,6 +398,17 @@ export type AudioDeps = {
   win?: Window & typeof globalThis
   /** True when the (~280 ms) context construction may run now: no pull, no stroke, no playback, no pointer down. Default: always. */
   quiet?: () => boolean
+  /** Debug only (`&synthhits=1`): the recorded hits are not used, every hit is synthesized (A/B and the e2e counter). */
+  synthHits?: boolean
+}
+
+/** The recorded hits, loaded once per page (their AudioBuffers play in the live context and in offline renders alike). */
+let bank: Promise<HitBank> | null = null
+export function sharedHits(ctx: BaseAudioContext, win: Window & typeof globalThis = window): Promise<HitBank> | null {
+  const fetchFn = win.fetch?.bind(win)
+  if (!fetchFn || typeof ctx.decodeAudioData !== 'function') return null
+  bank ??= HitBank.load(ctx, (url) => fetchFn(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))))
+  return bank
 }
 
 
@@ -458,6 +478,12 @@ export function createAudio(o: AudioDeps) {
     }
     const mix = new Mixer(ctx)
     synth = new Synth(ctx, mix, makeNoise(ctx))
+    if (!o.synthHits) {
+      const c = ctx
+      void sharedHits(c, win)?.then((b) => {
+        if (ctx === c && synth) synth.hits = b
+      })
+    }
     synth.startRoll()
     mix.setAmbience(ambience, undefined, true) // before startRoom: the room never sounds while the setting is off
     startAmbience(ctx, synth)
@@ -545,7 +571,7 @@ export function createAudio(o: AudioDeps) {
       if (ctx && synth) synth.hush(ctx.currentTime)
     },
     /** For the debug hook and the e2e check. */
-    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0, ambience, room: synth?.mix.room.gain.value ?? 0, recorded: amb?.ok ?? false, clinks: amb?.hasClinks ?? false }),
+    state: () => ({ unlocked: ctx !== null, context: ctx?.state ?? null, voices: ctx && synth ? synth.mix.pool.ids(ctx.currentTime).length : 0, silent: synth?.mix.silent ?? true, master: synth?.mix.master.gain.value ?? 0, ambience, room: synth?.mix.room.gain.value ?? 0, recorded: amb?.ok ?? false, clinks: amb?.hasClinks ?? false, hits: synth?.hits ? HIT_KINDS.filter((k) => synth!.hits!.has(k)) : [] }),
     dispose(): void {
       win.removeEventListener('pointerdown', gesture, true)
       win.removeEventListener('keydown', gesture, true)
@@ -561,7 +587,8 @@ export function createAudio(o: AudioDeps) {
 export type Audio = ReturnType<typeof createAudio>
 
 /** One stroke for the offline render: its events, the rolling speed over time, the cue's power. `room` false = no room, no clink, no cue (the demo); `skip` = index of an event left out (to measure its share). */
-export type ShotSound = { events: readonly SimEvent[]; roll: readonly { t: number; speed: number }[]; power: number; table: TableKind; duration: number; room?: boolean; skip?: number }
+/** `synth`: synthesize every hit (no recordings) — the debug A/B. */
+export type ShotSound = { events: readonly SimEvent[]; roll: readonly { t: number; speed: number }[]; power: number; table: TableKind; duration: number; room?: boolean; skip?: number; synth?: boolean }
 
 /** What an offline render gives: the samples and what the voice limit did (`played` = every voice that got a place). */
 export type Rendered = { samples: Float32Array; played: { kind: Voice['kind']; gain: number; when: number }[]; dropped: number; evicted: number }
@@ -580,6 +607,7 @@ export async function renderShot(s: ShotSound, sampleRate = 48000): Promise<Rend
   mix.master.gain.value = 1
   mix.silent = false
   const synth = new Synth(ctx, mix, makeNoise(ctx))
+  if (!s.synth) synth.hits = (await sharedHits(ctx)) ?? null
   synth.log = []
   synth.startRoll()
   if (room) synth.startRoom()

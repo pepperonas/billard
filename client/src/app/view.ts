@@ -1,3 +1,4 @@
+import { safeFrom } from './safe-area.ts'
 import { Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { View } from '../params.ts'
 import { CAM_MODES, CameraRig, type CamMode } from '../render/camera.ts'
@@ -19,6 +20,7 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
   rig.mode = CAM_MODES.find((m) => m === o.params.get('cam')) ?? 'aim'
   let chosen: CamMode = rig.mode
   let lastSafe = ''
+  const noSafe = o.params.get('debug') === '1' && o.params.get('nosafe') === '1'
   const spectator = () => (view === null ? rig.mode === 'tv' : view === 'angle' || view === 'film' || view === 'wide')
   const v = {
     post,
@@ -49,7 +51,8 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
       if (view !== null) return
       const h = window.innerHeight
       const w = window.innerWidth
-      if (hudHidden || h <= 0) {
+      // debug &nosafe=1: the HUD is not considered (the e2e counter of the HUD-clear checks)
+      if (hudHidden || h <= 0 || noSafe) {
         rig.safe(null)
         return
       }
@@ -59,23 +62,16 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
         const r = el.getBoundingClientRect()
         return r.width > 0 && r.height > 0 ? r : null
       }
-      let top = 0
-      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'prompt', 'hint', 'repick-hint']) {
+      const rects: DOMRect[] = []
+      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'shot-clock', 'prompt', 'hint', 'repick-hint', 'spin-ui', 'spin-reset', 'pad-power', 'actions', 'online-line', 'update-toast']) {
         const r = shown(id)
-        if (r && r.top < h / 2) top = Math.max(top, r.bottom)
+        if (r) rects.push(r)
       }
-      let bottom = 0
-      if (w < h)
-        for (const id of ['spin-ui', 'spin-reset', 'actions', 'prompt', 'hint', 'repick-hint']) {
-          const r = shown(id)
-          if (r && r.top >= h / 2) bottom = Math.max(bottom, h - r.top)
-        }
-      const s = { top: Math.min(0.3, top / h), bottom: Math.min(0.25, bottom / h), left: 0, right: 0 }
-      const q = (x: number) => Math.round(x * 200) / 200
-      const key = `${q(s.top)},${q(s.bottom)}`
+      const s = safeFrom(rects, w, h)
+      const key = `${s.top},${s.bottom},${s.left},${s.right}`
       if (key !== lastSafe) {
         lastSafe = key
-        rig.safe({ ...s, top: q(s.top), bottom: q(s.bottom) })
+        rig.safe(s)
       }
     },
     resize(): void {

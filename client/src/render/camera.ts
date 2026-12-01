@@ -64,7 +64,13 @@ export type Pose = { pos: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3;
  * ball (`to`; null: the way ahead) in view. `zoom` (clamped to [ZOOM_MIN, ZOOM_MAX]) scales the distance. `safe` = the
  * HUD's share of the image (top and tv keep the table out from under it).
  */
-export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3; stroke?: StrokeView; zoom?: number; safe?: Safe }
+export type PoseCtx = { cue?: Vec2; dir?: Vec2; elev?: number; follow?: THREE.Vector3; stroke?: StrokeView; zoom?: number; safe?: Safe; targets?: readonly Vec2[] }
+/** Free border round what the aim camera must show (cue ball, ghost ball, object ball), per side, as a fraction of the image. */
+export const AIM_MARGIN = 0.05
+/** Without a ball ahead the aim camera keeps this far (m, × the table scale) of the line of fire in the picture. */
+export const AIM_REACH = 0.6
+/** Behind the cue ball the cue drawn fully back (m, × the table scale) stays in the picture too. */
+const AIM_BACK = 0.3
 /**
  * What the aim camera frames during a stroke: `box` = every ball that moves over the whole stroke (sim, see
  * `strokeBox`) seen along `dir`; the old form `from`/`to` (cue start and first object ball, debug `&oldcam=1`).
@@ -250,7 +256,9 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     const dist = 1.3 * s
     const look = new THREE.Vector3(cue.x, 0, -cue.y).addScaledVector(d3, ahead)
     const toCam = d3.clone().multiplyScalar(-Math.cos(pitch0)).setY(Math.sin(pitch0))
-    return { pos: look.clone().addScaledVector(toCam, dist * zoom), look, up, fov }
+    const base: Pose = { pos: look.clone().addScaledVector(toCam, dist * zoom), look, up, fov }
+    if (!ctx.targets) return base
+    return aimFit({ ...base, pos: look.clone().addScaledVector(toCam, dist) }, toCam, d3, cue, ctx.targets, t, aspect, ctx.safe ?? NO_SAFE, s, dist, zoom)
   }
   // tv: from the near long side, towards the baulk end (landscape), or from behind the baulk end (portrait), steep
   // enough there that the table fills most of the image height (a flat view of its end leaves half the screen empty)
@@ -274,6 +282,30 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
 export const TV_PORTRAIT = { el: 74, fov: 26, side: 0 }
 
 const NO_SAFE: Safe = { top: 0, bottom: 0, left: 0, right: 0 }
+
+/**
+ * The aim camera keeps what the shot is about in the part of the image the HUD leaves free: the cue ball, the cue drawn
+ * back behind it, and `targets` (the ghost ball and the object ball, or none: AIM_REACH of the line of fire). The base
+ * pose stays when all of it already fits (short shots look as before); else the camera keeps its heading and pitch,
+ * slides parallel to the image and backs off as far as needed — never closer than the base pose. Both are judged at
+ * zoom 1; the zoom then scales the distance (zoomed in, the player chose to see less).
+ */
+function aimFit(base: Pose, toCam: THREE.Vector3, d3: THREE.Vector3, cue: Vec2, targets: readonly Vec2[], t: Table, aspect: number, safe: Safe, s: number, minD: number, zoom: number): Pose {
+  const c = new THREE.Vector3(cue.x, t.R, -cue.y)
+  const pts = [c, c.clone().addScaledVector(d3, -AIM_BACK * s).setY(t.R * 2)]
+  if (targets.length) for (const q of targets) pts.push(new THREE.Vector3(q.x, t.R, -q.y))
+  else pts.push(c.clone().addScaledVector(d3, AIM_REACH * s))
+  const x0 = -1 + 2 * (safe.left + AIM_MARGIN)
+  const x1 = 1 - 2 * (safe.right + AIM_MARGIN)
+  const y0 = -1 + 2 * (safe.bottom + AIM_MARGIN)
+  const y1 = 1 - 2 * (safe.top + AIM_MARGIN)
+  const fits = projectPose(base, aspect, pts).every((q) => q.z < 1 && q.z > -1 && q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1)
+  if (fits) return { ...base, pos: base.look.clone().addScaledVector(toCam, minD * zoom) }
+  const f = fitSafe(base.look, toCam, base.up, base.fov, aspect, pts, AIM_MARGIN, safe, minD)
+  const l = base.look.clone().add(f.shift)
+  // the zoom scales the fitted distance as it scales the base one (zoomed in, the player chose to see less)
+  return { pos: l.clone().addScaledVector(toCam, f.d * zoom), look: l, up: base.up, fov: base.fov }
+}
 
 /**
  * The aim camera's pose for a stroke (pure): every ball that moves during it (`box`, padded by a ball radius) in the part
@@ -454,10 +486,11 @@ export class CameraRig {
   }
 
   /** Cue ball (sim), stroke direction (sim) and cue elevation (sine) for the aim camera. */
-  aim(cue: Vec2, dir: Vec2, elev = 0): void {
+  aim(cue: Vec2, dir: Vec2, elev = 0, targets?: readonly Vec2[]): void {
     this.ctx.cue = { ...cue }
     this.ctx.dir = { ...dir }
     this.ctx.elev = elev
+    this.ctx.targets = targets?.map((q) => ({ ...q }))
   }
 
   /** The zoom of the mode on now (kept per mode for the session). */

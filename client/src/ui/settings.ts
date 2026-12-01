@@ -1,5 +1,6 @@
 import { langFrom, LANGS, t, type Key, type Lang } from '../i18n.ts'
-import { txt } from './retext.ts'
+import { attr, txt } from './retext.ts'
+import { addGlide, segBox } from './seg.ts'
 import { GUIDE_LEVELS, type GuideLevel } from '../params.ts'
 import { LEVELS, type Quality } from '../render/quality.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
@@ -101,8 +102,7 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
     const row = document.createElement('fieldset')
     row.className = 'seg-row'
     const lg = txt(document.createElement('legend'), () => t(label))
-    const seg = document.createElement('div')
-    seg.className = 'seg'
+    const seg = segBox(values.length)
     const name = `set-${label}-${uid++}`
     for (const v of values) {
       const lab = document.createElement('label')
@@ -116,23 +116,29 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
       lab.append(input, txt(document.createElement('span'), () => text(v)))
       seg.append(lab)
     }
+    addGlide(seg)
     row.append(lg, seg)
     return row
   }
-  const vol = document.createElement('label')
-  vol.className = 'vol-row'
+  // the volume: a row like the segments — the legend above, the slider in the same track
+  const vol = document.createElement('fieldset')
+  vol.className = 'seg-row vol-row'
+  const track = document.createElement('label')
+  track.className = 'vol-track'
   const range = document.createElement('input')
   range.type = 'range'
   range.min = '0'
   range.max = '100'
   range.step = '5'
+  attr(range, 'aria-label', () => t('settings.volume'))
   const out = document.createElement('output')
   range.addEventListener('input', () => {
     out.textContent = `${range.value} %`
     change({ ...get(), volume: Number(range.value) / 100 }, false)
   })
   range.addEventListener('change', () => change({ ...get(), volume: Number(range.value) / 100 }, true))
-  vol.append(txt(document.createElement('span'), () => t('settings.volume')), range, out)
+  track.append(range, out)
+  vol.append(txt(document.createElement('legend'), () => t('settings.volume')), track)
   const ambRow = segment('settings.ambience', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().ambience ? 'on' : 'off'), (v) => change({ ...get(), ambience: v === 'on' }, true))
   ambRow.id = 'settings-ambience'
   el.append(

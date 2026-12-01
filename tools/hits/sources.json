@@ -1,0 +1,63 @@
+{
+  "license": "CC0 1.0 (freesound.org, each sound page states Creative Commons 0)",
+  "note": "The public high-quality preview (128 kbit/s MP3) of each sound is the source: the originals need a freesound login. Per kind one or more sources; `clips` hits are cut from each, spread over the strengths it holds, `len` seconds long.",
+  "kinds": {
+    "cue": [
+      {
+        "id": 675330,
+        "title": "S02-22 Billiards cue stick hits ball",
+        "author": "craigsmith",
+        "preview": "https://cdn.freesound.org/previews/675/675330_2524442-hq.mp3",
+        "clips": 9,
+        "len": 0.3
+      }
+    ],
+    "ball": [
+      {
+        "id": 245397,
+        "title": "Billiard Ball percussive hits",
+        "author": "Cymeon",
+        "preview": "https://cdn.freesound.org/previews/245/245397_3545231-hq.mp3",
+        "clips": 12,
+        "len": 0.3
+      }
+    ],
+    "cushion": [
+      {
+        "id": 42364,
+        "title": "pool-ball-bounce-off-rail",
+        "author": "mccarthy@bedmas.com",
+        "preview": "https://cdn.freesound.org/previews/42/42364_450724-hq.mp3",
+        "clips": 1,
+        "len": 0.35
+      }
+    ],
+    "pocket": [
+      {
+        "id": 763601,
+        "title": "Pool Ball Sinking",
+        "author": "ChloePieterse",
+        "preview": "https://cdn.freesound.org/previews/763/763601_16681807-hq.mp3",
+        "clips": 6,
+        "len": 1
+      }
+    ],
+    "pocketSnooker": [
+      {
+        "id": 365525,
+        "title": "Potting snooker balls",
+        "author": "Caitlin_100",
+        "preview": "https://cdn.freesound.org/previews/365/365525_5407590-hq.mp3",
+        "clips": 3,
+        "len": 0.7
+      }
+    ]
+  },
+  "sha256": {
+    "675330_2524442-hq.mp3": "9f77fc961704ff2bae93da6f83ac8c54c41322e7395424d00872c8eeb040f104",
+    "245397_3545231-hq.mp3": "e0f1461c6e274782555734aac1e036587efec952962ae2a97e1bb24ae60431b7",
+    "42364_450724-hq.mp3": "fa28e2881ac275f33df3f682da97475c2e3b7823a10e3ee16b9c22d963c097ec",
+    "763601_16681807-hq.mp3": "7a68cc9203ecae1381246c9010e81a5b63673138a105ca80718fb82f20720a4f",
+    "365525_5407590-hq.mp3": "acfef569f75721185dcabd21bbfca5763b6961d893af487106dddcb5a6c55189"
+  }
+}

@@ -2,6 +2,21 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.7.0] - 2026-12-01
+
+### Added
+- Real recordings for the game's hits: the cue tip on the cue ball, ball against ball, ball against cushion and a ball dropping into a pool or snooker pocket. Each hit plays the recording made at its strength (a soft kiss is a soft recording, not a loud one turned down), slightly detuned so no two hits sound the same. Without the files the hits are synthesized as before.
+- Animations on every interaction: buttons press in, the gold marker of a choice glides to the new option, dialogs sink away when they close, a dialog over another lets the one below step back, rows the mode brings in slide in.
+
+### Changed
+- The start menu and the settings share one spacing grid: the same row heights, the same gaps between groups, one dialog width; four options sit in one row on a wide screen and two by two on a phone, „Grafik“ as „Automatisch“ over the four levels, the volume in a row like the others.
+- The aim camera keeps the cue ball, the ghost ball and the object ball clear of the scoreboard, the hints and the spin panel, also on long shots, with a raised cue and on a phone; short shots look as before, the zoom still works.
+- The HUD's place is measured on every side: the spin panel in a corner costs a strip, not a band across the picture. The foul banner and the slow-motion badge sit in the HUD's band at the top instead of over the balls. On a phone held sideways the hints go to the bottom centre.
+
+### Fixed
+- The start menu opened scrolled down to „Spielen“ on a phone, its title cut off.
+- The update notice „Neue Version – neu laden“ lay under the menu's backdrop and could not be tapped.
+
 ## [1.6.0] - 2026-12-01
 
 ### Changed

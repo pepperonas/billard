@@ -44,7 +44,12 @@ export type Clack = {
  * `cut` (ball, jaw) the low-pass cut-off (Hz) of its noise transient — how bright the hit is; `clack` (ball only) the
  * clack's parameters.
  */
-export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number; clack?: Clack }
+export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number; clack?: Clack; hard?: number; seed?: number }
+
+/** A value 0..1 from an event alone (the pair and its time): picks and detunes a recorded hit the same way in every render. */
+export function eventSeed(a: number, b: number, t: number): number {
+  return pairHash(a, b, Math.round((Number.isFinite(t) ? t : 0) * 10000) | 0)
+}
 
 /** Below this linear gain (−40 dBFS) a voice is not heard over the room: none is made. */
 export const HEAR = 0.01
@@ -159,17 +164,17 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
       const p = VOICE.ball
       // phenolic clack: filtered noise through the pair's resonances, brighter and snappier (not higher) when harder
       const c = clackFor(s, e.a, e.b ?? -1)
-      return keep({ kind: 'ball', gain: gainFor(s, p.ref, p.cap, p.exp), freq: c.hi, dur: 0.06, cut: c.cut, clack: c })
+      return keep({ kind: 'ball', gain: gainFor(s, p.ref, p.cap, p.exp), freq: c.hi, dur: 0.06, cut: c.cut, clack: c, hard: hard(s, p.ref), seed: eventSeed(e.a, e.b ?? -1, e.t) })
     }
     case 'cushion': {
       if (isJaw(table, e.seg)) {
         // a ball against a pocket jaw: a harder knock (rubber facing, wood behind) — the click before a pot
         const p = VOICE.jaw
-        return keep({ kind: 'jaw', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 1900, dur: 0.1, cut: transientCut(s) })
+        return keep({ kind: 'jaw', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 1900, dur: 0.1, cut: transientCut(s), hard: hard(s, p.ref), seed: eventSeed(e.a, -2 - (e.seg ?? 0), e.t) })
       }
       const p = VOICE.cushion
       // dull rubber: the low-pass cut-off opens a little with the hit
-      return keep({ kind: 'cushion', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 260 + 700 * hard(s, p.ref), dur: 0.14 })
+      return keep({ kind: 'cushion', gain: gainFor(s, p.ref, p.cap, p.exp), freq: 260 + 700 * hard(s, p.ref), dur: 0.14, hard: hard(s, p.ref), seed: eventSeed(e.a, -2 - (e.seg ?? 0), e.t) })
     }
     case 'land':
     case 'offTable': {
@@ -181,9 +186,11 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
     case 'pocket': {
       const p = VOICE.pocket
       const g = Math.max(gainFor(s, p.ref, p.cap, p.exp), 0.12) // a pot is always heard
+      const h = hard(s, p.ref)
+      const seed = eventSeed(e.a, -100, e.t)
       return table === 'pool'
-        ? keep({ kind: 'pocketNet', gain: g, freq: 110 + 60 * hard(s, p.ref), dur: 0.75 })
-        : keep({ kind: 'pocketLeather', gain: g * 0.85, freq: 85 + 40 * hard(s, p.ref), dur: 0.25 })
+        ? keep({ kind: 'pocketNet', gain: g, freq: 110 + 60 * h, dur: 0.75, hard: h, seed })
+        : keep({ kind: 'pocketLeather', gain: g * 0.85, freq: 85 + 40 * h, dur: 0.25, hard: h, seed })
     }
   }
   return null
@@ -192,7 +199,7 @@ export function voiceFor(e: SimEvent, table: TableKind): Voice | null {
 /** The cue tip on the cue ball (leather on phenolic) for a stroke of `power` (0..8). */
 export function cueVoice(power: number): Voice | null {
   const p = VOICE.cue
-  return keep({ kind: 'cue', gain: gainFor(power, p.ref, p.cap, p.exp), freq: 1100 + 900 * hard(power, p.ref), dur: 0.05 })
+  return keep({ kind: 'cue', gain: gainFor(power, p.ref, p.cap, p.exp), freq: 1100 + 900 * hard(power, p.ref), dur: 0.05, hard: hard(power, p.ref), seed: eventSeed(0, -200, power) })
 }
 
 /**

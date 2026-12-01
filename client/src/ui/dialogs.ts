@@ -51,6 +51,23 @@ export function dismissTop(): void {
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
 
+/** How long a closing dialog stays to sink and fade (CSS `.closing`, 0.16 s). */
+const LEAVE_MS = 170
+/**
+ * Takes a dialog's backdrop out: at once with reduced motion, else after its closing animation. While it fades it is
+ * inert and its ids are dropped, so a dialog opened again at once (the same ids) is the only one found.
+ */
+function leave(back: HTMLElement): void {
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    back.remove()
+    return
+  }
+  for (const e of back.querySelectorAll('[id]')) e.removeAttribute('id')
+  back.inert = true
+  back.classList.add('closing')
+  setTimeout(() => back.remove(), LEAVE_MS)
+}
+
 export function openModal(o: ModalOptions): Modal {
   root ??= document.getElementById('modal-root')!
   const before = document.activeElement as HTMLElement | null
@@ -98,7 +115,7 @@ export function openModal(o: ModalOptions): Modal {
     close() {
       if (!open) return
       open = false
-      back.remove()
+      leave(back)
       const i = stack.indexOf(m)
       if (i >= 0) stack.splice(i, 1)
       window.removeEventListener('keydown', onKey, true)
@@ -140,7 +157,10 @@ export function openModal(o: ModalOptions): Modal {
   }
   window.addEventListener('keydown', onKey, true)
   stack.push(m)
-  ;(o.focus?.() ?? btns[0] ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel).focus(o.focusNoScroll ? { preventScroll: true } : undefined)
+  // never scroll on opening: a tall dialog opens at its top (the start menu on a phone used to jump down to „Spielen“
+  // and cut off its title); `focusNoScroll` is kept for callers, it is the rule now
+  ;(o.focus?.() ?? btns[0] ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel).focus({ preventScroll: true })
+  panel.scrollTop = 0
   changed()
   return m
 }

@@ -439,6 +439,68 @@ for (const [w, h] of [[1280, 800], [390, 844]])
     }, { width: w, height: h })
   }
 
+/** The HUD's boxes now (visible elements only; a slow-motion / replay badge only when it shows). */
+const hudRects = (page) =>
+  page.evaluate(() =>
+    ['menu-btn', 'hud-right', 'scoreboard', 'shot-clock', 'prompt', 'hint', 'repick-hint', 'spin-ui', 'spin-reset', 'pad-power', 'actions', 'online-line', 'banner', 'note', 'update-toast']
+      .map((id) => document.getElementById(id))
+      .concat([...document.querySelectorAll('.badge.on')])
+      .filter((e) => e && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.off'))
+      .map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect().toJSON() }))
+      .filter((x) => x.r.width > 0 && x.r.height > 0),
+  )
+const under = (p, rects, pad = 0) => rects.filter(({ r }) => p.x + pad > r.left && p.x - pad < r.right && p.y + pad > r.top && p.y - pad < r.bottom).map((x) => x.id)
+
+// the aim camera (Teil C): on a long shot, a raised cue and a cut back up the table, the cue ball, the ghost ball and
+// the object ball are in the window and under no HUD element, desktop and phone, pool and snooker. Counter: the old
+// fixed aim pose (debug &oldaim=1), which put the far balls under the scoreboard or out of the picture.
+for (const [vw, vh, touch] of [[1440, 900, false], [390, 844, true]])
+  await check(`aim camera ${vw}×${vh}: cue ball, ghost ball and object ball clear of the HUD`, 'aim camera: ball hidden', async (ctx) => {
+    for (const [table, kind, L, W, R] of [['pool', '8ball', 2.54, 1.27, 0.028575], ['snooker', 'snooker', 3.569, 1.778, 0.02625]]) {
+      const { page } = await open(ctx, `table=${table}&q=low${COUNTER ? '&oldaim=1' : ''}`)
+      await page.evaluate((k) => window.__billard.setGame(k, 'training'), kind)
+      await page.waitForFunction(() => window.__billard.state().ready)
+      for (const [cx, cy, bx, by, elev] of [[-0.42, -0.36, 0.42, -0.36, 0], [-0.46, -0.36, 0.42, -0.36, 0.5], [0.4, 0.3, -0.42, -0.1, 0]]) {
+        const cue = { x: cx * L, y: cy * W }
+        const ball = { x: bx * L, y: by * W }
+        await page.evaluate((b) => window.__billard.move(1, b), ball)
+        const dir = { x: ball.x - cue.x, y: ball.y - cue.y }
+        const l = Math.hypot(dir.x, dir.y)
+        assert(await page.evaluate(({ cue, dir, elev }) => window.__billard.aim({ place: cue, dir, elev }), { cue, dir, elev }), `${table}: could not aim`)
+        await page.waitForTimeout(300)
+        await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
+        const rects = await hudRects(page)
+        const ghost = { x: ball.x - (dir.x / l) * 2 * R, y: ball.y - (dir.y / l) * 2 * R }
+        for (const [name, q] of [['cue ball', cue], ['ghost ball', ghost], ['object ball', ball]]) {
+          const s = await page.evaluate((q) => window.__billard.screenOf(q.x, q.y), q)
+          const inWin = s.x - s.r >= 0 && s.x + s.r <= vw && s.y - s.r >= 0 && s.y + s.r <= vh
+          const hid = under(s, rects, s.r)
+          assert(inWin && hid.length === 0, `aim camera: ball hidden — ${table} ${name} (elev ${elev}) at ${Math.round(s.x)},${Math.round(s.y)} ${inWin ? 'under ' + hid.join(',') : 'outside the window'}`)
+        }
+      }
+      await page.close()
+    }
+  }, { width: vw, height: vh }, { hasTouch: touch, isMobile: touch })
+
+// top and tv keep the whole table out from under the HUD (not only inside the window). Counter: &nosafe=1, the HUD
+// not considered — the corners end up under the scoreboard / the spin panel
+for (const [vw, vh, touch] of [[1440, 900, false], [390, 844, true]])
+  await check(`top and tv ${vw}×${vh}: the table's corners are clear of the HUD`, 'overview: corner under the HUD', async (ctx) => {
+    for (const table of ['pool', 'snooker']) {
+      const { page } = await open(ctx, `table=${table}&q=low${COUNTER ? '&nosafe=1' : ''}`)
+      for (const mode of ['top', 'tv']) {
+        await camera(page, mode)
+        const rects = await hudRects(page)
+        const c = await page.evaluate(() => window.__billard.cornersOnScreen())
+        for (const p of c.corners) {
+          const hid = under(p, rects)
+          assert(hid.length === 0, `overview: corner under the HUD — ${table} ${mode} at ${Math.round(p.x)},${Math.round(p.y)} under ${hid.join(',')}`)
+        }
+      }
+      await page.close()
+    }
+  }, { width: vw, height: vh }, { hasTouch: touch, isMobile: touch })
+
 // the corner check above is broken by a CSS transform, which crops the picture at any camera pose; this one breaks
 // only the tv pose itself (debug `&camshift=tv:<m>` moves its target sideways), so a pass proves the check measures
 // the settled tv pose and not a pose on its way or another mode's
@@ -1263,6 +1325,20 @@ await check('background sounds: the recorded bar room (assets/amb) loads after t
   await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 30_000 })
   const ok = await page.waitForFunction(() => window.__billard.audio.state().recorded && window.__billard.audio.state().clinks, null, { timeout: 15_000 }).then(() => true, () => false)
   assert(ok, `recorded room: not loaded ${JSON.stringify(await page.evaluate(() => window.__billard.audio.state()))}`)
+})
+
+// the hits (cue tip, ball, cushion, pockets) are recordings once the bank has loaded after the first gesture, and a
+// stroke plays them through the voice limit. Broken (--counter): assets/hit not served — every hit stays synthesized.
+await check('game sounds: the recorded hits (assets/hit) load after the first gesture and a stroke plays them', 'recorded hits:', async (ctx) => {
+  if (COUNTER) await ctx.route('**/assets/hit/**', (r) => r.abort())
+  const { page } = await open(ctx, 'table=pool', null, false)
+  await page.waitForFunction(() => window.__billard.state().frames > 10)
+  await page.evaluate(() => window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }))
+  await page.waitForFunction(() => window.__billard.state().settled)
+  await pullStroke(page, 0.3)
+  await page.waitForFunction(() => window.__billard.audio.state().unlocked, null, { timeout: 30_000 })
+  const ok = await page.waitForFunction(() => ['cue', 'ball', 'cushion', 'pocket', 'pocketSnooker'].every((k) => window.__billard.audio.state().hits.includes(k)), null, { timeout: 15_000 }).then(() => true, () => false)
+  assert(ok, `recorded hits: not loaded ${JSON.stringify(await page.evaluate(() => window.__billard.audio.state()))}`)
 })
 
 await check('background sounds (390×844, touch): the segment has targets of at least 44 px and stays inside the dialog', 'ambience layout:', async (ctx) => {
@@ -2851,7 +2927,7 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
 }, undefined, DE)
 
 // broken (--counter): the source chip's address bent as it appears
-await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.6.0 first in English', 'about: links', async (ctx) => {
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.7.0 first in English', 'about: links', async (ctx) => {
   const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
   const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
   await page.waitForSelector('#menu-about')
@@ -2871,7 +2947,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     focus: document.activeElement?.id,
   }))
   assert(a.title === 'Über die App', `about: title ${a.title}`)
-  assert(a.build && a.version === `Version 1.6.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(a.build && a.version === `Version 1.7.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
   assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
   assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
   const want = [
@@ -2894,7 +2970,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
   assert(top.scroll === 0 && top.focus === 'changelog' && top.h > top.ch, `about: changelog not opened at its top ${JSON.stringify(top)}`)
   const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
   assert(cl.title === 'Changelog' && cl.lang === 'en' && ['Added', 'Changed', 'Fixed'].includes(cl.h4), `about: changelog ${JSON.stringify(cl)}`)
-  assert(cl.versions[0] === '1.6.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  assert(cl.versions[0] === '1.7.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
   await page.click('#about-done')

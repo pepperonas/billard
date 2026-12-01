@@ -87,6 +87,7 @@ const audio = createAudio({
   on: settings.sound,
   ambience: settings.ambience,
   ignoreAmbience: params.get('debug') === '1' && params.get('ambkeep') === '1',
+  synthHits: params.get('debug') === '1' && params.get('synthhits') === '1',
   quiet: () => pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing(),
 })
 
@@ -206,6 +207,7 @@ const host = createGameHost({
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
     keepStroke: params.get('debug') === '1' && params.get('keepstroke') === '1',
     oldCam: params.get('debug') === '1' && params.get('oldcam') === '1',
+    oldAim: params.get('debug') === '1' && params.get('oldaim') === '1',
     replayPreview: params.get('debug') === '1' && params.get('replaypreview') === '1',
     noRepick: params.get('debug') === '1' && params.get('norepick') === '1',
     noSeed: params.get('debug') === '1' && params.get('noseed') === '1',
