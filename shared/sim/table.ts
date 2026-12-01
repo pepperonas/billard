@@ -73,12 +73,20 @@ export function makeTable(kind: 'pool' | 'snooker'): Table {
     g: 9.81,
     muSlide: 0.2,
     muRoll: s.muRoll,
-    muSpin: 0.022,
+    // spin about the vertical axis slows by 5·muSpin·g/(2R): 12.0 rad/s² (pool), 13.1 (snooker) — Alciatore measured
+    // 10–17 rad/s² (TP B.2), his table of constants 5–15
+    muSpin: 0.014,
     eBall: 0.95,
-    muBall: 0.06,
-    eCushion: 0.75,
-    muCushion: 0.18,
-    noseH: 0.635 * 2 * R,
+    // ball-ball friction falls with the slip speed (Alciatore TP A.14, fitted to Marlow's data): 0.118 at rest → 0.0099
+    muBall: 9.951e-3,
+    muBallSlow: 0.108,
+    muBallDecay: 1.088,
+    // the cushion as measured by Mathavan et al. 2010 on a Riley snooker table: restitution 0.98, friction 0.14
+    // (fitted to high-speed camera rebounds, valid up to 2.5 m/s into the cushion)
+    eCushion: 0.98,
+    muCushion: 0.14,
+    // contact height: pool cushions 63.5 % of the ball diameter (WPA), snooker 70 % (Mathavan: sin θ = 2/5)
+    noseH: (kind === 'snooker' ? 0.7 : 0.635) * 2 * R,
   }
   const railH = physics.noseH + 0.012
   return { kind, length: s.length, width: s.width, R, m: s.m, cushions: [...cushions, ...jaws], pockets, railH, physics }

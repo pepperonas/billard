@@ -236,6 +236,7 @@ describe('simulate', () => {
     // frictionless, e = 0.95: final roll = 5/7 v_after + 2/7 v_before -> 32.27 deg
     const t = makeTable('pool')
     t.physics.muBall = 0
+    t.physics.muBallSlow = 0
     expect(Math.abs(halfBall(t) - 32.27)).toBeLessThan(0.2)
   })
 

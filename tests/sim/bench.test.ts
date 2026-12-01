@@ -18,5 +18,5 @@ describe('Determinismus-Szenario (Queue-Stoß)', () => {
     expect(k.land).toBeGreaterThanOrEqual(1)
     expect(k.offTable).toBeGreaterThanOrEqual(1)
     expect(k.timedOut).toBeUndefined()
-  })
+  }, 180_000) // ~40 s under load: the measured cushions keep the balls rolling longer
 })

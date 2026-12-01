@@ -41,16 +41,31 @@ describe('cushion', () => {
   })
 
   it('senkrechter Aufprall, rollende Kugel 1 m/s', () => {
+    // Mathavan et al. 2010 (e 0.98, μ 0.14, fitted to measured rebounds): a rolling ball keeps most of its speed;
+    // measured here 0.955 (pool, sin θ 0.27); the snooker cushion (sin θ 0.4) 0.92, see the next test
     const b = hit(0, -1, rolling(0, -1))
-    expect(b.v.y).toBeGreaterThanOrEqual(0.7)
-    expect(b.v.y).toBeLessThanOrEqual(0.9)
+    expect(b.v.y).toBeGreaterThanOrEqual(0.9)
+    expect(b.v.y).toBeLessThanOrEqual(0.98)
   })
 
   it('Kugel ohne Drall unter 45°', () => {
     const a = deg(hit(-1, -1))
-    // lower bound lowered from 45° per ruling (step 2): the integrated Mathavan model makes a stun ball stick at the nose; reverse-english shortening is the required real effect
-    expect(a).toBeGreaterThanOrEqual(40)
-    expect(a).toBeLessThanOrEqual(65)
+    // with the measured cushion (restitution 0.98) friction at the nose dominates: the stun ball comes off shorter
+    // than it came in, measured 35.1° from the normal (the old e 0.75 gave 42°: the lost normal speed widened it)
+    expect(a).toBeGreaterThanOrEqual(30)
+    expect(a).toBeLessThan(45)
+  })
+
+  it('Snooker: höhere Bande (sin θ 2/5), rollend senkrecht 1 m/s → ~0.92 zurück', () => {
+    const s = makeTable('snooker')
+    expect(s.physics.noseH / s.R - 1).toBeCloseTo(0.4, 12)
+    const sy = s.width / 2
+    const seg = s.cushions.filter((c) => c.kind === 'cushion' && c.a.y === -sy && c.b.y === -sy)[1]!
+    const b = mk(1.0, -sy + s.R - 0.0005, 0, -1, { x: 1 / s.R, y: 0, z: 0 })
+    const c = cushionContact(b, seg, s.R)!
+    bounceCushion(b, c.n, c.depth, s.R, s.m, s.physics)
+    expect(b.v.y).toBeGreaterThan(0.88)
+    expect(b.v.y).toBeLessThan(0.95)
   })
 
   it('Effet ändert den Winkel', () => {
@@ -64,7 +79,8 @@ describe('cushion', () => {
     // 45°, 1 m/s: reverse english (w.z = -40) must shorten the exit angle against no english
     const stun = deg(hit(-1 / Math.SQRT2, -1 / Math.SQRT2))
     const rev = deg(hit(-1 / Math.SQRT2, -1 / Math.SQRT2, { x: 0, y: 0, z: -40 }))
-    expect(stun - rev).toBeGreaterThanOrEqual(2)
+    // measured 1.5° with the measured cushion (2.8° with the old e 0.75 / μ 0.18)
+    expect(stun - rev).toBeGreaterThanOrEqual(1)
   })
 
   it('Effet-Rangfolge über Tempi', () => {
@@ -184,8 +200,8 @@ describe('cushion', () => {
   it('Haftfall: Schlupf an der Bandennase danach ≈ 0', () => {
     // The nose slip drifts with every increment: the tilted normal impulse and the slate friction move
     // it by about 0.38 dP/m here (analytic estimate, not measured). The nose friction holds it at zero
-    // once muCushion * k2 exceeds that drift. At the table value 0.18 (capacity 0.46 dP/m) it catches the
-    // initial slip and sticks (0.12 would slide: 0.17 m/s left, measured). It acts last in each
+    // once muCushion * k2 exceeds that drift. At 0.18 (capacity 0.46 dP/m) it catches the initial slip and
+    // sticks (0.12 slides: 0.17 m/s left; the table's 0.14: 0.075 m/s left). It acts last in each
     // increment, so the slip at the nose (final horizontal velocity and spin, vertical velocity
     // discarded = 0) ends at zero.
     const sinT = ph.noseH / R - 1
@@ -206,7 +222,9 @@ describe('cushion', () => {
     const before = slipAt(b)
     expect(before).toBeGreaterThan(0.5)
     const c = cushionContact(b, bottom, R)!
-    bounceCushion(b, c.n, c.depth, R, m, ph)
+    // the mechanism at a friction above the drift (0.18 here; the table's measured 0.14 is just below it and the
+    // nose slides a little: 0.075 m/s left)
+    bounceCushion(b, c.n, c.depth, R, m, { ...ph, muCushion: 0.18 })
     expect(b.v.y).toBeGreaterThan(0)
     expect(slipAt(b)).toBeLessThan(1e-6)
     // control: with almost no cushion friction the nose keeps slipping (the check above can fail)

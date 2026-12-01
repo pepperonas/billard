@@ -552,7 +552,7 @@ describe('Fix-Welle Schritt 3: Helfer', () => {
 describe('Regelvariante 8-Ball (Kneipe)', () => {
   const brk = (g: Game) => {
     const L = g.world.table.length
-    return play(g, { shot: { dir: { x: 1, y: -0.02 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: { x: -L / 4 - 0.1, y: 0.1 } })
+    return play(g, { shot: { dir: { x: 1, y: -0.021 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: { x: -L / 4 - 0.1, y: 0.1 } })
   }
   it('WPA ohne und mit expliziter Option: identischer Hash (kein neues Feld)', () => {
     const a = newGame('8ball', 5, 0)

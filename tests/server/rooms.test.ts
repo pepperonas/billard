@@ -221,6 +221,7 @@ describe('rooms: clocks', () => {
       const g = room.game!
       if (g.rules.turn === 1 && g.rules.phase !== 'over') {
         const mv = aiMove(structuredClone(g), 0, 99 + i)
+        advance(r, MIN_SHOT_GAP_MS) // b's strokes are paced like a person's (two in a row would be tooFast)
         r.message(b, mv.kind === 'shot' ? { t: 'shot', shotNo: g.shotNo, input: mv.input } : { t: 'decide', shotNo: g.shotNo, option: mv.option })
       } else advance(r, g.rules.phase === 'decision' ? DECIDE_MS : SHOT_MS)
     }
@@ -341,6 +342,7 @@ describe('rooms: away and resume', () => {
       if (g.rules.turn === 1) {
         advance(r, MIN_SHOT_GAP_MS)
         const mv = aiMove(structuredClone(g), 0, 99 + i)
+        advance(r, MIN_SHOT_GAP_MS) // b's strokes are paced like a person's (two in a row would be tooFast)
         r.message(b, mv.kind === 'shot' ? { t: 'shot', shotNo: g.shotNo, input: mv.input } : { t: 'decide', shotNo: g.shotNo, option: mv.option })
         expect(b.errors()).toEqual([])
       } else {
@@ -799,20 +801,24 @@ describe('rooms: final fixes', () => {
     expect(MIN_SHOT_GAP_MS).toBe(1000)
     r.message(a, { t: 'shot', shotNo: 0, input: breakInput('snooker') })
     expect(room.game!.rules.turn).toBe(1)
+    // the break may leave a decision for b (a foul): decisions are not paced, take it first
+    const first = aiMove(structuredClone(room.game!), 0, 3)
+    if (first.kind === 'decide') r.message(b, { t: 'decide', shotNo: room.game!.shotNo, option: first.option })
     const g = room.game!
+    const on = g.rules.turn === 0 ? a : b // a put-back hands the table back to a
     const mv = aiMove(structuredClone(g), 0, 3)
     if (mv.kind !== 'shot') throw new Error('expected a shot')
     advance(r, 200)
     const before = gameHash(room.game!)
     const shots = a.of('shot').length
-    r.message(b, { t: 'shot', shotNo: g.shotNo, input: mv.input })
-    expect(b.errors()).toEqual(['tooFast'])
+    r.message(on, { t: 'shot', shotNo: g.shotNo, input: mv.input })
+    expect(on.errors()).toEqual(['tooFast'])
     expect(gameHash(room.game!)).toBe(before)
     expect(a.of('shot').length).toBe(shots)
     // a second later the same stroke is taken
     advance(r, MIN_SHOT_GAP_MS - 200)
-    r.message(b, { t: 'shot', shotNo: g.shotNo, input: mv.input })
-    expect(b.errors()).toEqual(['tooFast'])
+    r.message(on, { t: 'shot', shotNo: g.shotNo, input: mv.input })
+    expect(on.errors()).toEqual(['tooFast'])
     expect(a.of('shot').length).toBe(shots + 1)
   })
 
@@ -878,7 +884,7 @@ describe('rooms: 8-ball rule variant', () => {
   /** A break of seat 0 on seed 1 that pots stripes only (found by search; the WPA table stays open with it). */
   const oneGroupBreak = () => {
     const L = newGame('8ball', SEED, 0).world.table.length
-    return { shot: { dir: { x: 1, y: -0.02 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: { x: -L / 4 - 0.1, y: 0.1 } }
+    return { shot: { dir: { x: 1, y: -0.021 }, power: 8, a: 0, b: 0, elev: 0.087 }, place: { x: -L / 4 - 0.1, y: 0.1 } }
   }
   it('create with pub: room and start carry it to both, the game is built with it', () => {
     const { a, b } = pubPair('pub')

@@ -131,8 +131,8 @@ export function bounceCushion(b: Ball, n: Vec2, depth: number, R: number, m: num
     // slate friction. The cloth normal is taken as dN = dP sin(theta), the part pressed down by the
     // tilted cushion normal; the vertical part jz of the nose friction (also absorbed by the slate) is
     // left out, because the slate friction is applied before the nose friction of the same increment.
-    // Bound: |jz| <= muCushion cos(theta) dP = 0.173 dP < sin(theta) dP = 0.27 dP (sin(theta) = 0.27 on
-    // both tables), so the true cloth normal dN - jz stays positive and within 64 % of dN.
+    // Bound: |jz| <= muCushion cos(theta) dP = 0.135 dP (pool) / 0.128 dP (snooker) < sin(theta) dP = 0.27 dP /
+    // 0.4 dP, so the true cloth normal dN - jz stays positive and within 50 % / 32 % of dN.
     // slate slip of the contact point (0, 0, -R) is (vx - R wy, vy + R wx); mobility 7/(2m)
     const sx = vx - R * wy
     const sy = vy + R * wx

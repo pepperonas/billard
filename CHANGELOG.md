@@ -2,6 +2,15 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.8.0] - 2026-12-01
+
+### Changed
+- The physics uses measured values where the game had its own: the friction between two balls falls with their slip speed (Alciatore's fit to Marlow's measurements), so a slow cut throws the object ball more than a hard one (half-ball stun: 4.8° slow, 3.6° medium, 1.7° fast — it was 3.4° at every speed).
+- The cushions are the ones Mathavan et al. measured (restitution 0.98, friction 0.14): a rolling ball comes off a cushion with about 92–95 % of its speed instead of 73 %.
+- Snooker cushions sit higher than pool cushions (contact at 70 % of the ball's height instead of 63.5 %).
+- Side spin wears off at 12–13 rad/s² instead of 19–21 (measured: 10–17).
+- The computer has two more safety strokes (softer, and with a little follow), so it does not scratch off a cluster with the livelier cushions.
+
 ## [1.7.1] - 2026-12-01
 
 ### Changed

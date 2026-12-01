@@ -19,7 +19,11 @@ export type Physics = {
   muRoll: number
   muSpin: number
   eBall: number
+  /** Ball-ball friction at a fast slip; `muBallSlow`·e^(−muBallDecay·slip) is added (see `ballFriction`). */
   muBall: number
+  muBallSlow: number
+  /** s/m */
+  muBallDecay: number
   eCushion: number
   muCushion: number
   noseH: number

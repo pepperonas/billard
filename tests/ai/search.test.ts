@@ -234,10 +234,10 @@ describe('chooseShot', () => {
     () => {
       const g = blocked()
       expect(candidates(g, g.world.balls[0]!.p).filter((c) => c.kind === 'pot' || c.kind === 'bank')).toHaveLength(0)
-      for (const lv of [1, 2, 3] as AiLevel[]) {
-        const res = chooseShot(g, lv, 4)
-        expect(simulateMove(g, res.input).foul).toBe(false)
-      }
+      // eight seeds each (one seed hid it: with the measured cushions of 1.8.0 a single full-hit stun safety
+      // scratched now and then; softer and followed variants keep every level clean here)
+      for (const lv of [1, 2, 3] as AiLevel[])
+        for (let seed = 1; seed <= 8; seed++) expect(simulateMove(g, chooseShot(g, lv, seed).input).foul, `level ${lv} seed ${seed}`).toBe(false)
       const res0 = chooseShot(g, 0, 4)
       expect(play(structuredClone(g), res0.input).ok).toBe(true)
     },

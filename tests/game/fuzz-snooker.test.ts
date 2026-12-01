@@ -10,5 +10,5 @@ describe('Fuzz Snooker: ganze Partien mit zufälligen Stößen', () => {
     expect(a.winner === 0 || a.winner === 1).toBe(true)
     const b = runGame('snooker', seed)
     expect(b).toEqual(a)
-  })
+  }, 150_000) // two whole frames; the measured cushions (1.8.0) keep balls rolling longer: ~35–47 s under a full suite
 })

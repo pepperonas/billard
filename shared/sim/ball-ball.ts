@@ -1,5 +1,5 @@
 import type { Ball, Physics, Vec3 } from './types.ts'
-import { cross3, norm, sub } from './vec.ts'
+import { ballFriction, cross3, norm, sub } from './vec.ts'
 import { CUE } from './cue.ts'
 
 /** Contact test on the 3D centre distance (centre height R + z; for two balls on the cloth dz = 0, the plain 2D test). */
@@ -69,7 +69,7 @@ export function collideBalls(
   b.v.y += (jn / m) * n.y
 
   if (sl > 1e-12) {
-    const jt = Math.min(ph.muBall * jn, (sl * m) / 7)
+    const jt = Math.min(ballFriction(ph, sl) * jn, (sl * m) / 7)
     // Friction on a opposes the slip (3D impulse); the z velocity change is discarded, the spin change kept.
     const J: Vec3 = { x: (-jt * sx) / sl, y: (-jt * sy) / sl, z: (-jt * sz) / sl }
     a.v.x += J.x / m
@@ -257,7 +257,7 @@ function impulse3(a: Ball, b: Ball, ga: boolean, gb: boolean, n: Vec3, vn: numbe
   let dvy = (-jn / m) * n.y
   let dvz = (-jn / m) * n.z
   if (sl > 1e-12) {
-    const jt = Math.min(ph.muBall * jn, (sl * m) / 7)
+    const jt = Math.min(ballFriction(ph, sl) * jn, (sl * m) / 7)
     const J: Vec3 = { x: (-jt * sx) / sl, y: (-jt * sy) / sl, z: (-jt * sz) / sl }
     dvx += J.x / m
     dvy += J.y / m

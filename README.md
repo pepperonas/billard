@@ -16,7 +16,7 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1243](https://img.shields.io/badge/Unit--Tests-1243-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1244](https://img.shields.io/badge/Unit--Tests-1244-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![Codezeilen: 23,2k](https://img.shields.io/badge/Codezeilen-23%2C2k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 22,2k](https://img.shields.io/badge/Testcode-22%2C2k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 104](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-104-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.7.1" src="https://img.shields.io/badge/Version-1.7.1-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.8.0" src="https://img.shields.io/badge/Version-1.8.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -96,7 +96,7 @@
   <a href="https://www.paypal.com/donate/?business=martin.pfeffer@celox.io&currency_code=EUR&item_name=Billard"><img alt="Spenden" src="https://img.shields.io/badge/spenden-PayPal-00457C?logo=paypal&logoColor=white"></a>
 </p>
 
-Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß läuft durch eine eigene Physik: Gleiten und Rollen auf dem Tuch, Kugel-Kugel-Stöße mit Throw, Banden nach Mathavan, Effet, Squirt, Massé und Sprung. Browser und Server rechnen dabei bitgleich, deshalb kann der Server im Online-Spiel jeden Stoß nachrechnen. Darauf liegen die Regeln von 8-Ball und Snooker, ein Computergegner in vier Stärken und eine Three.js-Szene mit Lampe, Bar und Holzboden. Die Spielgeräusche werden erzeugt, nicht abgespielt; im Hintergrund läuft eine echte Bar.
+Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß läuft durch eine eigene Physik: Gleiten und Rollen auf dem Tuch, Kugel-Kugel-Stöße mit Throw, Banden nach Mathavan, Effet, Squirt, Massé und Sprung. Browser und Server rechnen dabei bitgleich, deshalb kann der Server im Online-Spiel jeden Stoß nachrechnen. Darauf liegen die Regeln von 8-Ball und Snooker, ein Computergegner in vier Stärken und eine Three.js-Szene mit Lampe, Bar und Holzboden. Die Spielgeräusche sind echte Aufnahmen, im Hintergrund läuft eine echte Bar.
 
 ## Bilder
 
@@ -142,14 +142,14 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 ## Was drinsteckt
 
-**Physik, die sich selbst prüft.** Die Simulation in `shared/sim` rechnet in festen Schritten von 1 ms und teilt einen Schritt weiter auf, sobald eine Kugel mehr als ein Viertel ihres Radius zurücklegen würde. Im Kern gibt es nur `+ − × ÷` und `sqrt`, keine Winkelfunktionen und keinen Zufall außer einem Generator mit Startwert. Deshalb rechnen Node und Chromium bitgleich: 1000 zufällige Stöße mit 4916 Ereignissen ergeben in beiden dieselbe Prüfsumme (`npm run e2e:determinism`), und ein Gegentest verschiebt absichtlich einen Wert und muss die Abweichung melden.
+**Physik, die sich selbst prüft.** Die Simulation in `shared/sim` rechnet in festen Schritten von 1 ms und teilt einen Schritt weiter auf, sobald eine Kugel mehr als ein Viertel ihres Radius zurücklegen würde. Im Kern gibt es nur `+ − × ÷` und `sqrt`, keine Winkelfunktionen und keinen Zufall außer einem Generator mit Startwert. Deshalb rechnen Node und Chromium bitgleich: 1000 zufällige Stöße mit 6473 Ereignissen ergeben in beiden dieselbe Prüfsumme (`npm run e2e:determinism`), und ein Gegentest verschiebt absichtlich einen Wert und muss die Abweichung melden.
 
 **Was eine Kugel alles kann.** Gemessen und in Tests festgehalten, damit sich nichts unbemerkt verschiebt:
 
-- **Throw:** ein 30°-Schnitt mit 2 m/s lenkt die Objektkugel um 3,43° ab (geschoben), mit Nachlauf oder Rückläufer um 1,72°.
+- **Throw:** die Reibung zwischen zwei Kugeln fällt mit dem Gleiten an der Berührstelle (Alciatores Anpassung an Marlows Messungen). Ein geschobener Halbball-Schnitt lenkt die Objektkugel langsam um 4,8° ab, mittel um 3,6°, schnell um 1,7°.
 - **Squirt:** seitliches Effet (halber Radius) schickt den Spielball 2,0° neben die Ziellinie, danach zieht ihn der Effet zurück.
 - **Massé und Sprung:** erhöhte Queue, Stoß gegen den Schiefer; bei 34° und kräftigem Stoß springt der Spielball 7,3 cm hoch.
-- **Bande nach Mathavan:** der Stoß in die Bande wird in 40 Teilschritten integriert, Kompression und Restitution getrennt, Reibung an Bandenkante und Tuch. Eine rollende Kugel mit 1 m/s kommt mit 0,726 m/s zurück; mit Effet ändert sich der Abprallwinkel um bis zu 17°.
+- **Bande nach Mathavan:** der Stoß in die Bande wird in 40 Teilschritten integriert, Kompression und Restitution getrennt, Reibung an Bandenkante und Tuch, mit den Werten, die Mathavan u. a. an einem Snookertisch gemessen haben (Restitution 0,98, Reibung 0,14). Eine rollende Kugel mit 1 m/s kommt senkrecht mit 0,955 m/s zurück (Pool) bzw. 0,92 m/s (Snooker, höhere Bande); Effet ändert den Abprallwinkel deutlich.
 - **Taschen:** Schnäbel als echte Kanten, Fang über die Fallkante, eine Kugel kann an der Kante klappern oder liegen bleiben.
 
 **Regeln, wie sie gespielt werden.** 8-Ball nach WPA (Ansage der 8, Kopffeld, offener Tisch nach dem Anstoß) und als Kneipenvariante, Snooker nach WPBSA mit Miss-Regel samt Ausnahme, Free Ball, wieder aufgesetzter Schwarzer und Wiederaufsetzen der Farben. Die Regeln sind reine Funktionen über die Ereignisliste eines Stoßes; Browser, Computer und Server benutzen dieselben.
@@ -158,7 +158,7 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 **Ein Server, der nachrechnet.** Online schickt der Browser nur die Eingabe eines Stoßes. Der Server prüft, ob der Spieler dran ist, rechnet den Stoß selbst und verteilt das Ergebnis mit einer Prüfsumme. Weicht ein Browser ab, übernimmt er den Stand des Servers. Dazu Stoßuhr, Rückkehr nach einem Verbindungsabbruch und eine Versionsprüfung, damit nie zwei verschiedene Physiken gegeneinander spielen.
 
-**Spielgeräusche ohne Audiodatei, eine echte Bar im Hintergrund.** Jeder Klack wird aus Rauschen und zwei Resonanzen je Kugelpaar erzeugt, sein Klang hängt vom Tempo ab. Dazu Banden, Taschen, das Leder der Queue, Rollgeräusch und die Kugelrückgabe. Im Hintergrund läuft ein endloser Zufallsmix aus Aufnahmen dreier Bars mit leisem Gläserklirren (CC0, freesound.org), Stück für Stück mit sechs Sekunden Überblendung, ohne hörbare Naht. Beim Anstoß sind 25 von 29 Kugelberührungen hörbar, der Pegel bleibt unter −1 dBFS.
+**Echte Spielgeräusche, eine echte Bar im Hintergrund.** Queue, Kugeln, Banden, Taschen und Kugelrückgabe sind kurze CC0-Aufnahmen; jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde. Fehlen die Dateien, wird der Klang erzeugt. Im Hintergrund läuft ein endloser Zufallsmix aus Aufnahmen dreier Bars mit leisem Gläserklirren (CC0, freesound.org), Stück für Stück mit sechs Sekunden Überblendung, ohne hörbare Naht. Beim Anstoß sind 25 von 29 Kugelberührungen hörbar, der Pegel bleibt unter −1 dBFS.
 
 **App und offline.** Als PWA installierbar; nach dem ersten Besuch laufen Computer, zu zweit und Training ohne Netz. Der Offline-Vorrat sind 23 Dateien mit 2,0 MB.
 
@@ -395,7 +395,7 @@ Gemessen auf einem M1 Pro (Chromium, ANGLE Metal); Details und Herleitung in `CL
 | Was | Wert |
 |---|---|
 | Physik | Schritt 1 ms; Prüfsumme über 1000 zufällige Stöße je Tisch in Node und Chromium identisch |
-| Bande | rollende Kugel, 1 m/s senkrecht: 0,726 m/s zurück |
+| Bande | rollende Kugel, 1 m/s senkrecht: 0,955 m/s zurück (Pool), 0,92 m/s (Snooker) |
 | KI, Lochquote (40 Stellungen) | Anfänger 0,2 · Amateur 0,3 · Fortgeschritten 0,7 · Profi 0,9 |
 | KI, Denkzeit Profi (Median) | 8-Ball 1,2 s · Snooker 1,0 s, im Web Worker |
 | KI-Partien | Profi gegen Anfänger 6 von 6 (8-Ball), Snooker 123:27 und 110:9 |
@@ -450,7 +450,7 @@ Pull Requests sind willkommen. Vorher bitte `npm test`, `npm run typecheck` und 
 - [three.js](https://threejs.org) für die Szene, samt der Nachbearbeitung aus `three/addons` (EffectComposer, GTAO, SMAA, Tiefenschärfe).
 - [ws](https://github.com/websockets/ws) für den WebSocket-Server – die einzige Abhängigkeit zur Laufzeit.
 - [Vite](https://vite.dev), [Vitest](https://vitest.dev), [TypeScript](https://www.typescriptlang.org) und [playwright-core](https://playwright.dev) zum Bauen und Prüfen.
-- Die Physik stützt sich auf die Arbeiten von Han (2005) und Mathavan et al. zur Bande.
+- Die Physik stützt sich auf die Arbeiten von Han (2005) und Mathavan et al. (2010) zur Bande, auf Dr. Dave Alciatores Messwerte und Throw-Analyse (TP A.14, B.2) und auf Marlows „The Physics of Pocket Billiards“.
 
 ## Lizenz
 

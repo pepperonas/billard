@@ -1868,7 +1868,8 @@ await check('spin panel: hot seat, each player keeps their own spin and elevatio
 // the person sets spin and elevation, breaks weakly; the computer aims and strikes with its own values; back on turn
 // the person finds their own values again. Broken (--counter): `&aimshare=1`, one set for everyone.
 await check("spin panel: the computer's turn leaves the person's spin and elevation unchanged", "the computer's turn changed the person's values", async (ctx) => {
-  const { page, errors } = await open(ctx, `table=pool&ai=3${COUNTER ? '&aimshare=1' : ''}`)
+  // the amateur: the professional now often clears the table in one visit (1.8.0 physics), which outlasts the wait
+  const { page, errors } = await open(ctx, `table=pool&ai=1${COUNTER ? '&aimshare=1' : ''}`)
   const mine = { a: 0.31, b: -0.22, elev: 0.27 }
   await page.evaluate((m) => window.__billard.aim({ dir: { x: 1, y: 0.02 }, ...m }), mine)
   const before = await aimNow(page)
@@ -1881,8 +1882,8 @@ await check("spin panel: the computer's turn leaves the person's spin and elevat
   await page.waitForFunction(() => {
     const s = window.__billard.state()
     return !s.playing && s.ai && !s.ai.active && (s.phase === 'aim' || s.phase === 'place')
-  }, null, { timeout: 40_000 }).catch(() => {
-    throw new Error('the turn did not come back to the person within 40 s')
+  }, null, { timeout: 90_000 }).catch(() => {
+    throw new Error('the turn did not come back to the person within 90 s')
   })
   await page.waitForTimeout(300)
   const after = await aimNow(page)
@@ -2927,7 +2928,7 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
 }, undefined, DE)
 
 // broken (--counter): the source chip's address bent as it appears
-await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.7.1 first in English', 'about: links', async (ctx) => {
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.8.0 first in English', 'about: links', async (ctx) => {
   const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
   const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
   await page.waitForSelector('#menu-about')
@@ -2947,7 +2948,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     focus: document.activeElement?.id,
   }))
   assert(a.title === 'Über die App', `about: title ${a.title}`)
-  assert(a.build && a.version === `Version 1.7.1 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(a.build && a.version === `Version 1.8.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
   assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
   assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
   const want = [
@@ -2970,7 +2971,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
   assert(top.scroll === 0 && top.focus === 'changelog' && top.h > top.ch, `about: changelog not opened at its top ${JSON.stringify(top)}`)
   const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
   assert(cl.title === 'Changelog' && cl.lang === 'en' && ['Added', 'Changed', 'Fixed'].includes(cl.h4), `about: changelog ${JSON.stringify(cl)}`)
-  assert(cl.versions[0] === '1.7.1' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.7.1,1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  assert(cl.versions[0] === '1.8.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.8.0,1.7.1,1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
   await page.click('#about-done')
@@ -3188,7 +3189,7 @@ async function pottingBreak(ctx, init = null) {
   })
   await page.waitForFunction(() => window.__billard.state().settled)
   const sb = await page.evaluate(() => document.getElementById('scoreboard').getBoundingClientRect().height)
-  assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+  assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }) && window.__billard.shoot(0.35)), 'the break was refused')
   await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
   await page.waitForFunction(() => window.__banners.length > 0, null, { timeout: 5000 }).catch(() => {})
   return { page, errors, sbBefore: sb }
@@ -3258,7 +3259,8 @@ await check('hint 390: the touch hint hides after two own strokes (also after a 
   for (let i = 0; i < 2; i++) {
     const n = (await state(page)).shots
     if ((await state(page)).phase === 'place') await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
-    assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), `stroke ${i + 1} was refused`)
+    // the second stroke soft: a full one may scratch, and the move-the-cue-ball pill then sits where the hint was
+    assert(await page.evaluate((pull) => window.__billard.aim({ dir: { x: 1, y: -0.033 } }) && window.__billard.shoot(pull), i === 0 ? 0.35 : 0.12), `stroke ${i + 1} was refused`)
     await page.waitForFunction((k) => window.__billard.state().shots > k && !window.__billard.state().playing, n, { timeout: 30_000 })
     await page.waitForTimeout(600)
     if ((await state(page)).phase === 'decide') await page.click('.modal-buttons button')
@@ -3362,7 +3364,7 @@ async function sbWindowCheck(ctx, label) {
     break
   }
   console.log(`  ${label}: aim camera case ${aimHit ? 'found by turning the aim' : 'none: no aim direction puts a pocket under the scoreboard here'}`)
-  await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }))
+  await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }))
   for (const [cam, z] of [['top', 0], ['top', 1], ['top', 2], ['tv', 0], ['tv', 1], ['tv', 2]]) {
     for (let i = 0; i < 4 && (await page.evaluate(() => window.__billard.mode())) !== cam; i++) {
       await page.keyboard.press('c')
@@ -3466,7 +3468,7 @@ await check('rules: a pub break that pots one group gives the breaker that group
     window.__billard.aim({ place: 'auto' })
   })
   await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
-  assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+  assert(await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }) && window.__billard.shoot(0.35)), 'the break was refused')
   await page.waitForFunction(() => window.__billard.state().shots === 1 && !window.__billard.state().playing, null, { timeout: 30_000 })
   await page.waitForFunction(() => window.__banners.length > 0, null, { timeout: 5000 }).catch(() => {})
   const g = await game(page)
@@ -3512,7 +3514,7 @@ await check('online rules: A creates a pub room; lobby, server and B all play pu
     assert(/Pub|Kneipe/.test(bannerB), `B is not told the rules: ${JSON.stringify(bannerB)}`)
     await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
     await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
-    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }) && window.__billard.shoot(0.35)), 'the break was refused')
     await bothAtRest(a, b, 1)
     const [fa, fb, sa, sb] = [await online(a), await online(b), await serverHash(a), await serverHash(b)]
     assert(sa && fa.hash === sa && fb.hash === sb && fa.mismatches === 0 && fb.mismatches === 0, `the pages split from the server: ${JSON.stringify([fa.hash === sa, fb.hash === sb, fa.mismatches, fb.mismatches])}`)
@@ -3534,7 +3536,7 @@ await check('online trays: after a reload the open table\'s tray is complete aga
     const { a, b, errors } = await room(base, ctx, ctxB, { qa: COUNTER ? '&noseed=1' : '' })
     await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
     await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase !== 'place', null, { timeout: 10_000 })
-    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }) && window.__billard.shoot(0.35)), 'the break was refused')
     await bothAtRest(a, b, 1)
     const tray = async (page, seat) => (await game(page)).hud.players[seat].tray.map((x) => x.id)
     const before = await tray(a, 0)
@@ -3564,7 +3566,7 @@ await check('online return: after a reload the ball return shows the break\'s ba
     const { a, b, errors } = await room(base, ctx, ctxB, { qa: COUNTER ? '&noreturn=1' : '' })
     await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
     await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase !== 'place', null, { timeout: 10_000 })
-    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.01 } }) && window.__billard.shoot(0.35)), 'the break was refused')
+    assert(await a.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }) && window.__billard.shoot(0.35)), 'the break was refused')
     await bothAtRest(a, b, 1)
     // the potted object balls (the cue ball can come back to the table): what the game says
     const potted = (await state(b)).balls.filter((x) => x.potted && x.id !== 0).map((x) => x.id)
