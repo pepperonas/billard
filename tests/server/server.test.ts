@@ -332,7 +332,9 @@ describe('server: websocket', () => {
   })
 
   it('main reads the options from argv and the environment (port, root, clock, desync) and rejects on a taken port', async () => {
-    const s = await main(['node', 'index.js', '--clock-ms=1500', '--desync'], { PORT: '0', ROOT: join(dir, 'site') })
+    // a 4 s clock: the level-0 search for A's break must finish inside it even under a full suite's load (1.5 s was
+    // overrun once the computer got more safety strokes, 1.8.0, and the server's own move came first)
+    const s = await main(['node', 'index.js', '--clock-ms=4000', '--desync'], { PORT: '0', ROOT: join(dir, 'site') })
     running.push(s)
     const a = new Client(s.port)
     const b = new Client(s.port)
@@ -349,8 +351,8 @@ describe('server: websocket', () => {
     const local = structuredClone(start0.game)
     expect(play(local, mv.input).ok).toBe(true)
     expect(shot.hash).not.toBe(gameHash(local))
-    // the 1.5 s clock: the next stroke is the server's own move
-    for (let i = 0; i < 500 && !b.msgs.some((m) => m.t === 'shot' && m.auto); i++) await sleep(10)
+    // the 4 s clock: the next stroke is the server's own move
+    for (let i = 0; i < 1000 && !b.msgs.some((m) => m.t === 'shot' && m.auto); i++) await sleep(10)
     expect(b.msgs.some((m) => m.t === 'shot' && m.auto)).toBe(true)
     await expect(main(['node', 'index.js'], { PORT: String(s.port), ROOT: join(dir, 'site') })).rejects.toBeTruthy()
   })
