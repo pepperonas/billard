@@ -21,6 +21,9 @@ export interface Pwa {
 /** How often a pending update looks whether the page is at rest. */
 const POLL_MS = 500
 
+/** The update reloads the page at the latest this long (ms) after the click, controller change or not. */
+export const RELOAD_AFTER = 3000
+
 export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () => void; register?: boolean }): Pwa {
   const { win } = o
   const nav = win.navigator
@@ -38,6 +41,12 @@ export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () =
   let timer: number | null = null
   let disposed = false
   let wantReload = false
+  let reloading = false
+  const reloadOnce = () => {
+    if (reloading) return
+    reloading = true
+    win.location.reload()
+  }
   const stopPoll = () => {
     if (timer !== null) win.clearInterval(timer)
     timer = null
@@ -59,7 +68,7 @@ export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () =
   const sw = o.register !== false && 'serviceWorker' in nav ? nav.serviceWorker : null
   if (sw) {
     sw.addEventListener('controllerchange', () => {
-      if (wantReload) win.location.reload()
+      if (wantReload) reloadOnce()
     })
     sw.register('./sw.js').then(
       (reg) => {
@@ -87,6 +96,9 @@ export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () =
       if (waiting && waiting.state === 'installed') {
         wantReload = true
         waiting.postMessage({ t: 'skipWaiting' })
+        // the controller change may not reach this page (seen in Chromium while the first gesture's sound files were
+        // still loading): reload anyway after RELOAD_AFTER — the new worker has taken over by then, or the toast comes back
+        win.setTimeout(reloadOnce, RELOAD_AFTER)
       } else win.location.reload()
     },
     onChange(f) {

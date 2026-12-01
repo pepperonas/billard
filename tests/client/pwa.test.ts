@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createPwa } from '../../client/src/app/pwa'
+import { RELOAD_AFTER, createPwa } from '../../client/src/app/pwa'
 
 /** A stand-in window: navigator.onLine and its events, a service worker container, timers run by hand. */
 function fakeWin(o: { onLine?: boolean; controller?: boolean; waiting?: boolean } = {}) {
+  const timeouts: [() => void, number][] = []
   const winListeners: Record<string, (() => void)[]> = {}
   const swListeners: Record<string, (() => void)[]> = {}
   const regListeners: Record<string, (() => void)[]> = {}
@@ -54,6 +55,7 @@ function fakeWin(o: { onLine?: boolean; controller?: boolean; waiting?: boolean 
       return next++
     },
     clearInterval: (id: number) => void timers.delete(id),
+    setTimeout: (f: () => void, ms: number) => void timeouts.push([f, ms]),
   }
   return {
     win: win as unknown as Window,
@@ -68,6 +70,7 @@ function fakeWin(o: { onLine?: boolean; controller?: boolean; waiting?: boolean 
     fireReg: (t: string) => (regListeners[t] ?? []).forEach((f) => f()),
     tick: () => [...timers.values()].forEach((f) => f()),
     timers,
+    timeouts,
   }
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -147,12 +150,26 @@ describe('createPwa', () => {
     expect(f.reloads.length).toBe(0)
     f.fireSw('controllerchange')
     expect(f.reloads.length).toBe(1)
+    // the fallback timer after it does not reload a second time
+    for (const [g] of f.timeouts) g()
+    expect(f.reloads.length).toBe(1)
     // it never reloads by itself: a controller change without the person's click does nothing
     const g = fakeWin({ waiting: true })
     createPwa({ win: g.win, quiet: () => true, onUpdate: () => {} })
     await settle()
     g.fireSw('controllerchange')
     expect(g.reloads.length).toBe(0)
+  })
+
+  it('reload(): no controller change reaches the page — it reloads after RELOAD_AFTER anyway, once', async () => {
+    const f = fakeWin({ waiting: true })
+    const pwa = createPwa({ win: f.win, quiet: () => true, onUpdate: () => {} })
+    await settle()
+    pwa.reload()
+    expect(f.reloads.length).toBe(0)
+    expect(f.timeouts.map(([, ms]) => ms)).toEqual([RELOAD_AFTER])
+    for (const [g] of f.timeouts) g()
+    expect(f.reloads.length).toBe(1)
   })
 
   it('reload(): a new version another tab already activated — the page reloads at once', async () => {
