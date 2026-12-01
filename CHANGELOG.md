@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.8.1] - 2026-12-01
+
+### Fixed
+- After a change of turn the cue pointed at the nearest ball, also one the player may not hit first (the opponent's group, the 8 too early, a red while a colour is on). It now points at the nearest ball the player on turn may hit and the cue ball sees directly.
+
 ## [1.8.0] - 2026-12-01
 
 ### Changed

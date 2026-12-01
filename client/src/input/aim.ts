@@ -1,5 +1,7 @@
 import { clampSpin, ELEV_MAX, ELEV_MAX_DEG, PULL_MAX, type Game } from '../../../shared/game/index.ts'
 import type { Shot, Vec2 } from '../../../shared/sim/index.ts'
+import { ballsOn } from '../../../shared/ai/candidates.ts'
+import { clearPath } from '../../../shared/rules/geometry.ts'
 
 /**
  * The cue controls as pure logic (no DOM, no Three.js): the aim state, the pull-back power, the spin disc, fine aim,
@@ -110,23 +112,30 @@ export function tapGuard(pxPerM: number): number {
 }
 
 /**
- * The default stroke direction: towards the nearest object ball on the table (snooker with a red on: the nearest red,
- * not the baulk colours beside the D), else along +x.
+ * The default stroke direction for the player on turn: towards the nearest ball they may hit first and see directly,
+ * else the nearest such ball behind others, else the nearest ball at all, else along +x.
  */
 export function defaultAim(g: Game, cue: Vec2): Vec2 {
-  let best: Vec2 = { x: 1, y: 0 }
-  let bestD = Infinity
-  const r = g.rules
-  const redOn = r.kind === 'snooker' && r.on === 'red' && g.world.balls.some((b) => b.id >= 1 && b.id <= 15 && !b.potted)
+  // the balls the player on turn may hit first (8-ball: their group, the 8 when it is on, any but the 8 on the break or
+  // an open table; snooker: a red, a colour, the colour on, plus a free ball) — never the opponent's group or a red
+  // when a colour is on. Of those the nearest one the cue ball sees directly, else the nearest one, else any ball.
+  const on = new Set(ballsOn(g))
+  const w = { table: g.world.table, balls: g.world.balls.map((b) => (b.id === 0 ? { ...b, p: { x: cue.x, y: cue.y }, potted: false } : b)) }
+  let best: Vec2 | null = null
+  let bestRank = Infinity
   for (const b of g.world.balls) {
-    if (b.id === 0 || b.potted || (redOn && b.id > 15)) continue
+    if (b.id === 0 || b.potted) continue
     const d = Math.hypot(b.p.x - cue.x, b.p.y - cue.y)
-    if (d > 1e-9 && d < bestD) {
-      bestD = d
+    if (!(d > 1e-9)) continue
+    // rank: legal and in sight < legal but hidden < not legal, nearer first inside each
+    const tier = !on.has(b.id) ? 2 : clearPath(w, cue, b.p, [0, b.id]) ? 0 : 1
+    const rank = tier * 100 + d
+    if (rank < bestRank) {
+      bestRank = rank
       best = { x: (b.p.x - cue.x) / d, y: (b.p.y - cue.y) / d }
     }
   }
-  return best
+  return best ?? { x: 1, y: 0 }
 }
 
 /**
