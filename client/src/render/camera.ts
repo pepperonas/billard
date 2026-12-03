@@ -262,9 +262,12 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     const l = Math.hypot(raw.x, raw.y) || 1
     const d3 = new THREE.Vector3(raw.x / l, 0, -raw.y / l)
     // scaled with the table: the snooker table is longer, the view reaches further ahead. The look point is only a
-    // little ahead of the cue ball, so the cue drawn fully back (0.35 m) stays in the picture below it
+    // little ahead of the cue ball, so the cue drawn fully back (0.35 m) stays in the picture below it.
+    // On narrow portrait phones (aspect < 1), pull back and pitch slightly steeper so the table width, side pockets,
+    // and surrounding balls stay clearly visible instead of feeling like a narrow tunnel.
     const s = t.length / 2.54
-    const pitch0 = Math.max(AIM_PITCH * deg, Math.asin(Math.min(Math.max(ctx.elev ?? 0, 0), 0.99)) + AIM_ABOVE_CUE * deg)
+    const basePitch = portrait ? Math.min(35, AIM_PITCH + (1 - Math.max(aspect, 0.42)) * 17) : AIM_PITCH
+    const pitch0 = Math.max(basePitch * deg, Math.asin(Math.min(Math.max(ctx.elev ?? 0, 0), 0.99)) + AIM_ABOVE_CUE * deg)
     const up = new THREE.Vector3(0, 1, 0)
     if (ctx.stroke && 'box' in ctx.stroke) return strokeBoxPose(t, aspect, ctx.stroke.box, ctx.stroke.dir, ctx.elev ?? 0, ctx.safe)
     if (ctx.stroke) {
@@ -284,8 +287,9 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
       const d = Math.max(fitDistance(look, toCam, up, fov, aspect, [a, b], STROKE_MARGIN), 1.1 * s)
       return { pos: look.clone().addScaledVector(toCam, d * zoom), look, up, fov }
     }
-    const ahead = 0.18 * s
-    const dist = 1.3 * s
+    const portraitScale = portrait ? Math.max(1, Math.min(2.1, 0.9 / Math.max(aspect, 0.42))) : 1
+    const ahead = (portrait ? 0.36 : 0.18) * s
+    const dist = 1.3 * s * portraitScale
     const look = new THREE.Vector3(cue.x, 0, -cue.y).addScaledVector(d3, ahead)
     const toCam = d3.clone().multiplyScalar(-Math.cos(pitch0)).setY(Math.sin(pitch0))
     const base: Pose = { pos: look.clone().addScaledVector(toCam, dist * zoom), look, up, fov }
