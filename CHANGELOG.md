@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.12.1] - 2026-12-03
+
+### Changed
+- Maximum-detail graphics overhaul across all three locations:
+  - **Rocker-Kneipe / Dive Bar:** realistic volumetric drifting cigarette smoke rising from pulsing lit cigarettes in metal ashtrays + subtle smoky haze drifting through the warm pool-lamp cone, 3 darts stuck in the dartboard with chalkboard, exposed wall conduit & fuse box, shot glasses, bar towel, tip jar, and neon sign chains.
+  - **Club:** printed bottle labels & metallic foil neck capsules, brass shelf rails, crystal whiskey tumblers with coasters, oxblood leather barstools, coffered oak ceiling beams, framed vintage billiard oil paintings, mahogany wall cue rack with 6 cues, wooden scoreboard, and Chesterfield leather lounge sofa with brass side lamp.
+  - **Miami Vice:** overhead brushed-brass stemware rack with hanging crystal glasses, chrome cocktail shaker & ice bucket, DJ tonearms & headphones, emerald velvet VIP throw pillows, and gently rotating mirror disco ball.
+
 ## [1.12.0] - 2026-12-03
 
 ### Added

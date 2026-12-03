@@ -12,7 +12,7 @@ import { buildRoom, type Location } from '../render/room.ts'
 import { buildTable } from '../render/table.ts'
 
 /** One stage per quality level: table, the dark club's lighting, the room, the balls, the cue. */
-export type Stage = { q: Quality; root: Group; table: Group; lamp: Group; balls: BallSet; cue: CueModel; buildMs: number; compiled: 'no' | 'pending' | 'yes'; upload: Texture[] | null }
+export type Stage = { q: Quality; root: Group; table: Group; lamp: Group; room: Group; balls: BallSet; cue: CueModel; buildMs: number; compiled: 'no' | 'pending' | 'yes'; upload: Texture[] | null }
 
 export interface StageDeps {
   renderer: WebGLRenderer
@@ -34,8 +34,9 @@ export function buildStage(d: StageDeps, q: Quality): Stage {
   const balls = new BallSet(d.kind, d.table.R, q, d.table)
   const buildMs = performance.now() - t0
   const cue = new CueModel(q, d.table.R)
-  root.add(tableGroup, lighting.group, buildRoom(d.table, q, undefined, loc), balls.group, cue.group)
-  return { q, root, table: tableGroup, lamp: lighting.lamp, balls, cue, buildMs, compiled: 'no', upload: null }
+  const room = buildRoom(d.table, q, undefined, loc)
+  root.add(tableGroup, lighting.group, room, balls.group, cue.group)
+  return { q, root, table: tableGroup, lamp: lighting.lamp, room, balls, cue, buildMs, compiled: 'no', upload: null }
 }
 
 /**

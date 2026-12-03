@@ -376,6 +376,31 @@ function jukeboxFrontTexture(): THREE.CanvasTexture {
   return tex
 }
 
+/** Soft procedural multi-puff tobacco smoke wisp texture (zero hard edges). */
+function smokeWispTexture(): THREE.CanvasTexture {
+  const [c, g] = makeCanvas(256, 256)
+  const r = rand(420)
+  g.clearRect(0, 0, 256, 256)
+  for (let i = 0; i < 22; i++) {
+    const a = r() * Math.PI * 2
+    const dist = r() * 44
+    const x = 128 + Math.cos(a) * dist
+    const y = 128 + Math.sin(a) * dist
+    const rad = 32 + r() * 54
+    const gr = g.createRadialGradient(x, y, 2, x, y, rad)
+    gr.addColorStop(0, 'rgba(220, 214, 204, 0.16)')
+    gr.addColorStop(0.55, 'rgba(188, 182, 174, 0.07)')
+    gr.addColorStop(1, 'rgba(160, 156, 150, 0)')
+    g.fillStyle = gr
+    g.beginPath()
+    g.arc(x, y, rad, 0, Math.PI * 2)
+    g.fill()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 /** Half-empty pint glass of amber beer with white foam head. */
 function pintGlassParts(x: number, y: number, z: number): { glass: THREE.BufferGeometry; beer: THREE.BufferGeometry; foam: THREE.BufferGeometry } {
   const glass = new THREE.CylinderGeometry(0.038, 0.028, 0.145, 14, 1, true).translate(x, y + 0.073, z)
@@ -526,13 +551,53 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     oldChromeMat,
   )
 
-  // half-full pint glasses of beer on the scarred counter
+  // half-full pint glasses of beer, shot glasses, bar towel & whiskey bottle on the scarred counter
   const p1 = pintGlassParts(bx - 1.12, fy + counterH, cz + 0.16)
   const p2 = pintGlassParts(bx + 0.72, fy + counterH, cz + 0.14)
   const p3 = pintGlassParts(bx + 0.94, fy + counterH, cz + 0.19)
-  add('bar-beer', mergeGeometries([p1.beer, p2.beer, p3.beer])!, new THREE.MeshPhysicalMaterial({ name: 'beer', color: 0x8c4a0c, roughness: 0.12, clearcoat: 0.8 }))
-  add('bar-foam', mergeGeometries([p1.foam, p2.foam, p3.foam])!, new THREE.MeshStandardMaterial({ name: 'foam', color: 0xd9cdb4, roughness: 0.92 }))
-  add('bar-pints', mergeGeometries([p1.glass, p2.glass, p3.glass])!, pintGlassMat, { cast: false, receive: false })
+  const pTable = pintGlassParts(-0.28, fy + 0.753, hz - 0.48 - 0.78 + 0.08)
+  add('bar-beer', mergeGeometries([p1.beer, p2.beer, p3.beer, pTable.beer])!, new THREE.MeshPhysicalMaterial({ name: 'beer', color: 0x8c4a0c, roughness: 0.12, clearcoat: 0.8 }))
+  add('bar-foam', mergeGeometries([p1.foam, p2.foam, p3.foam, pTable.foam])!, new THREE.MeshStandardMaterial({ name: 'foam', color: 0xd9cdb4, roughness: 0.92 }))
+  add(
+    'bar-pints',
+    mergeGeometries([
+      p1.glass,
+      p2.glass,
+      p3.glass,
+      pTable.glass,
+      // two small whiskey shot glasses next to the tap
+      new THREE.CylinderGeometry(0.02, 0.016, 0.055, 10, 1, true).translate(bx + 0.36, fy + counterH + 0.028, cz + 0.16),
+      new THREE.CylinderGeometry(0.02, 0.016, 0.055, 10, 1, true).translate(bx + 0.44, fy + counterH + 0.028, cz + 0.19),
+    ])!,
+    pintGlassMat,
+    { cast: false, receive: false },
+  )
+  // crumpled cotton bar towel & metal tip jar on the counter
+  add('bar-towel', box(0.24, 0.014, 0.16, bx - 0.82, fy + counterH + 0.007, cz + 0.06), new THREE.MeshStandardMaterial({ name: 'bar-towel', color: 0x9c9280, roughness: 0.96 }))
+  add('tip-jar', new THREE.CylinderGeometry(0.048, 0.048, 0.12, 12).translate(bx + 0.18, fy + counterH + 0.06, cz - 0.08), pintGlassMat, { cast: false, receive: false })
+
+  // battered metal ashtrays with resting lit cigarettes (one on the bar, one on the corner booth table)
+  const ash1: [number, number, number] = [bx - 0.56, fy + counterH, cz + 0.17]
+  const ash2: [number, number, number] = [0.28, fy + 0.753, hz - 0.48 - 0.78 - 0.06]
+  const ashtrayGeos: THREE.BufferGeometry[] = []
+  const cigPaperGeos: THREE.BufferGeometry[] = []
+  const cigFilterGeos: THREE.BufferGeometry[] = []
+  const emberGeos: THREE.BufferGeometry[] = []
+  for (const [ax, ay, az] of [ash1, ash2]) {
+    ashtrayGeos.push(
+      new THREE.CylinderGeometry(0.058, 0.048, 0.018, 16).translate(ax, ay + 0.009, az),
+      new THREE.TorusGeometry(0.055, 0.006, 6, 18).rotateX(Math.PI / 2).translate(ax, ay + 0.018, az),
+    )
+    // cigarette resting across the rim
+    cigFilterGeos.push(new THREE.CylinderGeometry(0.004, 0.004, 0.024, 6).rotateZ(Math.PI / 2 - 0.14).rotateY(0.35).translate(ax - 0.025, ay + 0.024, az + 0.006))
+    cigPaperGeos.push(new THREE.CylinderGeometry(0.004, 0.004, 0.056, 6).rotateZ(Math.PI / 2 - 0.14).rotateY(0.35).translate(ax + 0.012, ay + 0.02, az - 0.007))
+    emberGeos.push(new THREE.SphereGeometry(0.0048, 6, 6).translate(ax + 0.04, ay + 0.018, az - 0.017))
+  }
+  add('ashtrays', mergeGeometries(ashtrayGeos)!, oldChromeMat)
+  add('cig-filters', mergeGeometries(cigFilterGeos)!, new THREE.MeshStandardMaterial({ name: 'cig-filter', color: 0xb87638, roughness: 0.85 }))
+  add('cig-paper', mergeGeometries(cigPaperGeos)!, new THREE.MeshStandardMaterial({ name: 'cig-paper', color: 0xdedad0, roughness: 0.9 }))
+  const emberMat = new THREE.MeshStandardMaterial({ name: 'cig-ember', color: 0x2a0804, emissive: new THREE.Color(0xff4210), emissiveIntensity: 3.2 })
+  add('cig-embers', mergeGeometries(emberGeos)!, emberMat, { cast: false, receive: false })
 
   // backbar dark timber panel + wooden shelves + crooked dive-bar bottles
   const backTex = diveBackbarTexture()
@@ -544,13 +609,21 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   )
   add('bar-shelves', mergeGeometries(SHELVES.map((h) => box(barLen - 0.12, 0.028, 0.22, bx, fy + h, wallZ + 0.14)))!, oldWoodMat)
 
-  // dim red/amber "COLD BEER" neon sign above the backbar
+  // dim red/amber "COLD BEER" neon sign above the backbar + hanging rusty chains
   const signTex = diveSignTexture()
   add(
     'dive-neon-sign',
     new THREE.PlaneGeometry(1.38, 0.44).translate(bx, fy + 2.48, wallZ + 0.06),
     new THREE.MeshStandardMaterial({ name: 'dive-sign', color: 0x100808, map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 1.35, roughness: 0.35 }),
     { cast: false, receive: false },
+  )
+  add(
+    'sign-chains',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.004, 0.004, ROOM_H - 2.7, 5).translate(bx - 0.56, fy + 2.7 + (ROOM_H - 2.7) / 2, wallZ + 0.06),
+      new THREE.CylinderGeometry(0.004, 0.004, ROOM_H - 2.7, 5).translate(bx + 0.56, fy + 2.7 + (ROOM_H - 2.7) / 2, wallZ + 0.06),
+    ])!,
+    rustIronMat,
   )
 
   // realistic dive-bar bottles (amber whiskey, green beer/gin, dark rum + yellowed labels + caps)
@@ -619,7 +692,7 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   add('stool-bases', mergeGeometries(stoolLegs)!, oldChromeMat)
   add('stool-seats', mergeGeometries(stoolTops)!, crackedVinylMat)
 
-  // --- 4. Rocker Wall (+x): Dartboard Cabinet, Band Posters & Barred Cellar Window ----------------------------
+  // --- 4. Rocker Wall (+x): Dartboard Cabinet with stuck Darts, Chalkboard, Posters & Barred Window -----------
   const dartZ = -0.85
   const dartY = fy + 1.72
   add('dart-cabinet', box(0.08, 0.68, 0.68, hx - 0.04, dartY, dartZ), oldWoodMat)
@@ -627,6 +700,25 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     'dartboard',
     new THREE.CylinderGeometry(0.24, 0.24, 0.04, 24).rotateZ(Math.PI / 2).translate(hx - 0.085, dartY, dartZ),
     new THREE.MeshStandardMaterial({ name: 'dartboard', color: 0xffffff, map: dartboardTexture(), roughness: 0.92 }),
+  )
+  // 3 steel-tip darts stuck in the dartboard (triple-20, 20, and stray 5)
+  const dartBarrels: THREE.BufferGeometry[] = []
+  const dartFlights: THREE.BufferGeometry[] = []
+  for (const [dy, dz, pitch] of [[0.115, 0.008, 0.14], [0.15, -0.02, 0.18], [0.06, -0.09, 0.1]] as const) {
+    dartBarrels.push(new THREE.CylinderGeometry(0.004, 0.003, 0.11, 6).rotateZ(Math.PI / 2 + pitch).translate(hx - 0.15, dartY + dy, dartZ + dz))
+    dartFlights.push(box(0.036, 0.036, 0.004, hx - 0.205, dartY + dy + 0.008, dartZ + dz))
+  }
+  add('dart-barrels', mergeGeometries(dartBarrels)!, oldChromeMat)
+  add('dart-flights', mergeGeometries(dartFlights)!, new THREE.MeshStandardMaterial({ name: 'dart-flight', color: 0x8f1d18, roughness: 0.65 }))
+  // chalk scoreboard next to the dartboard + exposed steel electrical conduit & rusted fuse box
+  add('dart-chalkboard', box(0.03, 0.54, 0.36, hx - 0.02, dartY - 0.02, dartZ - 0.58), new THREE.MeshStandardMaterial({ name: 'slate', color: 0x181c1a, roughness: 0.95 }))
+  add(
+    'wall-conduit',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.014, 0.014, ROOM_H - 0.2, 8).translate(hx - 0.025, yc, -hz + 0.42),
+      box(0.09, 0.34, 0.24, hx - 0.045, fy + 1.55, -hz + 0.42),
+    ])!,
+    rustIronMat,
   )
 
   // gig posters & battered license plates collage on the brick wall
@@ -766,6 +858,127 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     windowBleed.position.set(hx - 0.5, fy + 2.3, 0.4)
     g.add(windowBleed)
   }
+
+  // --- 8. Realistic Volumetric Cigarette Smoke (rising curls + smoky haze hanging in the lamp beam) ----------
+  const smokeTex = smokeWispTexture()
+  const smokePlane = new THREE.PlaneGeometry(1, 1)
+  type Wisp = {
+    mesh: THREE.Mesh
+    mat: THREE.MeshBasicMaterial
+    kind: 'cig' | 'haze'
+    ox: number
+    oy: number
+    oz: number
+    phase: number
+    speed: number
+    life: number
+    baseScale: number
+    maxOpacity: number
+    driftX: number
+    driftZ: number
+  }
+  const wisps: Wisp[] = []
+  const smokeGroup = new THREE.Group()
+  smokeGroup.name = 'dive-smoke'
+
+  // Fine rising tendrils curling from both lit cigarettes
+  const perCig = q === 'low' ? 6 : 12
+  for (const [ax, ay, az] of [ash1, ash2]) {
+    for (let i = 0; i < perCig; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        name: 'cig-smoke',
+        color: 0xd6cfc4,
+        map: smokeTex,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+      })
+      const mesh = new THREE.Mesh(smokePlane, mat)
+      mesh.renderOrder = 3
+      smokeGroup.add(mesh)
+      wisps.push({
+        mesh,
+        mat,
+        kind: 'cig',
+        ox: ax + 0.04,
+        oy: ay + 0.03,
+        oz: az - 0.017,
+        phase: (i / perCig) + r() * 0.08,
+        speed: 0.11 + r() * 0.045,
+        life: 0.72 + r() * 0.35,
+        baseScale: 0.05 + r() * 0.03,
+        maxOpacity: 0.19 + r() * 0.06,
+        driftX: (r() - 0.5) * 0.14,
+        driftZ: (r() - 0.5) * 0.14,
+      })
+    }
+  }
+
+  // Subtle smoky tavern haze drifting lazily through the warm overhead pool-lamp beam
+  const hazeCount = q === 'low' ? 5 : 10
+  for (let i = 0; i < hazeCount; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      name: 'lamp-haze',
+      color: 0xd8c3a5,
+      map: smokeTex,
+      transparent: true,
+      opacity: 0.045,
+      depthWrite: false,
+    })
+    const mesh = new THREE.Mesh(smokePlane, mat)
+    mesh.renderOrder = 2
+    smokeGroup.add(mesh)
+    wisps.push({
+      mesh,
+      mat,
+      kind: 'haze',
+      ox: (r() - 0.5) * (t.length * 0.72),
+      oy: 0.42 + r() * 0.72,
+      oz: (r() - 0.5) * (t.width * 0.72),
+      phase: r() * Math.PI * 2,
+      speed: 0.14 + r() * 0.1,
+      life: 1,
+      baseScale: 0.65 + r() * 0.55,
+      maxOpacity: 0.036 + r() * 0.026,
+      driftX: 0.14 + r() * 0.16,
+      driftZ: 0.1 + r() * 0.12,
+    })
+  }
+  g.add(smokeGroup)
+
+  let elapsed = 0
+  const updateSmoke = (dt: number, cam?: THREE.Camera) => {
+    elapsed += dt
+    // gentle ember breath glow
+    emberMat.emissiveIntensity = 2.6 + Math.sin(elapsed * 2.2) * 0.7 + Math.sin(elapsed * 5.7) * 0.35
+    for (const w of wisps) {
+      if (w.kind === 'cig') {
+        const u = (elapsed * w.speed + w.phase) % 1
+        const curl = Math.sin(u * 5.5 + w.phase * 12) * (0.02 + u * 0.08)
+        const curlZ = Math.cos(u * 4.3 + w.phase * 9) * (0.018 + u * 0.065)
+        w.mesh.position.set(w.ox + curl + w.driftX * u, w.oy + u * w.life, w.oz + curlZ + w.driftZ * u)
+        const s = w.baseScale * (0.65 + u * 4.6)
+        w.mesh.scale.set(s, s * 1.25, 1)
+        // smooth fade-in at ember, slow dissipation high up
+        const fade = Math.sin(Math.min(1, u * 4) * (Math.PI / 2)) * Math.pow(1 - u, 1.35)
+        w.mat.opacity = w.maxOpacity * fade
+      } else {
+        const t2 = elapsed * w.speed + w.phase
+        w.mesh.position.set(
+          w.ox + Math.sin(t2) * w.driftX,
+          w.oy + Math.sin(t2 * 0.7 + 1.3) * 0.055,
+          w.oz + Math.cos(t2 * 0.85) * w.driftZ,
+        )
+        const s = w.baseScale * (0.94 + Math.sin(t2 * 0.6) * 0.08)
+        w.mesh.scale.set(s * 1.4, s * 0.75, 1)
+        w.mat.opacity = w.maxOpacity * (0.75 + 0.25 * Math.sin(t2 * 0.9))
+      }
+      if (cam) w.mesh.quaternion.copy(cam.quaternion)
+    }
+  }
+  // seed initial positions so frame 0 looks smoky immediately
+  updateSmoke(0.016)
+  g.userData.update = updateSmoke
 
   return g
 }

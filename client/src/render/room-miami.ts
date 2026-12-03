@@ -688,13 +688,17 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   ])!
   add('neon-trim-cyan', cyanCove, cyanLedMat, { cast: false, receive: false })
 
-  // Mirror Disco Ball with dark ceiling canopy near DJ side
-  add(
-    'disco-ball',
-    new THREE.IcosahedronGeometry(0.17, 2).translate(-hx * 0.52, fy + ROOM_H - 0.48, -hz * 0.2),
+  // Mirror Disco Ball with dark ceiling canopy near DJ side (rotates gently per frame)
+  const discoBall = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.17, 2),
     new THREE.MeshPhysicalMaterial({ name: 'disco', color: 0xdce4f4, metalness: 1.0, roughness: 0.06, clearcoat: 1, flatShading: true }),
-    { cast: false, receive: false },
   )
+  discoBall.name = 'disco-ball'
+  discoBall.position.set(-hx * 0.52, fy + ROOM_H - 0.48, -hz * 0.2)
+  g.add(discoBall)
+  g.userData.update = (dt: number) => {
+    discoBall.rotation.y += dt * 0.35
+  }
   add(
     'disco-rod',
     mergeGeometries([
@@ -746,11 +750,18 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   add('dj-booth', djBody, new THREE.MeshStandardMaterial({ name: 'dj-matte', color: 0x121016, roughness: 0.62, metalness: 0.16 }))
   add('dj-top', box(0.76, 0.045, djW + 0.1, djX + 0.03, fy + 1.06, 0), marbleMat)
 
-  // twin turntables/CDJ platters, mixer & speaker woofer bezels
+  // twin turntables/CDJ platters, tonearms, mixer faders, headphones & speaker woofer bezels
   const djHardware: THREE.BufferGeometry[] = [
     new THREE.CylinderGeometry(0.15, 0.15, 0.022, 20).translate(djX + 0.04, fy + 1.095, -0.45),
     new THREE.CylinderGeometry(0.15, 0.15, 0.022, 20).translate(djX + 0.04, fy + 1.095, 0.45),
     box(0.32, 0.028, 0.36, djX + 0.04, fy + 1.095, 0),
+    // tonearms
+    new THREE.CylinderGeometry(0.004, 0.004, 0.19, 6).rotateX(Math.PI / 2).rotateY(0.28).translate(djX + 0.14, fy + 1.115, -0.38),
+    new THREE.CylinderGeometry(0.004, 0.004, 0.19, 6).rotateX(Math.PI / 2).rotateY(0.28).translate(djX + 0.14, fy + 1.115, 0.52),
+    // DJ headphones resting on the right corner of the console
+    new THREE.TorusGeometry(0.075, 0.009, 6, 16, Math.PI).rotateX(Math.PI / 2).translate(djX + 0.04, fy + 1.092, 0.8),
+    new THREE.CylinderGeometry(0.036, 0.036, 0.024, 12).translate(djX - 0.035, fy + 1.095, 0.8),
+    new THREE.CylinderGeometry(0.036, 0.036, 0.024, 12).translate(djX + 0.115, fy + 1.095, 0.8),
   ]
   for (const sz of [-djW / 2 - 0.46, djW / 2 + 0.46]) {
     djHardware.push(
@@ -882,6 +893,35 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     new THREE.MeshPhysicalMaterial({ name: 'liq-amber', color: 0x8a420c, roughness: 0.06, clearcoat: 1, emissive: 0x3b1a04, emissiveIntensity: 0.15 }),
   )
   add('bar-cocktails', mergeGeometries(glassGeos)!, crystalGlassMat, { cast: false, receive: false })
+
+  // Brushed-chrome Boston cocktail shaker & ice bucket on the bar + overhead brushed-brass stemware rack
+  add(
+    'bar-shaker',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.042, 0.03, 0.18, 16).translate(bx - 0.12, fy + counterH + 0.09, cz - 0.08),
+      new THREE.CylinderGeometry(0.024, 0.042, 0.055, 16).translate(bx - 0.12, fy + counterH + 0.205, cz - 0.08),
+      new THREE.CylinderGeometry(0.085, 0.068, 0.15, 16).translate(bx + 0.18, fy + counterH + 0.075, cz - 0.09),
+    ])!,
+    chromeMat,
+  )
+  const rackY = fy + 2.42
+  const rackGeos: THREE.BufferGeometry[] = [
+    box(barLen * 0.56, 0.016, 0.32, bx, rackY, cz - 0.08),
+    new THREE.CylinderGeometry(0.005, 0.005, ROOM_H - 2.42, 6).translate(bx - barLen * 0.26, rackY + (ROOM_H - 2.42) / 2, cz - 0.08),
+    new THREE.CylinderGeometry(0.005, 0.005, ROOM_H - 2.42, 6).translate(bx + barLen * 0.26, rackY + (ROOM_H - 2.42) / 2, cz - 0.08),
+  ]
+  add('bar-stemware-rack', mergeGeometries(rackGeos)!, brassMat)
+  const hungGlasses: THREE.BufferGeometry[] = []
+  const hungCount = q === 'low' ? 6 : 12
+  for (let i = 0; i < hungCount; i++) {
+    const gx = bx - barLen * 0.24 + (barLen * 0.48 * i) / (hungCount - 1)
+    hungGlasses.push(
+      new THREE.CylinderGeometry(0.034, 0.034, 0.004, 10).translate(gx, rackY - 0.012, cz - 0.08),
+      new THREE.CylinderGeometry(0.004, 0.004, 0.075, 6).translate(gx, rackY - 0.052, cz - 0.08),
+      new THREE.CylinderGeometry(0.016, 0.038, 0.072, 12, 1, true).translate(gx, rackY - 0.124, cz - 0.08),
+    )
+  }
+  add('bar-hung-stemware', mergeGeometries(hungGlasses)!, crystalGlassMat, { cast: false, receive: false })
 
   // Luxury smoked ribbed glass & backlit honey-onyx backbar panel
   const panelH = 1.78
@@ -1111,6 +1151,15 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     boothGeos.push(new THREE.CylinderGeometry(tuftRad, tuftRad, 0.62, 10).translate(tx, fy + 0.72, hz - 0.14))
   }
   add('vip-booth', mergeGeometries(boothGeos)!, new THREE.MeshStandardMaterial({ name: 'vip-velvet', color: 0x38112b, roughness: 0.82 }))
+  // deep emerald & gold velvet throw pillows on the VIP lounge banquette
+  add(
+    'vip-pillows',
+    mergeGeometries([
+      box(0.32, 0.26, 0.11, -boothW * 0.34, fy + 0.56, bz + 0.14),
+      box(0.32, 0.26, 0.11, boothW * 0.34, fy + 0.56, bz + 0.14),
+    ])!,
+    new THREE.MeshStandardMaterial({ name: 'vip-pillow', color: 0x104a44, roughness: 0.78 }),
+  )
 
   // VIP veined-marble cocktail table + brushed brass rim & base
   const tz = bz - 0.82

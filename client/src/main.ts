@@ -494,6 +494,7 @@ function frame(now: number): void {
     context.tick(raw)
     if (frames > 0 && !noWarm) warmer.tick()
     updateLamp(stage().lamp, host.ts.table, camera, dt)
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)
     post.render()
     frames++
   }

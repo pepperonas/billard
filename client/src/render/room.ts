@@ -149,6 +149,65 @@ export function softRectTexture(): THREE.CanvasTexture {
 
 const DEFAULT_DEPS: RoomDeps = { surface: loadSurface, backlight: backlightTexture, wash: washTexture, softRect: softRectTexture }
 
+/** Classic gold-bordered ivory bottle label texture for the club bar. */
+function clubBottleLabelTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 64
+  const g = c.getContext('2d')!
+  g.fillStyle = '#eadec6'
+  g.fillRect(0, 0, 128, 64)
+  g.strokeStyle = '#9e7c3e'
+  g.lineWidth = 3
+  g.strokeRect(5, 5, 118, 54)
+  g.fillStyle = '#241812'
+  g.fillRect(16, 14, 96, 12)
+  g.fillStyle = '#7c241c'
+  g.beginPath()
+  g.arc(64, 40, 8, 0, Math.PI * 2)
+  g.fill()
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** Framed vintage billiard club artwork texture (classic warm oil-painting palette). */
+function clubArtTexture(seed: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 192
+  const g = c.getContext('2d')!
+  const bg = g.createLinearGradient(0, 0, 0, 192)
+  bg.addColorStop(0, seed % 2 === 0 ? '#1b1410' : '#141a18')
+  bg.addColorStop(1, '#2b1e16')
+  g.fillStyle = bg
+  g.fillRect(0, 0, 256, 192)
+  // warm painterly lamp pool & green baize silhouette
+  const glow = g.createRadialGradient(128, 62, 8, 128, 86, 108)
+  glow.addColorStop(0, 'rgba(240, 192, 116, 0.42)')
+  glow.addColorStop(1, 'rgba(24, 16, 12, 0)')
+  g.fillStyle = glow
+  g.fillRect(0, 0, 256, 192)
+  g.fillStyle = '#143c28'
+  g.beginPath()
+  g.moveTo(40, 134)
+  g.lineTo(216, 134)
+  g.lineTo(186, 106)
+  g.lineTo(70, 106)
+  g.closePath()
+  g.fill()
+  // cue balls & triangle accent
+  for (const [x, y, col] of [[104, 118, '#e8e0cf'], [146, 115, '#9e2620'], [158, 122, '#c89a38'], [134, 123, '#1e1c1a']] as const) {
+    g.fillStyle = col
+    g.beginPath()
+    g.arc(x, y, 5.5, 0, Math.PI * 2)
+    g.fill()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, location: Location = 'club'): THREE.Group {
   if (location === 'miami') return buildMiamiRoom(t, q, deps)
   if (location === 'dive') return buildDiveRoom(t, q, deps)
@@ -293,8 +352,24 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
     3 * perShelf,
   )
   bottles.name = 'bar-bottles'
+  const segs = q === 'low' ? 6 : 10
+  const labelGeo = new THREE.CylinderGeometry(1.018, 1.018, 0.34, segs, 1, true, -Math.PI * 0.42, Math.PI * 0.84).translate(0, 0.34, 0)
+  const foilGeo = new THREE.CylinderGeometry(0.32, 0.35, 0.18, segs).translate(0, 0.91, 0)
+  const labels = new THREE.InstancedMesh(
+    labelGeo,
+    new THREE.MeshStandardMaterial({ name: 'club-label', color: 0xffffff, map: clubBottleLabelTexture(), roughness: 0.72 }),
+    3 * perShelf,
+  )
+  labels.name = 'bar-bottle-labels'
+  const foils = new THREE.InstancedMesh(
+    foilGeo,
+    new THREE.MeshStandardMaterial({ name: 'club-foil', color: 0xffffff, metalness: 0.9, roughness: 0.22 }),
+    3 * perShelf,
+  )
+  foils.name = 'bar-bottle-foils'
   const mtx = new THREE.Matrix4()
   const glass = [0x3d2a12, 0x1f3a22, 0x4a3820, 0x26323c, 0x5a2a18, 0x6b4a20]
+  const foilTints = [0xc99c58, 0xb8b8c0, 0x7a1c1c, 0x24201c]
   let n = 0
   for (const h of SHELVES.slice(0, 3)) {
     for (let i = 0; i < perShelf; i++) {
@@ -304,11 +379,40 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
       mtx.makeScale(rad, tall, rad).setPosition(x, fy + h + 0.0125, wallZ + 0.12 + r() * 0.06)
       bottles.setMatrixAt(n, mtx)
       bottles.setColorAt(n, new THREE.Color(glass[Math.floor(r() * glass.length)]!))
+      labels.setMatrixAt(n, mtx)
+      labels.setColorAt(n, new THREE.Color(0xf2e8d4))
+      foils.setMatrixAt(n, mtx)
+      foils.setColorAt(n, new THREE.Color(foilTints[Math.floor(r() * foilTints.length)]!))
       n++
     }
   }
   bottles.castShadow = false
-  g.add(bottles)
+  labels.castShadow = false
+  foils.castShadow = false
+  g.add(bottles, labels, foils)
+
+  const clubBrassMat = new THREE.MeshStandardMaterial({ name: 'club-brass', color: 0xb88e4a, metalness: 0.88, roughness: 0.28 })
+  // brass shelf guard rails + crystal whiskey tumblers with scotch & coasters on the mahogany bar
+  add(
+    'club-shelf-rails',
+    mergeGeometries(
+      SHELVES.slice(0, 3).map((h) =>
+        new THREE.CylinderGeometry(0.004, 0.004, barLen - 0.14, 6).rotateZ(Math.PI / 2).translate(bx, fy + h + 0.045, wallZ + 0.25),
+      ),
+    )!,
+    clubBrassMat,
+  )
+  const tumblerGlass: THREE.BufferGeometry[] = []
+  const tumblerScotch: THREE.BufferGeometry[] = []
+  const tumblerCoasters: THREE.BufferGeometry[] = []
+  for (const [gx, gz] of [[bx - 0.9, cz + 0.14], [bx - 0.72, cz + 0.19], [bx + 0.82, cz + 0.15]] as const) {
+    tumblerCoasters.push(new THREE.CylinderGeometry(0.046, 0.046, 0.004, 14).translate(gx, fy + counterH + 0.002, gz))
+    tumblerScotch.push(new THREE.CylinderGeometry(0.032, 0.03, 0.036, 12).translate(gx, fy + counterH + 0.026, gz))
+    tumblerGlass.push(new THREE.CylinderGeometry(0.036, 0.033, 0.086, 14, 1, true).translate(gx, fy + counterH + 0.047, gz))
+  }
+  add('bar-coasters', mergeGeometries(tumblerCoasters)!, clubBrassMat)
+  add('bar-scotch', mergeGeometries(tumblerScotch)!, new THREE.MeshPhysicalMaterial({ name: 'scotch', color: 0x8a420c, roughness: 0.06, clearcoat: 1 }))
+  add('bar-tumblers', mergeGeometries(tumblerGlass)!, new THREE.MeshPhysicalMaterial({ name: 'tumbler', color: 0xe2e8f0, transparent: true, opacity: 0.34, roughness: 0.05, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide }), { cast: false, receive: false })
 
   // pendant bulbs over the counter on long cords
   const pendants = 4
@@ -331,17 +435,111 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
     g.add(barLight)
   }
 
-  // stools in front of the counter
-  const stools: THREE.BufferGeometry[] = []
+  // stools in front of the counter (oxblood leather cushions + dark steel pedestals + brass footrests)
+  const stoolBases: THREE.BufferGeometry[] = []
+  const stoolSeats: THREE.BufferGeometry[] = []
+  const stoolBrass: THREE.BufferGeometry[] = []
   for (let i = 0; i < 4; i++) {
     const x = bx - barLen / 2 + (barLen * (i + 0.5)) / 4
     const z = cz + 0.75
-    stools.push(new THREE.CylinderGeometry(0.19, 0.17, 0.06, 16).translate(x, fy + 0.76, z))
-    stools.push(new THREE.CylinderGeometry(0.025, 0.03, 0.73, 8).translate(x, fy + 0.365, z))
-    stools.push(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 16).translate(x, fy + 0.015, z))
-    stools.push(new THREE.TorusGeometry(0.15, 0.008, 6, 20).rotateX(Math.PI / 2).translate(x, fy + 0.3, z))
+    stoolSeats.push(new THREE.CylinderGeometry(0.195, 0.175, 0.075, 18).translate(x, fy + 0.765, z))
+    stoolBases.push(
+      new THREE.CylinderGeometry(0.025, 0.03, 0.73, 10).translate(x, fy + 0.365, z),
+      new THREE.CylinderGeometry(0.2, 0.22, 0.03, 18).translate(x, fy + 0.015, z),
+    )
+    stoolBrass.push(new THREE.TorusGeometry(0.155, 0.008, 6, 20).rotateX(Math.PI / 2).translate(x, fy + 0.3, z))
   }
-  add('bar-stools', mergeGeometries(stools)!, new THREE.MeshStandardMaterial({ name: 'stool', color: 0x1c1410, metalness: 0.4, roughness: 0.45 }))
+  add('bar-stools', mergeGeometries(stoolBases)!, new THREE.MeshStandardMaterial({ name: 'stool', color: 0x1c1410, metalness: 0.4, roughness: 0.45 }))
+  add('bar-stool-seats', mergeGeometries(stoolSeats)!, new THREE.MeshPhysicalMaterial({ name: 'club-leather', color: 0x3b1412, roughness: 0.48, clearcoat: 0.22 }))
+  add('bar-stool-brass', mergeGeometries(stoolBrass)!, clubBrassMat)
+
+  // --- Classic Billiard Salon Details: Coffered oak ceiling beams, framed paintings, cue rack, scoreboard & club lounge ---
+  const darkOakMat = new THREE.MeshStandardMaterial({ name: 'club-oak', color: 0x2e1c12, map: wood.map, roughness: 0.55 })
+  add(
+    'ceiling-beams',
+    mergeGeometries([
+      box(2 * hx, 0.13, 0.18, 0, fy + ROOM_H - 0.065, -hz * 0.46),
+      box(2 * hx, 0.13, 0.18, 0, fy + ROOM_H - 0.065, hz * 0.46),
+      box(0.18, 0.13, 2 * hz, -hx * 0.45, fy + ROOM_H - 0.065, 0),
+      box(0.18, 0.13, 2 * hz, hx * 0.45, fy + ROOM_H - 0.065, 0),
+    ])!,
+    darkOakMat,
+  )
+
+  // Framed vintage billiard oil paintings on the +x and -x walls
+  const frameGeos: THREE.BufferGeometry[] = []
+  const artSpots: [number, number, number, number][] = [
+    [hx - 0.03, 0, -Math.PI / 2, 1],
+    [-hx + 0.03, hz * 0.28, Math.PI / 2, 2],
+  ]
+  for (const [ax, az, ry, seed] of artSpots) {
+    const aw = 1.05
+    const ah = 0.78
+    const ay = fy + 1.85
+    add(
+      `club-art-${seed}`,
+      new THREE.PlaneGeometry(aw, ah).rotateY(ry).translate(ax + (ry > 0 ? 0.012 : -0.012), ay, az),
+      new THREE.MeshStandardMaterial({ name: `art-${seed}`, color: 0xffffff, map: clubArtTexture(seed), roughness: 0.55 }),
+    )
+    frameGeos.push(
+      box(0.035, 0.045, aw + 0.08, ax, ay + ah / 2 + 0.02, az),
+      box(0.035, 0.045, aw + 0.08, ax, ay - ah / 2 - 0.02, az),
+      box(0.035, ah + 0.04, 0.045, ax, ay, az - aw / 2 - 0.02),
+      box(0.035, ah + 0.04, 0.045, ax, ay, az + aw / 2 + 0.02),
+    )
+  }
+  add('art-frames', mergeGeometries(frameGeos)!, clubBrassMat)
+
+  // Mahogany wall cue rack (-x wall) with 6 maple/ebony cues
+  const rackZ = -hz * 0.18
+  const rackWood: THREE.BufferGeometry[] = [
+    box(0.06, 0.06, 0.78, -hx + 0.04, fy + 0.4, rackZ),
+    box(0.06, 0.06, 0.78, -hx + 0.04, fy + 1.54, rackZ),
+  ]
+  const rackShafts: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 6; i++) {
+    const czCue = rackZ - 0.3 + i * 0.12
+    rackWood.push(new THREE.CylinderGeometry(0.013, 0.016, 0.7, 8).translate(-hx + 0.055, fy + 0.77, czCue))
+    rackShafts.push(new THREE.CylinderGeometry(0.006, 0.012, 0.76, 8).translate(-hx + 0.055, fy + 1.5, czCue))
+  }
+  add('club-cue-rack', mergeGeometries(rackWood)!, darkOakMat)
+  add('club-cue-shafts', mergeGeometries(rackShafts)!, new THREE.MeshStandardMaterial({ name: 'maple', color: 0xc9a87a, roughness: 0.38 }))
+
+  // Classic wooden billiard scoreboard (+x wall) with brass score pointers
+  const sbZ = -hz * 0.62
+  add('club-scoreboard', box(0.05, 0.52, 0.88, hx - 0.03, fy + 1.75, sbZ), darkOakMat)
+  add(
+    'club-sb-rails',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.005, 0.005, 0.78, 6).rotateX(Math.PI / 2).translate(hx - 0.065, fy + 1.85, sbZ),
+      new THREE.CylinderGeometry(0.005, 0.005, 0.78, 6).rotateX(Math.PI / 2).translate(hx - 0.065, fy + 1.65, sbZ),
+    ])!,
+    clubBrassMat,
+  )
+
+  // Chesterfield leather club sofa & mahogany side table (+z wall)
+  const lz = hz - 0.5
+  add(
+    'club-sofa',
+    mergeGeometries([
+      box(2.1, 0.42, 0.72, 0, fy + 0.21, lz),
+      box(2.1, 0.56, 0.2, 0, fy + 0.68, hz - 0.14),
+      box(0.22, 0.64, 0.74, -1.12, fy + 0.36, lz),
+      box(0.22, 0.64, 0.74, 1.12, fy + 0.36, lz),
+    ])!,
+    new THREE.MeshPhysicalMaterial({ name: 'chesterfield', color: 0x26120e, roughness: 0.46, clearcoat: 0.28 }),
+  )
+  add(
+    'club-side-table',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.32, 0.32, 0.035, 20).translate(1.58, fy + 0.56, lz),
+      new THREE.CylinderGeometry(0.04, 0.14, 0.54, 14).translate(1.58, fy + 0.27, lz),
+    ])!,
+    darkOakMat,
+  )
+  // warm brass table lamp on the side table
+  add('club-lamp-base', new THREE.CylinderGeometry(0.045, 0.075, 0.24, 14).translate(1.58, fy + 0.695, lz), clubBrassMat)
+  add('club-lamp-shade', new THREE.CylinderGeometry(0.09, 0.15, 0.18, 16, 1, true).translate(1.58, fy + 0.88, lz), new THREE.MeshStandardMaterial({ name: 'club-shade', color: 0x1a3826, emissive: warm, emissiveIntensity: 0.85, side: THREE.DoubleSide }))
 
   // wall sconces: two on the side wall (+x), one on the left wall, each with a faint wash of light on the plaster
   const sconceAt: [number, number, number][] = [
