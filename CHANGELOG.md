@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.11.6] - 2026-12-03
+
+### Changed
+- Account authentication refinements.
+
 ## [1.11.5] - 2026-12-03
 
 ### Changed

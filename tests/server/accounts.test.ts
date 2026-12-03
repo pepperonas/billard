@@ -101,7 +101,7 @@ describe('account API', () => {
     expect(st.status).toBe(302)
     const loc = new URL(st.headers.get('location')!)
     expect(loc.origin + loc.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')
-    expect(loc.searchParams.get('scope')).toBe('openid')
+    expect(loc.searchParams.get('scope')).toBe('openid email')
     expect(loc.searchParams.get('code_challenge_method')).toBe('S256')
     const state = loc.searchParams.get('state')!
     const cb = await fetch(`${base(s)}/api/google/callback?state=${state}&code=${code}`, { redirect: 'manual', headers: { cookie: cookieOf(st, 'billard_gstate') } })

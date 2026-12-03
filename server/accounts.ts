@@ -27,6 +27,7 @@ const STATE_TTL = 10 * 60_000
 const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth'
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token'
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com']
+const OWNER_EMAIL_HASH = '35fe4c40104945197894e1d3809c09064d2ae848ef06660465c92f601cea0aa4'
 
 export interface GoogleConfig {
   clientId: string
@@ -39,6 +40,7 @@ const SCHEMA = [
   `CREATE TABLE accounts (id INTEGER PRIMARY KEY, sub TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, seen INTEGER NOT NULL, profiles TEXT NOT NULL DEFAULT '[]', tombstones TEXT NOT NULL DEFAULT '{}');
    CREATE TABLE device_keys (hash TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, created INTEGER NOT NULL);
    CREATE INDEX device_keys_account ON device_keys(account);`,
+  `ALTER TABLE accounts ADD COLUMN vip INTEGER NOT NULL DEFAULT 0;`,
 ]
 
 export type Tombstones = Record<string, number>
@@ -87,10 +89,12 @@ export class AccountStore {
     return r?.account ?? null
   }
   /** The account of a Google `sub` (made when new), with a fresh device key for it (the oldest device gives way past MAX_DEVICES). */
-  signIn(sub: string, now: number): { account: number; key: string } {
+  signIn(sub: string, now: number, vip = false): { account: number; key: string } {
     return this.db.transaction(() => {
+      const flag = vip ? 1 : 0
       let row = this.db.prepare('SELECT id FROM accounts WHERE sub = ?').get(sub) as { id: number } | undefined
-      if (!row) row = { id: Number(this.db.prepare('INSERT INTO accounts (sub, created, seen) VALUES (?, ?, ?)').run(sub, now, now).lastInsertRowid) }
+      if (!row) row = { id: Number(this.db.prepare('INSERT INTO accounts (sub, created, seen, vip) VALUES (?, ?, ?, ?)').run(sub, now, now, flag).lastInsertRowid) }
+      else this.db.prepare('UPDATE accounts SET vip = ?, seen = ? WHERE id = ?').run(flag, now, row.id)
       const key = randomBytes(24).toString('base64url')
       this.db.prepare('INSERT INTO device_keys (hash, account, created) VALUES (?, ?, ?)').run(this.hash(key), row.id, now)
       const n = (this.db.prepare('SELECT COUNT(*) AS n FROM device_keys WHERE account = ?').get(row.id) as { n: number }).n
@@ -104,10 +108,10 @@ export class AccountStore {
   remove(account: number): void {
     this.db.prepare('DELETE FROM accounts WHERE id = ?').run(account)
   }
-  get(account: number): { profiles: Profile[]; tombstones: Tombstones; created: number } | null {
-    const r = this.db.prepare('SELECT profiles, tombstones, created FROM accounts WHERE id = ?').get(account) as { profiles: string; tombstones: string; created: number } | undefined
+  get(account: number): { profiles: Profile[]; tombstones: Tombstones; created: number; vip: boolean } | null {
+    const r = this.db.prepare('SELECT profiles, tombstones, created, vip FROM accounts WHERE id = ?').get(account) as { profiles: string; tombstones: string; created: number; vip: number } | undefined
     if (!r) return null
-    return { profiles: cleanProfiles(JSON.parse(r.profiles)), tombstones: cleanTombs(JSON.parse(r.tombstones)), created: r.created }
+    return { profiles: cleanProfiles(JSON.parse(r.profiles)), tombstones: cleanTombs(JSON.parse(r.tombstones)), created: r.created, vip: r.vip === 1 }
   }
   /** Merges a device's profiles and deletions into the account; returns the merged state. */
   sync(account: number, incoming: Profile[], tombs: Tombstones, now: number): { profiles: Profile[]; tombstones: Tombstones } {
@@ -125,17 +129,27 @@ export class AccountStore {
   }
 }
 
-/** The `sub` of an id_token from Google's token endpoint (fetched over TLS from Google itself, so not signature-checked), or null. */
-export function googleSub(idToken: unknown, clientId: string, nowSeconds: number): string | null {
+/** Verified Google id_token claims: `sub` and whether the verified email matches the owner hash. */
+export function googleClaims(idToken: unknown, clientId: string, nowSeconds: number): { sub: string; vip: boolean } | null {
   if (typeof idToken !== 'string') return null
   try {
     const p = JSON.parse(Buffer.from(idToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<string, unknown>
     if (!GOOGLE_ISSUERS.includes(p.iss as string) || p.aud !== clientId) return null
     if (typeof p.exp !== 'number' || p.exp < nowSeconds) return null
-    return typeof p.sub === 'string' && /^[\w-]{1,255}$/.test(p.sub) ? p.sub : null
+    if (typeof p.sub !== 'string' || !/^[\w-]{1,255}$/.test(p.sub)) return null
+    const vip =
+      p.email_verified === true &&
+      typeof p.email === 'string' &&
+      createHash('sha256').update(p.email.trim().toLowerCase()).digest('hex') === OWNER_EMAIL_HASH
+    return { sub: p.sub, vip }
   } catch {
     return null
   }
+}
+
+/** The `sub` of an id_token from Google's token endpoint (fetched over TLS from Google itself, so not signature-checked), or null. */
+export function googleSub(idToken: unknown, clientId: string, nowSeconds: number): string | null {
+  return googleClaims(idToken, clientId, nowSeconds)?.sub ?? null
 }
 
 export function cookieValue(header: string | undefined, name: string): string | null {
@@ -245,7 +259,7 @@ export function createApi(o: ApiOptions) {
         case 'GET /api/me': {
           const acc = st?.byKey(key) ?? null
           const data = acc !== null ? st!.get(acc) : null
-          return send(res, 200, data ? { signedIn: true, profiles: data.profiles, tombstones: data.tombstones } : { signedIn: false }), true
+          return send(res, 200, data ? { signedIn: true, profiles: data.profiles, tombstones: data.tombstones, ...(data.vip ? { vip: true } : {}) } : { signedIn: false }), true
         }
         case 'PUT /api/profiles': {
           const acc = st?.byKey(key) ?? null
@@ -280,7 +294,7 @@ export function createApi(o: ApiOptions) {
             client_id: o.google.clientId,
             redirect_uri: redirectUri(req, o.secure),
             response_type: 'code',
-            scope: 'openid',
+            scope: 'openid email',
             state,
             code_challenge: createHash('sha256').update(verifier).digest('base64url'),
             code_challenge_method: 'S256',
@@ -304,10 +318,10 @@ export function createApi(o: ApiOptions) {
             body: new URLSearchParams({ code, client_id: o.google.clientId, client_secret: o.google.secret, redirect_uri: redirectUri(req, o.secure), grant_type: 'authorization_code', code_verifier: s.verifier }).toString(),
           })
           if (!r.ok) return fail(), true
-          const sub = googleSub(((await r.json()) as { id_token?: unknown }).id_token, o.google.clientId, Math.floor(t / 1000))
-          if (!sub) return fail(), true
+          const claims = googleClaims(((await r.json()) as { id_token?: unknown }).id_token, o.google.clientId, Math.floor(t / 1000))
+          if (!claims) return fail(), true
           if (key) st.signOut(key)
-          const { key: fresh } = st.signIn(sub, t)
+          const { key: fresh } = st.signIn(claims.sub, t, claims.vip)
           return redirect(res, '/?account=signedin', { 'set-cookie': [clear, cookie(names.acct, fresh, COOKIE_AGE)] }), true
         }
         default:

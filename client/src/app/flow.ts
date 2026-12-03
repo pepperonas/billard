@@ -530,6 +530,8 @@ export function createFlow(d: FlowDeps) {
       // while calling, the prompt goes to the bottom: the hotspots of the far pockets sit where it would be
       tableUi.render({ prompt, call, nominate, bottom: !!call })
     },
+    canCheat: () => account?.state.vip === true,
+    onAccountChange: (fn: () => void) => account?.onChange(fn),
     /** Debug hooks (`?debug=1`). */
     debugState: () => {
       const s = d.session()
