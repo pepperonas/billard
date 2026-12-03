@@ -1,6 +1,7 @@
 import type { Game } from '../../../shared/game/index.ts'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import { firstContact } from './predict.ts'
+import type { ShotVerdict } from './trajectory.ts'
 
 const FINE_FACTOR = 0.1
 
@@ -10,9 +11,20 @@ export type SnapTarget = {
   ballId: number
 }
 
-/** Enter magnetic lock within ±1.8°, break free past ±2.6° of accumulated turn. */
-export const SNAP_ENTER = 0.032
-export const SNAP_EXIT = 0.045
+export type HazardZone = {
+  angle: number
+  halfWidth: number
+  severity: 'foul' | 'skull'
+}
+
+/** Magnetic pull-in zone (±6.6°), lock-in (±3.0°), and strong hold before breaking free (±6.0°). */
+export const SNAP_ATTRACT = 0.115
+export const SNAP_ENTER = 0.052
+export const SNAP_EXIT = 0.105
+
+/** Tactile resistance barrier when pushing into a foul (~2.75°) or illegal 8-ball skull (~4.3°). */
+export const FOUL_BARRIER = 0.048
+export const SKULL_BARRIER = 0.075
 
 function wrapAngle(a: number): number {
   let d = a
@@ -82,12 +94,61 @@ export function computeSnapTargets(game: Game, table: Table, cuePos: Vec2, train
 }
 
 /**
- * Stateful magnetic detent for aiming: locks onto the exact pocket line when sweeping within SNAP_ENTER,
- * holds rock-solid against jitter until the user pushes past SNAP_EXIT, and steps aside during fine aim.
+ * Computes angular hazard zones that cause fouls/errors:
+ * - Direct unobstructed cue-ball scratch lines into pockets ('foul')
+ * - Unobstructed first-contact arcs onto illegal balls ('foul', or 'skull' for an illegal 8-ball).
+ */
+export function computeHazardZones(game: Game, table: Table, cuePos: Vec2, training: boolean): HazardZone[] {
+  const legal = legalTargetIds(game, training)
+  const balls = game.world.balls.map((b) => (b.id === 0 ? { ...b, p: { x: cuePos.x, y: cuePos.y }, potted: false } : b))
+  const R = table.R
+  const out: HazardZone[] = []
+
+  // 1. Direct pocket scratch lines
+  for (const pk of table.pockets) {
+    const dx = pk.c.x - cuePos.x
+    const dy = pk.c.y - cuePos.y
+    const dist = Math.hypot(dx, dy)
+    if (dist < R * 2) continue
+    const dir = { x: dx / dist, y: dy / dist }
+    const c = firstContact({ balls }, table, 0, dir, cuePos)
+    if (c && c.kind === 'ball' && c.t < dist - R) continue
+    const halfWidth = Math.min(0.16, Math.atan2(pk.r * 0.9, dist))
+    out.push({ angle: Math.atan2(dir.y, dir.x), halfWidth, severity: 'foul' })
+  }
+
+  if (training) return out
+
+  // 2. Illegal first-contact balls (opponent's group, illegal 8-ball, wrong snooker colour)
+  const is8Ball = game.rules.kind === '8ball'
+  for (const b of balls) {
+    if (b.id === 0 || b.potted || legal.has(b.id)) continue
+    const dx = b.p.x - cuePos.x
+    const dy = b.p.y - cuePos.y
+    const dist = Math.hypot(dx, dy)
+    if (dist < 2 * R) continue
+    const dir = { x: dx / dist, y: dy / dist }
+    const c = firstContact({ balls }, table, 0, dir, cuePos)
+    if (!c || c.kind !== 'ball' || c.id !== b.id) continue
+    const halfWidth = Math.min(0.22, Math.atan2(1.92 * R, dist))
+    const severity: 'foul' | 'skull' = is8Ball && b.id === 8 ? 'skull' : 'foul'
+    out.push({ angle: Math.atan2(dir.y, dir.x), halfWidth, severity })
+  }
+  return out
+}
+
+/**
+ * Stateful magnetic detent & foul-resistance controller for aiming:
+ * - Pulls strongly into valid pocket lines within SNAP_ATTRACT and locks solidly within SNAP_ENTER..SNAP_EXIT.
+ * - Also adds gentle magnetic stickiness on physics-verified good shots (bank/combo shots).
+ * - Creates a tactile barrier & heavy resistance when pushing into fouls/errors (scratch, wrong ball, illegal 8-ball),
+ *   while letting the player glide freely back out of any hazard.
  */
 export class MagneticSnap {
   private locked: SnapTarget | null = null
   private escape = 0
+  private barrier = 0
+  private barrierHazard: HazardZone | null = null
 
   get snapped(): boolean {
     return this.locked !== null
@@ -96,18 +157,32 @@ export class MagneticSnap {
   reset(): void {
     this.locked = null
     this.escape = 0
+    this.barrier = 0
+    this.barrierHazard = null
   }
 
-  turn(curDir: Vec2, rawAngle: number, fine: boolean, targets: readonly SnapTarget[]): Vec2 {
+  turn(
+    curDir: Vec2,
+    rawAngle: number,
+    fine: boolean,
+    targets: readonly SnapTarget[],
+    hazards: readonly HazardZone[] = [],
+    curVerdict: ShotVerdict = 'neutral',
+  ): Vec2 {
     const step = fine ? rawAngle * FINE_FACTOR : rawAngle
-    if (fine || targets.length === 0) {
-      this.locked = null
-      this.escape = 0
-      const a = Math.atan2(curDir.y, curDir.x) + step
+    const curAngle = Math.atan2(curDir.y, curDir.x)
+
+    // Fine aim always gives unobstructed manual micro-control
+    if (fine) {
+      this.reset()
+      const a = curAngle + step
       return { x: Math.cos(a), y: Math.sin(a) }
     }
+
+    // 1. Currently locked onto a strong magnetic pocket target
     if (this.locked) {
-      // keep locked while accumulated push stays inside SNAP_EXIT
+      this.barrier = 0
+      this.barrierHazard = null
       this.escape += step
       if (Math.abs(this.escape) < SNAP_EXIT) return this.locked.dir
       const a = this.locked.angle + this.escape
@@ -115,21 +190,104 @@ export class MagneticSnap {
       this.escape = 0
       return { x: Math.cos(a), y: Math.sin(a) }
     }
-    const nextAngle = Math.atan2(curDir.y, curDir.x) + step
-    let best: SnapTarget | null = null
-    let bestDiff = SNAP_ENTER
-    for (const t of targets) {
-      const diff = Math.abs(wrapAngle(nextAngle - t.angle))
-      if (diff < bestDiff) {
-        bestDiff = diff
-        best = t
+
+    // 2. Check if pushing into or deeper inside a geometric hazard zone (foul / skull resistance)
+    const curHazard = this.findHazard(curAngle, hazards)
+    const rawNext = curAngle + step
+    const nextHazard = this.findHazard(rawNext, hazards)
+
+    if (!curHazard && nextHazard) {
+      // Hitting the boundary of a foul/skull zone from outside -> tactile resistance barrier!
+      const limit = nextHazard.severity === 'skull' ? SKULL_BARRIER : FOUL_BARRIER
+      if (this.barrierHazard !== nextHazard) {
+        this.barrierHazard = nextHazard
+        this.barrier = 0
+      }
+      // If user reverses direction away from the barrier, release immediately
+      const towardHazard = wrapAngle(nextHazard.angle - curAngle)
+      if (step * towardHazard < 0) {
+        this.barrier = 0
+        this.barrierHazard = null
+      } else {
+        this.barrier += step
+        if (Math.abs(this.barrier) < limit) {
+          // Hold right outside the hazard boundary (noticeable physical bumper)
+          return curDir
+        }
+        // Pushed through the barrier: step in with heavy resistance
+        const damp = nextHazard.severity === 'skull' ? 0.15 : 0.25
+        this.barrier = 0
+        this.barrierHazard = null
+        const a = curAngle + step * damp
+        return { x: Math.cos(a), y: Math.sin(a) }
+      }
+    } else {
+      this.barrier = 0
+      this.barrierHazard = null
+    }
+
+    // 3. Apply directional resistance while inside a geometric hazard or physics-detected foul/skull
+    let effStep = step
+    if (curHazard) {
+      const toCenter = wrapAngle(curHazard.angle - curAngle)
+      const movingDeeper = step * toCenter > 0
+      if (movingDeeper) {
+        effStep = step * (curHazard.severity === 'skull' ? 0.14 : 0.24)
+      }
+      // Moving away from the hazard center stays at full 1.0× speed so escaping feels effortless
+    } else if (curVerdict === 'skull') {
+      effStep = step * 0.28
+    } else if (curVerdict === 'foul') {
+      effStep = step * 0.42
+    } else if (curVerdict === 'good') {
+      // Gentle magnetic hold on physics-verified good shots (bank/combo shots too!)
+      effStep = step * 0.55
+    }
+
+    let nextAngle = curAngle + effStep
+
+    // 4. Strong magnetic attraction & lock-in onto valid pocket targets
+    if (targets.length > 0) {
+      let best: SnapTarget | null = null
+      let bestDiff = SNAP_ATTRACT
+      for (const t of targets) {
+        const diff = Math.abs(wrapAngle(nextAngle - t.angle))
+        if (diff < bestDiff) {
+          bestDiff = diff
+          best = t
+        }
+      }
+      if (best) {
+        if (bestDiff < SNAP_ENTER) {
+          this.locked = best
+          this.escape = 0
+          return best.dir
+        }
+        // Within SNAP_ATTRACT: pull strongly toward the target when sweeping in its direction
+        const toTarget = wrapAngle(best.angle - nextAngle)
+        if (effStep * toTarget > 0) {
+          const proximity = 1 - (bestDiff - SNAP_ENTER) / (SNAP_ATTRACT - SNAP_ENTER)
+          const pull = Math.min(Math.abs(toTarget), Math.abs(effStep) * (0.5 + 0.9 * proximity))
+          nextAngle += Math.sign(toTarget) * pull
+          if (Math.abs(wrapAngle(nextAngle - best.angle)) < SNAP_ENTER) {
+            this.locked = best
+            this.escape = 0
+            return best.dir
+          }
+        }
       }
     }
-    if (best) {
-      this.locked = best
-      this.escape = 0
-      return best.dir
-    }
+
     return { x: Math.cos(nextAngle), y: Math.sin(nextAngle) }
+  }
+
+  private findHazard(angle: number, hazards: readonly HazardZone[]): HazardZone | null {
+    let found: HazardZone | null = null
+    for (const h of hazards) {
+      if (Math.abs(wrapAngle(angle - h.angle)) <= h.halfWidth) {
+        if (!found || h.severity === 'skull') found = h
+      }
+    }
+    return found
   }
 }

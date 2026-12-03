@@ -6,7 +6,7 @@ import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
-import { computeSnapTargets, MagneticSnap, type SnapTarget } from '../aim/snap.ts'
+import { computeHazardZones, computeSnapTargets, MagneticSnap, type HazardZone, type SnapTarget } from '../aim/snap.ts'
 import { computeTrajectory, type TrajectoryData } from '../aim/trajectory.ts'
 import type { GuideData } from '../render/guides.ts'
 import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '../game/controller.ts'
@@ -273,7 +273,7 @@ export function createSession(d: SessionDeps) {
   let guide: GuideData | null = null
   let trajCache: { key: string; data: TrajectoryData } | null = null
   const magnet = new MagneticSnap()
-  let snapCache: { key: string; targets: SnapTarget[] } | null = null
+  let snapCache: { key: string; targets: SnapTarget[]; hazards: HazardZone[] } | null = null
   const PREVIEW_PULL = 0.45 * PULL_MAX
   function previewPull(): number {
     if (gesture !== null && gesture.now > 0) return Math.max(CANCEL_PULL, gesture.now)
@@ -281,13 +281,15 @@ export function createSession(d: SessionDeps) {
     if (d.padPower?.()) return aim.padPull
     return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
   }
-  function snapTargets(): readonly SnapTarget[] {
+  function snapField(): { targets: readonly SnapTarget[]; hazards: readonly HazardZone[] } {
     const p = cuePos()
     const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}`
-    if (snapCache?.key === key) return snapCache.targets
-    const targets = computeSnapTargets(shots.game, table, p, d.mode === 'training')
-    snapCache = { key, targets }
-    return targets
+    if (snapCache?.key === key) return snapCache
+    const training = d.mode === 'training'
+    const targets = computeSnapTargets(shots.game, table, p, training)
+    const hazards = computeHazardZones(shots.game, table, p, training)
+    snapCache = { key, targets, hazards }
+    return snapCache
   }
   function turnAim(angle: number, fine: boolean): void {
     if (!d.cheat?.()) {
@@ -295,7 +297,9 @@ export function createSession(d: SessionDeps) {
       aim.turn(angle, fine)
       return
     }
-    aim.setDir(magnet.turn(aim.state.dir, angle, fine, snapTargets()))
+    const { targets, hazards } = snapField()
+    const curVerdict = trajCache?.data.verdict ?? 'neutral'
+    aim.setDir(magnet.turn(aim.state.dir, angle, fine, targets, hazards, curVerdict))
   }
   function trajectory(): TrajectoryData | null {
     if (!canAim()) return null
