@@ -6,6 +6,7 @@ import type { createHud } from './hud.ts'
 import type { Session } from './session.ts'
 import type { TableScene } from './table-scene.ts'
 import { isBreakPlacement } from '../ui/hint.ts'
+import type { TrajOverlay } from '../ui/traj-overlay.ts'
 
 export interface FrameUiDeps {
   camera: PerspectiveCamera
@@ -16,6 +17,7 @@ export interface FrameUiDeps {
   guideLevel: () => GuideLevel
   /** Secret full-trajectory preview toggle (keyboard X / controller RB+LT). */
   cheat?: () => boolean
+  trajOverlay?: TrajOverlay
   menuUp: () => boolean
   chosenCam: () => CamMode
   setCam: (m: CamMode) => void
@@ -37,8 +39,10 @@ export interface FrameUiDeps {
  */
 export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number): void {
   const busy = s.striking || s.playing()
-  ts.guides.set(d.fixedView ? null : s.guide(), d.guideLevel(), !d.fixedView && d.cheat?.() ? s.trajectory() : null)
+  const traj = !d.fixedView && d.cheat?.() ? s.trajectory() : null
+  ts.guides.set(d.fixedView ? null : s.guide(), d.guideLevel(), traj)
   ts.guides.update(d.camera)
+  d.trajOverlay?.update(s.kind, d.hudHidden || d.menuUp() ? null : traj)
   const mk = d.fixedView ? null : s.marker()
   ts.marker.show(mk?.p ?? null, mk?.state)
   ts.marker.setZone(mk?.zone ?? null)

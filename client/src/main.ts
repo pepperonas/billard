@@ -29,6 +29,7 @@ import type { Stage } from './app/stage.ts'
 import { createSpinUi } from './ui/spin.ts'
 import { bindZoom } from './input/zoom.ts'
 import { createBadges } from './ui/badges.ts'
+import { createTrajOverlay } from './ui/traj-overlay.ts'
 import { modalOpen } from './ui/dialogs.ts'
 import { loadSettings } from './ui/settings.ts'
 import { createAudio, renderAmbience, renderDemoReport, renderStroke } from './audio/engine.ts'
@@ -433,6 +434,7 @@ const sbMask = createPocketMask({
 })
 const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
+  trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!),
   menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt

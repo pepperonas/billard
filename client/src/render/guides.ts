@@ -24,8 +24,11 @@ const RING_SEG = 40
 const WARM = 0xf6e7c1
 const CYAN = 0x9fe6f2
 const POT = 0x62f5b8
+const SCRATCH = 0xff7a6b
 const TRAJ_CUE_CAP = 600
 const TRAJ_OBJ_CAP = 1400
+const TRAJ_RING_CAP = 24 * RING_SEG
+const TRAJ_SCRATCH_CAP = 2 * RING_SEG
 
 export class GuideLayer {
   readonly group = new Group()
@@ -37,6 +40,8 @@ export class GuideLayer {
   private readonly trajCue: Line2
   private readonly trajObj: Line2
   private readonly trajPot: Line2
+  private readonly trajRings: Line2
+  private readonly trajScratch: Line2
   private readonly mats: LineMaterial[]
   private shown: GuideData | null = null
   private shownTraj: TrajectoryData | null = null
@@ -74,7 +79,9 @@ export class GuideLayer {
     this.trajCue = make(WARM, 0.92, 2.2, TRAJ_CUE_CAP)
     this.trajObj = make(CYAN, 0.78, 1.8, TRAJ_OBJ_CAP)
     this.trajPot = make(POT, 0.95, 2.4, TRAJ_OBJ_CAP)
-    this.mats = [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot].map((l) => l.material as LineMaterial)
+    this.trajRings = make(POT, 0.95, 2.8, TRAJ_RING_CAP)
+    this.trajScratch = make(SCRATCH, 0.95, 2.8, TRAJ_SCRATCH_CAP)
+    this.mats = [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot, this.trajRings, this.trajScratch].map((l) => l.material as LineMaterial)
     this.group.visible = false
   }
 
@@ -106,6 +113,15 @@ export class GuideLayer {
       const cueSegs: number[] = []
       const objSegs: number[] = []
       const potSegs: number[] = []
+      const ringSegs: number[] = []
+      const scratchSegs: number[] = []
+      const pushRing = (dst: number[], cx: number, cy: number, rad: number) => {
+        for (let i = 0; i < RING_SEG; i++) {
+          const a0 = (i / RING_SEG) * Math.PI * 2
+          const a1 = ((i + 1) / RING_SEG) * Math.PI * 2
+          dst.push(cx + Math.cos(a0) * rad, LIFT + 0.0005, -(cy + Math.sin(a0) * rad), cx + Math.cos(a1) * rad, LIFT + 0.0005, -(cy + Math.sin(a1) * rad))
+        }
+      }
       for (const tr of trajectory.tracks) {
         const dst = tr.cue ? cueSegs : tr.potted ? potSegs : objSegs
         for (let i = 0; i < tr.points.length - 1; i++) {
@@ -113,15 +129,27 @@ export class GuideLayer {
           const b = tr.points[i + 1]!
           dst.push(a.x, LIFT, -a.y, b.x, LIFT, -b.y)
         }
+        if (tr.potted && tr.points.length >= 2) {
+          const rDst = tr.cue ? scratchSegs : ringSegs
+          const p0 = tr.points[0]!
+          const pEnd = tr.points[tr.points.length - 1]!
+          // highlight the ball on the table and the pocket it drops into
+          pushRing(rDst, p0.x, p0.y, this.R * 1.32)
+          pushRing(rDst, pEnd.x, pEnd.y, this.R * 1.15)
+        }
       }
       this.fillSegments(this.trajCue, cueSegs)
       this.fillSegments(this.trajObj, objSegs)
       this.fillSegments(this.trajPot, potSegs)
+      this.fillSegments(this.trajRings, ringSegs)
+      this.fillSegments(this.trajScratch, scratchSegs)
       return
     }
     this.trajCue.visible = false
     this.trajObj.visible = false
     this.trajPot.visible = false
+    this.trajRings.visible = false
+    this.trajScratch.visible = false
     if (!data) return
     const R = this.R
     const { lines, ghost } = data
@@ -166,7 +194,7 @@ export class GuideLayer {
   /** Frees the lines' geometries and materials (a new table builds its own layer). */
   dispose(): void {
     this.group.removeFromParent()
-    for (const l of [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot]) {
+    for (const l of [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot, this.trajRings, this.trajScratch]) {
       l.geometry.dispose()
       ;(l.material as LineMaterial).dispose()
     }
