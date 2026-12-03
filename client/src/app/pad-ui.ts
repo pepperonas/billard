@@ -126,12 +126,11 @@ export class PadRouter {
     }
     // a pad that leaves while its A draws the cue back: the pull is dropped, no stroke from a lost controller
     if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
-    const cheatCombo = ctx === 'table' && pads.some((p) => (p.buttons[5]?.pressed ?? false) && (p.buttons[6]?.value ?? 0) > 0.5)
+    const cheatCombo = ctx === 'table' && pads.some((p) => (p.buttons[4]?.pressed ?? false) && (p.buttons[8]?.pressed ?? false))
     if (cheatCombo && !this.prevCheatCombo) this.env.toggleCheat?.()
     this.prevCheatCombo = cheatCombo
     for (const b of presses) {
       this.lastButton = b
-      if (cheatCombo && b === 'rb') continue
       this.route(ctx, b, intents.fine)
     }
     if (ctx === 'place' && dt > 0) {
