@@ -210,6 +210,105 @@ function clubArtTexture(seed: number): THREE.CanvasTexture | null {
   return tex
 }
 
+/** Rich woven Persian oriental carpet texture (burgundy, midnight navy & antique gold medallion) for the club lounge. */
+function clubRugTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const g = c.getContext('2d')!
+  g.fillStyle = '#4c1418'
+  g.fillRect(0, 0, 512, 256)
+  // outer navy & gold borders
+  g.strokeStyle = '#182436'
+  g.lineWidth = 22
+  g.strokeRect(18, 18, 476, 220)
+  g.strokeStyle = '#b88e4a'
+  g.lineWidth = 4
+  g.strokeRect(10, 10, 492, 236)
+  g.strokeRect(30, 30, 452, 196)
+  g.strokeStyle = '#d4af68'
+  g.lineWidth = 2
+  g.strokeRect(42, 42, 428, 172)
+  // central diamond medallion
+  g.fillStyle = '#182436'
+  g.beginPath()
+  g.moveTo(256, 56)
+  g.lineTo(356, 128)
+  g.lineTo(256, 200)
+  g.lineTo(156, 128)
+  g.closePath()
+  g.fill()
+  g.strokeStyle = '#c99c52'
+  g.lineWidth = 3
+  g.stroke()
+  g.fillStyle = '#6c1e22'
+  g.beginPath()
+  g.moveTo(256, 82)
+  g.lineTo(312, 128)
+  g.lineTo(256, 174)
+  g.lineTo(200, 128)
+  g.closePath()
+  g.fill()
+  // corner rosettes
+  for (const [rx, ry] of [[86, 76], [426, 76], [86, 180], [426, 180]] as const) {
+    g.fillStyle = '#b88e4a'
+    g.beginPath()
+    g.arc(rx, ry, 11, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#182436'
+    g.beginPath()
+    g.arc(rx, ry, 5, 0, Math.PI * 2)
+    g.fill()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** Antique Roman-numeral billiard club wall clock face texture. */
+function clubClockTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const g = c.getContext('2d')!
+  g.fillStyle = '#e8dcc0'
+  g.beginPath()
+  g.arc(128, 128, 120, 0, Math.PI * 2)
+  g.fill()
+  g.strokeStyle = '#241a12'
+  g.lineWidth = 4
+  g.beginPath()
+  g.arc(128, 128, 112, 0, Math.PI * 2)
+  g.stroke()
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2
+    g.strokeStyle = '#1e1610'
+    g.lineWidth = i % 3 === 0 ? 5 : 2.5
+    g.beginPath()
+    g.moveTo(128 + Math.cos(a) * 84, 128 + Math.sin(a) * 84)
+    g.lineTo(128 + Math.cos(a) * 104, 128 + Math.sin(a) * 104)
+    g.stroke()
+  }
+  // hands set to 10:10
+  g.strokeStyle = '#16110d'
+  g.lineWidth = 6
+  g.beginPath()
+  g.moveTo(128, 128)
+  g.lineTo(84, 96)
+  g.moveTo(128, 128)
+  g.lineTo(176, 86)
+  g.stroke()
+  g.fillStyle = '#9c7838'
+  g.beginPath()
+  g.arc(128, 128, 7, 0, Math.PI * 2)
+  g.fill()
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, location: Location = 'club'): THREE.Group {
   if (location === 'miami') return buildMiamiRoom(t, q, deps)
   if (location === 'dive') return buildDiveRoom(t, q, deps)
@@ -539,9 +638,171 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
     ])!,
     darkOakMat,
   )
-  // warm brass table lamp on the side table
+  // warm brass table lamp & crystal whiskey decanter set on the side table
   add('club-lamp-base', new THREE.CylinderGeometry(0.045, 0.075, 0.24, 14).translate(1.58, fy + 0.695, lz), clubBrassMat)
   add('club-lamp-shade', new THREE.CylinderGeometry(0.09, 0.15, 0.18, 16, 1, true).translate(1.58, fy + 0.88, lz), new THREE.MeshStandardMaterial({ name: 'club-shade', color: 0x1a3826, emissive: warm, emissiveIntensity: 0.85, side: THREE.DoubleSide }))
+  const crystalMat = new THREE.MeshPhysicalMaterial({ name: 'club-crystal', color: 0xe6e2d8, transparent: true, opacity: 0.4, roughness: 0.08, clearcoat: 1, depthWrite: false })
+  add('club-decanter-tray', new THREE.CylinderGeometry(0.12, 0.125, 0.01, 18).translate(1.45, fy + 0.583, lz - 0.12), clubBrassMat)
+  add(
+    'club-decanter-whiskey',
+    mergeGeometries([
+      box(0.068, 0.09, 0.068, 1.45, fy + 0.635, lz - 0.12),
+      new THREE.CylinderGeometry(0.022, 0.02, 0.032, 10).translate(1.38, fy + 0.606, lz - 0.07),
+      new THREE.CylinderGeometry(0.022, 0.02, 0.032, 10).translate(1.52, fy + 0.606, lz - 0.08),
+    ])!,
+    new THREE.MeshPhysicalMaterial({ name: 'club-whiskey', color: 0x9c4a0c, roughness: 0.08, clearcoat: 0.9 }),
+  )
+  add(
+    'club-decanter-glass',
+    mergeGeometries([
+      box(0.076, 0.14, 0.076, 1.45, fy + 0.66, lz - 0.12),
+      new THREE.CylinderGeometry(0.016, 0.018, 0.045, 10).translate(1.45, fy + 0.75, lz - 0.12),
+      new THREE.SphereGeometry(0.02, 10, 8).translate(1.45, fy + 0.785, lz - 0.12),
+      new THREE.CylinderGeometry(0.026, 0.022, 0.068, 12, 1, true).translate(1.38, fy + 0.625, lz - 0.07),
+      new THREE.CylinderGeometry(0.026, 0.022, 0.068, 12, 1, true).translate(1.52, fy + 0.625, lz - 0.08),
+    ])!,
+    crystalMat,
+    { cast: false, receive: false },
+  )
+
+  // Ornate Persian oriental carpet under the Chesterfield club lounge (+z) — 1 cm thick woven pile (zero z-fighting)
+  add(
+    'floor-rug',
+    new THREE.BoxGeometry(3.4, 0.01, 1.65).translate(0.15, fy + 0.006, lz - 0.18),
+    new THREE.MeshStandardMaterial({ name: 'club-rug', color: 0xffffff, map: clubRugTexture(), roughness: 0.94 }),
+    { cast: false, receive: false },
+  )
+
+  // Leather wingback club armchair + brass standing reading lamp (-x side of lounge)
+  const armX = -1.78
+  const armZ = lz - 0.25
+  const armMat = new THREE.MeshPhysicalMaterial({ name: 'wingback', color: 0x2c1410, roughness: 0.45, clearcoat: 0.28 })
+  add(
+    'club-armchair',
+    mergeGeometries([
+      box(0.76, 0.4, 0.72, armX, fy + 0.2, armZ),
+      box(0.76, 0.72, 0.18, armX, fy + 0.72, armZ + 0.28),
+      box(0.14, 0.56, 0.72, armX - 0.36, fy + 0.46, armZ),
+      box(0.14, 0.56, 0.72, armX + 0.36, fy + 0.46, armZ),
+    ])!,
+    armMat,
+  )
+  add(
+    'club-floor-lamp',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.13, 0.15, 0.028, 16).translate(armX - 0.62, fy + 0.014, armZ + 0.24),
+      new THREE.CylinderGeometry(0.014, 0.018, 1.52, 10).translate(armX - 0.62, fy + 0.77, armZ + 0.24),
+    ])!,
+    clubBrassMat,
+  )
+  add(
+    'club-floor-lamp-shade',
+    new THREE.CylinderGeometry(0.11, 0.19, 0.24, 18, 1, true).translate(armX - 0.62, fy + 1.56, armZ + 0.24),
+    new THREE.MeshStandardMaterial({ name: 'floor-shade', color: 0x243b2a, emissive: warm, emissiveIntensity: 0.95, side: THREE.DoubleSide }),
+  )
+
+  // Mahogany bookcase & championship billiard trophy cabinet (-x wall near +z corner)
+  const bkX = -hx + 0.24
+  const bkZ = hz - 1.15
+  add(
+    'club-bookcase',
+    mergeGeometries([
+      box(0.42, 2.05, 1.18, bkX, fy + 1.025, bkZ),
+      box(0.48, 0.08, 1.26, bkX + 0.02, fy + 2.07, bkZ),
+      box(0.46, 0.06, 1.24, bkX + 0.01, fy + 0.03, bkZ),
+    ])!,
+    darkOakMat,
+  )
+  // recessed dark shelf interior + leather-bound books & gold championship trophies
+  add('club-bookcase-back', box(0.02, 1.88, 1.06, bkX + 0.19, fy + 1.02, bkZ), new THREE.MeshStandardMaterial({ name: 'bk-back', color: 0x100b08, roughness: 0.92 }))
+  const bookGeos: THREE.BufferGeometry[] = []
+  for (const sy of [0.46, 0.88, 1.3]) {
+    for (let i = 0; i < 11; i++) {
+      const h = 0.22 + ((i * 37) % 7) * 0.014
+      bookGeos.push(box(0.18, h, 0.068, bkX + 0.11, fy + sy + h / 2, bkZ - 0.44 + i * 0.088))
+    }
+  }
+  add('club-books', mergeGeometries(bookGeos)!, new THREE.MeshStandardMaterial({ name: 'books', color: 0x3f1a18, roughness: 0.72 }))
+  // gleaming brass championship cups on the top shelf
+  add(
+    'club-trophies',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.055, 0.032, 0.16, 12).translate(bkX + 0.12, fy + 1.76, bkZ - 0.26),
+      new THREE.CylinderGeometry(0.068, 0.036, 0.2, 12).translate(bkX + 0.12, fy + 1.78, bkZ),
+      new THREE.CylinderGeometry(0.052, 0.03, 0.15, 12).translate(bkX + 0.12, fy + 1.755, bkZ + 0.26),
+    ])!,
+    clubBrassMat,
+  )
+
+  // Antique brass pendulum wall clock (-x wall beside cue rack)
+  const clkZ = -hz * 0.62
+  add('club-clock-case', box(0.09, 0.86, 0.34, -hx + 0.05, fy + 1.74, clkZ), darkOakMat)
+  add('club-clock-bezel', new THREE.TorusGeometry(0.14, 0.016, 8, 22).rotateY(Math.PI / 2).translate(-hx + 0.1, fy + 1.94, clkZ), clubBrassMat)
+  add('club-clock-pendulum', new THREE.CylinderGeometry(0.042, 0.042, 0.015, 14).rotateZ(Math.PI / 2).translate(-hx + 0.095, fy + 1.48, clkZ), clubBrassMat)
+  add(
+    'club-clock-face',
+    new THREE.CircleGeometry(0.135, 22).rotateY(Math.PI / 2).translate(-hx + 0.102, fy + 1.94, clkZ),
+    new THREE.MeshStandardMaterial({ name: 'clock-face', color: 0xffffff, map: clubClockTexture(), roughness: 0.45 }),
+  )
+
+  // Grand marble & mahogany fireplace hearth (+x wall near +z) with warm glowing embers
+  const fpX = hx - 0.22
+  const fpZ = hz * 0.56
+  add(
+    'club-fireplace',
+    mergeGeometries([
+      box(0.42, 1.18, 1.42, fpX, fy + 0.59, fpZ),
+      box(0.5, 0.09, 1.56, fpX - 0.03, fy + 1.21, fpZ), // carved mantelpiece
+      box(0.54, 0.05, 1.62, fpX - 0.05, fy + 0.025, fpZ), // hearth stone
+    ])!,
+    darkOakMat,
+  )
+  add('club-firebox', box(0.24, 0.72, 0.82, fpX - 0.1, fy + 0.4, fpZ), new THREE.MeshStandardMaterial({ name: 'firebox', color: 0x0b0807, roughness: 0.95 }))
+  const emberMat = new THREE.MeshStandardMaterial({ name: 'hearth-embers', color: 0x3b0c04, emissive: new THREE.Color(0xff5a14), emissiveIntensity: 3.4 })
+  add(
+    'club-hearth-embers',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.042, 0.045, 0.44, 8).rotateX(Math.PI / 2 + 0.18).translate(fpX - 0.12, fy + 0.14, fpZ),
+      new THREE.CylinderGeometry(0.038, 0.042, 0.4, 8).rotateX(Math.PI / 2 - 0.22).translate(fpX - 0.13, fy + 0.19, fpZ + 0.04),
+      new THREE.SphereGeometry(0.085, 8, 6).scale(0.5, 0.45, 1.6).translate(fpX - 0.11, fy + 0.12, fpZ),
+    ])!,
+    emberMat,
+    { cast: false, receive: false },
+  )
+
+  // Brass picture lights above both oil paintings
+  add(
+    'club-picture-lights',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.014, 0.014, 0.36, 10).rotateX(Math.PI / 2).translate(hx - 0.11, fy + 2.34, 0),
+      new THREE.CylinderGeometry(0.014, 0.014, 0.36, 10).rotateX(Math.PI / 2).translate(-hx + 0.11, fy + 2.34, hz * 0.28),
+    ])!,
+    clubBrassMat,
+  )
+
+  // Warm additive fireplace hearth glow wash on the adjacent wall (keeps Classic Club's single-PointLight budget)
+  const hearthWashMat = new THREE.MeshBasicMaterial({
+    name: 'wash-hearth',
+    color: new THREE.Color(0xff7828).multiplyScalar(0.28),
+    map: deps.wash(),
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  })
+  add(
+    'wash-hearth',
+    new THREE.PlaneGeometry(1.6, 1.3).rotateY(-Math.PI / 2).translate(hx - 0.018, fy + 0.72, fpZ),
+    hearthWashMat,
+    { cast: false, receive: false },
+  )
+
+  let clubElapsed = 0
+  g.userData.update = (dt: number) => {
+    clubElapsed += dt
+    const flick = Math.sin(clubElapsed * 3.8) * 0.38 + Math.sin(clubElapsed * 8.9) * 0.22 + Math.sin(clubElapsed * 15.1) * 0.1
+    emberMat.emissiveIntensity = 3.2 + flick
+    hearthWashMat.opacity = 0.85 + flick * 0.2
+  }
 
   // wall sconces: two on the side wall (+x), one on the left wall, each with a faint wash of light on the plaster
   const sconceAt: [number, number, number][] = [

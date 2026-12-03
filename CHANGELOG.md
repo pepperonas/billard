@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.16.0] - 2026-12-03
+
+### Added
+- **High-Detail Off-Table Environment Upgrades across All 3 Rooms**:
+  - **Classic Club**: ornate Persian lounge carpet, carved mahogany & marble fireplace with animated flickering embers and warm hearth light, mahogany bookcase & championship trophy cabinet, antique Roman-numeral pendulum wall clock, leather wingback armchair with brass standing reading lamp, crystal whiskey decanter & tumblers on a brass tray, and brass picture lights over the oil paintings.
+  - **Miami Vice**: crimson velvet-rope brass VIP stanchions, twin emerald-velvet & brass ottomans, sculptural Art Deco glowing floor totem lamps, dual Nero Marquina champagne magnum display pedestals flanking the bar, and studio monitor speakers on stands flanking the DJ booth.
+  - **Rocker-Kneipe**: wall-mounted sunburst electric guitar above the Marshall amp, illuminated retro *Metal Pinball* arcade cabinet, stacked brushed-steel beer kegs beside the bar, matte-black biker helmet with smoked visor on the oil drum, and a vintage whiskey bottle on the biker booth table.
+
 ## [1.15.2] - 2026-12-03
 
 ### Changed

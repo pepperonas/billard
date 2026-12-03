@@ -1198,6 +1198,94 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   )
   add('vip-arch-glow', new THREE.TorusGeometry(0.65, 0.008, 8, 36, Math.PI).translate(0, sunY, sunZ + 0.01), pinkLedMat, { cast: false, receive: false })
 
+  // --- 7b. High-End Off-Table VIP Details: Velvet-Rope Stanchions, Emerald Ottomans, Art Deco Floor Lamps & Champagne Towers ---
+  const stanchionBrass: THREE.BufferGeometry[] = []
+  const ropeGeos: THREE.BufferGeometry[] = []
+  for (const sx of [-1, 1]) {
+    const x1 = sx * (boothW / 2 + 0.62)
+    const x2 = sx * (boothW / 2 + 1.25)
+    const z1 = bz - 0.85
+    for (const px of [x1, x2]) {
+      stanchionBrass.push(
+        new THREE.CylinderGeometry(0.11, 0.13, 0.025, 16).translate(px, fy + 0.0125, z1),
+        new THREE.CylinderGeometry(0.018, 0.018, 0.86, 10).translate(px, fy + 0.44, z1),
+        new THREE.SphereGeometry(0.036, 12, 10).translate(px, fy + 0.88, z1),
+      )
+    }
+    // draped crimson velvet VIP rope between the two stanchions
+    const midX = (x1 + x2) / 2
+    const span = Math.abs(x2 - x1)
+    ropeGeos.push(new THREE.CylinderGeometry(0.016, 0.016, span, 10).rotateZ(Math.PI / 2).translate(midX, fy + 0.72, z1))
+  }
+  add('vip-stanchions', mergeGeometries(stanchionBrass)!, brassMat)
+  add('vip-ropes', mergeGeometries(ropeGeos)!, new THREE.MeshStandardMaterial({ name: 'vip-rope', color: 0x7c1228, roughness: 0.75 }))
+
+  // Twin emerald velvet & brass cylindrical VIP ottomans flanking the marble cocktail table
+  const ottoVelvet: THREE.BufferGeometry[] = []
+  const ottoBrass: THREE.BufferGeometry[] = []
+  for (const ox of [-0.92, 0.92]) {
+    ottoVelvet.push(new THREE.CylinderGeometry(0.24, 0.24, 0.36, 20).translate(ox, fy + 0.24, tz - 0.14))
+    ottoBrass.push(new THREE.CylinderGeometry(0.245, 0.25, 0.06, 20).translate(ox, fy + 0.03, tz - 0.14))
+  }
+  add('vip-ottomans', mergeGeometries(ottoVelvet)!, new THREE.MeshStandardMaterial({ name: 'vip-emerald', color: 0x0f4c44, roughness: 0.78 }))
+  add('vip-ottoman-bases', mergeGeometries(ottoBrass)!, brassMat)
+
+  // Sculptural Art Deco glowing floor totem lamps flanking the VIP lounge
+  const totemBase: THREE.BufferGeometry[] = []
+  const totemGlass: THREE.BufferGeometry[] = []
+  for (const sx of [-1, 1]) {
+    const tx = sx * (boothW / 2 + 0.65)
+    const tzl = hz - 0.36
+    totemBase.push(
+      new THREE.CylinderGeometry(0.14, 0.16, 0.04, 16).translate(tx, fy + 0.02, tzl),
+      new THREE.CylinderGeometry(0.018, 0.018, 1.48, 10).translate(tx, fy + 0.76, tzl),
+      new THREE.TorusGeometry(0.14, 0.01, 8, 20).rotateX(Math.PI / 2).translate(tx, fy + 1.5, tzl),
+    )
+    totemGlass.push(new THREE.SphereGeometry(0.135, 16, 12).translate(tx, fy + 1.56, tzl))
+  }
+  add('vip-totem-brass', mergeGeometries(totemBase)!, brassMat)
+  add('vip-totem-globes', mergeGeometries(totemGlass)!, new THREE.MeshStandardMaterial({ name: 'totem-globe', color: 0xfff2dc, emissive: WARM, emissiveIntensity: 2.2, roughness: 0.18 }), { cast: false, receive: false })
+
+  // Dual Nero Marquina backlit champagne display pedestals flanking the bar (-z wall)
+  const pedMarble: THREE.BufferGeometry[] = []
+  const pedBrass: THREE.BufferGeometry[] = []
+  const pedBottles: THREE.BufferGeometry[] = []
+  for (const sx of [-1, 1]) {
+    const px = sx * (barLen / 2 + 0.62)
+    const pz = wallZ + 0.42
+    pedMarble.push(box(0.46, 1.05, 0.46, px, fy + 0.525, pz))
+    pedBrass.push(
+      box(0.48, 0.03, 0.48, px, fy + 1.06, pz),
+      box(0.48, 0.05, 0.48, px, fy + 0.025, pz),
+    )
+    pedBottles.push(
+      bottleGeo.clone().scale(0.044, 0.34, 0.044).translate(px, fy + 1.08, pz),
+      bottleGeo.clone().scale(0.036, 0.28, 0.036).translate(px - 0.11, fy + 1.08, pz + 0.07),
+      bottleGeo.clone().scale(0.036, 0.28, 0.036).translate(px + 0.11, fy + 1.08, pz + 0.07),
+    )
+  }
+  add('bar-pedestals', mergeGeometries(pedMarble)!, marbleMat)
+  add('bar-pedestal-brass', mergeGeometries(pedBrass)!, brassMat)
+  add('bar-pedestal-champagne', mergeGeometries(pedBottles)!, new THREE.MeshPhysicalMaterial({ name: 'magnum-glass', color: 0x103318, roughness: 0.05, clearcoat: 1 }))
+
+  // Studio monitor speakers on matte stands flanking the DJ booth (-x wall)
+  const monBody: THREE.BufferGeometry[] = []
+  const monCone: THREE.BufferGeometry[] = []
+  for (const dz of [-1.25, 1.25]) {
+    const mx = -hx + 0.42
+    monBody.push(
+      new THREE.CylinderGeometry(0.14, 0.16, 0.03, 14).translate(mx, fy + 0.015, dz),
+      new THREE.CylinderGeometry(0.022, 0.026, 1.08, 10).translate(mx, fy + 0.56, dz),
+      box(0.28, 0.42, 0.26, mx, fy + 1.31, dz),
+    )
+    monCone.push(
+      new THREE.TorusGeometry(0.085, 0.012, 8, 18).rotateY(Math.PI / 2).translate(mx + 0.145, fy + 1.22, dz),
+      new THREE.TorusGeometry(0.042, 0.008, 8, 16).rotateY(Math.PI / 2).translate(mx + 0.145, fy + 1.4, dz),
+    )
+  }
+  add('dj-monitors', mergeGeometries(monBody)!, darkBronzeMat)
+  add('dj-monitor-cones', mergeGeometries(monCone)!, brassMat)
+
   // Soft atmospheric additive wall washes
   const washTex = deps.wash()
   add(

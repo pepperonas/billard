@@ -17,7 +17,7 @@
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
 [![Unit-Tests: 1301](https://img.shields.io/badge/Unit--Tests-1301-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 30,2k](https://img.shields.io/badge/Codezeilen-30%2C2k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Codezeilen: 30,7k](https://img.shields.io/badge/Codezeilen-30%2C7k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 23,1k](https://img.shields.io/badge/Testcode-23%2C1k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.15.2" src="https://img.shields.io/badge/Version-1.15.2-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.16.0" src="https://img.shields.io/badge/Version-1.16.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">

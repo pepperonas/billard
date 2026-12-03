@@ -16,6 +16,7 @@ const NEVER_FADE = new Set([
   'floor',
   'floor-shadow',
   'floor-inlay',
+  'floor-rug',
   'walls',
   'ceiling',
   'panelling',

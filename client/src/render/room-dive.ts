@@ -555,6 +555,58 @@ function jukeboxFrontTexture(): THREE.CanvasTexture {
   return tex
 }
 
+/** Retro illuminated rocker-pub arcade cabinet screen & marquee texture. */
+function diveArcadeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const [c, g] = makeCanvas(256, 384)
+  g.fillStyle = '#0c0810'
+  g.fillRect(0, 0, 256, 384)
+  // glowing neon marquee header
+  const marq = g.createLinearGradient(0, 12, 256, 68)
+  marq.addColorStop(0, '#c81e1a')
+  marq.addColorStop(0.5, '#f08a24')
+  marq.addColorStop(1, '#c81e1a')
+  g.fillStyle = marq
+  g.fillRect(14, 14, 228, 56)
+  g.font = 'bold 28px Impact, sans-serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillStyle = '#fff2d0'
+  g.fillText('METAL PINBALL', 128, 43)
+  // glowing CRT retro screen
+  const crt = g.createRadialGradient(128, 178, 14, 128, 178, 108)
+  crt.addColorStop(0, '#2b4d68')
+  crt.addColorStop(0.6, '#141f32')
+  crt.addColorStop(1, '#080b12')
+  g.fillStyle = crt
+  g.fillRect(24, 92, 208, 170)
+  // retro vector grid & score bars
+  g.strokeStyle = 'rgba(0, 224, 255, 0.35)'
+  g.lineWidth = 1.5
+  for (let y = 108; y < 254; y += 22) {
+    g.beginPath()
+    g.moveTo(28, y)
+    g.lineTo(228, y)
+    g.stroke()
+  }
+  g.fillStyle = '#ff6428'
+  g.fillRect(46, 110, 164, 14)
+  g.fillStyle = '#ffd24c'
+  g.beginPath()
+  g.arc(128, 188, 18, 0, Math.PI * 2)
+  g.fill()
+  // coin door below
+  g.strokeStyle = '#5a5248'
+  g.lineWidth = 3
+  g.strokeRect(72, 286, 112, 76)
+  g.fillStyle = '#d93220'
+  g.fillRect(92, 304, 24, 16)
+  g.fillRect(140, 304, 24, 16)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 /**
  * Triple-A procedural domain-warped fBm curl-noise smoke tendril texture (256×256):
  * creates silky, realistic twisting vertical tobacco-smoke ribbons with zero circular puff artifacts.
@@ -1225,15 +1277,28 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     rustIronMat,
   )
 
-  // rusted metal oil drum & stacked wooden beer crates in the dark corners
+  // rusted metal oil drum, matte-black biker helmet, stacked beer crates, steel kegs, wall guitar & retro arcade
+  const drumX = -hx + 0.48
+  const drumZ = hz - 0.5
   add(
     'oil-drum',
     mergeGeometries([
-      new THREE.CylinderGeometry(0.28, 0.28, 0.88, 18).translate(-hx + 0.48, fy + 0.44, hz - 0.5),
-      new THREE.TorusGeometry(0.285, 0.014, 6, 18).rotateX(Math.PI / 2).translate(-hx + 0.48, fy + 0.3, hz - 0.5),
-      new THREE.TorusGeometry(0.285, 0.014, 6, 18).rotateX(Math.PI / 2).translate(-hx + 0.48, fy + 0.6, hz - 0.5),
+      new THREE.CylinderGeometry(0.28, 0.28, 0.88, 18).translate(drumX, fy + 0.44, drumZ),
+      new THREE.TorusGeometry(0.285, 0.014, 6, 18).rotateX(Math.PI / 2).translate(drumX, fy + 0.3, drumZ),
+      new THREE.TorusGeometry(0.285, 0.014, 6, 18).rotateX(Math.PI / 2).translate(drumX, fy + 0.6, drumZ),
     ])!,
     new THREE.MeshStandardMaterial({ name: 'drum', color: 0x321c15, metalness: 0.62, roughness: 0.66 }),
+  )
+  // matte-black biker helmet resting on top of the oil drum with smoked visor
+  add(
+    'biker-helmet',
+    new THREE.SphereGeometry(0.14, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.68).translate(drumX + 0.03, fy + 0.98, drumZ - 0.02),
+    new THREE.MeshPhysicalMaterial({ name: 'helmet', color: 0x161618, roughness: 0.26, clearcoat: 0.7 }),
+  )
+  add(
+    'biker-visor',
+    new THREE.CylinderGeometry(0.145, 0.145, 0.07, 16, 1, true, -0.7, 1.4).translate(drumX + 0.03, fy + 0.99, drumZ - 0.02),
+    new THREE.MeshPhysicalMaterial({ name: 'visor', color: 0x0a0d12, metalness: 0.7, roughness: 0.1, clearcoat: 1 }),
   )
   add(
     'beer-crates',
@@ -1242,6 +1307,75 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
       box(0.42, 0.3, 0.32, hx - 0.44, fy + 0.45, hz - 0.46),
     ])!,
     oldWoodMat,
+  )
+
+  // Stacked brushed-steel beer kegs beside the bar (-z / +x corner)
+  const kegX = bx + barLen / 2 + 0.56
+  const kegZ = wallZ + 0.52
+  add(
+    'beer-kegs',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.19, 0.19, 0.54, 18).translate(kegX, fy + 0.27, kegZ),
+      new THREE.TorusGeometry(0.194, 0.012, 6, 18).rotateX(Math.PI / 2).translate(kegX, fy + 0.14, kegZ),
+      new THREE.TorusGeometry(0.194, 0.012, 6, 18).rotateX(Math.PI / 2).translate(kegX, fy + 0.4, kegZ),
+      new THREE.CylinderGeometry(0.19, 0.19, 0.54, 18).translate(kegX + 0.42, fy + 0.27, kegZ + 0.06),
+      new THREE.CylinderGeometry(0.19, 0.19, 0.54, 18).translate(kegX + 0.21, fy + 0.81, kegZ + 0.02),
+    ])!,
+    oldChromeMat,
+  )
+
+  // Wall-mounted vintage sunburst electric guitar above the Marshall amp (-x wall)
+  const gx = -hx + 0.06
+  const gy = fy + 1.88
+  const gz = 0.65
+  add(
+    'wall-guitar-body',
+    mergeGeometries([
+      new THREE.CylinderGeometry(0.17, 0.17, 0.04, 18).rotateZ(Math.PI / 2).translate(gx, gy - 0.08, gz - 0.16),
+      new THREE.CylinderGeometry(0.13, 0.13, 0.04, 16).rotateZ(Math.PI / 2).translate(gx, gy + 0.06, gz - 0.04),
+    ])!,
+    new THREE.MeshPhysicalMaterial({ name: 'guitar-sunburst', color: 0x7c2210, roughness: 0.22, clearcoat: 0.92 }),
+  )
+  add(
+    'wall-guitar-neck',
+    mergeGeometries([
+      box(0.028, 0.055, 0.62, gx + 0.01, gy + 0.24, gz + 0.26).rotateX(-0.42),
+    ])!,
+    scarredWoodMat,
+  )
+  add(
+    'wall-guitar-chrome',
+    mergeGeometries([
+      box(0.015, 0.032, 0.075, gx + 0.026, gy - 0.04, gz - 0.14),
+      box(0.015, 0.032, 0.075, gx + 0.026, gy + 0.02, gz - 0.08),
+    ])!,
+    oldChromeMat,
+  )
+
+  // Glowing retro rocker-pub arcade / pinball cabinet (-x wall near +z corner)
+  const arcX = -hx + 0.42
+  const arcZ = hz - 1.48
+  add(
+    'dive-arcade-body',
+    mergeGeometries([
+      box(0.66, 1.62, 0.68, arcX, fy + 0.81, arcZ),
+      box(0.24, 0.12, 0.66, arcX + 0.36, fy + 0.92, arcZ), // control deck
+    ])!,
+    new THREE.MeshStandardMaterial({ name: 'arcade-cab', color: 0x161214, roughness: 0.68 }),
+  )
+  const arcTex = diveArcadeTexture()
+  add(
+    'dive-arcade-screen',
+    new THREE.PlaneGeometry(0.6, 1.42).rotateY(Math.PI / 2).translate(arcX + 0.335, fy + 0.86, arcZ),
+    new THREE.MeshStandardMaterial({ name: 'arcade-crt', color: 0x222026, map: arcTex, emissive: 0xffffff, emissiveMap: arcTex, emissiveIntensity: 1.05, roughness: 0.28 }),
+    { cast: false, receive: false },
+  )
+
+  // Vintage whiskey bottle on the biker booth pub table (+z)
+  add(
+    'booth-whiskey',
+    bottleGeo.clone().scale(0.036, 0.27, 0.036).translate(0.1, fy + 0.753, tz + 0.12),
+    new THREE.MeshPhysicalMaterial({ name: 'booth-bottle', color: 0x5c2c0a, roughness: 0.08, clearcoat: 0.92 }),
   )
 
   // --- 7. Moody Dive-Bar Practical Lights & Brick-Wall Neon Washes -------------------------------------------
