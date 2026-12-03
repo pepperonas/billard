@@ -74,8 +74,8 @@ export const LEAN_LOOK_MAX = 0.1
 const LEAN = 0.3
 
 /** Zoom: a factor on each pose's base distance from its look point (smaller = closer), per mode. */
-export const ZOOM_MIN = 0.5
-export const ZOOM_MAX = 2
+export const ZOOM_MIN = 0.35
+export const ZOOM_MAX = 3.2
 export function clampZoom(z: number): number {
   return Number.isFinite(z) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1
 }

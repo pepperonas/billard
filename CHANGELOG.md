@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.12.4] - 2026-12-03
+
+### Changed
+- Wider, more flexible camera zoom range (`0.35×` – `3.2×`) across all camera modes.
+
 ## [1.12.3] - 2026-12-03
 
 ### Fixed

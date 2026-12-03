@@ -269,10 +269,10 @@ const span = (ndc: THREE.Vector3[], k: 'x' | 'y') => Math.max(...ndc.map((p) => 
 const dist = (p: Pose) => p.pos.distanceTo(p.look)
 
 describe('zoom', () => {
-  it('clamps to [0.5, 2.0] of the base distance', () => {
-    expect([ZOOM_MIN, ZOOM_MAX]).toEqual([0.5, 2])
-    expect(clampZoom(0.1)).toBe(0.5)
-    expect(clampZoom(5)).toBe(2)
+  it('clamps to [0.35, 3.2] of the base distance', () => {
+    expect([ZOOM_MIN, ZOOM_MAX]).toEqual([0.35, 3.2])
+    expect(clampZoom(0.1)).toBe(0.35)
+    expect(clampZoom(5)).toBe(3.2)
     expect(clampZoom(1.3)).toBe(1.3)
     expect(clampZoom(Number.NaN)).toBe(1)
   })
@@ -284,15 +284,15 @@ describe('zoom', () => {
         expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 0.5 }))).toBeCloseTo(0.5 * base, 6)
         expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 2 }))).toBeCloseTo(2 * base, 6)
         // out of range: clamped
-        expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 9 }))).toBeCloseTo(2 * base, 6)
+        expect(dist(poseFor(mode, t, 16 / 9, { ...ctx, zoom: 9 }))).toBeCloseTo(ZOOM_MAX * base, 6)
       })
   it('the rig keeps a zoom per mode for the session, clamped', () => {
     const rig = new CameraRig(new THREE.PerspectiveCamera(), () => true)
     rig.fit(tables[0]!, 16 / 9)
     rig.mode = 'aim'
-    rig.zoomBy(0.7)
-    rig.zoomBy(0.7)
-    expect(rig.zoom).toBe(ZOOM_MIN) // 0.7 × 0.7 = 0.49, clamped
+    rig.zoomBy(0.5)
+    rig.zoomBy(0.5)
+    expect(rig.zoom).toBe(ZOOM_MIN) // 0.5 × 0.5 = 0.25, clamped
     for (let i = 0; i < 10; i++) rig.zoomBy(0.5)
     expect(rig.zoom).toBe(ZOOM_MIN)
     rig.mode = 'top'

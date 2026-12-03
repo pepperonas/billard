@@ -203,7 +203,7 @@ export function bindCheatKey(toggle: () => void, blocked: () => boolean = () => 
   })
 }
 
-/** Three-finger swipe up on touch screens toggles the full-trajectory preview (local client only). */
+/** Three-finger swipe down on touch screens toggles the full-trajectory preview (local client only). */
 export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, blocked: () => boolean = () => false): void {
   const pts = new Map<number, { x: number; y: number }>()
   let startX: number | null = null
@@ -235,7 +235,7 @@ export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, bl
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (pts.size !== 3 || startX === null || startY === null || fired) return
     const c = avg()
-    const dy = startY - c.y
+    const dy = c.y - startY
     const dx = Math.abs(c.x - startX)
     if (dy >= 55 && dy > dx * 1.3) {
       fired = true
