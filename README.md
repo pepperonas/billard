@@ -168,7 +168,7 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 ## Spielen
 
-Ohne Parameter öffnet das Startmenü: Spiel (8-Ball oder Snooker), Modus, Stärke, Regeln und Namen. Menü und Einstellungen merkt sich das Spiel im Browser.
+Ohne Parameter öffnet das Startmenü: Spiel (8-Ball oder Snooker), Location, Modus, Stärke, Regeln und Namen. Menü und Einstellungen merkt sich das Spiel im Browser.
 
 **Anleitung im Spiel:** Unter „Spielen“ und „Einstellungen“ stehen im Startmenü „Anleitung“ und „Über die App“. Die Anleitung erklärt in kurzen, aufklappbaren Abschnitten das Stoßen mit Maus, Finger, Tastatur und Controller, Kamera und Wiederholung, die Regeln von 8-Ball (offiziell und Kneipe) und Snooker, alle Modi und ein paar Tipps. „Über die App“ zeigt Version und Build, Quelltext, Datenschutz und Impressum (beide als Dialog im Spiel), Lizenzen und die [Änderungen](CHANGELOG.md) (englisch, nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); die Version in `package.json` ist die einzige Quelle).
 
@@ -204,6 +204,13 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 - **Übersicht („Spieler & Erfolge“):** Direkt über die Konto-/Spieler-Leiste im Startmenü sowie im Pausenmenü erreichbar. Kompakte Konto-Leiste mit eigenem „Konto“-Dropdown, Spieler-Auswahl- und Aktions-Dropdowns sowie eigenen Dialogen zum Hinzufügen, Umbenennen und Löschen. Je Spieler der Stand „n von 100“, Gruppen zum Aufklappen und je Erfolg Datum oder Fortschritt (etwa 38/100 Kugeln).
 - **Konto (freiwillig):** „Mit Google anmelden“ direkt im Startmenü oder in der Übersicht gleicht die Spieler mit dem Konto ab, sie stehen dann auf jedem angemeldeten Gerät bereit (Zähler je Feld das Höhere, Erfolge mit dem früheren Datum). Manueller Abgleich, Datenexport, Abmelden und Konto löschen sind im „Konto“-Dropdown erreichbar.
 - **Versionsanzeige:** Die aktuelle Versionsnummer steht unten in der Fußzeile des Start- und Pausenmenüs sowie im Dialog „Über die App“.
+
+### Locations
+
+Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live während einer laufenden Partie, ohne den Tisch zurückzusetzen – zwischen zwei Räumen wechseln:
+
+- **Club:** klassischer Billard-Club mit dunklem Eichenholz, warmen Wandlampen und Bar.
+- **Miami Vice:** Nachtclub im Vice-City-/Art-Déco-Stil mit Panoramafenster auf die nächtliche Ocean-Drive-Skyline, DJ-Pult samt Twin-Turntables, PA-Boxen und leuchtender Equalizer-Wand, geriffelter Messing-VIP-Bar mit Synthwave-Sonnenuntergang, Samt-VIP-Lounge, Kassettendecke mit Neon-Vouten und Diskokugel, Messing-Bodenintarsien, Palmen und Neon-Tischlampe.
 
 ## Bedienung
 
@@ -306,7 +313,7 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Anzeigetafel über Taschen:** liegt eine Tasche unter der Anzeigetafel, wird die Tafel dort als weiches, rundes Fenster durchsichtig (etwa 1,6 × der Taschenradius auf dem Bildschirm). Berechnet wird das nur, wenn die Kamera steht – nie während eines Stoßes.
 - **Lampe:** sie hängt 1,2 m (Pool) bzw. 1,3 m (Snooker) über dem Tuch und blendet aus, wenn sie der Kamera die Sicht auf den Tisch nimmt.
 - **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche, die Kugelrückgabe (Mikrofon im Tisch). Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (Gemurmel aus drei Bars, Gläserklirren), zufällig gemischt und weich überblendet; sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
-- **Einstellungen** (Pausenmenü): Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
+- **Einstellungen** (Pausenmenü): Location (**Club** / **Miami Vice**), Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
 ## Grafik und Geräte
 
