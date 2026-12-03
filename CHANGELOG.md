@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.11.4] - 2026-12-03
+
+### Changed
+- Photorealistic **Miami Vice** nightclub overhaul: veined Nero Marquina marble bar counter & VIP table, padded leather bar armrest, fluted walnut & brass bar front, smoked ribbed glass & backlit honey-onyx backbar, authentic tinted-glass liquor bottles with printed paper labels & metallic neck foils, transparent crystal cocktail & rocks glasses with liquid and coasters, smoked-glass warm brass pendants, upholstered leather & brass barstools, channel-tufted velvet VIP banquette, and atmospheric Brickell / Ocean Drive night skyline.
+
 ## [1.11.3] - 2026-12-03
 
 ### Changed
