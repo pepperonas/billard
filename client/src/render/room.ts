@@ -150,7 +150,8 @@ export function softRectTexture(): THREE.CanvasTexture {
 const DEFAULT_DEPS: RoomDeps = { surface: loadSurface, backlight: backlightTexture, wash: washTexture, softRect: softRectTexture }
 
 /** Classic gold-bordered ivory bottle label texture for the club bar. */
-function clubBottleLabelTexture(): THREE.CanvasTexture {
+function clubBottleLabelTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
   const c = document.createElement('canvas')
   c.width = 128
   c.height = 64
@@ -172,7 +173,8 @@ function clubBottleLabelTexture(): THREE.CanvasTexture {
 }
 
 /** Framed vintage billiard club artwork texture (classic warm oil-painting palette). */
-function clubArtTexture(seed: number): THREE.CanvasTexture {
+function clubArtTexture(seed: number): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
   const c = document.createElement('canvas')
   c.width = 256
   c.height = 192
