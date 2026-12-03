@@ -2,6 +2,18 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.14.1] - 2026-12-03
+
+### Changed
+- **Rocker-Kneipe Triple-A Overhaul**:
+  - Replaced artificial dark stain blobs and burn dots on the dive-bar felt with a high-res `1024×512` weathered tavern-green wool wear map (organic break/rack play lanes, delicate chalk haze, subtle capillary coaster rings, and richer velvety nap sheen).
+  - Upgraded the dive-bar table with riveted aged-brass pocket castings, forged-iron corner L-brackets & leg ferrules, a vintage coin-op push-chute mechanism with red enamel badge, embossed brass plaques, warm distressed tavern oak rails, rich saddle-leather pockets, and antique-brass rim trims on the overhead industrial enamel lamp.
+  - Upgraded the Rocker-Kneipe room with high-res PBR bump-mapped brick walls & worn floorboards, smoked antique backbar mirror, brass footrail & shelf rails, detailed 3-tap draft tower with wooden handles & drip tray, wireframe-caged Edison pendants, arched-chrome Wurlitzer jukebox, Marshall guitar amp with gold control panel & power LED, high-res numbered bristle dartboard, rock posters, and a second `"ROCK & ROLL"` neon sign.
+  - Replaced circular puff smoke with domain-warped fBm curl-noise cigarette tendrils (cool blue-silver laminar ember ribbons transitioning into warm turbulent plumes), a Fresnel-faded volumetric pool-lamp god-ray cone, slow-rolling overhead haze, and drifting golden dust motes.
+
+### Fixed
+- **Controller 8-Ball Pocket Selection**: auto-focuses the first pocket hotspot immediately when calling with a gamepad, adds a high-contrast `.pad-focus` cursor ring that works reliably in Chrome/Safari (where `:focus-visible` ignores gamepad `focus()`), locks navigation strictly to the 6 pockets with smooth edge wrap-around, adds **LB / RB (L1 / R1)** pocket cycling, makes **A / ✕** confirm immediately, and maps **X / □** during aiming to re-open pocket selection.
+
 ## [1.14.0] - 2026-12-03
 
 ### Added

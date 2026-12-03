@@ -279,15 +279,31 @@ describe('PadRouter', () => {
     r.frame(30)
     expect(steps.at(-1)).toBe(PLACE_FINE)
   })
-  it('the call: directions move between the hotspots, A chooses, the D-pad does not zoom', () => {
-    const e = env('call')
+  it('the call: directions move between the hotspots, LB/RB cycle pockets without repick, A chooses, the D-pad does not zoom', () => {
+    const e = {
+      ...env('call'),
+      cycleCall: (step: -1 | 1) => e.log.push(`cycleCall ${step > 0 ? '+' : '-'}`),
+      ensureCallFocus: () => e.log.push('ensureCall'),
+    }
     const r = new PadRouter(e)
     e.set([press(pad(), 12)])
     r.frame(0)
     expect(r.intents().zoom).toBe(0)
-    e.set([press(pad(), 0)])
+    e.set([press(pad(), 5)]) // RB cycles forward, does NOT trigger repick
     r.frame(10)
-    expect(e.log).toEqual(['move call up', 'activate call'])
+    e.set([press(pad(), 4)]) // LB cycles backward
+    r.frame(20)
+    e.set([press(pad(), 0)])
+    r.frame(30)
+    expect(e.log.filter((x) => x !== 'ensureCall')).toEqual(['move call up', 'cycleCall +', 'cycleCall -', 'activate call'])
+    expect(e.log).toContain('ensureCall')
+  })
+  it('at the table: X/□ triggers recall to re-select the called pocket', () => {
+    const e = { ...env('table'), recall: () => e.log.push('recall') }
+    const r = new PadRouter(e)
+    e.set([press(pad(), 2)])
+    r.frame(0)
+    expect(e.log).toEqual(['recall'])
   })
   it('the nomination: only the D-pad left/right reaches the bar (the stick aims); A on a focused colour nominates, not a pull', () => {
     const e = env('table')

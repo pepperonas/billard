@@ -34,7 +34,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 @media (hover: hover) { .hud-btn:hover { background: rgba(48, 38, 28, .88); border-color: var(--line-gold); } }
 .hud-btn:active, .btn:active, .option:active, .nom:active, .about-chips .chip:active, .ach-profiles .chip:active, .ach-tools .chip:active, .menu-account .chip:active, #update-toast:active { transform: scale(.97); }
 #update-toast:active { transform: translateX(-50%) scale(.97); }
-.hud-btn:focus-visible, .btn:focus-visible, .option:focus-visible, .pocket-spot:focus-visible, .nom:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.hud-btn:focus-visible, .btn:focus-visible, .option:focus-visible, .pocket-spot:focus-visible, .nom:focus-visible, .pad-focus { outline: 2px solid var(--gold); outline-offset: 2px; }
 .hud-btn:disabled { opacity: .45; cursor: default; }
 .ico { display: inline-block; flex: none; position: relative; }
 .ico-menu { width: 16px; height: 2px; background: currentColor; border-radius: 1px; box-shadow: 0 -5px 0 currentColor, 0 5px 0 currentColor; }
@@ -93,6 +93,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 #pocket-spots { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
 .pocket-spot { position: absolute; left: 0; top: 0; width: 52px; height: 52px; border-radius: 50%; pointer-events: auto; cursor: pointer; border: 2px solid var(--gold); background: rgba(16, 12, 9, .6); color: #f6e7c1; font: 700 19px/1 var(--serif); box-shadow: 0 0 0 5px rgba(240, 194, 122, .16), 0 0 22px rgba(240, 194, 122, .5); animation: spot 1.6s ease-in-out infinite; }
 .pocket-spot:hover { background: rgba(60, 44, 26, .8); }
+.pocket-spot:focus, .pocket-spot:focus-visible, .pocket-spot.pad-focus { background: var(--gold); color: var(--on-gold); border-color: #fff6e6; outline: 3px solid #fff6e6; outline-offset: 4px; animation: none; box-shadow: 0 0 0 5px rgba(16, 12, 9, .9), 0 0 0 9px #fff4d2, 0 0 34px rgba(255, 224, 145, .95); }
 .pocket-spot.chosen { background: var(--gold); color: var(--on-gold); animation: none; box-shadow: 0 0 0 5px rgba(240, 194, 122, .3), 0 0 26px rgba(240, 194, 122, .8); }
 @keyframes spot { 50% { box-shadow: 0 0 0 9px rgba(240, 194, 122, .08), 0 0 30px rgba(240, 194, 122, .7); } }
 

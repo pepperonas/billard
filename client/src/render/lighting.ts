@@ -170,7 +170,7 @@ export function buildLighting(t: Table, q: Quality, location: Location = 'club')
   const s = QUALITY[q]
   const group = new THREE.Group()
   group.name = 'lighting'
-  const warm = kelvinColor(location === 'miami' ? 4500 : location === 'dive' ? 3050 : LAMP_KELVIN)
+  const warm = kelvinColor(location === 'miami' ? 4500 : location === 'dive' ? 3250 : LAMP_KELVIN)
   const H = spotHeight(t)
 
   // --- the shadow-casting key light ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ export function buildLighting(t: Table, q: Quality, location: Location = 'club')
   spot.angle = corner * 1.1
   spot.penumbra = Math.min(0.5, Math.max(0.12, 1 - (half(t.length / 2, 0) * 1.06) / spot.angle))
   // illuminance on the cloth's centre ≈ intensity / H² (physical units, candela)
-  spot.intensity = (location === 'dive' ? 5.2 : 7) * H * H
+  spot.intensity = (location === 'dive' ? 6.1 : 7) * H * H
   group.add(spot, spot.target)
 
   spot.castShadow = s.shadowMap > 0
@@ -357,6 +357,25 @@ function buildLamp(t: Table, location: Location = 'club'): THREE.Group {
       fading(new THREE.MeshStandardMaterial({ name: 'lamp-neon-cyan', color: 0x000000, emissive: new THREE.Color(0x00f0ff), emissiveIntensity: 4 })),
     )
     parts.push(rimPink, rimCyan)
+  }
+  if (dive) {
+    // vintage aged-brass rim trims around the 3 dark industrial enamel tavern hoods
+    const brassTrimGeos: THREE.BufferGeometry[] = []
+    for (let i = 0; i < hoods; i++) {
+      const x = -l.length / 2 + hw / 2 + i * (hw + gap)
+      brassTrimGeos.push(
+        new THREE.BoxGeometry(hw + 0.008, 0.012, 0.01).translate(x, l.bottom + 0.004, l.width / 2 + 0.002),
+        new THREE.BoxGeometry(hw + 0.008, 0.012, 0.01).translate(x, l.bottom + 0.004, -l.width / 2 - 0.002),
+        new THREE.BoxGeometry(0.01, 0.012, l.width + 0.008).translate(x - hw / 2 - 0.002, l.bottom + 0.004, 0),
+        new THREE.BoxGeometry(0.01, 0.012, l.width + 0.008).translate(x + hw / 2 + 0.002, l.bottom + 0.004, 0),
+      )
+    }
+    const trim = new THREE.Mesh(
+      mergeGeometries(brassTrimGeos)!,
+      fading(new THREE.MeshBasicMaterial({ name: 'lamp-brass-rim', color: 0x8f6b36 })),
+    )
+    trim.name = 'lamp-brass-rim'
+    parts.push(trim)
   }
   for (const m of parts) {
     // the key light sits above the shade: the lamp must not throw its own shadow on the table

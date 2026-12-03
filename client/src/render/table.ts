@@ -871,7 +871,141 @@ export function buildTable(t: Table, q: Quality, location: Location = 'club'): T
       group.add(m)
     }
   }
+  if (location === 'dive') addDiveTableDetails(group, t, d)
   return simFrame(group) as THREE.Group
+}
+
+/**
+ * Triple-A Rocker-Kneipe coin-op tavern table hardware (in simulation space: x length, y width, z height):
+ * - Dome-head aged-brass rivets flanking all 6 pocket castings
+ * - Heavy forged-iron riveted corner L-brackets wrapping the outer cabinet frieze
+ * - Vintage coin-op push-chute faceplate, coin slot & red enamel badge on the front apron
+ * - Embossed brass maker's plaques with corner tacks & forged-iron leg foot ferrules
+ */
+function addDiveTableDetails(group: THREE.Group, t: Table, d: ReturnType<typeof tableDims>): void {
+  const hx = t.length / 2 + d.rail
+  const hy = t.width / 2 + d.rail
+  const rivetMat = new THREE.MeshPhysicalMaterial({ name: 'dive-rivet', color: 0x8a6a38, metalness: 0.9, roughness: 0.34, clearcoat: 0.25 })
+  const ironMat = new THREE.MeshStandardMaterial({ name: 'dive-bracket', color: 0x1e1b19, metalness: 0.82, roughness: 0.56 })
+  const chromeMat = new THREE.MeshPhysicalMaterial({ name: 'dive-coin-chrome', color: 0x9e9a92, metalness: 0.92, roughness: 0.26 })
+  const badgeMat = new THREE.MeshStandardMaterial({ name: 'dive-coin-badge', color: 0x7c1c16, roughness: 0.42, metalness: 0.15 })
+
+  const rivets: THREE.BufferGeometry[] = []
+  const irons: THREE.BufferGeometry[] = []
+  const chromes: THREE.BufferGeometry[] = []
+
+  // 1. Dome-head brass rivets seated on all 6 pocket castings (top of rail)
+  const rz = t.railH + FITTING[t.kind] + 0.0005
+  const mid = (d.cushion + d.rail - d.edge) / 2
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      // 3 rivets around each corner casting
+      for (const [dx, dy] of [[0.032, 0.015], [0.015, 0.032], [0.006, 0.006]] as const) {
+        rivets.push(
+          new THREE.SphereGeometry(0.0038, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2)
+            .rotateX(Math.PI / 2)
+            .translate(sx * (hx - d.edge - dx), sy * (hy - d.edge - dy), rz),
+        )
+      }
+    }
+  }
+  for (const sy of [-1, 1]) {
+    // 2 rivets flanking each middle pocket casting
+    for (const sx of [-1, 1]) {
+      rivets.push(
+        new THREE.SphereGeometry(0.0038, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2)
+          .rotateX(Math.PI / 2)
+          .translate(sx * (d.plate + 0.008), sy * (t.width / 2 + mid), rz),
+      )
+    }
+  }
+
+  // 2. Heavy forged-iron riveted corner L-brackets wrapping the cabinet apron
+  const bTop = -0.024
+  const bBot = d.bodyBottom + 0.012
+  const bH = bTop - bBot
+  const bMid = (bTop + bBot) / 2
+  const bLen = 0.14
+  const bTh = 0.007
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      irons.push(
+        new THREE.BoxGeometry(bLen, bTh, bH).translate(sx * (hx - bLen / 2 + 0.001), sy * (hy + bTh / 2), bMid),
+        new THREE.BoxGeometry(bTh, bLen, bH).translate(sx * (hx + bTh / 2), sy * (hy - bLen / 2 + 0.001), bMid),
+      )
+      // 2 bolts per bracket face
+      for (const bz of [bTop - 0.025, bBot + 0.025]) {
+        rivets.push(
+          new THREE.CylinderGeometry(0.0055, 0.0055, 0.006, 6).translate(sx * (hx - 0.035), sy * (hy + bTh + 0.001), bz),
+          new THREE.CylinderGeometry(0.0055, 0.0055, 0.006, 6).rotateZ(Math.PI / 2).translate(sx * (hx + bTh + 0.001), sy * (hy - 0.035), bz),
+        )
+      }
+    }
+  }
+
+  // 3. Vintage coin-op push-chute mechanism on the front long apron (-y side)
+  const coinX = -0.34
+  const coinY = -hy - 0.005
+  const coinZ = bMid + 0.004
+  chromes.push(
+    // brushed steel housing faceplate
+    new THREE.BoxGeometry(0.19, 0.012, 0.115).translate(coinX, coinY, coinZ),
+    // protruding push-chute slide bar & T-handle
+    new THREE.BoxGeometry(0.068, 0.024, 0.026).translate(coinX + 0.036, coinY - 0.012, coinZ - 0.01),
+    new THREE.CylinderGeometry(0.007, 0.007, 0.052, 8).rotateZ(Math.PI / 2).translate(coinX + 0.036, coinY - 0.026, coinZ - 0.01),
+  )
+  irons.push(
+    // recessed coin-return cup + coin slot surround
+    new THREE.BoxGeometry(0.048, 0.01, 0.048).translate(coinX - 0.052, coinY - 0.004, coinZ - 0.018),
+    new THREE.BoxGeometry(0.028, 0.008, 0.005).translate(coinX + 0.036, coinY - 0.022, coinZ - 0.01),
+  )
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.006, 0.03).translate(coinX - 0.048, coinY - 0.006, coinZ + 0.028), badgeMat)
+  badge.name = 'dive-coin-badge'
+  group.add(badge)
+
+  // 4. Embossed antique-brass maker's plaques on opposite long apron (+y) and foot apron (+x)
+  rivets.push(
+    new THREE.BoxGeometry(0.16, 0.006, 0.042).translate(0, hy + 0.003, bMid + 0.012),
+    new THREE.BoxGeometry(0.006, 0.14, 0.042).translate(hx + 0.003, 0, bMid + 0.012),
+  )
+
+  // 5. Heavy forged-iron foot ferrules on pool legs
+  if (t.kind === 'pool') {
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const lx = sx * (hx - 0.16)
+        const ly = sy * (hy - 0.14)
+        irons.push(new THREE.BoxGeometry(0.136, 0.136, 0.068).translate(lx, ly, d.floor + 0.038))
+      }
+    }
+  }
+
+  const addMerged = (name: string, list: THREE.BufferGeometry[], mat: THREE.Material) => {
+    const clean = list.map((g) => (g.index ? g.toNonIndexed() : g))
+    const merged = new THREE.BufferGeometry()
+    const pos: number[] = []
+    const nor: number[] = []
+    for (const g of clean) {
+      const p = g.attributes.position!
+      const n = g.attributes.normal!
+      for (let i = 0; i < p.count; i++) {
+        pos.push(p.getX(i), p.getY(i), p.getZ(i))
+        nor.push(n.getX(i), n.getY(i), n.getZ(i))
+      }
+      g.dispose()
+    }
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    merged.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+    const mesh = new THREE.Mesh(merged, mat)
+    mesh.name = name
+    mesh.castShadow = false
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+
+  addMerged('dive-rivets', rivets, rivetMat)
+  addMerged('dive-brackets', irons, ironMat)
+  addMerged('dive-coin-op', chromes, chromeMat)
 }
 
 function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Record<'cloth' | 'cushion' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk' | 'lining' | 'underside', THREE.Material> {
@@ -886,38 +1020,38 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
     cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion, location),
     wood: new THREE.MeshPhysicalMaterial({
       name: 'wood',
-      color: dive ? 0x452d1f : miami ? 0x181422 : t.kind === 'pool' ? 0xc4826a : 0xb07454,
+      color: dive ? 0x5c3c24 : miami ? 0x181422 : t.kind === 'pool' ? 0xc4826a : 0xb07454,
       map: miami ? null : wood.map,
-      roughness: dive ? 0.74 : miami ? 0.14 : 0.45,
+      roughness: dive ? 0.52 : miami ? 0.14 : 0.45,
       metalness: miami ? 0.16 : 0,
-      clearcoat: dive ? 0.14 : 1,
-      clearcoatRoughness: dive ? 0.65 : miami ? 0.04 : 0.07,
+      clearcoat: dive ? 0.36 : 1,
+      clearcoatRoughness: dive ? 0.38 : miami ? 0.04 : 0.07,
     }),
     plate: t.kind === 'pool'
       ? // aged, darker brass: a bright polished plate mirrored the lamp's diffuser and, seen from the tv camera across a
         // middle pocket, read as a yellow ball lying in the hole (2026-11-24)
         new THREE.MeshPhysicalMaterial({
           name: 'brass',
-          color: dive ? 0x33281e : miami ? 0xd4a459 : 0x5e4527,
-          metalness: dive ? 0.72 : miami ? 0.96 : 1,
-          roughness: dive ? 0.76 : miami ? 0.24 : 0.55,
+          color: dive ? 0x6b5130 : miami ? 0xd4a459 : 0x5e4527,
+          metalness: dive ? 0.88 : miami ? 0.96 : 1,
+          roughness: dive ? 0.42 : miami ? 0.24 : 0.55,
           roughnessMap: brushedTexture(),
         })
       : new THREE.MeshPhysicalMaterial({
           name: 'iron',
-          color: dive ? 0x24201c : miami ? 0xcfa058 : 0x34322f,
-          metalness: dive ? 0.75 : miami ? 0.94 : 1,
-          roughness: dive ? 0.68 : miami ? 0.26 : 0.42,
+          color: dive ? 0x35302c : miami ? 0xcfa058 : 0x34322f,
+          metalness: dive ? 0.86 : miami ? 0.94 : 1,
+          roughness: dive ? 0.46 : miami ? 0.26 : 0.42,
           roughnessMap: brushedTexture(),
         }),
     leather: new THREE.MeshPhysicalMaterial({
       name: 'leather',
-      color: dive ? 0x2c1d16 : miami ? 0x2d1428 : 0x5a3e30,
+      color: dive ? 0x3e2418 : miami ? 0x2d1428 : 0x5a3e30,
       map: leather.map,
       normalMap: leather.normalMap,
-      roughness: dive ? 0.78 : miami ? 0.36 : 0.5,
-      clearcoat: dive ? 0.08 : miami ? 0.46 : 0.3,
-      clearcoatRoughness: dive ? 0.65 : 0.35,
+      roughness: dive ? 0.54 : miami ? 0.36 : 0.5,
+      clearcoat: dive ? 0.28 : miami ? 0.46 : 0.3,
+      clearcoatRoughness: dive ? 0.44 : 0.35,
       side: THREE.DoubleSide,
     }),
     net: t.kind === 'pool'
@@ -933,11 +1067,11 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
     lining: new THREE.MeshStandardMaterial({ name: 'lining', color: dive ? 0x1e1813 : miami ? 0x0f2736 : 0x2e231c, roughness: 0.94 }),
     pearl: new THREE.MeshPhysicalMaterial({
       name: 'pearl',
-      color: dive ? 0xb5a684 : miami ? 0xebfbff : 0xf3eee2,
-      roughness: dive ? 0.44 : miami ? 0.05 : 0.2,
-      metalness: miami ? 0.22 : 0,
-      clearcoat: dive ? 0.35 : 1,
-      iridescence: dive ? 0.1 : miami ? 1.0 : 0.6,
+      color: dive ? 0xb89658 : miami ? 0xebfbff : 0xf3eee2,
+      roughness: dive ? 0.34 : miami ? 0.05 : 0.2,
+      metalness: dive ? 0.84 : miami ? 0.22 : 0,
+      clearcoat: dive ? 0.3 : 1,
+      iridescence: dive ? 0.05 : miami ? 1.0 : 0.6,
       iridescenceIOR: miami ? 2.3 : 1.3,
       ...(miami ? { emissive: 0x5ceeff, emissiveIntensity: 0.55 } : {}),
     }),

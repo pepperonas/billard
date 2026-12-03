@@ -44,7 +44,13 @@ export interface PadEnv {
   skipReplay(): void
   /** Picks a placed cue ball up again: key M (the session checks it may). */
   repick(): void
-  /** Secret full-trajectory preview toggle (RB + LT). */
+  /** Takes a called 8-ball pocket back to re-select it (X / □ while aiming). */
+  recall?: () => void
+  /** Cycles through the 6 pocket hotspots in order (LB = −1, RB = +1). */
+  cycleCall?: (step: -1 | 1) => void
+  /** Ensures a pocket hotspot is highlighted as soon as the 8-ball call opens with a pad. */
+  ensureCallFocus?: () => void
+  /** Secret full-trajectory preview toggle (LB + Select). */
   toggleCheat?: () => void
   placeBy(dx: number, dy: number): void
   /** Places the cue ball where it waits: Enter. */
@@ -103,6 +109,7 @@ export class PadRouter {
     this.last = now
     const presses = this.edges.update(pads, now)
     if (this.edges.lastId && !this.opts.vendor) this.vendor = padVendor(this.edges.lastId)
+    if (ctx === 'call' && (pads.length > 0 || this.lastButton !== null)) this.env.ensureCallFocus?.()
     if (!intents.pull) this.aUsed = false
     this.strikeNow = false
     const hold = this.opts.hold === true
@@ -183,15 +190,17 @@ export class PadRouter {
     if (b === 'start') return e.pause()
     if (b === 'select') return e.cycleCam()
     if (b === 'y') return e.replay()
-    if (b === 'rb') return e.repick()
     if (ctx === 'call') {
       if (dir) e.move('call', dir)
+      else if (b === 'lb') e.cycleCall?.(-1)
+      else if (b === 'rb') e.cycleCall?.(1)
       else if (b === 'a') {
         this.aUsed = true
         e.activate('call')
       } else if (b === 'b') e.back('call')
       return
     }
+    if (b === 'rb') return e.repick()
     if (ctx === 'place') {
       const st = fine ? PLACE_FINE : PLACE_STEP
       if (dir && !stick) e.placeBy(dir === 'left' ? -st : dir === 'right' ? st : 0, dir === 'up' ? st : dir === 'down' ? -st : 0)
@@ -201,8 +210,10 @@ export class PadRouter {
       }
       return
     }
-    // table: the D-pad's ←/→ reaches the nomination bar, the bottom-left buttons and the toast (the stick aims, ↑/↓
-    // zoom); once one has the focus every D-pad direction moves it. A activates only a focused one, else it is the pull.
+    // table: X/□ re-opens pocket selection if a pocket was already called; the D-pad's ←/→ reaches the nomination bar,
+    // the bottom-left buttons and the toast (the stick aims, ↑/↓ step power); once one has the focus every D-pad
+    // direction moves it. A activates only a focused one, else it is the strike.
+    if (b === 'x') return e.recall?.()
     const has = e.focused()
     if (dir && !stick && (has || ((dir === 'left' || dir === 'right') && e.tableTargets()))) e.move('table', dir)
     else if (b === 'a' && has) {
@@ -243,6 +254,7 @@ export interface PadSession {
   readonly replaying: boolean
   toggleReplay(): void
   replace(): void
+  recall?(): void
   placing(): boolean
   calling(): boolean
   placeBy(dx: number, dy: number): void
@@ -288,6 +300,8 @@ function candidates(scope: FocusScope): HTMLElement[] {
   }
   const root = document.querySelector<HTMLElement>(scope === 'call' ? SPOTS : NOMS)
   const own = !root || root.classList.contains('off') || root.classList.contains('gone') ? [] : [...root.querySelectorAll<HTMLElement>('button')]
+  // During the 8-ball pocket call, keep focus strictly on the 6 pocket hotspots (never jump off onto bottom-left buttons)
+  if (scope === 'call') return own.filter(usable)
   return [...own, ...document.querySelectorAll<HTMLElement>(TABLE_BTNS)].filter(usable)
 }
 
@@ -312,7 +326,24 @@ function scrollStep(panel: HTMLElement | null, dir: 'up' | 'down', next: HTMLEle
   return true
 }
 
+let lastPadFocus: HTMLElement | null = null
+let padFocusClearBound = false
+
+function clearPadFocus(): void {
+  if (lastPadFocus) {
+    lastPadFocus.classList.remove('pad-focus')
+    lastPadFocus = null
+  }
+}
+
 function focusEl(el: HTMLElement): void {
+  if (!padFocusClearBound && typeof window !== 'undefined') {
+    padFocusClearBound = true
+    window.addEventListener('pointerdown', clearPadFocus, { passive: true })
+  }
+  clearPadFocus()
+  lastPadFocus = el
+  el.classList.add('pad-focus')
   el.focus({ focusVisible: true } as FocusOptions)
 }
 
@@ -369,6 +400,22 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       if (s.replaying) s.toggleReplay()
     },
     repick: () => d.session().replace(),
+    recall: () => d.session().recall?.(),
+    cycleCall(step) {
+      if (d.noFocus) return
+      const all = candidates('call')
+      if (!all.length) return
+      const cur = active('call')
+      const idx = cur ? all.indexOf(cur) : -1
+      const next = idx < 0 ? (step > 0 ? all[0] : all[all.length - 1]) : all[(idx + step + all.length) % all.length]
+      if (next) focusEl(next)
+    },
+    ensureCallFocus() {
+      if (d.noFocus) return
+      if (active('call')) return
+      const first = candidates('call')[0]
+      if (first) focusEl(first)
+    },
     toggleCheat: d.toggleCheat,
     placeBy: (dx, dy) => d.session().placeBy(dx, dy),
     placeHere: () => d.session().placeHere(),
@@ -377,7 +424,13 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       const all = candidates(scope)
       const cur = active(scope)
       if (cur && sideways(cur, dir, all)) return
-      const next = pickFocus(cur ? rectOf(cur) : null, dir, all.filter((x) => x !== cur).map((el) => ({ el, r: rectOf(el) })))
+      let next = pickFocus(cur ? rectOf(cur) : null, dir, all.filter((x) => x !== cur).map((el) => ({ el, r: rectOf(el) })))
+      // In pocket selection, wrap smoothly around the 6 pockets when pressing past an edge
+      if (!next && scope === 'call' && all.length > 1) {
+        const idx = cur ? all.indexOf(cur) : -1
+        const step = dir === 'right' || dir === 'down' ? 1 : -1
+        next = all[(idx + step + all.length) % all.length] ?? all[0] ?? null
+      }
       // a long dialog (the guide, the changelog): ↑/↓ read it — the panel scrolls a step while the next target is
       // still out of sight, and at its ends; the focus jumps once the target is in view
       if (scope === 'modal' && (dir === 'up' || dir === 'down') && scrollStep(topModal(), dir, next)) return
@@ -388,15 +441,23 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       const cur = active(scope)
       if (!cur) {
         const first = candidates(scope)[0]
-        if (first) focusEl(first)
+        if (first) {
+          focusEl(first)
+          if (scope === 'call' && first instanceof HTMLButtonElement) first.click()
+        }
         return
       }
       if (cur instanceof HTMLButtonElement || cur instanceof HTMLAnchorElement || cur.tagName === 'SUMMARY' || (cur instanceof HTMLInputElement && (cur.type === 'radio' || cur.type === 'checkbox'))) cur.click()
       // a nomination or a table button leaves the focus: the next A is the pull
-      if (scope === 'table') (document.activeElement as HTMLElement | null)?.blur()
+      if (scope === 'table') {
+        clearPadFocus()
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      }
     },
     back(scope) {
       if (scope === 'modal') return void dismissTop()
+      if (scope === 'call') return
+      clearPadFocus()
       active(scope)?.blur()
     },
     tableTargets: () => candidates('table').length > 0,
