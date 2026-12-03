@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.15.0] - 2026-12-03
+
+### Added
+- **Live Online Multiplayer Sync**: while your opponent takes their turn online, you now see their live cue stick, aiming direction, normal aim guide, pullback, spin/elevation, ball-in-hand cue-ball placement, and called 8-ball pocket in real time (smoothly interpolated, with automatic aim/top camera following).
+
+### Fixed
+- **Multiplayer & Spectator Ceiling/Room Transparency**: room and ceiling fixtures blocking the sightline to the cue ball, cue stick, or table bed now fade transparently while spectating your opponent's turn, placing the ball in hand, or watching balls roll too.
+
 ## [1.14.1] - 2026-12-03
 
 ### Changed

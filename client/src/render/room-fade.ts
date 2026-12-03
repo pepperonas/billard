@@ -148,10 +148,18 @@ export function updateRoomOccluders(
         targetsTmp[count++]!.set(cue.x + rightTmp.x * 0.14, cue.y + 0.05, cue.z + rightTmp.z * 0.14)
         targetsTmp[count++]!.set(cue.x - rightTmp.x * 0.14, cue.y + 0.05, cue.z - rightTmp.z * 0.14)
       }
+    } else {
+      // No active cue stick (ball in hand, pocket call, balls rolling or spectating): also check sightlines to the
+      // table bed so overhead ceiling fixtures / pendants blocking the table fade cleanly in multiplayer too.
+      targetsTmp[count++]!.set(0, 0.03, 0)
+      targetsTmp[count++]!.set(-0.55, 0.03, 0)
+      targetsTmp[count++]!.set(0.55, 0.03, 0)
     }
   } else {
-    // Fallback when no cue is active (e.g. overview/replay): check sightline to table centre
+    // Fallback when no cue is active (e.g. overview/replay): check sightlines across the table bed
     targetsTmp[count++]!.set(0, 0.03, 0)
+    targetsTmp[count++]!.set(-0.55, 0.03, 0)
+    targetsTmp[count++]!.set(0.55, 0.03, 0)
   }
 
   const blocked = new Set<FadeGroup>()

@@ -61,4 +61,22 @@ describe('updateRoomOccluders', () => {
     expect(occluderGroupKey('palm-fronds')).toBe('palms')
     expect(occluderGroupKey('disco-ball')).toBe('disco')
   })
+
+  it('fades ceiling props blocking the table bed even without an active aimDir (spectating / ball in hand)', () => {
+    const room = new THREE.Group()
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.5), beamMat)
+    beam.name = 'beams'
+    beam.position.set(0.55, 0.9, 0.8) // blocks sightline from camera to table point (0.55, 0.03, 0)
+    room.add(beam)
+    room.updateMatrixWorld(true)
+
+    const cam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 50)
+    cam.position.set(0.55, 1.8, 1.6)
+    cam.lookAt(0.55, 0.03, 0)
+    cam.updateMatrixWorld(true)
+
+    for (let i = 0; i < 40; i++) updateRoomOccluders(room, cam, 0.05, { x: -0.6, y: 0.03, z: 0 })
+    expect(beamMat.opacity).toBeCloseTo(ROOM_FADE_MIN, 2)
+  })
 })

@@ -1,6 +1,6 @@
 import { eightRulesOf, gameHash, RERACK_OPTIONS, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../../../shared/game/index.ts'
 import type { AiLevel, AiMove } from '../../../shared/ai/index.ts'
-import type { Clock, NetError, Option, ServerMsg } from '../../../shared/net/index.ts'
+import type { Clock, LivePose, NetError, Option, ServerMsg } from '../../../shared/net/index.ts'
 import type { PotEntry } from '../../../shared/game/index.ts'
 import { BUILD } from './version.ts'
 import type { RunResult, ShotRunner } from '../game/controller.ts'
@@ -22,6 +22,7 @@ export type OnlineEvent =
   | { t: 'back' }
   | { t: 'rematch'; seat: Player }
   | { t: 'left' }
+  | { t: 'live'; pose: LivePose | null }
   | { t: 'error'; reason: NetError }
   | { t: 'status'; status: ConnStatus }
   /** The room is gone (`noRoom` / `badToken` after the frame began): every wait ended, the room forgotten. */
@@ -95,6 +96,8 @@ export class OnlineGame implements ShotRunner {
   refused: 'noRoom' | 'roomFull' | 'tooMany' | 'badToken' | null = null
   /** The other player left the room after the frame (no rematch with them). */
   opponentLeft = false
+  /** The opponent's latest live aim/placement pose while it is their turn (cleared on shot/state/over). */
+  opponentLive: LivePose | null = null
   /**
    * The server is another build: `updating` — a hello was refused as `badMessage` (an older server still running during
    * a deploy), retried after each wait of UPDATE_RETRY_MS; `reload` — the server said `version` (or every retry failed too): the
@@ -515,6 +518,12 @@ export class OnlineGame implements ShotRunner {
     }
   }
 
+  /** Sends our live aim/placement pose to the opponent (fire-and-forget, never authoritative). */
+  sendLive(pose: LivePose): void {
+    if (!this.started || this.gone || this.over || this.conn.status !== 'open') return
+    this.conn.send({ t: 'live', pose })
+  }
+
   private emit(e: OnlineEvent): void {
     for (const cb of [...this.cbs])
       try {
@@ -592,6 +601,7 @@ export class OnlineGame implements ShotRunner {
         // a new frame: away and left are of the old one (an away that still holds follows the start)
         this.opponentAway = null
         this.opponentLeft = false
+        this.opponentLive = null
         this.refused = null
         this.started = true
         this.kind = m.game.kind
@@ -602,6 +612,7 @@ export class OnlineGame implements ShotRunner {
         return
       }
       case 'state': {
+        this.opponentLive = null
         this.resumePending = false
         this.started = true
         this.kind = m.game.kind
@@ -618,6 +629,7 @@ export class OnlineGame implements ShotRunner {
       }
       case 'shot':
       case 'decided': {
+        this.opponentLive = null
         this.setClock(m.clock, true)
         const mv: ServerMove =
           m.t === 'shot'
@@ -644,7 +656,14 @@ export class OnlineGame implements ShotRunner {
         }
         this.emit({ t: 'back' })
         return
+      case 'live':
+        if (m.seat !== this.seat) {
+          this.opponentLive = m.pose
+          this.emit({ t: 'live', pose: m.pose })
+        }
+        return
       case 'over':
+        this.opponentLive = null
         this.over = { winner: m.winner, forfeit: m.forfeit }
         this.clock = null
         // no move of this frame comes any more (a forfeit ends it between strokes): the opponent source stops waiting

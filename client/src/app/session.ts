@@ -2,6 +2,7 @@ import { Vector3, type PerspectiveCamera } from 'three'
 import type { SimEvent, Table, Vec2 } from '../../../shared/sim/index.ts'
 import { gameHash, needsCall, needsNomination, type EightRules, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
 import type { OnlineGame } from '../net/online.ts'
+import type { LivePose } from '../../../shared/net/index.ts'
 import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
@@ -777,11 +778,99 @@ export function createSession(d: SessionDeps) {
     const s = aim.state
     return { ball: p, z: 0, dir: s.dir, elev: s.elev, a: s.a, b: s.b, back }
   }
+  /** Online opponent's live smoothed cue/aim state while it is their turn (never includes cheat trajectories). */
+  let remoteView: { dir: Vec2; back: number; a: number; b: number; elev: number } | null = null
+  let remoteGuide: GuideData | null = null
+  let liveSentAt = -1
+  let liveLastKey = ''
+
+  function syncLive(dt: number): void {
+    if (!online || !interactive) return
+    const atRestPhase = !strike && !replay && phase() !== 'running'
+    // 1. Broadcast our own live aim/place/call pose (max ~15 Hz, deduplicated, never sends cheat trajectory)
+    if (!locked() && atRestPhase) {
+      remoteView = null
+      remoteGuide = null
+      const ph = phase()
+      if (ph === 'aim' || ph === 'nominate' || ph === 'place' || ph === 'call') {
+        const s = aim.state
+        const callVal = shots instanceof ShotController ? shots.call : null
+        let pose: LivePose
+        let key: string
+        if (ph === 'place') {
+          const p = preview?.p ?? cuePos()
+          pose = { phase: 'place', place: { x: p.x, y: p.y } }
+          key = `p|${p.x.toFixed(3)},${p.y.toFixed(3)}`
+        } else if (ph === 'call') {
+          pose = { phase: 'call', call: callVal }
+          key = `c|${callVal ?? ''}`
+        } else {
+          const bk = cueBack()
+          pose = {
+            phase: 'aim',
+            dir: { x: s.dir.x, y: s.dir.y },
+            back: bk,
+            a: s.a,
+            b: s.b,
+            elev: s.elev,
+            call: callVal,
+          }
+          key = `a|${s.dir.x.toFixed(4)},${s.dir.y.toFixed(4)}|${bk.toFixed(3)}|${s.a.toFixed(2)},${s.b.toFixed(2)}|${s.elev.toFixed(3)}|${callVal ?? ''}`
+        }
+        if (key !== liveLastKey && (liveSentAt < 0 || clock - liveSentAt >= 0.065)) {
+          liveLastKey = key
+          liveSentAt = clock
+          online.sendLive(pose)
+        }
+      }
+      return
+    }
+    liveLastKey = ''
+
+    // 2. Smoothly render the opponent's live pose on their turn
+    const rl = aiOn() && atRestPhase ? online.opponentLive : null
+    if (!rl || rl.phase !== 'aim' || !rl.dir) {
+      remoteView = null
+      remoteGuide = null
+      return
+    }
+    const dl = Math.hypot(rl.dir.x, rl.dir.y)
+    if (dl < 1e-6) return
+    const tx = rl.dir.x / dl
+    const ty = rl.dir.y / dl
+    const tBack = rl.back ?? 0
+    const tA = rl.a ?? 0
+    const tB = rl.b ?? 0
+    const tElev = rl.elev ?? 0
+    if (!remoteView) {
+      remoteView = { dir: { x: tx, y: ty }, back: tBack, a: tA, b: tB, elev: tElev }
+    } else {
+      const k = 1 - Math.exp(-Math.max(0, dt) * 18)
+      const nx = remoteView.dir.x + (tx - remoteView.dir.x) * k
+      const ny = remoteView.dir.y + (ty - remoteView.dir.y) * k
+      const nl = Math.hypot(nx, ny) || 1
+      remoteView.dir = { x: nx / nl, y: ny / nl }
+      remoteView.back += (tBack - remoteView.back) * k
+      remoteView.a += (tA - remoteView.a) * k
+      remoteView.b += (tB - remoteView.b) * k
+      remoteView.elev += (tElev - remoteView.elev) * k
+    }
+    const w = shots.game.world
+    const p = cuePos()
+    const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
+    const c = firstContact({ balls }, table, 0, remoteView.dir, p)
+    remoteGuide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, remoteView.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
+    rig.aim(p, remoteView.dir, remoteView.elev, d.oldAim ? undefined : c?.kind === 'ball' ? [c.ghost, c.ball] : [])
+  }
+
   function cueView(): CueView | null {
     if (!interactive) return null
     if (strike) {
       const k = Math.min(1, strike.t / STRIKE_TIME)
       return view((REST_GAP + strike.from) * (1 - k * k))
+    }
+    if (online && aiOn() && !replay && phase() !== 'running' && remoteView) {
+      return { ball: cuePos(), z: 0, dir: remoteView.dir, elev: remoteView.elev, a: remoteView.a, b: remoteView.b, back: REST_GAP + remoteView.back }
     }
     return cueUp() ? view(REST_GAP + cueBack()) : null
   }
@@ -1016,6 +1105,11 @@ export function createSession(d: SessionDeps) {
 
   /** The picture now: the playback or the rest, with a ball being put by hand shown where it would go. */
   function shown(): Snapshot {
+    // online opponent live ball-in-hand placement
+    if (online && aiOn() && !strike && !replay && phase() !== 'running' && online.opponentLive?.phase === 'place' && online.opponentLive.place) {
+      const p = online.opponentLive.place
+      return { t: snap.t, balls: snap.balls.map((b) => (b.id === 0 ? { ...b, x: p.x, y: p.y, z: 0, potted: false, out: false } : b)) }
+    }
     // a replay shows the stroke as it was: a ball-in-hand suggestion would freeze the cue ball over its scratch
     if (!preview?.ok || (replay && !d.replayPreview)) return snap
     const p = preview
@@ -1097,12 +1191,22 @@ export function createSession(d: SessionDeps) {
     online,
     /** Debug: the computer player, its level and whether it thinks now; null without one (and online: the opponent is no computer). */
     aiState: () => (aiTurn && !aiTurn.remote ? { thinking: aiTurn.thinking, thinkT: aiTurn.thinkTime, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
-    guide: (): GuideData | null => (canAim() ? guide : null),
+    guide: (): GuideData | null => (canAim() ? guide : remoteGuide),
     trajectory,
+    /** Online: opponent is currently placing the cue ball or calling a pocket (aim camera follows into top view). */
+    remoteTop: (): boolean => !!(online && aiOn() && !strike && !replay && phase() !== 'running' && (online.opponentLive?.phase === 'place' || online.opponentLive?.phase === 'call')),
+    /** Current cue ball position on the cloth (for room-occluder sightline checks even while spectating). */
+    cueBallPos(): Vec2 | null {
+      const b = shown().balls.find((x) => x.id === 0)
+      return b && !b.potted && !b.out ? { x: b.x, y: b.y } : null
+    },
     /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
     marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {
       if (!interactive || strike || replay || d.blocked()) return null
       const z = phase() === 'place' ? zone() : null
+      if (online && aiOn() && phase() !== 'running' && online.opponentLive?.phase === 'place' && online.opponentLive.place) {
+        return { p: online.opponentLive.place, state: 'ok', zone: z }
+      }
       if (refused && refused.until > clock) return { p: refused.p, state: 'bad', zone: z }
       if (preview) return { p: preview.p, state: preview.from === 'place' && phase() === 'place' ? 'hint' : 'ok', zone: z }
       return null
@@ -1148,7 +1252,12 @@ export function createSession(d: SessionDeps) {
       changed()
     },
     /** The called pocket's centre (for the marker on the table), or null. */
-    calledPocket: (): Vec2 | null => (shots instanceof ShotController && shots.call !== null && needsCall(shots.game) ? table.pockets[shots.call]!.c : null),
+    calledPocket: (): Vec2 | null => {
+      if (online && aiOn() && online.opponentLive?.call !== undefined && online.opponentLive.call !== null) {
+        return table.pockets[online.opponentLive.call]?.c ?? null
+      }
+      return shots instanceof ShotController && shots.call !== null && needsCall(shots.game) ? table.pockets[shots.call]!.c : null
+    },
     /** A rule decision taken (match). */
     decide: decideNow,
     /** The game was changed from outside (debug hooks): the picture, the suggestion and the aim anew. */
@@ -1258,6 +1367,7 @@ export function createSession(d: SessionDeps) {
       if (own()) aimChanged()
       controls(dt)
       aiFrame(dt)
+      syncLive(dt)
       if (replay) {
         const t0 = replay.t
         snap = replay.advance(dt)

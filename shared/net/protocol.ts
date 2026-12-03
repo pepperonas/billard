@@ -36,6 +36,21 @@ export type NetError =
 export type Option = EightOption | SnookerOption
 
 /**
+ * Live turn preview relayed from the active player to the opponent (never authoritative, never carries secret
+ * cheat trajectories): lets the opponent watch live aiming, cue pullback, spin, ball-in-hand moves and pocket calls.
+ */
+export type LivePose = {
+  phase: 'aim' | 'place' | 'call'
+  dir?: { x: number; y: number }
+  back?: number
+  a?: number
+  b?: number
+  elev?: number
+  place?: { x: number; y: number }
+  call?: number | null
+}
+
+/**
  * `v` on create / join / resume: the client's build version (client/src/net/version.ts, the same value the server is
  * built with); a different one is answered with `error version`.
  */
@@ -46,6 +61,7 @@ export type ClientMsg =
   | { t: 'resume'; v: string; code: string; token: string }
   | { t: 'shot'; shotNo: number; input: PlayInput }
   | { t: 'decide'; shotNo: number; option: Option }
+  | { t: 'live'; pose: LivePose }
   /** Asks the server for a `state`. */
   | { t: 'sync' }
   | { t: 'rematch' }
@@ -61,6 +77,7 @@ export type ServerMsg =
   | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[]; eightRules?: EightRules }
   | { t: 'shot'; shotNo: number; seat: Player; input: PlayInput; hash: string; auto: boolean; clock: Clock }
   | { t: 'decided'; shotNo: number; seat: Player; option: Option; hash: string; auto: boolean; clock: Clock }
+  | { t: 'live'; seat: Player; pose: LivePose }
   /**
    * Resume and resync. `pots` (also in `start`): the frame's strokes that potted balls, oldest first, for the trays (a
    * page that reloaded has no log of its own).
@@ -138,6 +155,43 @@ function parseInput(v: unknown): PlayInput | null {
   return out
 }
 
+function parseLivePose(v: unknown): LivePose | null {
+  if (!isObj(v) || !only(v, ['phase', 'dir', 'back', 'a', 'b', 'elev', 'place', 'call'])) return null
+  if (v.phase !== 'aim' && v.phase !== 'place' && v.phase !== 'call') return null
+  const out: LivePose = { phase: v.phase }
+  if (Object.hasOwn(v, 'dir') && v.dir !== undefined) {
+    const dir = vec(v.dir)
+    if (!dir) return null
+    out.dir = dir
+  }
+  if (Object.hasOwn(v, 'back') && v.back !== undefined) {
+    if (!num(v.back)) return null
+    out.back = Math.max(0, Math.min(0.6, v.back))
+  }
+  if (Object.hasOwn(v, 'a') && v.a !== undefined) {
+    if (!num(v.a)) return null
+    out.a = Math.max(-1, Math.min(1, v.a))
+  }
+  if (Object.hasOwn(v, 'b') && v.b !== undefined) {
+    if (!num(v.b)) return null
+    out.b = Math.max(-1, Math.min(1, v.b))
+  }
+  if (Object.hasOwn(v, 'elev') && v.elev !== undefined) {
+    if (!num(v.elev)) return null
+    out.elev = Math.max(0, Math.min(Math.PI / 2, v.elev))
+  }
+  if (Object.hasOwn(v, 'place') && v.place !== undefined) {
+    const place = vec(v.place)
+    if (!place) return null
+    out.place = place
+  }
+  if (Object.hasOwn(v, 'call') && v.call !== undefined) {
+    if (v.call !== null && (!Number.isSafeInteger(v.call) || (v.call as number) < 0 || (v.call as number) > 5)) return null
+    out.call = v.call as number | null
+  }
+  return out
+}
+
 const validVersion = (v: unknown): v is string => typeof v === 'string' && v.length <= VERSION_MAX && VERSION_RE.test(v)
 const HELLO: readonly unknown[] = ['create', 'join', 'resume']
 
@@ -198,6 +252,11 @@ export function parseClient(raw: string): ClientMsg | null {
       if (!only(m, ['t', 'shotNo', 'option']) || !nat(m.shotNo)) return null
       if (typeof m.option !== 'string' || !OPTIONS.has(m.option)) return null
       return { t: 'decide', shotNo: m.shotNo, option: m.option as Option }
+    case 'live': {
+      if (!only(m, ['t', 'pose'])) return null
+      const pose = parseLivePose(m.pose)
+      return pose ? { t: 'live', pose } : null
+    }
     case 'sync':
     case 'rematch':
     case 'leave':

@@ -493,11 +493,12 @@ function frame(now: number): void {
     context.tick(raw)
     if (frames > 0 && !noWarm) warmer.tick()
     updateLamp(stage().lamp, host.ts.table, camera, dt)
+    const occBall = cv ? cv.ball : session.cueBallPos()
     updateRoomOccluders(
       stage().room,
       camera,
       dt,
-      cv ? { x: cv.ball.x, y: host.ts.table.R, z: -cv.ball.y } : undefined,
+      occBall ? { x: occBall.x, y: host.ts.table.R, z: -occBall.y } : undefined,
       cv ? { x: cv.dir.x, y: 0, z: -cv.dir.y } : undefined,
     )
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)

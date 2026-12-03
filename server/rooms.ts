@@ -1,6 +1,6 @@
 import { aiMove } from '../shared/ai/index.ts'
 import { decide, gameHash, newGame, play, potsOf, RERACK_OPTIONS, trimPots, type EightRules, type Game, type GameKind, type PlayInput, type Player, type PotEntry } from '../shared/game/index.ts'
-import { makeCode, type ClientMsg, type Clock, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
+import { makeCode, type ClientMsg, type Clock, type LivePose, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
 import { roomKey } from './address.ts'
 import { BUILD } from './version.ts'
 
@@ -199,6 +199,9 @@ export class Rooms {
       case 'decide':
         if (!at) return conn.send({ t: 'error', reason: 'noRoom' })
         return m.t === 'shot' ? this.shot(at.room, at.seat, m.shotNo, m.input) : this.decision(at.room, at.seat, m.shotNo, m.option)
+      case 'live':
+        if (!at) return
+        return this.live(at.room, at.seat, m.pose)
       case 'sync':
         if (!at) return conn.send({ t: 'error', reason: 'noRoom' })
         return this.sendState(at.room, at.seat)
@@ -209,6 +212,12 @@ export class Rooms {
         if (!at) return conn.send({ t: 'error', reason: 'noRoom' })
         return this.leave(conn)
     }
+  }
+
+  /** Relays the active player's live aiming/placement pose to the opponent only (silent no-op if not their turn). */
+  private live(room: Room, seat: Player, pose: LivePose): void {
+    if (!room.game || room.over || room.game.rules.turn !== seat) return
+    room.seats[1 - seat]?.conn?.send({ t: 'live', seat, pose })
   }
 
   private seat(conn: Conn, name: string): Seat {

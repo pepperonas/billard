@@ -39,7 +39,7 @@ export interface FrameUiDeps {
  */
 export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number): void {
   const busy = s.striking || s.playing()
-  const traj = !d.fixedView && d.cheat?.() ? s.trajectory() : null
+  const traj = !d.fixedView && d.cheat?.() && !s.aiOwns() ? s.trajectory() : null
   ts.guides.set(d.fixedView ? null : s.guide(), d.guideLevel(), traj)
   ts.guides.update(d.camera)
   d.trajOverlay?.update(s.kind, d.hudHidden || d.menuUp() ? null : traj)
@@ -67,7 +67,7 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   // the place / call top view waits for the camera's hold after a stroke
   // (a drag that picked the placed cue ball up again holds the camera and its framing until it is let go)
   const hold = s.holdView()
-  if (!d.fixedView && !busy && !hold && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() ? 'top' : 'aim')
+  if (!d.fixedView && !busy && !hold && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() || s.remoteTop() ? 'top' : 'aim')
   if (!busy && !hold) {
     d.measureSafe()
     d.pocketMask()
