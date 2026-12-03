@@ -7,9 +7,13 @@ export type TrajOverlay = {
   update(kind: GameKind, trajectory: TrajectoryData | null): void
 }
 
+function safetyTier(s: number): 'safe' | 'warn' | 'risk' {
+  return s >= 80 ? 'safe' : s >= 50 ? 'warn' : 'risk'
+}
+
 /**
  * Floating HUD overlay for the full-trajectory preview: shows every ball that will be potted as a shaded 3D ball chip
- * (plus a scratch warning when the cue ball drops). Visibility-only show/hide, memoised so idle frames do zero DOM work.
+ * with its safety score (0–100%), the preview power percentage, and a scratch warning when the cue ball drops.
  */
 export function createTrajOverlay(el: HTMLElement): TrajOverlay {
   let lastKey = ''
@@ -26,7 +30,7 @@ export function createTrajOverlay(el: HTMLElement): TrajOverlay {
       const objects = potted.filter((tr) => !tr.cue)
       const scratch = potted.some((tr) => tr.cue)
       const lang = currentLang()
-      const key = `${lang}:${kind}:${scratch ? 1 : 0}:${objects.map((o) => o.id).join(',')}`
+      const key = `${lang}:${kind}:${trajectory.powerPct}:${scratch ? 1 : 0}:${objects.map((o) => `${o.id}@${o.safety ?? ''}`).join(',')}`
       if (key === lastKey) return
       lastKey = key
 
@@ -47,20 +51,28 @@ export function createTrajOverlay(el: HTMLElement): TrajOverlay {
       } else {
         title.textContent = lang === 'de' ? 'Keine Kugel' : 'No pot'
       }
-      head.append(dot, title)
+      const pwr = document.createElement('span')
+      pwr.className = 'traj-power'
+      pwr.textContent = `${trajectory.powerPct}%`
+      head.append(dot, title, pwr)
       el.append(head)
 
       if (objects.length > 0 || scratch) {
         const list = document.createElement('div')
         list.className = 'traj-balls'
         for (const o of objects) {
+          const s = o.safety ?? 100
+          const tier = safetyTier(s)
           const item = document.createElement('span')
-          item.className = 'traj-ball'
+          item.className = `traj-ball ${tier}`
           const ico = ballIcon(kind, o.id)
           const label = document.createElement('span')
           label.className = 'traj-ball-name'
           label.textContent = kind === 'snooker' ? (o.id <= 15 ? (lang === 'de' ? 'Rot' : 'Red') : ballName(o.id)) : `#${o.id}`
-          item.append(ico, label)
+          const safe = document.createElement('span')
+          safe.className = 'traj-ball-safe'
+          safe.textContent = `${s}%`
+          item.append(ico, label, safe)
           list.append(item)
         }
         if (scratch) {

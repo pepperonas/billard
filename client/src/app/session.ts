@@ -278,7 +278,7 @@ export function createSession(d: SessionDeps) {
     const pull = rawPull > 0.01 ? rawPull : PREVIEW_PULL
     const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(3)}`
     if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }))
+    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), Math.round(pull * 100))
     trajCache = { key, data }
     return data
   }

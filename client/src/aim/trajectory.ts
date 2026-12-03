@@ -5,33 +5,58 @@ export type BallTrack = {
   cue: boolean
   points: Vec2[]
   potted: boolean
+  /** 0–100 confidence that this object ball drops even with slight aim/power jitter. */
+  safety?: number
 }
 
 export type TrajectoryData = {
   tracks: BallTrack[]
+  /** Stroke power percentage (0–100) this preview was simulated at. */
+  powerPct: number
 }
 
 /** Minimum movement (m) between sampled points along a ball's path to keep polylines smooth yet compact. */
 const STEP_DIST2 = 0.014 * 0.014
 /** A ball that moved less than this (m) from its start is treated as undisturbed. */
 const MOVE_EPS2 = 0.002 * 0.002
-const MAX_PREVIEW_TIME = 8
+const MAX_PREVIEW_TIME = 15
+const PERTURB_ANGLE = 0.0061 // ~0.35°
+const PERTURB_POWER = 0.06 // ±6%
 
-/**
- * Simulates the current shot on a cloned world and returns the full polyline path of every ball that moves
- * (cue ball and struck object balls, including spin, cushion bounces and whether each ball drops into a pocket).
- */
-export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot): TrajectoryData {
+function cloneWorld(world: World, table: Table, cuePos: Vec2): World {
   const balls: Ball[] = world.balls.map((b) =>
     b.id === 0
       ? { ...b, p: { x: cuePos.x, y: cuePos.y }, v: { x: 0, y: 0 }, w: { x: 0, y: 0, z: 0 }, z: 0, vz: 0, potted: false, pocket: undefined }
       : { ...b, p: { x: b.p.x, y: b.p.y }, v: { x: 0, y: 0 }, w: { x: 0, y: 0, z: 0 }, z: 0, vz: 0 },
   )
-  const simWorld: World = { ...world, table, balls }
+  return { ...world, table, balls }
+}
+
+function rotateDir(dir: Vec2, rad: number): Vec2 {
+  const c = Math.cos(rad)
+  const s = Math.sin(rad)
+  return { x: dir.x * c - dir.y * s, y: dir.x * s + dir.y * c }
+}
+
+function pottedIdsOf(world: World, table: Table, cuePos: Vec2, shot: Shot): Set<number> {
+  const w = cloneWorld(world, table, cuePos)
+  strikeCue(w, shot)
+  const { events } = simulate(w, undefined, 16, 12)
+  const out = new Set<number>()
+  for (const e of events) if (e.type === 'pocket') out.add(e.a)
+  return out
+}
+
+/**
+ * Simulates the current shot on a cloned world and returns the full polyline path of every ball that moves
+ * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags and pot safety score).
+ */
+export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot, powerPct = 55): TrajectoryData {
+  const simWorld = cloneWorld(world, table, cuePos)
   const start = new Map<number, Vec2>()
   const pts = new Map<number, Vec2[]>()
   const potted = new Set<number>()
-  for (const b of balls) {
+  for (const b of simWorld.balls) {
     if (b.potted) continue
     const p0 = { x: b.p.x, y: b.p.y }
     start.set(b.id, p0)
@@ -40,7 +65,7 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
 
   strikeCue(simWorld, shot)
 
-  simulate(
+  const { events } = simulate(
     simWorld,
     (_t, w) => {
       for (const b of w.balls) {
@@ -75,6 +100,31 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
     if (dx * dx + dy * dy > 1e-6) list.push({ x: b.p.x, y: b.p.y })
   }
 
+  // pocket entry speed per potted ball
+  const potSpeed = new Map<number, number>()
+  for (const e of events) if (e.type === 'pocket' && !potSpeed.has(e.a)) potSpeed.set(e.a, e.speed)
+
+  // if any object ball is potted, run 4 fast micro-perturbations (±6% power, ±0.35° aim) to measure shot safety
+  const pottedObjects = [...potted].filter((id) => id !== 0)
+  const safetyMap = new Map<number, number>()
+  if (pottedObjects.length > 0) {
+    const variants: Shot[] = [
+      { ...shot, power: Math.max(0.1, shot.power * (1 - PERTURB_POWER)) },
+      { ...shot, power: Math.min(8, shot.power * (1 + PERTURB_POWER)) },
+      { ...shot, dir: rotateDir(shot.dir, -PERTURB_ANGLE) },
+      { ...shot, dir: rotateDir(shot.dir, PERTURB_ANGLE) },
+    ]
+    const runs = variants.map((v) => pottedIdsOf(world, table, cuePos, v))
+    for (const id of pottedObjects) {
+      let hits = 0
+      for (const r of runs) if (r.has(id)) hits++
+      const spd = potSpeed.get(id) ?? 0
+      const speedScore = Math.min(1, spd / 0.5) * 20
+      const pct = Math.round(Math.max(5, Math.min(100, hits * 20 + speedScore)))
+      safetyMap.set(id, pct)
+    }
+  }
+
   const tracks: BallTrack[] = []
   for (const [id, list] of pts) {
     if (list.length < 2) continue
@@ -85,7 +135,14 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
       return dx * dx + dy * dy >= MOVE_EPS2
     })
     if (!moved) continue
-    tracks.push({ id, cue: id === 0, points: list, potted: potted.has(id) })
+    const isPotted = potted.has(id)
+    tracks.push({
+      id,
+      cue: id === 0,
+      points: list,
+      potted: isPotted,
+      ...(isPotted && id !== 0 ? { safety: safetyMap.get(id) } : {}),
+    })
   }
-  return { tracks }
+  return { tracks, powerPct }
 }

@@ -517,10 +517,16 @@ body.online { --banner-top: calc(var(--safe-t) + 112px); }
 #traj-overlay.has-pots .traj-dot { background: #62f5b8; opacity: 1; box-shadow: 0 0 10px rgba(98, 245, 184, .8); }
 #traj-overlay.has-scratch .traj-dot { background: #ff7a6b; opacity: 1; box-shadow: 0 0 10px rgba(255, 122, 107, .85); }
 .traj-title { font: 700 11.5px/1.2 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-mute); }
+.traj-power { margin-left: auto; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); font: 700 11px/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 #traj-overlay.has-pots .traj-title { color: #9dfad2; }
 #traj-overlay.has-scratch .traj-title { color: var(--foul); }
 .traj-balls { display: flex; flex-wrap: wrap; gap: 7px; }
 .traj-ball { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 999px; background: rgba(98, 245, 184, .12); border: 1px solid rgba(98, 245, 184, .34); color: var(--ink); font: 650 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.traj-ball.warn { background: rgba(240, 194, 122, .14); border-color: rgba(240, 194, 122, .45); }
+.traj-ball.risk { background: rgba(255, 155, 113, .16); border-color: rgba(255, 155, 113, .5); }
+.traj-ball-safe { padding: 2px 6px; border-radius: 999px; background: rgba(98, 245, 184, .18); color: #9dfad2; font: 700 11.5px/1 system-ui, sans-serif; }
+.traj-ball.warn .traj-ball-safe { background: rgba(240, 194, 122, .22); color: var(--gold); }
+.traj-ball.risk .traj-ball-safe { background: rgba(255, 155, 113, .24); color: #ffb99b; }
 .traj-ball.scratch { background: rgba(255, 122, 107, .16); border-color: rgba(255, 122, 107, .5); color: #ffd6d1; }
 .traj-ball .ball-icon { position: relative; width: 22px; height: 22px; }
 .traj-ball .ball-icon[data-n]::after { content: attr(data-n); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; background: #f7f3ea; color: #18130d; font: 800 8.5px/12px system-ui, sans-serif; text-align: center; letter-spacing: -.04em; }
