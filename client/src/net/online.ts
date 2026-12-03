@@ -1,6 +1,6 @@
 import { eightRulesOf, gameHash, RERACK_OPTIONS, type EightRules, type Game, type GameKind, type PlayInput, type Player } from '../../../shared/game/index.ts'
 import type { AiLevel, AiMove } from '../../../shared/ai/index.ts'
-import type { Clock, LivePose, NetError, Option, ServerMsg } from '../../../shared/net/index.ts'
+import type { Clock, LivePose, NetError, Option, RoomLocation, ServerMsg } from '../../../shared/net/index.ts'
 import type { PotEntry } from '../../../shared/game/index.ts'
 import { BUILD } from './version.ts'
 import type { RunResult, ShotRunner } from '../game/controller.ts'
@@ -9,7 +9,7 @@ import type { Snapshot } from '../playback.ts'
 import type { Connection, ConnStatus } from './connection.ts'
 
 export type RunOut = { result: RunResult; snaps: Snapshot[]; game: Game }
-export type Intent = { t: 'create'; kind: GameKind; name: string; eightRules?: EightRules } | { t: 'join'; code: string; name: string }
+export type Intent = { t: 'create'; kind: GameKind; name: string; eightRules?: EightRules; location?: RoomLocation } | { t: 'join'; code: string; name: string }
 
 /** What the page hears from the room (the session and the flow listen). */
 export type OnlineEvent =
@@ -79,6 +79,8 @@ export class OnlineGame implements ShotRunner {
   kind: GameKind | null = null
   /** The room's 8-ball rules as the server told them (`room`, `start`); null before, and in a snooker room. */
   eightRules: EightRules | null = null
+  /** The host's room/table location (`room`, `start`, `state`), so both players share the same room & table. */
+  location: RoomLocation | null = null
   names: [string, string] = ['', '']
   clock: Clock = null
   opponentAway: { until: number } | null = null
@@ -584,6 +586,7 @@ export class OnlineGame implements ShotRunner {
         this.seat = m.seat
         this.kind = m.kind
         this.eightRules = m.eightRules ?? null
+        if (m.location) this.location = m.location
         this.emit({ t: 'room' })
         return
       case 'start': {
@@ -607,6 +610,7 @@ export class OnlineGame implements ShotRunner {
         this.kind = m.game.kind
         // the server is the authority: the rules are the ones its game was built with
         this.eightRules = m.game.rules.kind === '8ball' ? eightRulesOf(m.game.rules) : null
+        if (m.location) this.location = m.location
         this.adoptState(m.game, m.names, m.seat, m.clock, true)
         this.emit({ t: 'start', game: m.game })
         return
@@ -617,6 +621,7 @@ export class OnlineGame implements ShotRunner {
         this.started = true
         this.kind = m.game.kind
         this.eightRules = m.game.rules.kind === '8ball' ? eightRulesOf(m.game.rules) : null
+        if (m.location) this.location = m.location
         this.adoptState(m.game, m.names, m.seat, m.clock, false)
         if (this.ownAnswer) return this.ownAnswer.resolve({ t: 'state', game: m.game })
         if (this.stateWaiters.size) {

@@ -155,15 +155,27 @@ function goOnline(intent: { intent: 'create'; kind: GameKind; eightRules?: Eight
   const room = new OnlineGame(conn, { runner: workerRunner, checkHash, version: fakeVersion })
   online = room
   room.on((e) => {
+    if (online !== room) return
+    // Sync host's room & table theme to both players as soon as the server reports it
+    if (room.location && (e.t === 'room' || e.t === 'start' || e.t === 'state')) {
+      host.setLocation(room.location)
+      audio.setLocation(room.location)
+    }
     // a new frame, or a resumed one (a reload in a room: `state` without `start`)
-    if (online !== room || !(e.t === 'start' || (e.t === 'state' && host.session.mode !== 'online'))) return
+    if (!(e.t === 'start' || (e.t === 'state' && host.session.mode !== 'online'))) return
     menuUp = false
     // the rules are the server's game's (the client never picks them for a room it plays in)
     host.setGame(e.game.kind, 'online', e.game.rules.kind === '8ball' ? eightRulesOf(e.game.rules) : 'wpa')
   })
   room.begin(
     intent.intent === 'create'
-      ? { t: 'create', kind: intent.kind, name, ...(intent.kind === '8ball' && intent.eightRules ? { eightRules: intent.eightRules } : {}) }
+      ? {
+          t: 'create',
+          kind: intent.kind,
+          name,
+          location: loadSettings().location,
+          ...(intent.kind === '8ball' && intent.eightRules ? { eightRules: intent.eightRules } : {}),
+        }
       : { t: 'join', code: intent.code, name },
   )
 }
@@ -324,6 +336,9 @@ const flow = createFlow({
     dropOnline()
     menuUp = true
     pairing = { ai: null, first: 0 }
+    const loc = loadSettings().location
+    host.setLocation(loc)
+    audio.setLocation(loc)
     host.setGame(host.ts.kind, 'match')
   },
   apply(s, prev) {

@@ -2,6 +2,12 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.15.1] - 2026-12-03
+
+### Fixed
+- **Online Room & Table Sync**: the host's selected room & table theme (`club`, `miami`, `dive`) is now sent on room creation and echoed to the joining player in `room` / `start` / `state` so both players always play in the exact same location on the exact same table (restoring the guest's local preference when returning to the main menu).
+- **High-Camera Overhead Ceiling Fade**: ceiling beams, rafters, HVAC ducts, bar overhead fixtures, and the disco ball now fade out completely in high / top / TV camera angles (`camera.position.y > 1.35`) and across a full 5-point table-bed sightline cross so no dark ceiling beam ever slices across the table while playing or spectating.
+
 ## [1.15.0] - 2026-12-03
 
 ### Added

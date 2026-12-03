@@ -115,7 +115,10 @@ const raycaster = new THREE.Raycaster()
 const dirTmp = new THREE.Vector3()
 const rightTmp = new THREE.Vector3()
 const upVec = new THREE.Vector3(0, 1, 0)
-const targetsTmp = Array.from({ length: 5 }, () => new THREE.Vector3())
+const targetsTmp = Array.from({ length: 10 }, () => new THREE.Vector3())
+
+/** Overhead groups that sit near the ceiling and must always fade out in high / top / TV views. */
+const OVERHEAD_GROUPS = new Set(['ceiling', 'bar-overhead', 'disco'])
 
 /**
  * Per-frame update: checks sightlines from `camera` to the cue ball, cue stick, and aim line
@@ -148,21 +151,23 @@ export function updateRoomOccluders(
         targetsTmp[count++]!.set(cue.x + rightTmp.x * 0.14, cue.y + 0.05, cue.z + rightTmp.z * 0.14)
         targetsTmp[count++]!.set(cue.x - rightTmp.x * 0.14, cue.y + 0.05, cue.z - rightTmp.z * 0.14)
       }
-    } else {
-      // No active cue stick (ball in hand, pocket call, balls rolling or spectating): also check sightlines to the
-      // table bed so overhead ceiling fixtures / pendants blocking the table fade cleanly in multiplayer too.
-      targetsTmp[count++]!.set(0, 0.03, 0)
-      targetsTmp[count++]!.set(-0.55, 0.03, 0)
-      targetsTmp[count++]!.set(0.55, 0.03, 0)
     }
-  } else {
-    // Fallback when no cue is active (e.g. overview/replay): check sightlines across the table bed
-    targetsTmp[count++]!.set(0, 0.03, 0)
-    targetsTmp[count++]!.set(-0.55, 0.03, 0)
-    targetsTmp[count++]!.set(0.55, 0.03, 0)
   }
+  // Always include a 5-point cross across the table bed so ceiling beams, pendants or props blocking any part
+  // of the table (near or far half, in singleplayer or multiplayer) never slip between rays.
+  targetsTmp[count++]!.set(0, 0.03, 0)
+  targetsTmp[count++]!.set(-0.6, 0.03, 0)
+  targetsTmp[count++]!.set(0.6, 0.03, 0)
+  targetsTmp[count++]!.set(0, 0.03, -0.45)
+  targetsTmp[count++]!.set(0, 0.03, 0.45)
 
   const blocked = new Set<FadeGroup>()
+  const hideOverhead = camPos.y > 1.35
+  // High / top / TV cameras look down from near or above the ceiling rafters: fade overhead ceiling structures out
+  // completely, just like the overhead billiard lamp fades in lighting.ts.
+  if (hideOverhead) {
+    for (const grp of cache.groups) if (OVERHEAD_GROUPS.has(grp.key)) blocked.add(grp)
+  }
   for (let i = 0; i < count; i++) {
     const tgt = targetsTmp[i]!
     dirTmp.subVectors(tgt, camPos)
@@ -181,12 +186,17 @@ export function updateRoomOccluders(
 
   const alpha = 1 - Math.exp(-Math.max(0, dt) / FADE_TAU)
   for (const grp of cache.groups) {
-    const goal = blocked.has(grp) ? ROOM_FADE_MIN : 1
+    const overheadHidden = hideOverhead && OVERHEAD_GROUPS.has(grp.key)
+    const goal = overheadHidden ? 0 : blocked.has(grp) ? ROOM_FADE_MIN : 1
     if (Math.abs(grp.fade - goal) < 0.002) grp.fade = goal
     else grp.fade += (goal - grp.fade) * alpha
 
     const faded = grp.fade < 0.995
-    for (const mesh of grp.meshes) mesh.userData[SKIP_OVERRIDE] = faded
+    const visible = grp.fade > 0.01
+    for (const mesh of grp.meshes) {
+      mesh.visible = visible
+      mesh.userData[SKIP_OVERRIDE] = faded
+    }
     for (const s of grp.mats) {
       s.mat.opacity = s.baseOpacity * grp.fade
       const wantTransparent = faded ? true : s.baseTransparent

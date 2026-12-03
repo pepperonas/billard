@@ -1,6 +1,6 @@
 import { aiMove } from '../shared/ai/index.ts'
 import { decide, gameHash, newGame, play, potsOf, RERACK_OPTIONS, trimPots, type EightRules, type Game, type GameKind, type PlayInput, type Player, type PotEntry } from '../shared/game/index.ts'
-import { makeCode, type ClientMsg, type Clock, type LivePose, type NetError, type Option, type ServerMsg } from '../shared/net/index.ts'
+import { makeCode, type ClientMsg, type Clock, type LivePose, type NetError, type Option, type RoomLocation, type ServerMsg } from '../shared/net/index.ts'
 import { roomKey } from './address.ts'
 import { BUILD } from './version.ts'
 
@@ -102,6 +102,8 @@ export class Room {
     now: number,
     /** The 8-ball rules the creator picked (every frame of the room, the rematch too); ignored for snooker. */
     readonly eightRules: EightRules = 'wpa',
+    /** The room/table location picked by the host so both players share the same room & table. */
+    readonly location: RoomLocation = 'club',
   ) {
     this.seats = [first, null]
     this.created = now
@@ -190,7 +192,7 @@ export class Rooms {
     if ((m.t === 'create' || m.t === 'join' || m.t === 'resume') && m.v !== (this.opts.version ?? BUILD)) return conn.send({ t: 'error', reason: 'version' })
     switch (m.t) {
       case 'create':
-        return this.create(conn, m.kind, m.name, m.eightRules ?? 'wpa')
+        return this.create(conn, m.kind, m.name, m.eightRules ?? 'wpa', m.location ?? 'club')
       case 'join':
         return this.join(conn, m.code, m.name)
       case 'resume':
@@ -226,10 +228,10 @@ export class Rooms {
 
   private sendRoom(room: Room, seat: Player): void {
     const s = room.seats[seat]!
-    s.conn?.send({ t: 'room', code: room.code, seat, token: s.token, kind: room.kind, ...room.rulesMsg })
+    s.conn?.send({ t: 'room', code: room.code, seat, token: s.token, kind: room.kind, location: room.location, ...room.rulesMsg })
   }
 
-  private create(conn: Conn, kind: GameKind, name: string, eightRules: EightRules): void {
+  private create(conn: Conn, kind: GameKind, name: string, eightRules: EightRules, location: RoomLocation): void {
     const owner = roomKey(conn.ip)
     // the limits first, so a refused create costs nothing (the room the connection sits in stays as it is); a waiting
     // room of its own that the create replaces frees its place
@@ -241,7 +243,7 @@ export class Rooms {
     this.detach(conn)
     let code = makeCode(this.opts.random)
     while (this.rooms.has(code)) code = makeCode(this.opts.random)
-    const room = new Room(code, kind, this.seat(conn, name), owner, this.now(), kind === '8ball' ? eightRules : 'wpa')
+    const room = new Room(code, kind, this.seat(conn, name), owner, this.now(), kind === '8ball' ? eightRules : 'wpa', location)
     this.rooms.set(code, room)
     this.owned.set(owner, (this.owned.get(owner) ?? 0) + 1)
     this.where.set(conn, { room, seat: 0 })
@@ -285,7 +287,7 @@ export class Rooms {
     this.restartClock(room)
     const names = room.names()
     for (const seat of [0, 1] as const) {
-      room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now), pots: room.pots, ...room.rulesMsg })
+      room.seats[seat]?.conn?.send({ t: 'start', game: room.game, names, seat, clock: room.clockMsg(now), pots: room.pots, location: room.location, ...room.rulesMsg })
     }
     // a seat that is away (dropped before the second player joined, or before the rematch began): the other is told
     for (const seat of [0, 1] as const) {
@@ -342,7 +344,7 @@ export class Rooms {
     const conn = room.seats[seat]?.conn
     if (!conn) return
     if (!room.game) return this.sendRoom(room, seat)
-    conn.send({ t: 'state', game: room.game, names: room.names(), seat, clock: room.clockMsg(this.now()), pots: room.pots })
+    conn.send({ t: 'state', game: room.game, names: room.names(), seat, clock: room.clockMsg(this.now()), pots: room.pots, location: room.location })
     // a finished frame: its end follows the state (a forfeit leaves the rules running, the state alone would not say it)
     if (room.over) conn.send({ t: 'over', ...this.result(room) })
   }

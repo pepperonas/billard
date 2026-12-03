@@ -34,6 +34,7 @@ export type NetError =
   | DecideReason
 
 export type Option = EightOption | SnookerOption
+export type RoomLocation = 'club' | 'miami' | 'dive'
 
 /**
  * Live turn preview relayed from the active player to the opponent (never authoritative, never carries secret
@@ -55,8 +56,8 @@ export type LivePose = {
  * built with); a different one is answered with `error version`.
  */
 export type ClientMsg =
-  /** `eightRules`: the 8-ball rules the creator picked (absent = WPA; ignored for snooker). */
-  | { t: 'create'; v: string; kind: GameKind; name: string; eightRules?: EightRules }
+  /** `eightRules`: the 8-ball rules the creator picked (absent = WPA; ignored for snooker); `location`: host room theme. */
+  | { t: 'create'; v: string; kind: GameKind; name: string; eightRules?: EightRules; location?: RoomLocation }
   | { t: 'join'; v: string; code: string; name: string }
   | { t: 'resume'; v: string; code: string; token: string }
   | { t: 'shot'; shotNo: number; input: PlayInput }
@@ -68,13 +69,13 @@ export type ClientMsg =
   | { t: 'leave' }
 
 export type ServerMsg =
-  /** `eightRules`: the room's 8-ball rules (8-ball rooms only), so the joiner sees what is played. */
-  | { t: 'room'; code: string; seat: Player; token: string; kind: GameKind; eightRules?: EightRules }
+  /** `eightRules`: the room's 8-ball rules (8-ball rooms only), `location`: host's room/table theme. */
+  | { t: 'room'; code: string; seat: Player; token: string; kind: GameKind; eightRules?: EightRules; location?: RoomLocation }
   /**
    * `eightRules` (8-ball only) echoes the rules the server built `game` with; the game's rules state carries the same
    * (`variant`), and that is what the client plays and hashes with — the server is the authority.
    */
-  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[]; eightRules?: EightRules }
+  | { t: 'start'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[]; eightRules?: EightRules; location?: RoomLocation }
   | { t: 'shot'; shotNo: number; seat: Player; input: PlayInput; hash: string; auto: boolean; clock: Clock }
   | { t: 'decided'; shotNo: number; seat: Player; option: Option; hash: string; auto: boolean; clock: Clock }
   | { t: 'live'; seat: Player; pose: LivePose }
@@ -82,7 +83,7 @@ export type ServerMsg =
    * Resume and resync. `pots` (also in `start`): the frame's strokes that potted balls, oldest first, for the trays (a
    * page that reloaded has no log of its own).
    */
-  | { t: 'state'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[] }
+  | { t: 'state'; game: Game; names: [string, string]; seat: Player; clock: Clock; pots: PotEntry[]; location?: RoomLocation }
   | { t: 'away'; seat: Player; until: number }
   | { t: 'back'; seat: Player }
   | { t: 'over'; winner: Player; forfeit: boolean }
@@ -228,11 +229,15 @@ export function parseClient(raw: string): ClientMsg | null {
   if (!isObj(m)) return null
   switch (m.t) {
     case 'create': {
-      if (!only(m, ['t', 'v', 'kind', 'name', 'eightRules']) || !validVersion(m.v) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
+      if (!only(m, ['t', 'v', 'kind', 'name', 'eightRules', 'location']) || !validVersion(m.v) || (m.kind !== '8ball' && m.kind !== 'snooker') || typeof m.name !== 'string') return null
       const out: ClientMsg = { t: 'create', v: m.v, kind: m.kind, name: cleanName(m.name) }
       if (Object.hasOwn(m, 'eightRules')) {
         if (m.eightRules !== 'wpa' && m.eightRules !== 'pub') return null
         out.eightRules = m.eightRules
+      }
+      if (Object.hasOwn(m, 'location')) {
+        if (m.location !== 'club' && m.location !== 'miami' && m.location !== 'dive') return null
+        out.location = m.location
       }
       return out
     }

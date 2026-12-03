@@ -52,4 +52,22 @@ describe('multiplayer live-pose protocol & relay', () => {
     expect(c0.sent).toEqual([])
     expect(c1.sent).toEqual([])
   })
+
+  it('syncs the host room location (e.g. dive) to both host and joining guest in room/start/state', () => {
+    let tok = 0
+    const rooms = new Rooms({ now: () => 1000, random: () => 0.25, token: () => `tok${++tok}`, seed: () => 42, version: 'dev' })
+    const c0 = fakeConn('1.1.1.1')
+    const c1 = fakeConn('2.2.2.2')
+
+    const parsed = parseClient(JSON.stringify({ t: 'create', v: 'dev', kind: '8ball', name: 'Host', location: 'dive' }))
+    expect(parsed).toEqual({ t: 'create', v: 'dev', kind: '8ball', name: 'Host', location: 'dive' })
+
+    rooms.message(c0, parsed!)
+    const roomMsg = c0.sent.find((m) => m.t === 'room') as Extract<ServerMsg, { t: 'room' }>
+    expect(roomMsg.location).toBe('dive')
+
+    rooms.message(c1, { t: 'join', v: 'dev', code: roomMsg.code, name: 'Guest' })
+    const start1 = c1.sent.find((m) => m.t === 'start') as Extract<ServerMsg, { t: 'start' }>
+    expect(start1.location).toBe('dive')
+  })
 })
