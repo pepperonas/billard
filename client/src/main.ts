@@ -4,6 +4,7 @@ import { setLang, t } from './i18n.ts'
 import { CAM_MODES, isSpectator } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
+import { updateRoomOccluders } from './render/room-fade.ts'
 import { useOldPockets } from './render/table-geom.ts'
 import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
@@ -474,7 +475,8 @@ function frame(now: number): void {
     // a dull knock where a potted ball hits the back of the pocket or lands (on the playback clock: slow motion, replays)
     for (const th of st.balls.takeThuds()) audio.sink.thud(th.speed, th.soft)
   }
-  st.cue.pose(view === null ? session.cueView() : null)
+  const cv = view === null ? session.cueView() : null
+  st.cue.pose(cv)
   frameUi(uiDeps, host.ts, session, time)
   if (played) debug.balls(host.session.playT, freezeAt !== null && host.session.playT >= freezeAt)
   const prep = host.ts.levels.preparing
@@ -498,6 +500,13 @@ function frame(now: number): void {
     context.tick(raw)
     if (frames > 0 && !noWarm) warmer.tick()
     updateLamp(stage().lamp, host.ts.table, camera, dt)
+    updateRoomOccluders(
+      stage().room,
+      camera,
+      dt,
+      cv ? { x: cv.ball.x, y: host.ts.table.R, z: -cv.ball.y } : undefined,
+      cv ? { x: cv.dir.x, y: 0, z: -cv.dir.y } : undefined,
+    )
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)
     post.render()
     frames++

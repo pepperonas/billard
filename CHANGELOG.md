@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.13.2] - 2026-12-03
+
+### Added
+- Dynamic room-occluder transparency: any room object (bar pendants, overhead stemware rack, disco ball, bar stools, palms, ceiling beams, etc.) obstructing the sightline to the cue stick, cue ball, or aim line smoothly fades out to high transparency (including emissive glow) and fades smoothly back in once clear.
+
 ## [1.13.1] - 2026-12-03
 
 ### Fixed
