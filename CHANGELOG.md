@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.11.2] - 2026-12-03
+
+### Changed
+- Richer **Miami Vice** nightclub details: panoramic Ocean Drive twilight skyline window with Art Deco brass mullions, raised DJ booth with twin turntables, PA speakers & glowing equalizer wall, fluted brass bar front with cocktails, U-shaped velvet VIP lounge with cocktail table & neon sunburst sculpture, coffered ceiling with mirror disco ball, brass floor inlay, and lush two-tier corner palms.
+
 ## [1.11.1] - 2026-12-03
 
 ### Fixed
