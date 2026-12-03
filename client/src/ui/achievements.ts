@@ -118,6 +118,16 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
       })
       chips.append(b)
     }
+    chips.append(
+      toolBtn('ach-add', t('ach.add'), () => {
+        const n = window.prompt(t('ach.addPrompt'), '')
+        const created = n ? store.create(n) : null
+        if (created) {
+          chosen = created.name
+          draw()
+        }
+      }),
+    )
     const p = chosen ? store.find(chosen) : null
     view.replaceChildren(p ? achievementList(p) : empty())
     tools.replaceChildren()
@@ -153,7 +163,11 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
   function drawAccount(): void {
     acct.replaceChildren()
     const st = account?.state
-    if (!account || !st?.enabled) return
+    if (!account || !st?.enabled) {
+      acct.classList.add('gone')
+      return
+    }
+    acct.classList.remove('gone')
     const p = document.createElement('p')
     p.className = 'ach-account-text'
     p.id = 'ach-account-text'
@@ -162,7 +176,7 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
     if (!st.signedIn) {
       p.textContent = t('acct.pitch')
       const a = document.createElement('a')
-      a.className = 'chip'
+      a.className = 'chip ach-signin'
       a.id = 'ach-signin'
       a.href = './api/google/start'
       a.textContent = t('acct.signIn')
@@ -176,8 +190,9 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
       ex.setAttribute('download', 'billard-konto.json')
       ex.textContent = t('acct.export')
       row.append(
-        toolBtn('ach-signout', t('acct.signOut'), () => void account.signOut()),
+        toolBtn('ach-sync', t('acct.syncNow'), () => void account.sync()),
         ex,
+        toolBtn('ach-signout', t('acct.signOut'), () => void account.signOut()),
         toolBtn('ach-delete-account', t('acct.delete'), () => {
           if (window.confirm(t('acct.deleteConfirm'))) void account.remove()
         }),
@@ -185,11 +200,16 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
     }
     acct.append(p, row)
   }
-  account?.onChange(() => drawAccount())
-  store.onChange(() => {
+  const unsubAcct = account?.onChange(() => {
+    if (!body.isConnected) return
+    drawAccount()
+    if (!chosen || !store.find(chosen)) chosen = store.list[0]?.name ?? null
+    draw()
+  })
+  const unsubStore = store.onChange(() => {
     if (body.isConnected) draw()
   })
-  body.append(chips, view, tools, acct)
+  body.append(acct, chips, tools, view)
   draw()
   drawAccount()
   let m: Modal | null = null
@@ -198,8 +218,12 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
     className: 'menu guide-dialog ach-dialog',
     body,
     dismissible: true,
+    onClose: () => {
+      unsubAcct?.()
+      unsubStore()
+    },
     buttons: [{ label: () => t('settings.done'), primary: true, id: 'ach-done', onClick: () => m?.close() }],
-    focus: () => body.querySelector<HTMLElement>('.ach-chip[aria-checked="true"]') ?? body.querySelector('summary'),
+    focus: () => body.querySelector<HTMLElement>('.ach-chip[aria-checked="true"]') ?? body.querySelector<HTMLElement>('#ach-signin, #ach-add') ?? body.querySelector('summary'),
   })
   return m
 }

@@ -199,6 +199,8 @@ export function createFlow(d: FlowDeps) {
       settings: openSettings,
       ...(d.noGuide ? {} : { guide: () => void guideDialog(d.padVendor), about: () => void aboutDialog() }),
       achievements: openAchievements,
+      account,
+      profiles,
     })
   }
 
@@ -370,11 +372,9 @@ export function createFlow(d: FlowDeps) {
         lastSession = s
         lastModel = null
         banner.hide()
-        if (dialog) {
-          dialog.close()
-          dialog = null
-          dialogFor = null
-        }
+        if (dialog) dialog.close()
+        dialog = null
+        dialogFor = null
         // online the joiner never saw the creator's choice: every new frame names the 8-ball rules it is played by
         const gr = s.shots.game.rules
         if (s.mode === 'online' && gr.kind === '8ball' && !d.hidden) {
@@ -458,10 +458,12 @@ export function createFlow(d: FlowDeps) {
               on.rematch()
             } else {
               dialog = null
+              dialogFor = null
               d.restart()
             }
           }, () => {
             dialog = null
+            dialogFor = null
             on?.leave()
             d.mainMenu()
             openStart(choice.kind)

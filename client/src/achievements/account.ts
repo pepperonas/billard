@@ -17,8 +17,12 @@ export class Account {
   constructor(private store: ProfileStore, private f: Fetch = (u, i) => fetch(u, i)) {
     store.onChange(() => this.later())
   }
-  onChange(fn: () => void): void {
+  onChange(fn: () => void): () => void {
     this.listeners.push(fn)
+    return () => {
+      const i = this.listeners.indexOf(fn)
+      if (i >= 0) this.listeners.splice(i, 1)
+    }
   }
   private set(s: Partial<AccountState>): void {
     this.state = { ...this.state, ...s }

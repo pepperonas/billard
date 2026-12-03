@@ -121,6 +121,14 @@ export class ProfileStore {
     this.list.push(p)
     return p
   }
+  /** Adds a new player profile by name; returns null if empty or already taken. */
+  create(name: string, now: Date = new Date()): Profile | null {
+    const n = name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX)
+    if (!n || this.find(n)) return null
+    const p = this.get(n, now)
+    this.save()
+    return p
+  }
   remove(name: string): void {
     const p = this.find(name)
     this.list = this.list.filter((q) => !same(q.name, name))
@@ -151,7 +159,11 @@ export class ProfileStore {
     }
     if (notify) for (const l of this.listeners) l()
   }
-  onChange(f: () => void): void {
+  onChange(f: () => void): () => void {
     this.listeners.push(f)
+    return () => {
+      const i = this.listeners.indexOf(f)
+      if (i >= 0) this.listeners.splice(i, 1)
+    }
   }
 }

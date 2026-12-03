@@ -44,17 +44,20 @@ export function freeSpot(w: World, zone: Zone, id = CUE): Vec2 | null {
   const snooker = t.kind === 'snooker'
   const want = zone === 'kitchen' ? { x: poolSpots(t).headX - 0.06, y: 0 } : zone === 'd' || snooker ? { x: baulkX(t) - 0.12, y: 0.08 } : { x: -t.length / 4, y: 0 }
   if (roomy(w, zone, want, id)) return want
-  let best: Vec2 | null = null
-  let bestD = Infinity
-  for (let x = -t.length / 2; x <= t.length / 2; x += 0.01)
-    for (let y = -t.width / 2; y <= t.width / 2; y += 0.01) {
-      const d = (x - want.x) ** 2 + (y - want.y) ** 2
-      if (d < bestD && roomy(w, zone, { x, y }, id)) {
-        best = { x, y }
-        bestD = d
+  const scan = (ok: (p: Vec2) => boolean): Vec2 | null => {
+    let best: Vec2 | null = null
+    let bestD = Infinity
+    for (let x = -t.length / 2; x <= t.length / 2; x += 0.01)
+      for (let y = -t.width / 2; y <= t.width / 2; y += 0.01) {
+        const d = (x - want.x) ** 2 + (y - want.y) ** 2
+        if (d < bestD && ok({ x, y })) {
+          best = { x, y }
+          bestD = d
+        }
       }
-    }
-  return best
+    return best
+  }
+  return scan((p) => roomy(w, zone, p, id)) ?? (placeOk(w, zone, want, id) ? want : scan((p) => placeOk(w, zone, p, id)))
 }
 
 /**

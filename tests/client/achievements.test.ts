@@ -203,15 +203,27 @@ describe('profiles', () => {
     expect(Object.keys(l[0]!.unlocked)).toEqual(['firstPot'])
     expect(l[0]!.stats.pots).toBe(4)
   })
-  it('the store keeps profiles across a reload, renames and deletes', () => {
+  it('the store keeps profiles across a reload, creates, renames and deletes', () => {
     const mem = new Mem()
     const st = new ProfileStore(mem)
+    expect(st.create('  ')).toBeNull()
+    const created = st.create('  Ada  ')
+    expect(created?.name).toBe('Ada')
+    expect(st.create('ada')).toBeNull()
+    let calls = 0
+    const unsub = st.onChange(() => calls++)
     st.get('Ana', new Date()).stats.pots = 3
     st.save()
+    expect(calls).toBe(1)
+    unsub()
+    st.save()
+    expect(calls).toBe(1)
     const again = new ProfileStore(mem)
     expect(again.find('ana')?.stats.pots).toBe(3)
+    expect(again.find('ada')?.name).toBe('Ada')
     expect(again.rename('Ana', 'Anna')).toBe(true)
     again.remove('Anna')
+    again.remove('Ada')
     expect(new ProfileStore(mem).list).toEqual([])
     mem.setItem(PROFILES_KEY, '{broken')
     expect(new ProfileStore(mem).list).toEqual([])

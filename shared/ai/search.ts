@@ -63,7 +63,8 @@ function fallback(g: Game, starts: Vec2[]): Candidate {
     })
     c.call = near
   }
-  if (g.rules.kind === 'snooker' && needsNomination(g.rules) && target && target.id >= 16 && target.id <= 21) c.nominate = target.id
+  if (g.rules.kind === 'snooker' && needsNomination(g.rules) && target && target.id >= 16 && target.id <= 21 && !(g.rules.freeBall && target.id === g.rules.on))
+    c.nominate = target.id
   return c
 }
 

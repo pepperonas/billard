@@ -221,9 +221,13 @@ describe('service worker', () => {
     expect(((await w.get('/assets/tex/wood-1024.webp')) as Res).body).toBe('A:assets/tex/wood-256.webp')
   })
 
-  it('the websocket path and other origins are never intercepted', async () => {
+  it('the websocket path, the account API and other origins are never intercepted', async () => {
     const w = boot(FILES_A)
     expect(await w.get('/ws')).toBe('passed')
+    expect(await w.get('/api/google')).toBe('passed')
+    expect(await w.get('/api/me')).toBe('passed')
+    expect(await w.get('/api/google/start', 'navigate')).toBe('passed')
+    expect(await w.get('/api/google/callback?code=x&state=y', 'navigate')).toBe('passed')
     expect(await w.fire('fetch', { request: { url: 'https://elsewhere.test/x.js', mode: 'cors', method: 'GET' } })).toBe('passed')
     expect(await w.get('/x', 'cors', 'POST')).toBe('passed')
   })

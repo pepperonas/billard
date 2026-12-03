@@ -494,6 +494,7 @@ describe('Fix-Welle Schritt 3: nicht vertrauenswürdige Eingaben', () => {
       expect(snap(e)).toEqual(e0)
     }
     expect(decide(e, 'bihKitchen')).toEqual({ ok: true })
+    expect(ballOf(e.world, 0).potted).toBe(true)
   })
 
   it('decide: Invariantenverletzung wirft, bevor das Spiel verändert wird', () => {

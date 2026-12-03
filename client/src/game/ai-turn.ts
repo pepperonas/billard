@@ -90,9 +90,10 @@ export class AiTurn {
     this.remote = o.remote ?? false
   }
 
-  /** The table refused the last action (placement, decision or stroke): counted as a failure of this position (not for a remote move). */
+  /** The table refused the last action (placement, decision or stroke): counted as a failure of this position (remote: drops to idle and asks the server again). */
   refused(): void {
-    if (!this.remote) this.refusal = true
+    if (this.remote) this.drop()
+    else this.refusal = true
   }
 
   /** „Computer denkt …“: a request is out, or its answer waits for the minimum think time. Never for a remote move. */

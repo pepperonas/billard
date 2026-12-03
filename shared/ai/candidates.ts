@@ -99,10 +99,11 @@ export function candidates(g: Game, cue: Vec2): Candidate[] {
 
   const needCall = g.rules.kind === '8ball' && needsCall(g)
   const nominate = g.rules.kind === 'snooker' && needsNomination(g.rules)
+  const canNominate = (id: number) => nominate && isColour(id) && !(g.rules.kind === 'snooker' && g.rules.freeBall && id === g.rules.on)
   const extras = (target: number, pocket: number): Partial<Candidate> => {
     const e: Partial<Candidate> = {}
     if (needCall) e.call = pocket
-    if (nominate && isColour(target)) e.nominate = target
+    if (canNominate(target)) e.nominate = target
     return e
   }
 
@@ -134,7 +135,7 @@ export function candidates(g: Game, cue: Vec2): Candidate[] {
     t.pockets.forEach((pk, pi) => {
       if (len({ x: pk.c.x - tg.p.x, y: pk.c.y - tg.p.y }) < len({ x: t.pockets[near]!.c.x - tg.p.x, y: t.pockets[near]!.c.y - tg.p.y })) near = pi
     })
-    const safetyExtras: Partial<Candidate> = { ...(needCall ? { call: near } : {}), ...(nominate && isColour(id) ? { nominate: id } : {}) }
+    const safetyExtras: Partial<Candidate> = { ...(needCall ? { call: near } : {}), ...(canNominate(id) ? { nominate: id } : {}) }
     const dc = { x: tg.p.x - cue.x, y: tg.p.y - cue.y }
     if (len(dc) < 1e-9) continue
     const d = unit(dc)

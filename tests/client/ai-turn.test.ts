@@ -330,6 +330,27 @@ describe('AiTurn', () => {
       expect(runner.think.mock.calls.map((c) => c[2])).toEqual([g.seed]) // no second request with seed + 1
     })
 
+    it('remote: refused() drops back to idle and asks the server again instead of hanging in done', async () => {
+      const g = game(1)
+      const runner = onDemand()
+      const ai = new AiTurn({ player: 1, level: 0, runner, minThink: 0, remote: true })
+      const ctx = () => ({ game: g, phase: 'aim' as ShotPhase, blocked: false })
+      ai.update(DT, ctx())
+      expect(runner.think).toHaveBeenCalledTimes(1)
+      runner.answer(0, shotMove)
+      await flush()
+      const f1 = await run(ai, 2, ctx)
+      expect(strikesOf(f1)).toEqual([input])
+      // table refused or stroke was lost: remote turn must re-ask instead of staying stuck in done
+      ai.refused()
+      ai.update(DT, ctx())
+      expect(runner.think).toHaveBeenCalledTimes(2)
+      runner.answer(1, shotMove)
+      await flush()
+      const f2 = await run(ai, 2, ctx)
+      expect(strikesOf(f2)).toEqual([input])
+    })
+
     it('a fallback that cannot be made releases the position at the second failure', async () => {
       const g = game(1)
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

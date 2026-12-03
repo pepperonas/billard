@@ -2,6 +2,19 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.10.1] - 2026-12-03
+
+### Added
+- Google sign-in and player management bar directly in the start menu, plus player name autocomplete from saved profiles.
+- Add new player profiles directly from the Players & Achievements dialog (even before playing a stroke), and trigger a manual sync.
+- Version number shown at the bottom of the start and pause menus.
+
+### Changed
+- Account controls and player management sit at the top of the Players & Achievements dialog instead of below all 100 achievements.
+
+### Fixed
+- The service worker no longer intercepts `/api/*` requests (Google OAuth redirects and account sync).
+
 ## [1.10.0] - 2026-12-01
 
 ### Added

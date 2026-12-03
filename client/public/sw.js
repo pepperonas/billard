@@ -59,8 +59,8 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
-  // other origins and the duel's socket path are never touched
-  if (url.origin !== location.origin || url.pathname.endsWith('/ws')) return
+  // other origins, the duel's socket path and the account API are never touched
+  if (url.origin !== location.origin || url.pathname.endsWith('/ws') || url.pathname.includes('/api/')) return
   if (request.mode === 'navigate') {
     // The page: network first, so a deploy shows at once; the cached copy only when offline. Only the game itself (the
     // scope root or its index.html) is the offline start page './'; any other page (the privacy page) is stored under its

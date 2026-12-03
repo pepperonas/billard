@@ -25,5 +25,5 @@ export default defineConfig(({ command }) => ({
       output: { manualChunks: (id) => (id.includes('node_modules/three') ? 'three' : undefined) },
     },
   },
-  server: { fs: { allow: ['..'] }, proxy: { '/ws': { target: 'ws://127.0.0.1:4279', ws: true } } },
+  server: { fs: { allow: ['..'] }, proxy: { '/ws': { target: 'ws://127.0.0.1:4279', ws: true }, '/api': { target: 'http://127.0.0.1:4279' } } },
 }))

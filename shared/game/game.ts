@@ -229,6 +229,9 @@ export function decide(g: Game, o: EightOption | SnookerOption): DecideResult {
         world = copyWorld(world)
         putAt(world, 8, respotOnAxis(world, 8, poolSpots(world.table).foot))
       }
+    } else if (o === 'bihKitchen') {
+      world = copyWorld(world)
+      world.balls.find((b) => b.id === CUE_ID)!.potted = true
     }
   } else {
     if (!SNOOKER_OPTIONS.includes(o)) return { ok: false, reason: 'decisionInvalid' }

@@ -9,6 +9,9 @@ import type { AiLevel } from '../../../shared/ai/index.ts'
 import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
 import { CONTROLS_HELP, PAD_HELP, padHelpTitle, padLabels } from './hint.ts'
 import type { PadVendor } from '../input/pad-nav.ts'
+import { VERSION } from './about.ts'
+import type { Account } from '../achievements/account.ts'
+import type { ProfileStore } from '../achievements/profiles.ts'
 
 /**
  * What the start menu sets up: the game, the mode (two players, against the computer, training), the players' names as
@@ -93,6 +96,9 @@ export function startMenu(o: {
   guide?: () => void
   achievements?: () => void
   about?: () => void
+  /** Optional Google account and player profiles: sign-in bar, player management shortcut and name autocomplete. */
+  account?: Account | null
+  profiles?: ProfileStore | null
   /** The connection state (app/pwa.ts): offline the „Online“ mode is disabled with a hint. */
   net?: { offline(): boolean; onChange(f: () => void): () => void }
 }): Modal {
@@ -118,6 +124,7 @@ export function startMenu(o: {
     input.maxLength = NAME_MAX
     input.autocomplete = 'off'
     input.spellcheck = false
+    if (o.profiles) input.setAttribute('list', 'menu-player-list')
     prop(input, 'placeholder', () => tf('menu.player', { n: i + 1 }))
     attr(input, 'aria-label', () => tf('menu.nameLabel', { n: i + 1 }))
     input.value = c.names[i]
@@ -213,6 +220,47 @@ export function startMenu(o: {
       showMode()
     }
   }
+  const playerList = document.createElement('datalist')
+  playerList.id = 'menu-player-list'
+  const fillPlayers = () => {
+    playerList.replaceChildren()
+    for (const p of o.profiles?.list ?? []) {
+      const opt = document.createElement('option')
+      opt.value = p.name
+      playerList.append(opt)
+    }
+  }
+  fillPlayers()
+  const acctBar = document.createElement('div')
+  acctBar.className = 'menu-account'
+  const drawAccount = () => {
+    acctBar.replaceChildren()
+    const st = o.account?.state
+    if (st?.enabled) {
+      if (!st.signedIn) {
+        const a = txt(document.createElement('a'), () => t('acct.signIn'))
+        a.className = 'chip ach-signin'
+        a.id = 'menu-signin'
+        a.href = './api/google/start'
+        acctBar.append(a)
+      } else {
+        const status = txt(document.createElement('span'), () => (o.account?.state.syncing ? t('acct.syncing') : t('acct.signedInShort')))
+        status.className = 'menu-account-status'
+        status.id = 'menu-account-status'
+        acctBar.append(status)
+      }
+    }
+    if (o.achievements) {
+      const btn = txt(document.createElement('button'), () => t(st?.signedIn ? 'ach.manageAccount' : 'ach.manage'))
+      btn.type = 'button'
+      btn.className = 'chip'
+      btn.id = 'menu-players'
+      btn.addEventListener('click', o.achievements)
+      acctBar.append(btn)
+    }
+    acctBar.classList.toggle('gone', acctBar.childElementCount === 0)
+  }
+  drawAccount()
   body.append(
     tag,
     segment('menu.game', 'menu-game', [['8ball', 'menu.eight'], ['snooker', 'menu.snooker']], c.kind, (k) => {
@@ -227,11 +275,18 @@ export function startMenu(o: {
     roomSeg,
     codeField,
     names,
+    ...(o.profiles ? [playerList] : []),
     help,
+    acctBar,
   )
   let m: Modal | null = null
-  // the connection changes while the menu is open: follow it, and stop when the menu closes (onClose below)
+  // the connection, account and profiles can change while the menu is open: follow them, and stop on close
   const unsubscribe = o.net?.onChange(showNet)
+  const unsubAcct = o.account?.onChange(() => {
+    drawAccount()
+    fillPlayers()
+  })
+  const unsubProfiles = o.profiles?.onChange(fillPlayers)
   function play(): void {
     if (c.mode === 'online' && o.net?.offline()) return
     const done = finishChoice(c, [inputs[0]!.value, inputs[1]!.value], codeInput.value)
@@ -249,7 +304,11 @@ export function startMenu(o: {
     className: 'menu start',
     body,
     dismissible: false,
-    onClose: () => unsubscribe?.(),
+    onClose: () => {
+      unsubscribe?.()
+      unsubAcct?.()
+      unsubProfiles?.()
+    },
     buttons: [
       { label: playLabel, primary: true, id: 'menu-play', onClick: play },
       { label: () => t('menu.settings'), id: 'menu-settings', onClick: o.settings },
@@ -289,6 +348,11 @@ function legalFooter(): HTMLElement {
     a.href = l.href
     foot.append(a)
   }
+  const ver = document.createElement('span')
+  ver.className = 'menu-version'
+  ver.id = 'menu-version'
+  ver.textContent = `v${VERSION}`
+  foot.append(ver)
   // a plain click opens the text as a dialog; the address stays for no-JS visitors, crawlers and a new tab
   bindLegalLinks(foot)
   return foot
@@ -319,6 +383,11 @@ export function pauseMenu(o: { resume(): void; settings(): void; controls?: () =
       { label: () => t(o.online ? 'online.leave' : 'menu.main'), id: 'pause-main', onClick: close(o.main) },
     ],
   })
+  const ver = document.createElement('p')
+  ver.className = 'menu-version pause-version'
+  ver.id = 'pause-version'
+  ver.textContent = `v${VERSION}`
+  m.el.append(ver)
   return m
 }
 

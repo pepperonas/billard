@@ -9,9 +9,13 @@ export interface AiWorkerLike {
   terminate(): void
   onmessage: ((e: { data: FromAi }) => void) | null
   onerror: ((e: unknown) => void) | null
+  onmessageerror?: ((e: unknown) => void) | null
 }
 
-type Pending = { msg: ToAi; resolve: (m: AiMove | null) => void; reject: (e: Error) => void }
+/** Longest time (ms) a worker search may take before it is terminated so the game never hangs on "Computer denkt …". */
+export const AI_TIMEOUT_MS = 15_000
+
+type Pending = { msg: ToAi; resolve: (m: AiMove | null) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> | null }
 
 /**
  * The computer's search in a worker of its own (the stroke worker stays free). One worker, one handler dispatching
@@ -31,6 +35,7 @@ export class AiRunner {
   constructor(
     private readonly create: () => AiWorkerLike | null,
     private readonly onNote: (n: 'aiFallback') => void = () => {},
+    private readonly timeoutMs = AI_TIMEOUT_MS,
   ) {}
 
   /** Searches run on the main thread now (a worker failed). */
@@ -41,12 +46,23 @@ export class AiRunner {
   think(game: Game, level: AiLevel, seed: number): Promise<AiMove | null> {
     const msg: ToAi = { id: this.nextId++, game, level, seed }
     return new Promise((resolve, reject) => {
-      this.pending.set(msg.id, { msg, resolve, reject })
+      const entry: Pending = { msg, resolve, reject, timer: null }
+      this.pending.set(msg.id, entry)
       const w = this.ensure()
       if (!w) return this.here(msg.id)
+      entry.timer = setTimeout(() => {
+        const p = this.take(msg.id)
+        if (!p) return
+        if (this.worker === w) this.kill(w)
+        p.reject(new Error('ai worker timeout'))
+      }, this.timeoutMs)
       try {
         w.postMessage(msg)
       } catch {
+        if (entry.timer !== null) {
+          clearTimeout(entry.timer)
+          entry.timer = null
+        }
         this.here(msg.id)
       }
     })
@@ -56,6 +72,7 @@ export class AiRunner {
   cancel(): void {
     const all = [...this.pending.values()]
     this.pending.clear()
+    for (const p of all) if (p.timer !== null) clearTimeout(p.timer)
     if (all.length && this.worker) this.kill(this.worker)
     for (const p of all) p.resolve(null)
   }
@@ -87,21 +104,36 @@ export class AiRunner {
     {
       w.onmessage = (e) => {
         if (w !== this.worker) return
-        const p = this.pending.get(e.data.id)
-        if (!p) return // cancelled
-        this.pending.delete(e.data.id)
+        const p = this.take(e.data.id)
+        if (!p) return // cancelled or timed out
         if ('move' in e.data) p.resolve(e.data.move)
         else p.reject(new Error(e.data.error))
       }
       // a crash: the worker is dropped, its requests are answered on the main thread
-      w.onerror = () => {
+      const crash = () => {
         if (w !== this.worker) return
         this.kill(w)
         this.breaks()
-        for (const id of [...this.pending.keys()]) this.here(id)
+        for (const [id, p] of [...this.pending]) {
+          if (p.timer !== null) {
+            clearTimeout(p.timer)
+            p.timer = null
+          }
+          this.here(id)
+        }
       }
+      w.onerror = crash
+      w.onmessageerror = crash
     }
     return w
+  }
+
+  private take(id: number): Pending | null {
+    const p = this.pending.get(id)
+    if (!p) return null
+    if (p.timer !== null) clearTimeout(p.timer)
+    this.pending.delete(id)
+    return p
   }
 
   /** Called only while not yet broken (a failed `create`, or an error of the live worker): the note comes once. */
@@ -115,6 +147,7 @@ export class AiRunner {
     try {
       w.onmessage = null
       w.onerror = null
+      w.onmessageerror = null
       w.terminate()
     } catch {
       /* already gone */
@@ -124,9 +157,8 @@ export class AiRunner {
   /** Answers request `id` on the main thread, after the current frame (unless it was cancelled meanwhile). */
   private here(id: number): void {
     setTimeout(() => {
-      const p = this.pending.get(id)
+      const p = this.take(id)
       if (!p) return
-      this.pending.delete(id)
       const r = handleAi(p.msg)
       if ('move' in r) p.resolve(r.move)
       else p.reject(new Error(r.error))

@@ -297,6 +297,16 @@ describe('placements', () => {
     expect(Math.min(...spots.map((q) => Math.hypot(q.x - ps[0]!.x, q.y - ps[0]!.y)))).toBeLessThan(0.01)
     expect(ps.length).toBeGreaterThan(1)
   })
+  it('snooker free ball in colours sequence: never nominates the ball on itself', () => {
+    const g = newGame('snooker', 1, 0)
+    g.shotNo = 10
+    for (const b of g.world.balls) if (b.id >= 1 && b.id <= 15) b.potted = true
+    g.rules = { ...(g.rules as SnookerState), on: 16, freeBall: true, ballInHand: 'none' }
+    const cs = candidates(g, cueOf(g))
+    expect(cs.length).toBeGreaterThan(0)
+    expect(cs.some((c) => c.nominate === 16)).toBe(false)
+    for (const c of cs) if (c.target === 16) expect(c.nominate).toBeUndefined()
+  })
   it('no ball in hand: empty', () => {
     expect(placements(openEight())).toEqual([])
   })
