@@ -79,41 +79,21 @@ describe('PadRouter: the power control at the table', () => {
     r.frame(10)
     expect(r.intents().power).toBe(0)
   })
-  it('D-pad ↑/↓: one step at the press, held: again after 400 ms and then every 60 ms; no zoom', () => {
+  it('D-pad ↑/↓ zooms directly at the table (no LB needed) and steps no power', () => {
     expect([POWER_REPEAT_AFTER, POWER_REPEAT_EVERY]).toEqual([400, 60])
-    const e = env('table')
-    const r = new PadRouter(e)
-    r.frame(0)
-    const steps: number[] = []
-    const at = (t: number, p: Pad) => {
-      e.set([p])
-      r.frame(t)
-      steps.push(r.intents().powerStep)
-      expect(r.intents().zoom).toBe(0)
-    }
-    at(10, press(pad(), 12))
-    at(200, press(pad(), 12))
-    at(409, press(pad(), 12))
-    at(410, press(pad(), 12))
-    at(469, press(pad(), 12))
-    at(470, press(pad(), 12))
-    at(530, press(pad(), 12))
-    at(540, pad())
-    at(550, press(pad(), 13))
-    expect(steps).toEqual([1, 0, 0, 1, 0, 1, 1, 0, -1])
-  })
-  it('a long frame steps as often as the 60 ms repeat would have (no step lost)', () => {
     const e = env('table')
     const r = new PadRouter(e)
     r.frame(0)
     e.set([press(pad(), 12)])
     r.frame(10)
-    r.frame(410)
-    expect(r.intents().powerStep).toBe(1)
-    r.frame(590) // 470, 530 and 590 passed
-    expect(r.intents().powerStep).toBe(3)
+    expect(r.intents().zoom).toBe(-1)
+    expect(r.intents().powerStep).toBe(0)
+    e.set([press(pad(), 13)])
+    r.frame(20)
+    expect(r.intents().zoom).toBe(1)
+    expect(r.intents().powerStep).toBe(0)
   })
-  it('LB + D-pad ↑/↓ zooms and steps nothing', () => {
+  it('LB + D-pad ↑/↓ also zooms and steps nothing', () => {
     const e = env('table')
     const r = new PadRouter(e)
     r.frame(0)
@@ -126,41 +106,15 @@ describe('PadRouter: the power control at the table', () => {
     expect(r.intents().zoom).toBe(-1)
     expect(r.intents().powerStep).toBe(0)
   })
-  it('a D-pad ↑ held from another context steps nothing until it is let go', () => {
-    const e = env('modal')
-    const r = new PadRouter(e)
-    e.set([press(pad(), 12)])
-    r.frame(0)
-    e.ctx('table')
-    r.frame(10)
-    r.frame(500)
-    r.frame(560)
-    expect(r.intents().powerStep).toBe(0)
-    e.set([pad()])
-    r.frame(570)
-    e.set([press(pad(), 12)])
-    r.frame(580)
-    expect(r.intents().powerStep).toBe(1)
-  })
-  it('a D-pad ↑ held at the table into a dialog and back repeats neither there nor after it', () => {
-    const e = env('table')
-    const r = new PadRouter(e)
-    r.frame(0)
-    e.set([press(pad(), 12)])
-    r.frame(10)
-    expect(r.intents().powerStep).toBe(1)
-    e.ctx('modal')
-    let n = 0
-    for (let t = 20; t < 1000; t += 16) {
-      r.frame(t)
-      n += Math.abs(r.intents().powerStep)
+  it('D-pad ↑/↓ does not zoom in modal, call, place or replay contexts', () => {
+    for (const c of ['call', 'place', 'replay'] as const) {
+      const e = env(c)
+      const r = new PadRouter(e)
+      e.set([press(pad(), 12)])
+      r.frame(10)
+      expect(r.intents().zoom).toBe(0)
+      expect(r.intents().powerStep).toBe(0)
     }
-    e.ctx('table')
-    for (let t = 1000; t < 2000; t += 16) {
-      r.frame(t)
-      n += Math.abs(r.intents().powerStep)
-    }
-    expect(n).toBe(0)
   })
   it('with a table button focused the D-pad moves the focus, it does not step', () => {
     const e = env('table')

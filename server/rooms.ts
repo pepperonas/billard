@@ -504,8 +504,10 @@ export class Rooms {
     s.conn = null
     s.awaySince = null
     if (!room.seats[1]) return this.remove(room)
-    if (room.game && !room.over) this.forfeit(room, seat)
-    else {
+    if (room.game && !room.over) {
+      this.forfeit(room, seat)
+      room.seats[other(seat)]?.conn?.send({ t: 'left', seat })
+    } else {
       // after the frame: the other player learns it, and a rematch asked for meanwhile cannot happen
       room.votes = [false, false]
       room.seats[other(seat)]?.conn?.send({ t: 'left', seat })

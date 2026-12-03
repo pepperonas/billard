@@ -34,6 +34,7 @@ export function createOnlineHud(o: {
   let lineText = ''
   let lineKey = ''
   let wasAway = false
+  let wasLeft = false
   const show = (el: HTMLElement, on: boolean) => {
     if (el.classList.contains('off') === on) el.classList.toggle('off', !on)
   }
@@ -73,7 +74,13 @@ export function createOnlineHud(o: {
         const away = room.opponentAway !== null
         if (wasAway && !away && room.started && !room.opponentLeft && !room.over) o.news(tf('online.back', { name: names[other] }))
         wasAway = away
-      } else wasAway = false
+        const left = room.opponentLeft
+        if (left && !wasLeft && room.started) o.news(tf('online.left', { name: names[other] }))
+        wasLeft = left
+      } else {
+        wasAway = false
+        wasLeft = false
+      }
       if (line !== lineText) o.line.textContent = lineText = line
       // the screen reader hears a new kind of line once, not every second of the countdown
       if (key !== lineKey) {

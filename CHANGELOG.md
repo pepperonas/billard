@@ -2,6 +2,12 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.15.2] - 2026-12-03
+
+### Changed
+- **Direct Controller Zoom**: D-pad **↑ / ↓** now zooms the camera in and out directly at the table (power remains smooth on Left Stick **↑ / ↓**, fine with **LB / L1**).
+- **Immediate Opponent-Left Notice**: when an online opponent leaves during an active game, the remaining player immediately receives a `left` notice and banner (*„… hat den Raum verlassen“*) and the Rematch button disables right away.
+
 ## [1.15.1] - 2026-12-03
 
 ### Fixed

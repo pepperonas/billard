@@ -113,24 +113,10 @@ export class PadRouter {
     if (!intents.pull) this.aUsed = false
     this.strikeNow = false
     const hold = this.opts.hold === true
-    // the power steps: D-pad ↑/↓ (not with LB: that zooms), counted at the table only; a direction held into the table
-    // from another context steps nothing until it is let go (as `PadEdges.swallow`)
-    const want = hold || intents.fine ? 0 : dpadVertical(pads)
+    // D-pad ↑/↓ at the table zooms directly (when no table button/nomination has focus); power stays on left stick ↑/↓
     this.steps = 0
-    // (held outside the table: `powerDir` follows it with no repeat due, so it steps once let go and pressed again)
-    if (want !== this.powerDir || ctx !== 'table') {
-      this.powerDir = want
-      this.powerNext = Infinity
-      if (want !== 0 && ctx === 'table' && !this.env.focused()) {
-        this.steps = want
-        this.powerNext = now + POWER_REPEAT_AFTER
-      }
-    } else if (want !== 0 && now >= this.powerNext) {
-      while (now >= this.powerNext) {
-        this.steps += want
-        this.powerNext += POWER_REPEAT_EVERY
-      }
-    }
+    this.powerDir = 0
+    this.powerNext = Infinity
     // a pad that leaves while its A draws the cue back: the pull is dropped, no stroke from a lost controller
     if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
     const cheatCombo = ctx === 'table' && pads.some((p) => (p.buttons[4]?.pressed ?? false) && (p.buttons[8]?.pressed ?? false))
@@ -150,10 +136,10 @@ export class PadRouter {
       }
     }
     // the D-pad moves the focus in the call (and at the table while a table button has it), steps the ball while placing,
-    // skips a replay: no zoom there (the arrows do not zoom either). The new control: at the table only LB + D-pad zooms
+    // skips a replay: no zoom there. At the table without a focused button, D-pad ↑/↓ zooms directly.
     const pull = hold && intents.pull && !this.aUsed
     const zoom =
-      ctx === 'call' || ctx === 'place' || ctx === 'replay' || (!hold && !intents.fine) || (ctx === 'table' && intents.zoom !== 0 && this.env.focused()) ? 0 : intents.zoom
+      ctx === 'call' || ctx === 'place' || ctx === 'replay' || (ctx === 'table' && intents.zoom !== 0 && this.env.focused()) ? 0 : intents.zoom
     const power = hold || ctx !== 'table' ? 0 : intents.power
     const powerStep = this.steps
     const strike = this.strikeNow
