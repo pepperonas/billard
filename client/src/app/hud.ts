@@ -202,3 +202,53 @@ export function bindCheatKey(toggle: () => void, blocked: () => boolean = () => 
     if (e.code === 'KeyX' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) toggle()
   })
 }
+
+/** Three-finger swipe up on touch screens toggles the full-trajectory preview (local client only). */
+export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, blocked: () => boolean = () => false): void {
+  const pts = new Map<number, { x: number; y: number }>()
+  let startX: number | null = null
+  let startY: number | null = null
+  let fired = false
+  const avg = () => {
+    let x = 0
+    let y = 0
+    for (const p of pts.values()) {
+      x += p.x
+      y += p.y
+    }
+    return { x: x / pts.size, y: y / pts.size }
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pts.size === 3) {
+      const c = avg()
+      startX = c.x
+      startY = c.y
+      fired = false
+    } else if (pts.size > 3) {
+      startX = startY = null
+    }
+  })
+  window.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pts.size !== 3 || startX === null || startY === null || fired) return
+    const c = avg()
+    const dy = startY - c.y
+    const dx = Math.abs(c.x - startX)
+    if (dy >= 55 && dy > dx * 1.3) {
+      fired = true
+      if (!blocked()) toggle()
+    }
+  })
+  const end = (e: PointerEvent) => {
+    pts.delete(e.pointerId)
+    if (pts.size < 3) {
+      startX = startY = null
+      fired = false
+    }
+  }
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
+}

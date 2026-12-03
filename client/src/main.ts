@@ -8,7 +8,7 @@ import { useOldPockets } from './render/table-geom.ts'
 import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
-import { bindCameraKey, bindCheatKey, bindGuideKey, createHud } from './app/hud.ts'
+import { bindCameraKey, bindCheatKey, bindCheatSwipe, bindGuideKey, createHud } from './app/hud.ts'
 import { loadingScreen } from './app/loading.ts'
 import { createRenderer } from './app/renderer.ts'
 import { createFlow } from './app/flow.ts'
@@ -358,6 +358,7 @@ const toggleCheat = () => {
   cheat = !cheat
 }
 bindCheatKey(toggleCheat, blocked)
+bindCheatSwipe(canvas, toggleCheat, blocked)
 const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
   read: () => host.session.read(), setSpin: (a, b) => host.session.setSpin(a, b), setElev: (e) => host.session.setElev(e),
   reset: () => host.session.resetSpin(), spinMax: host.session.spinMax,
