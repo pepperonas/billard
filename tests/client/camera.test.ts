@@ -118,6 +118,15 @@ describe('aim camera', () => {
         expect(Math.abs(p!.x)).toBeLessThan(0.9)
         expect(p!.y).toBeGreaterThan(-0.92)
       })
+  it('portrait pulls further back and pitches steeper than landscape for wider table visibility', () => {
+    const t = tables[0]!
+    const ctx = { cue: { x: -0.6, y: 0 }, dir: { x: 1, y: 0 } }
+    const land = poseFor('aim', t, 16 / 9, ctx)
+    const port = poseFor('aim', t, 390 / 844, ctx)
+    expect(port.pos.distanceTo(port.look)).toBeGreaterThan(land.pos.distanceTo(land.look) * 1.4)
+    const pitchOf = (p: Pose) => (Math.asin(-p.look.clone().sub(p.pos).normalize().y) * 180) / Math.PI
+    expect(pitchOf(port)).toBeGreaterThan(pitchOf(land) + 5)
+  })
 })
 
 describe('CameraRig', () => {

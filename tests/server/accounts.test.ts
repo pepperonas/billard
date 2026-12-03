@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { AccountStore, cleanTombs, cookieNames, createApi, googleSub, MAX_DEVICES, mergeSync, type GoogleConfig } from '../../server/accounts.ts'
+import { AccountStore, cleanTombs, cookieNames, createApi, googleClaims, googleSub, MAX_DEVICES, mergeSync, type GoogleConfig } from '../../server/accounts.ts'
 import { start, type Running } from '../../server/index.ts'
 import { newProfile, type Profile } from '../../client/src/achievements/profiles.ts'
 
@@ -74,6 +74,13 @@ describe('account store', () => {
     expect(googleSub(idToken({ ...ok, exp: 10 }), CLIENT, 1000)).toBeNull()
     expect(googleSub(idToken({ ...ok, sub: 'a b' }), CLIENT, 1000)).toBeNull()
     expect(googleSub('garbage', CLIENT, 1000)).toBeNull()
+    expect(googleClaims(idToken({ ...ok, email: 'someone@example.com', email_verified: true }), CLIENT, 1000)).toEqual({ sub: '1234567890', vip: false })
+    expect(googleClaims(idToken({ ...ok, email: 'someone@example.com', email_verified: false }), CLIENT, 1000)).toEqual({ sub: '1234567890', vip: false })
+    const st = new AccountStore(':memory:')
+    const a = st.signIn('sub-vip', 1, true)
+    expect(st.get(a.account)?.vip).toBe(true)
+    st.signIn('sub-vip', 2, false)
+    expect(st.get(a.account)?.vip).toBe(false)
   })
 })
 

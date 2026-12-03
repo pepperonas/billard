@@ -16,9 +16,9 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1290](https://img.shields.io/badge/Unit--Tests-1290-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1296](https://img.shields.io/badge/Unit--Tests-1296-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![Codezeilen: 28,8k](https://img.shields.io/badge/Codezeilen-28%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 22,9k](https://img.shields.io/badge/Testcode-22%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Testcode: 23,0k](https://img.shields.io/badge/Testcode-23%2C0k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
@@ -209,9 +209,9 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 
 Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live während einer laufenden Partie, ohne den Tisch zurückzusetzen – zwischen drei Räumen wechseln:
 
-- **Club:** klassischer Billard-Club mit dunklem Eichenholz, warmen Wandlampen und Bar.
-- **Miami Vice:** luxuriöser Nachtclub im Vice-City-/Art-Déco-Stil mit Panoramafenster auf die nächtliche Miami-Skyline, geäderter Nero-Marquina-Marmorbar samt gepolsterter Lederarmlehne, geriffelter Walnuss-/Messingfront, Rauchglas-/Onyx-Rückwand, Glasflaschen mit Etiketten und Folienkapseln, Kristall-Cocktailgläsern und Leder-Barhockern, modernem DJ-Pult mit LED-Lichtwand, gesteppter Samt-VIP-Lounge, Kassettendecke mit indirektem Neonlicht, Diskokugel und Palmen.
-- **Rocker-Kneipe:** düstere, abgerockte Kaschemme mit verwittertem Backstein, abgeschrabbelten Dielen, rostigem Lüftungsrohr, zerkratzter Wellblech-Bar mit Zapfanlage, Biergläsern und roter Neon-Leuchtschrift, alter Jukebox, Gitarrenverstärker, Dartscheibe, Konzertpostern, vergittertem Kellerfenster, rissiger Vinyl-Sitzecke und einem schäbigen Kneipentisch (ausgeblichenes Tuch mit Bierflecken, Kreidespuren und Brandlöchern, mattem Holz und angelaufenen Beschlägen).
+- **Club:** klassischer Billard-Salon mit dunklem Eichenholz, Kassetten-Deckenbalken, warmen Wandlampen, gerahmten Billard-Ölgemälden, Mahagoni-Queuehalter, Holz-Anzeigetafel, Chesterfield-Ledersofa mit Bankierlampe sowie einer Bar mit etikettierten Flaschen, Kristall-Whiskygläsern und Leder-Barhockern.
+- **Miami Vice:** luxuriöser Nachtclub im Vice-City-/Art-Déco-Stil mit Panoramafenster auf die nächtliche Miami-Skyline, geäderter Nero-Marquina-Marmorbar samt gepolsterter Lederarmlehne, geriffelter Walnuss-/Messingfront, Rauchglas-/Onyx-Rückwand, Glasflaschen mit Etiketten und Folienkapseln, Überkopf-Gläserhalter, Kristall-Cocktailgläsern, Chrom-Shaker und Leder-Barhockern, modernem DJ-Pult mit LED-Lichtwand, gesteppter Samt-VIP-Lounge, Kassettendecke mit indirektem Neonlicht, langsam rotierender Diskokugel und Palmen.
+- **Rocker-Kneipe:** düstere, abgerockte Kaschemme mit verwittertem Backstein, abgeschrabbelten Dielen, rostigem Lüftungsrohr, zerkratzter Wellblech-Bar mit Zapfanlage, Bier- & Schnapsgläsern, roter Neon-Leuchtschrift, Aschenbechern mit glimmenden Zigaretten und fein aufsteigendem Zigarettenrauch (samt leichtem Dunst im Lampenkegel), alter Jukebox, Gitarrenverstärker, Dartscheibe mit steckenden Pfeilen, Konzertpostern, vergittertem Kellerfenster, rissiger Vinyl-Sitzecke und einem schäbigen Kneipentisch (ausgeblichenes Tuch mit Bierflecken, Kreidespuren und Brandlöchern, mattem Holz und angelaufenen Beschlägen).
 
 ## Bedienung
 
@@ -227,9 +227,9 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 
 ### Kamera
 
-- `C` oder der Kamera-Knopf wechselt Zielen → Oben → TV → vier Zuschauer (an der Längsseite, gegenüber, an der Ecke, hinter dem Kopfende). Im Hochformat schauen die Zuschauer von den Enden über den Tisch.
+- `C` oder der Kamera-Knopf wechselt Zielen → Oben → TV → vier Zuschauer (an der Längsseite, gegenüber, an der Ecke, hinter dem Kopfende). Im Hochformat auf dem Handy setzt die Zielkamera etwas weiter zurück und steiler an, damit Tischbreite und Taschen sichtbar bleiben; die Zuschauer schauen von den Enden über den Tisch.
 - Beim Stoß rahmt die Zielkamera alle Kugeln, die sich bewegen, und hält kurz, wenn alles liegt; erst dann kehrt sie zurück. Die TV-Kamera folgt den Kugeln.
-- Zoom: Mausrad, zwei Finger oder `+`/`−`.
+- Zoom: Mausrad, zwei Finger oder `+`/`−` (stufenlos von `0,35×` bis `3,2×` der Grunddistanz).
 - Wiederholung: `R` oder der Knopf zeigt den letzten Stoß aus der TV-Kamera, jede Taste bricht ab. Knappe Momente (eine Kugel klappert in der Tasche, eine bleibt an der Kante liegen) laufen kurz in Zeitlupe, nicht bei „Bewegung reduzieren“.
 
 ### Tastatur
