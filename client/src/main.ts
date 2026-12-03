@@ -438,7 +438,7 @@ const sbMask = createPocketMask({
 })
 const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
-  trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!),
+  trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!, document.getElementById('traj-verdict')),
   menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt

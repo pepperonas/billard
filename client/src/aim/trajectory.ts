@@ -1,4 +1,8 @@
-import { simulate, strikeCue, type Ball, type Shot, type Table, type Vec2, type World } from '../../../shared/sim/index.ts'
+import type { Game } from '../../../shared/game/index.ts'
+import { simulate, strikeCue, type Ball, type Shot, type SimEvent, type Table, type Vec2, type World } from '../../../shared/sim/index.ts'
+import { legalTargetIds } from './snap.ts'
+
+export type ShotVerdict = 'good' | 'foul' | 'skull' | 'neutral'
 
 export type BallTrack = {
   id: number
@@ -15,6 +19,8 @@ export type TrajectoryData = {
   powerPct: number
   /** True when the magnetic aim detent is currently locked onto a pocket line. */
   snapped?: boolean
+  /** Live outcome assessment of the simulated stroke. */
+  verdict: ShotVerdict
 }
 
 /** Minimum movement (m) between sampled points along a ball's path to keep polylines smooth yet compact. */
@@ -49,11 +55,42 @@ function pottedIdsOf(world: World, table: Table, cuePos: Vec2, shot: Shot): Set<
   return out
 }
 
+function assessVerdict(events: readonly SimEvent[], potted: ReadonlySet<number>, game: Game | undefined, training: boolean): ShotVerdict {
+  const scratch = potted.has(0)
+  const offTable = events.some((e) => e.type === 'offTable')
+  const firstBallEv = events.find((e) => e.type === 'ball' && (e.a === 0 || e.b === 0))
+  const firstHit = firstBallEv ? (firstBallEv.a === 0 ? firstBallEv.b! : firstBallEv.a) : null
+  const legal = game ? legalTargetIds(game, training) : null
+  const wrongFirst = !training && legal !== null && firstHit !== null && !legal.has(firstHit)
+  const noHit = firstHit === null
+
+  // 8-ball potted illegally -> skull (instant loss)
+  if (potted.has(8) && game?.rules.kind === '8ball') {
+    const eightLegal = legal?.has(8) ?? false
+    if (!eightLegal || scratch || wrongFirst || offTable) return 'skull'
+    return 'good'
+  }
+
+  // any foul -> red cross
+  if (scratch || offTable || (!training && (noHit || wrongFirst))) return 'foul'
+  if (!training && game?.rules.kind === '8ball' && game.rules.phase !== 'break' && potted.size === 0 && firstBallEv) {
+    const cushionAfter = events.some((e) => e.t >= firstBallEv.t && e.type === 'cushion')
+    if (!cushionAfter) return 'foul'
+  }
+
+  // legal shot potting at least one legal target ball -> green arrow
+  const pottedObjects = [...potted].filter((id) => id !== 0)
+  if (pottedObjects.length > 0) {
+    if (training || !legal || pottedObjects.some((id) => legal.has(id))) return 'good'
+  }
+  return 'neutral'
+}
+
 /**
  * Simulates the current shot on a cloned world and returns the full polyline path of every ball that moves
- * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags and pot safety score).
+ * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags, safety score and verdict).
  */
-export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot, powerPct = 55, snapped = false): TrajectoryData {
+export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot, powerPct = 55, snapped = false, game?: Game, training = false): TrajectoryData {
   const simWorld = cloneWorld(world, table, cuePos)
   const start = new Map<number, Vec2>()
   const pts = new Map<number, Vec2[]>()
@@ -146,5 +183,6 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
       ...(isPotted && id !== 0 ? { safety: safetyMap.get(id) } : {}),
     })
   }
-  return { tracks, powerPct, snapped }
+  const verdict = assessVerdict(events, potted, game, training)
+  return { tracks, powerPct, snapped, verdict }
 }

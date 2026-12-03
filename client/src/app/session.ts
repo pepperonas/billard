@@ -276,8 +276,8 @@ export function createSession(d: SessionDeps) {
   let snapCache: { key: string; targets: SnapTarget[] } | null = null
   const PREVIEW_PULL = 0.45 * PULL_MAX
   function previewPull(): number {
-    if (gesture !== null) return gesture.now >= gesture.min ? gesture.now : PREVIEW_PULL
-    if (keyPulling) return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
+    if (gesture !== null && gesture.now > 0) return Math.max(CANCEL_PULL, gesture.now)
+    if (keyPulling && aim.state.pull > 0) return Math.max(CANCEL_PULL, aim.state.pull)
     if (d.padPower?.()) return aim.padPull
     return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
   }
@@ -305,7 +305,7 @@ export function createSession(d: SessionDeps) {
     const snapped = magnet.snapped
     const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
     if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), padPercent(pull), snapped)
+    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), padPercent(pull), snapped, shots.game, d.mode === 'training')
     trajCache = { key, data }
     return data
   }
