@@ -17,10 +17,14 @@ export type HazardZone = {
   severity: 'foul' | 'skull'
 }
 
-/** Magnetic pull-in zone (±6.6°), lock-in (±3.0°), and strong hold before breaking free (±6.0°). */
+/** Magnetic pull-in zone (±6.6°), lock-in (±3.0°), and hold before clean release (±4.9°). */
 export const SNAP_ATTRACT = 0.115
 export const SNAP_ENTER = 0.052
-export const SNAP_EXIT = 0.105
+export const SNAP_EXIT = 0.085
+
+/** Detent hold for any physics-verified hit (bank/combo/cut shot, ±3.9°) and free-move margin after release. */
+export const VERDICT_EXIT = 0.068
+const RELEASE_CLEAR = 0.045
 
 /** Tactile resistance barrier when pushing into a foul (~2.75°) or illegal 8-ball skull (~4.3°). */
 export const FOUL_BARRIER = 0.048
@@ -139,24 +143,33 @@ export function computeHazardZones(game: Game, table: Table, cuePos: Vec2, train
 
 /**
  * Stateful magnetic detent & foul-resistance controller for aiming:
- * - Pulls strongly into valid pocket lines within SNAP_ATTRACT and locks solidly within SNAP_ENTER..SNAP_EXIT.
- * - Also adds gentle magnetic stickiness on physics-verified good shots (bank/combo shots).
+ * - Snaps cleanly onto direct pocket lines (SnapTarget) AND onto any physics-verified hit (verdict === 'good',
+ *   including bank/combo/cut shots), holding rock-solid against jitter until the user pushes past the break-free threshold.
+ * - Releases smoothly without immediately re-grabbing the same detent so sweeping to the next ball feels effortless.
  * - Creates a tactile barrier & heavy resistance when pushing into fouls/errors (scratch, wrong ball, illegal 8-ball),
  *   while letting the player glide freely back out of any hazard.
  */
 export class MagneticSnap {
   private locked: SnapTarget | null = null
+  private verdictLock: { angle: number; dir: Vec2 } | null = null
   private escape = 0
+  private releasedTarget: SnapTarget | null = null
+  private releasedAngle: number | null = null
+  private prevVerdict: ShotVerdict = 'neutral'
   private barrier = 0
   private barrierHazard: HazardZone | null = null
 
   get snapped(): boolean {
-    return this.locked !== null
+    return this.locked !== null || this.verdictLock !== null
   }
 
   reset(): void {
     this.locked = null
+    this.verdictLock = null
     this.escape = 0
+    this.releasedTarget = null
+    this.releasedAngle = null
+    this.prevVerdict = 'neutral'
     this.barrier = 0
     this.barrierHazard = null
   }
@@ -175,18 +188,76 @@ export class MagneticSnap {
     // Fine aim always gives unobstructed manual micro-control
     if (fine) {
       this.reset()
+      this.prevVerdict = curVerdict
       const a = curAngle + step
       return { x: Math.cos(a), y: Math.sin(a) }
     }
 
-    // 1. Currently locked onto a strong magnetic pocket target
+    // Clear release cooldown once the cue has moved cleanly away from the released detent
+    if (this.releasedTarget && Math.abs(wrapAngle(curAngle - this.releasedTarget.angle)) > SNAP_ATTRACT) {
+      this.releasedTarget = null
+    }
+    if (this.releasedAngle !== null && (curVerdict !== 'good' || Math.abs(wrapAngle(curAngle - this.releasedAngle)) > RELEASE_CLEAR)) {
+      this.releasedAngle = null
+    }
+
+    // 1a. Currently locked onto a geometric pocket target
     if (this.locked) {
       this.barrier = 0
       this.barrierHazard = null
       this.escape += step
-      if (Math.abs(this.escape) < SNAP_EXIT) return this.locked.dir
-      const a = this.locked.angle + this.escape
+      if (Math.abs(this.escape) < SNAP_EXIT) {
+        this.prevVerdict = curVerdict
+        return this.locked.dir
+      }
+      // Clean break-free: nudge smoothly out without snapping right back into the same target
+      const outDir = Math.sign(this.escape) || 1
+      const a = this.locked.angle + outDir * (SNAP_ENTER + 0.012) + (this.escape - outDir * SNAP_EXIT)
+      this.releasedTarget = this.locked
+      this.releasedAngle = this.locked.angle
       this.locked = null
+      this.escape = 0
+      this.prevVerdict = curVerdict
+      return { x: Math.cos(a), y: Math.sin(a) }
+    }
+
+    // 1b. Currently locked onto a physics-verified hit (bank/combo/cut shot where verdict === 'good')
+    if (this.verdictLock) {
+      if (curVerdict !== 'good') {
+        this.verdictLock = null
+        this.escape = 0
+      } else {
+        this.barrier = 0
+        this.barrierHazard = null
+        this.escape += step
+        if (Math.abs(this.escape) < VERDICT_EXIT) {
+          this.prevVerdict = curVerdict
+          return this.verdictLock.dir
+        }
+        // Clean break-free from the hit detent
+        const outDir = Math.sign(this.escape) || 1
+        const a = this.verdictLock.angle + outDir * 0.018 + (this.escape - outDir * VERDICT_EXIT)
+        this.releasedAngle = this.verdictLock.angle
+        this.verdictLock = null
+        this.escape = 0
+        this.prevVerdict = curVerdict
+        return { x: Math.cos(a), y: Math.sin(a) }
+      }
+    }
+
+    // 1c. Just entered a physics-verified hit ('good') -> snap cleanly into detent!
+    if (curVerdict === 'good' && this.prevVerdict !== 'good' && this.releasedAngle === null) {
+      this.verdictLock = { angle: curAngle, dir: { x: curDir.x, y: curDir.y } }
+      this.escape = step
+      this.barrier = 0
+      this.barrierHazard = null
+      this.prevVerdict = curVerdict
+      if (Math.abs(this.escape) < VERDICT_EXIT) return this.verdictLock.dir
+      // Very fast swipe in a single frame: still let it break free cleanly
+      const outDir = Math.sign(this.escape) || 1
+      const a = curAngle + outDir * 0.018 + (this.escape - outDir * VERDICT_EXIT)
+      this.releasedAngle = curAngle
+      this.verdictLock = null
       this.escape = 0
       return { x: Math.cos(a), y: Math.sin(a) }
     }
@@ -197,13 +268,11 @@ export class MagneticSnap {
     const nextHazard = this.findHazard(rawNext, hazards)
 
     if (!curHazard && nextHazard) {
-      // Hitting the boundary of a foul/skull zone from outside -> tactile resistance barrier!
       const limit = nextHazard.severity === 'skull' ? SKULL_BARRIER : FOUL_BARRIER
       if (this.barrierHazard !== nextHazard) {
         this.barrierHazard = nextHazard
         this.barrier = 0
       }
-      // If user reverses direction away from the barrier, release immediately
       const towardHazard = wrapAngle(nextHazard.angle - curAngle)
       if (step * towardHazard < 0) {
         this.barrier = 0
@@ -211,13 +280,13 @@ export class MagneticSnap {
       } else {
         this.barrier += step
         if (Math.abs(this.barrier) < limit) {
-          // Hold right outside the hazard boundary (noticeable physical bumper)
+          this.prevVerdict = curVerdict
           return curDir
         }
-        // Pushed through the barrier: step in with heavy resistance
         const damp = nextHazard.severity === 'skull' ? 0.15 : 0.25
         this.barrier = 0
         this.barrierHazard = null
+        this.prevVerdict = curVerdict
         const a = curAngle + step * damp
         return { x: Math.cos(a), y: Math.sin(a) }
       }
@@ -230,27 +299,23 @@ export class MagneticSnap {
     let effStep = step
     if (curHazard) {
       const toCenter = wrapAngle(curHazard.angle - curAngle)
-      const movingDeeper = step * toCenter > 0
-      if (movingDeeper) {
+      if (step * toCenter > 0) {
         effStep = step * (curHazard.severity === 'skull' ? 0.14 : 0.24)
       }
-      // Moving away from the hazard center stays at full 1.0× speed so escaping feels effortless
     } else if (curVerdict === 'skull') {
       effStep = step * 0.28
     } else if (curVerdict === 'foul') {
       effStep = step * 0.42
-    } else if (curVerdict === 'good') {
-      // Gentle magnetic hold on physics-verified good shots (bank/combo shots too!)
-      effStep = step * 0.55
     }
 
     let nextAngle = curAngle + effStep
 
-    // 4. Strong magnetic attraction & lock-in onto valid pocket targets
+    // 4. Strong magnetic attraction & lock-in onto valid direct pocket targets
     if (targets.length > 0) {
       let best: SnapTarget | null = null
       let bestDiff = SNAP_ATTRACT
       for (const t of targets) {
+        if (t === this.releasedTarget) continue
         const diff = Math.abs(wrapAngle(nextAngle - t.angle))
         if (diff < bestDiff) {
           bestDiff = diff
@@ -261,9 +326,9 @@ export class MagneticSnap {
         if (bestDiff < SNAP_ENTER) {
           this.locked = best
           this.escape = 0
+          this.prevVerdict = curVerdict
           return best.dir
         }
-        // Within SNAP_ATTRACT: pull strongly toward the target when sweeping in its direction
         const toTarget = wrapAngle(best.angle - nextAngle)
         if (effStep * toTarget > 0) {
           const proximity = 1 - (bestDiff - SNAP_ENTER) / (SNAP_ATTRACT - SNAP_ENTER)
@@ -272,12 +337,14 @@ export class MagneticSnap {
           if (Math.abs(wrapAngle(nextAngle - best.angle)) < SNAP_ENTER) {
             this.locked = best
             this.escape = 0
+            this.prevVerdict = curVerdict
             return best.dir
           }
         }
       }
     }
 
+    this.prevVerdict = curVerdict
     return { x: Math.cos(nextAngle), y: Math.sin(nextAngle) }
   }
 
