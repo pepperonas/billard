@@ -117,8 +117,8 @@ export const CONTROLS_HELP: { title: Key; lines: Key[] }[] = [
  */
 export type PadGlyph = PadButton | 'lt' | 'rt' | 'ls' | 'rs' | 'r3'
 const GLYPHS: Record<PadVendor, Record<PadGlyph, string>> = {
-  playstation: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', ls: 'L-Stick', rs: 'R-Stick', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→' },
-  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Menu', ls: 'LS', rs: 'RS', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→' },
+  playstation: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', select: 'Share', start: 'Options', ls: 'L-Stick', rs: 'R-Stick', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→' },
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', select: 'Back', start: 'Menu', ls: 'LS', rs: 'RS', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→' },
 }
 export function padLabel(vendor: PadVendor, b: PadGlyph): string {
   return GLYPHS[vendor][b]

@@ -25,11 +25,11 @@ describe('pad glyphs', () => {
         expect(all).not.toMatch(/[{}]/)
         for (const x of lines) expect(x.length, x).toBeLessThanOrEqual(64)
         if (v === 'playstation') {
-          for (const g of ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Options', 'R3', 'PlayStation']) expect(all, g).toContain(g)
+          for (const g of ['✕', '○', 'Share', '△', 'L1', 'R1', 'L2', 'R2', 'Options', 'R3', 'PlayStation']) expect(all, g).toContain(g)
           // no Xbox glyph written into a text: every button comes from its placeholder
           expect(all).not.toMatch(/\bLB\b|\bRB\b|(^|[\s(])[ABXY]([\s,):]|$)/)
         } else {
-          for (const g of ['LB', 'RB', 'LT', 'RT', 'Menu', 'R3', 'Xbox']) expect(all, g).toContain(g)
+          for (const g of ['LB', 'RB', 'LT', 'RT', 'Back', 'Menu', 'R3', 'Xbox']) expect(all, g).toContain(g)
           expect(all).not.toContain('✕')
         }
         expect(padHintLine(v)).toContain(padLabel(v, 'a'))

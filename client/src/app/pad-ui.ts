@@ -131,6 +131,7 @@ export class PadRouter {
     this.prevCheatCombo = cheatCombo
     for (const b of presses) {
       this.lastButton = b
+      if (b === 'select' && (cheatCombo || intents.fine)) continue
       this.route(ctx, b, intents.fine)
     }
     if (ctx === 'place' && dt > 0) {
@@ -180,7 +181,7 @@ export class PadRouter {
     }
     // the table's buttons (call, place and aim alike)
     if (b === 'start') return e.pause()
-    if (b === 'x') return e.cycleCam()
+    if (b === 'select') return e.cycleCam()
     if (b === 'y') return e.replay()
     if (b === 'rb') return e.repick()
     if (ctx === 'call') {

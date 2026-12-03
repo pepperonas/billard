@@ -166,15 +166,25 @@ function env(ctx: PadContext = 'table') {
 }
 
 describe('PadRouter', () => {
-  it('at the table: Start pauses, X camera, Y replay, RB re-pick; A is the pull (old control `hold`)', () => {
-    const e = env('table')
+  it('at the table: Start pauses, Select camera, Y replay, RB re-pick; LB+Select toggles without cycling camera; A is the pull (old control `hold`)', () => {
+    let toggled = 0
+    const e = { ...env('table'), toggleCheat: () => { toggled++ } }
     const r = new PadRouter(e, { hold: true })
-    for (const [i, t] of [[9, 0], [2, 20], [3, 40], [5, 60]] as const) {
+    for (const [i, t] of [[9, 0], [8, 20], [3, 40], [5, 60]] as const) {
       e.set([press(pad(), i)])
       r.frame(t)
       e.set([pad()])
       r.frame(t + 10)
     }
+    expect(e.log).toEqual(['pause', 'cam', 'replay', 'repick'])
+    // LB (4) held + Select (8) pressed -> toggles without cycling the camera
+    e.set([press(pad(), 4)])
+    r.frame(80)
+    e.set([press(press(pad(), 4), 8)])
+    r.frame(85)
+    e.set([pad()])
+    r.frame(90)
+    expect(toggled).toBe(1)
     expect(e.log).toEqual(['pause', 'cam', 'replay', 'repick'])
     e.set([press(pad(), 0)])
     r.frame(100)

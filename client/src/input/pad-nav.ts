@@ -5,7 +5,7 @@ import type { PadLike } from './gamepad.ts'
  * aiming stays in gamepad.ts. Standard mapping: A/✕ 0, B/○ 1, X/□ 2, Y/△ 3, LB/L1 4, RB/R1 5, Start/Options 9, D-pad
  * 12–15; the left stick past 0.5 counts as a direction too. Every connected pad is read: a press on any of them counts.
  */
-export type PadButton = 'a' | 'b' | 'x' | 'y' | 'lb' | 'rb' | 'start' | 'up' | 'down' | 'left' | 'right'
+export type PadButton = 'a' | 'b' | 'x' | 'y' | 'lb' | 'rb' | 'select' | 'start' | 'up' | 'down' | 'left' | 'right'
 export type Dir = 'up' | 'down' | 'left' | 'right'
 export type PadVendor = 'playstation' | 'xbox'
 
@@ -15,7 +15,7 @@ export const REPEAT_EVERY = 120
 /** The left stick counts as a direction past this deflection. */
 export const STICK_DIR = 0.5
 
-const BUTTONS: readonly [PadButton, number][] = [['a', 0], ['b', 1], ['x', 2], ['y', 3], ['lb', 4], ['rb', 5], ['start', 9]]
+const BUTTONS: readonly [PadButton, number][] = [['a', 0], ['b', 1], ['x', 2], ['y', 3], ['lb', 4], ['rb', 5], ['select', 8], ['start', 9]]
 const DPAD: readonly [Dir, number][] = [['up', 12], ['down', 13], ['left', 14], ['right', 15]]
 /** Internal keys: the buttons, the D-pad directions, and the stick's directions apart (`~` suffix). */
 type Key = PadButton | `${Dir}~`
