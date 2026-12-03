@@ -8,7 +8,7 @@ import { useOldPockets } from './render/table-geom.ts'
 import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
-import { bindCameraKey, bindGuideKey, createHud } from './app/hud.ts'
+import { bindCameraKey, bindCheatKey, bindGuideKey, createHud } from './app/hud.ts'
 import { loadingScreen } from './app/loading.ts'
 import { createRenderer } from './app/renderer.ts'
 import { createFlow } from './app/flow.ts'
@@ -352,6 +352,11 @@ if (held && (roomParam === null || roomParam === held)) {
 if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { intent: 'create', kind: tableParam === 'snooker' ? 'snooker' : '8ball' } : onlineParam)
 // key G: the next guide level, saved with the settings (the settings panel shows it)
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)
+let cheat = false
+const toggleCheat = () => {
+  cheat = !cheat
+}
+bindCheatKey(toggleCheat, blocked)
 const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
   read: () => host.session.read(), setSpin: (a, b) => host.session.setSpin(a, b), setElev: (e) => host.session.setElev(e),
   reset: () => host.session.resetSpin(), spinMax: host.session.spinMax,
@@ -375,6 +380,9 @@ const pad = createPadUi({
   pause: () => flow.pause(),
   cycleCam: () => {
     if (!blocked()) cycleCam()
+  },
+  toggleCheat: () => {
+    if (!blocked()) toggleCheat()
   },
 })
 padState = () => pad.state()
@@ -424,7 +432,7 @@ const sbMask = createPocketMask({
   disabled: params.get('debug') === '1' && params.get('nosbmask') === '1',
 })
 const uiDeps = {
-  camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel,
+  camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
   menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt

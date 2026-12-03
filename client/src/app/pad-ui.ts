@@ -44,6 +44,8 @@ export interface PadEnv {
   skipReplay(): void
   /** Picks a placed cue ball up again: key M (the session checks it may). */
   repick(): void
+  /** Secret full-trajectory preview toggle (RB + LT). */
+  toggleCheat?: () => void
   placeBy(dx: number, dy: number): void
   /** Places the cue ball where it waits: Enter. */
   placeHere(): void
@@ -66,6 +68,7 @@ export class PadRouter {
   private aUsed = false
   private prevPull = false
   private prevCount = 0
+  private prevCheatCombo = false
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
@@ -123,8 +126,12 @@ export class PadRouter {
     }
     // a pad that leaves while its A draws the cue back: the pull is dropped, no stroke from a lost controller
     if (this.prevPull && !intents.pull && pads.length < this.prevCount) this.env.cancelPull()
+    const cheatCombo = ctx === 'table' && pads.some((p) => (p.buttons[5]?.pressed ?? false) && (p.buttons[6]?.value ?? 0) > 0.5)
+    if (cheatCombo && !this.prevCheatCombo) this.env.toggleCheat?.()
+    this.prevCheatCombo = cheatCombo
     for (const b of presses) {
       this.lastButton = b
+      if (cheatCombo && b === 'rb') continue
       this.route(ctx, b, intents.fine)
     }
     if (ctx === 'place' && dt > 0) {
@@ -248,6 +255,7 @@ export interface PadUiDeps {
   off: () => boolean
   pause(): void
   cycleCam(): void
+  toggleCheat?: () => void
   poll?: () => { intents: Intents; pads: PadLike[] }
   /** Debug (`&nopadfocus=1`, the e2e counter): the pad moves and activates no focus (menus, dialogs, call, nomination). */
   noFocus?: boolean
@@ -361,6 +369,7 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       if (s.replaying) s.toggleReplay()
     },
     repick: () => d.session().replace(),
+    toggleCheat: d.toggleCheat,
     placeBy: (dx, dy) => d.session().placeBy(dx, dy),
     placeHere: () => d.session().placeHere(),
     move(scope, dir) {

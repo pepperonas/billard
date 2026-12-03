@@ -4,6 +4,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import type { GuideLines } from '../aim/predict.ts'
+import type { TrajectoryData } from '../aim/trajectory.ts'
 import type { GuideLevel } from '../params.ts'
 
 /**
@@ -22,6 +23,9 @@ const LIFT = 0.0015
 const RING_SEG = 40
 const WARM = 0xf6e7c1
 const CYAN = 0x9fe6f2
+const POT = 0x62f5b8
+const TRAJ_CUE_CAP = 600
+const TRAJ_OBJ_CAP = 1400
 
 export class GuideLayer {
   readonly group = new Group()
@@ -30,8 +34,12 @@ export class GuideLayer {
   private readonly after: Line2
   private readonly foot: Line2
   private readonly rim: Line2
+  private readonly trajCue: Line2
+  private readonly trajObj: Line2
+  private readonly trajPot: Line2
   private readonly mats: LineMaterial[]
   private shown: GuideData | null = null
+  private shownTraj: TrajectoryData | null = null
   private level: GuideLevel = 'ghost'
   private readonly q = new Quaternion()
   private ratio = 1
@@ -63,7 +71,10 @@ export class GuideLayer {
     this.after = make(WARM, 0.5 * k, 1.5, 1)
     this.foot = make(WARM, 0.85 * k, 1.5, RING_SEG)
     this.rim = make(WARM, 0.55 * k, 1.5, RING_SEG, false)
-    this.mats = [this.path, this.object, this.after, this.foot, this.rim].map((l) => l.material as LineMaterial)
+    this.trajCue = make(WARM, 0.92, 2.2, TRAJ_CUE_CAP)
+    this.trajObj = make(CYAN, 0.78, 1.8, TRAJ_OBJ_CAP)
+    this.trajPot = make(POT, 0.95, 2.4, TRAJ_OBJ_CAP)
+    this.mats = [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot].map((l) => l.material as LineMaterial)
     this.group.visible = false
   }
 
@@ -76,14 +87,42 @@ export class GuideLayer {
     }
   }
 
-  /** Shows the guides for `data` at `level` (null or `off` hides them); rebuilds only when the data or the level changed. */
-  set(data: GuideData | null, level: GuideLevel): void {
-    const on = data !== null && level !== 'off'
+  /** Shows the guides for `data` at `level` (or full `trajectory` when active); rebuilds only on change. */
+  set(data: GuideData | null, level: GuideLevel, trajectory: TrajectoryData | null = null): void {
+    const hasTraj = trajectory !== null && trajectory.tracks.length > 0
+    const on = hasTraj || (data !== null && level !== 'off')
     this.group.visible = on
     if (!on) return
-    if (data === this.shown && level === this.level) return
+    if (data === this.shown && level === this.level && trajectory === this.shownTraj) return
     this.shown = data
+    this.shownTraj = trajectory
     this.level = level
+    if (hasTraj) {
+      this.path.visible = false
+      this.object.visible = false
+      this.after.visible = false
+      this.foot.visible = false
+      this.rim.visible = false
+      const cueSegs: number[] = []
+      const objSegs: number[] = []
+      const potSegs: number[] = []
+      for (const tr of trajectory.tracks) {
+        const dst = tr.cue ? cueSegs : tr.potted ? potSegs : objSegs
+        for (let i = 0; i < tr.points.length - 1; i++) {
+          const a = tr.points[i]!
+          const b = tr.points[i + 1]!
+          dst.push(a.x, LIFT, -a.y, b.x, LIFT, -b.y)
+        }
+      }
+      this.fillSegments(this.trajCue, cueSegs)
+      this.fillSegments(this.trajObj, objSegs)
+      this.fillSegments(this.trajPot, potSegs)
+      return
+    }
+    this.trajCue.visible = false
+    this.trajObj.visible = false
+    this.trajPot.visible = false
+    if (!data) return
     const R = this.R
     const { lines, ghost } = data
     this.fill(this.path, lines.cuePath.flatMap((p) => [p.x, LIFT, -p.y]))
@@ -127,10 +166,25 @@ export class GuideLayer {
   /** Frees the lines' geometries and materials (a new table builds its own layer). */
   dispose(): void {
     this.group.removeFromParent()
-    for (const l of [this.path, this.object, this.after, this.foot, this.rim]) {
+    for (const l of [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot]) {
       l.geometry.dispose()
       ;(l.material as LineMaterial).dispose()
     }
+  }
+
+  /** Writes disconnected segments `[x0, y0, z0, x1, y1, z1, …]` directly into the line's buffer. */
+  private fillSegments(line: Line2, segs: number[]): void {
+    if (!segs.length) {
+      line.visible = false
+      return
+    }
+    const buf = (line.geometry.attributes.instanceStart as InterleavedBufferAttribute).data
+    const a = buf.array as Float32Array
+    const n = Math.min(Math.floor(segs.length / 6), a.length / 6)
+    for (let i = 0; i < n * 6; i++) a[i] = segs[i]!
+    buf.needsUpdate = true
+    line.geometry.instanceCount = n
+    line.visible = true
   }
 
   /** Writes the polyline `pts` (x y z, x y z, …) as segments into the line's buffer (changed bounds are not needed: no culling). */

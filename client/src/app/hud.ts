@@ -195,3 +195,10 @@ export function bindGuideKey(cycle: () => void, blocked: () => boolean = () => f
     if ((e.key === 'g' || e.key === 'G') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) cycle()
   })
 }
+
+/** Key X toggles the full-trajectory preview: one press, one toggle, not while typing or in a dialog. */
+export function bindCheatKey(toggle: () => void, blocked: () => boolean = () => false): void {
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyX' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) toggle()
+  })
+}

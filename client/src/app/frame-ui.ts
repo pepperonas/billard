@@ -14,6 +14,8 @@ export interface FrameUiDeps {
   hudHidden: boolean
   reduced: () => boolean
   guideLevel: () => GuideLevel
+  /** Secret full-trajectory preview toggle (keyboard X / controller RB+LT). */
+  cheat?: () => boolean
   menuUp: () => boolean
   chosenCam: () => CamMode
   setCam: (m: CamMode) => void
@@ -35,7 +37,7 @@ export interface FrameUiDeps {
  */
 export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number): void {
   const busy = s.striking || s.playing()
-  ts.guides.set(d.fixedView ? null : s.guide(), d.guideLevel())
+  ts.guides.set(d.fixedView ? null : s.guide(), d.guideLevel(), !d.fixedView && d.cheat?.() ? s.trajectory() : null)
   ts.guides.update(d.camera)
   const mk = d.fixedView ? null : s.marker()
   ts.marker.show(mk?.p ?? null, mk?.state)

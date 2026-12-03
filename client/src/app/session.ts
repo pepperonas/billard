@@ -6,6 +6,7 @@ import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
+import { computeTrajectory, type TrajectoryData } from '../aim/trajectory.ts'
 import type { GuideData } from '../render/guides.ts'
 import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '../game/controller.ts'
 import { PlayClock, Replay } from '../game/replay.ts'
@@ -267,6 +268,20 @@ export function createSession(d: SessionDeps) {
   const locked = (): boolean => (d.aiLock !== false && aiOn()) || (online?.gone ?? false)
 
   let guide: GuideData | null = null
+  let trajCache: { key: string; data: TrajectoryData } | null = null
+  const PREVIEW_PULL = 0.55
+  function trajectory(): TrajectoryData | null {
+    if (!canAim()) return null
+    const s = aim.state
+    const p = cuePos()
+    const rawPull = cueBack()
+    const pull = rawPull > 0.01 ? rawPull : PREVIEW_PULL
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(3)}`
+    if (trajCache?.key === key) return trajCache.data
+    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }))
+    trajCache = { key, data }
+    return data
+  }
   function changed(): void {
     for (const cb of listeners) cb()
   }
@@ -1051,6 +1066,7 @@ export function createSession(d: SessionDeps) {
     /** Debug: the computer player, its level and whether it thinks now; null without one (and online: the opponent is no computer). */
     aiState: () => (aiTurn && !aiTurn.remote ? { thinking: aiTurn.thinking, thinkT: aiTurn.thinkTime, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
     guide: (): GuideData | null => (canAim() ? guide : null),
+    trajectory,
     /** The ring on the cloth while placing / moving by hand (the zone outline too), null otherwise. */
     marker(): { p: Vec2; state: MarkState; zone: Zone | null } | null {
       if (!interactive || strike || replay || d.blocked()) return null
