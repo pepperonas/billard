@@ -87,6 +87,7 @@ const audio = createAudio({
   volume: settings.volume,
   on: settings.sound,
   ambience: settings.ambience,
+  location: settings.location,
   ignoreAmbience: params.get('debug') === '1' && params.get('ambkeep') === '1',
   synthHits: params.get('debug') === '1' && params.get('synthhits') === '1',
   quiet: () => pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing(),
@@ -327,7 +328,10 @@ const flow = createFlow({
   apply(s, prev) {
     if (s.lang !== prev.lang) setLang(s.lang)
     if (s.guides !== prev.guides) guideLevel = s.guides
-    if (s.location !== prev.location) host.setLocation(s.location)
+    if (s.location !== prev.location) {
+      host.setLocation(s.location)
+      audio.setLocation(s.location)
+    }
     if (s.volume !== prev.volume || s.sound !== prev.sound) audio.setLevel(s.volume, s.sound)
     if (s.ambience !== prev.ambience) audio.setAmbience(s.ambience)
     if (s.quality !== prev.quality && !params.has('q') && auto.pin(s.quality === 'auto' ? null : s.quality)) host.ts.levels.request(auto.level)

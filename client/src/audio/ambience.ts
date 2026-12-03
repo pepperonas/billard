@@ -25,6 +25,11 @@ export const AHEAD = 10
 export type AmbFiles = { rooms: string[]; clinks: number }
 export type Piece = { file: number; offset: number; length: number }
 
+/** Asset directory for a location's recorded room ambience (clinks are shared in `assets/amb/`). */
+export function ambienceBase(location: string): string {
+  return location === 'miami' || location === 'dive' ? `assets/amb/${location}/` : 'assets/amb/'
+}
+
 /**
  * The next piece: a recording chosen evenly from all of them (so a recording with fewer files plays as often), then one
  * of its files, never the file just played (unless there is only one), a random stretch of MIN_LEN…PIECE_S seconds.
@@ -65,7 +70,7 @@ export class Ambience {
   private last: number | null = null
   /** The file chosen for the next piece, fetched in advance. */
   private planned: number | null = null
-  private sources: AudioScheduledSourceNode[] = []
+  private sources: { src: AudioScheduledSourceNode; gain: GainNode }[] = []
   failed = false
   /** The file list and the first piece are loaded: the recorded room plays. */
   ok = false
@@ -76,6 +81,7 @@ export class Ambience {
     private load: Load,
     private base = 'assets/amb/',
     private rand: () => number = Math.random,
+    private clinkBase = base,
   ) {}
 
   /** Fetches the file list and the first piece; false when that is not possible (offline before the first visit). */
@@ -111,8 +117,8 @@ export class Ambience {
     return p
   }
 
-  private decode(name: string): Promise<AudioBuffer | null> {
-    return this.load(this.base + name)
+  private decode(name: string, base = this.base): Promise<AudioBuffer | null> {
+    return this.load(base + name)
       .then((data) => this.ctx.decodeAudioData(data))
       .catch(() => null)
   }
@@ -162,19 +168,20 @@ export class Ambience {
     g.gain.setValueCurveAtTime(fadeCurve(false).map((v) => v * AMB_LEVEL), at + length - XFADE, XFADE)
     src.connect(g).connect(this.out)
     src.start(at, offset, length)
+    const entry = { src, gain: g }
     src.onended = () => {
       src.disconnect()
       g.disconnect()
-      this.sources = this.sources.filter((s) => s !== src)
+      this.sources = this.sources.filter((s) => s !== entry)
     }
-    this.sources.push(src)
+    this.sources.push(entry)
   }
 
   private async loadClinks(): Promise<void> {
     if (this.clinksLoading || !this.files) return
     this.clinksLoading = true
     for (let i = 1; i <= this.files.clinks; i++) {
-      const b = await this.decode(`clink-${i}.mp3`)
+      const b = await this.decode(`clink-${i}.mp3`, this.clinkBase)
       if (b) this.clinkBufs.push(b)
     }
   }
@@ -201,11 +208,20 @@ export class Ambience {
     return true
   }
 
-  /** Stops every piece (the room was switched off for good, or the page goes). */
-  stop(): void {
-    for (const s of this.sources) {
+  /** Stops every piece (optionally fading out smoothly over `fadeOut` seconds on a live location switch). */
+  stop(fadeOut = 0): void {
+    const now = this.ctx.currentTime
+    for (const { src, gain } of this.sources) {
       try {
-        s.stop()
+        if (fadeOut > 0 && typeof gain.gain.cancelScheduledValues === 'function') {
+          const cur = Math.max(0.0001, gain.gain.value || AMB_LEVEL)
+          gain.gain.cancelScheduledValues(now)
+          gain.gain.setValueAtTime(cur, now)
+          gain.gain.linearRampToValueAtTime(0, now + fadeOut)
+          src.stop(now + fadeOut + 0.05)
+        } else {
+          src.stop()
+        }
       } catch {
         /* not started yet */
       }

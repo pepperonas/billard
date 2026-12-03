@@ -3,7 +3,8 @@ import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
 import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, thudVoice, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
 import type { Playback } from '../playback.ts'
-import { AHEAD as AMB_AHEAD, Ambience } from './ambience.ts'
+import { AHEAD as AMB_AHEAD, Ambience, ambienceBase } from './ambience.ts'
+import type { Location } from '../render/room.ts'
 
 /**
  * The synthesized sound (no files): every voice is built from oscillators and noise on the fly, parameters from
@@ -393,6 +394,8 @@ export type AudioDeps = {
   on: boolean
   /** The background sounds (room, clinks); default on. */
   ambience?: boolean
+  /** Active room location (selects the matching recorded ambience). */
+  location?: Location
   /** Debug only (`&ambkeep=1`): the setting is ignored, the room always plays (the e2e counter variant). */
   ignoreAmbience?: boolean
   win?: Window & typeof globalThis
@@ -423,13 +426,15 @@ export function createAudio(o: AudioDeps) {
   let volume = o.volume
   let on = o.on
   let ambience = o.ignoreAmbience ? true : (o.ambience ?? true)
+  let location: Location = o.location ?? 'club'
   let ctx: AudioContext | null = null
   let synth: Synth | null = null
   let pendingRoll = 0
   let returns = 0
   let clinkTimer: ReturnType<typeof setTimeout> | null = null
   let ambTimer: ReturnType<typeof setInterval> | null = null
-  /** The recorded room (assets/amb); null where it cannot run (no fetch/decoder), the synthetic room then plays. */
+  /** The recorded room per location (assets/amb[/<loc>]); null where it cannot run, the synthetic room then plays. */
+  const ambCache = new Map<Location, Ambience>()
   let amb: Ambience | null = null
 
   function scheduleClink(): void {
@@ -442,25 +447,35 @@ export function createAudio(o: AudioDeps) {
     }, 6000 + 14000 * Math.random())
   }
 
-  /** Starts the recorded room; if its files cannot be had (offline before the first visit), the synthetic room plays. */
-  function startAmbience(c: AudioContext, s: Synth): void {
+  /** Starts or switches the recorded room for `location`; falls back to the synthetic room when offline before first visit. */
+  function startAmbience(c: AudioContext, s: Synth, loc: Location = location): void {
     const fetchFn = win.fetch?.bind(win)
     if (!fetchFn || typeof c.decodeAudioData !== 'function') {
       s.startRoom()
       return
     }
+    const plan = () => {
+      if (ambience && on && c.state === 'running' && !win.document.hidden) amb?.fill(c.currentTime + AMB_AHEAD)
+    }
+    const cached = ambCache.get(loc)
+    if (cached && cached.ok) {
+      amb = cached
+      plan()
+      if (!ambTimer) ambTimer = setInterval(plan, 1000)
+      return
+    }
     const load = (url: string) => fetchFn(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-    amb = new Ambience(c, s.mix.room, load)
-    void amb.start().then((ok) => {
-      if (!ok || ctx !== c) {
-        if (ctx === c) s.startRoom()
+    const next = new Ambience(c, s.mix.room, load, ambienceBase(loc), Math.random, 'assets/amb/')
+    ambCache.set(loc, next)
+    amb = next
+    void next.start().then((ok) => {
+      if (ctx !== c || location !== loc) return
+      if (!ok) {
+        s.startRoom()
         return
       }
-      const plan = () => {
-        if (ambience && on && c.state === 'running' && !win.document.hidden) amb?.fill(c.currentTime + AMB_AHEAD)
-      }
       plan()
-      ambTimer = setInterval(plan, 1000)
+      if (!ambTimer) ambTimer = setInterval(plan, 1000)
     })
   }
 
@@ -567,6 +582,13 @@ export function createAudio(o: AudioDeps) {
       if (o.ignoreAmbience) return
       ambience = enabled
       synth?.mix.setAmbience(ambience)
+    },
+    /** Switches the recorded background ambience live with a smooth cross-fade when the location changes. */
+    setLocation(next: Location): void {
+      if (next === location) return
+      amb?.stop(1.2)
+      location = next
+      if (ctx && synth) startAmbience(ctx, synth, location)
     },
     /** A new game, the main menu: no voice or rolling of the old game goes on. */
     reset(): void {

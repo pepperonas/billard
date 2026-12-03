@@ -22,6 +22,12 @@ Die Dateien in `amb/` sind aus Aufnahmen unter CC0 1.0 von freesound.org erzeugt
 | amb/room-7…8 | https://freesound.org/s/461062/ (Juan.Solo, „Ambiente bar Bizietes“) | Hintergrund: Bar mit Tresen und Geschirr |
 | amb/clink-1…4 | https://freesound.org/s/325195/ (EpicWizard, „Drinking Glasses contact“) | Gläserklirren |
 | amb/clink-5…7 | https://freesound.org/s/325194/ (EpicWizard, „Wine Glasses on contact“) | Gläserklirren |
+| amb/miami/room-1 | https://freesound.org/s/550337/ (Wax_vibe, „Synthwave.wav“) + 178016 | Miami Vice: gedämpfter Club-Synthwave & Raum |
+| amb/miami/room-2…3 | https://freesound.org/s/623421/ (szegvari, „Synthwave Electropop Retrowave“) + 178016 | Miami Vice: gedämpfter Club-Synthwave & Raum |
+| amb/miami/room-4…5 | https://freesound.org/s/460358/ (Doctor_Dreamchip, „Circuit Synthwave Alt“) + 178016 | Miami Vice: gedämpfter Club-Synthwave & Raum |
+| amb/miami/room-6 | https://freesound.org/s/178016/ (LampEight, „NightclubEntrance_quiet“) | Miami Vice: Nachtclub-Raumatmosphäre |
+| amb/dive/room-1…2 | https://freesound.org/s/376456/ (domasmo, „Pub in Cambridge“) | Rocker-Kneipe: Kneipen-Gemurmel |
+| amb/dive/room-3…4 | https://freesound.org/s/422492/ (aceinet, „E Blues slop more.wav“) + 376456 | Rocker-Kneipe: ferne Blues-Rock-Jukebox & Kneipe |
 
 Die Dateien in `hit/` (Spielgeräusche: Queue-Stoß, Kugel an Kugel, Bande, Taschen) sind kurze Ausschnitte aus Aufnahmen unter CC0 1.0 von freesound.org, je auf −1 dBFS normalisiert, MP3; gebaut von `tools/hits/build.mjs`. Welcher Ausschnitt spielt, hängt von der Aufprallstärke ab. Fehlen sie, werden die Treffer synthetisiert.
 

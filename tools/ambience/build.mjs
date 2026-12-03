@@ -15,7 +15,7 @@ const CFG_FILE = join(ROOT, 'tools/ambience/sources.json')
 const cfg = JSON.parse(readFileSync(CFG_FILE, 'utf8'))
 mkdirSync(SRC, { recursive: true })
 mkdirSync(OUT, { recursive: true })
-for (const f of readdirSync(OUT)) rmSync(join(OUT, f))
+for (const f of readdirSync(OUT)) rmSync(join(OUT, f), { recursive: true, force: true })
 
 const RATE = 44100
 const PIECE_S = 40 // length of a room piece
@@ -44,9 +44,9 @@ async function fetchFile(url) {
 const ff = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { maxBuffer: 1 << 30 })
 
 /** Decodes to interleaved float stereo at RATE, band-limited; `mono: 'left'` takes the left channel to both sides. */
-function decode(file, mono) {
+function decode(file, mono, band = BAND) {
   const pan = mono === 'left' ? 'pan=stereo|c0=c0|c1=c0,' : ''
-  const buf = ff(['-i', file, '-af', pan + BAND, '-ac', '2', '-ar', String(RATE), '-f', 'f32le', '-'])
+  const buf = ff(['-i', file, '-af', pan + band, '-ac', '2', '-ar', String(RATE), '-f', 'f32le', '-'])
   return new Float32Array(buf.buffer, buf.byteOffset, buf.length / 4)
 }
 /** Level per frame in dB (RMS over both channels). */
@@ -67,7 +67,7 @@ function integrated(pcmFile) {
 }
 
 /** The calmest non-overlapping stretches of PIECE_S: lowest (loudest frame − median frame). */
-function calmPieces(pcm, count) {
+function calmPieces(pcm, count, maxBurst = MAX_BURST_DB) {
   const lv = frames(pcm, FRAME_S)
   const win = Math.round(PIECE_S / FRAME_S)
   const step = Math.round(2 / FRAME_S)
@@ -79,7 +79,7 @@ function calmPieces(pcm, count) {
   cands.sort((a, b) => a.burst - b.burst)
   const chosen = []
   for (const c of cands) {
-    if (chosen.length >= count || c.burst > MAX_BURST_DB) break
+    if (chosen.length >= count || c.burst > maxBurst) break
     if (chosen.every((o) => Math.abs(o.i - c.i) >= win)) chosen.push(c)
   }
   return chosen.sort((a, b) => a.i - b.i).map((c) => ({ start: c.i * FRAME_S, burst: c.burst }))
@@ -130,6 +130,40 @@ for (const s of cfg.clinks) {
 rmSync(tmp, { force: true })
 
 writeFileSync(join(OUT, 'files.json'), JSON.stringify({ rooms, clinks: clink }) + '\n')
+
+// Optional per-location ambience subdirectories (e.g. miami, dive), sharing the root clink files.
+for (const [loc, list] of Object.entries(cfg.locations ?? {})) {
+  const dir = join(OUT, loc)
+  mkdirSync(dir, { recursive: true })
+  let locRoom = 0
+  const locRooms = []
+  for (const s of list) {
+    const pcm = decode(await fetchFile(s.preview), s.mono, s.band ?? BAND)
+    const underPcm = s.underlay ? decode(await fetchFile(s.underlay), undefined, BAND) : null
+    const pieces = calmPieces(pcm, s.pieces, s.maxBurst ?? MAX_BURST_DB)
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const p = pieces[pi]
+      const len = Math.round(PIECE_S * RATE) * 2
+      const a = Math.round(p.start * RATE) * 2
+      const seg = new Float32Array(pcm.slice(a, a + len))
+      if (underPcm && underPcm.length >= len) {
+        const uStart = Math.round(((pi * 31) % Math.max(1, Math.floor(underPcm.length / (RATE * 2) - PIECE_S))) * RATE) * 2
+        const uGain = Math.pow(10, (s.underlayDb ?? -6) / 20)
+        for (let j = 0; j < seg.length; j++) seg[j] += underPcm[uStart + j] * uGain
+      }
+      writeFileSync(tmp, Buffer.from(seg.buffer))
+      const gain = ROOM_LUFS - integrated(tmp)
+      const name = `room-${++locRoom}.mp3`
+      ff(['-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', tmp, '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.35:attack=5:release=200:level=false`, '-c:a', 'libmp3lame', '-b:a', '96k', join(dir, name)])
+      console.log(`${loc}/${name}: ${s.key} ${s.id} from ${p.start.toFixed(1)} s, burst ${p.burst.toFixed(1)} dB, gain ${gain.toFixed(1)} dB`)
+      locRooms.push(s.key)
+      credits.push({ file: `${loc}/${name}`, ...s, from: p.start })
+    }
+    if (pieces.length < s.pieces) console.warn(`${loc}/${s.key}: only ${pieces.length} calm pieces`)
+  }
+  rmSync(tmp, { force: true })
+  writeFileSync(join(dir, 'files.json'), JSON.stringify({ rooms: locRooms, clinks: clink }) + '\n')
+}
 if (Object.keys(unpinned).length) {
   if (PIN) {
     Object.assign(cfg.sha256, unpinned)

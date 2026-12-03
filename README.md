@@ -17,7 +17,7 @@
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
 [![Unit-Tests: 1296](https://img.shields.io/badge/Unit--Tests-1296-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 28,8k](https://img.shields.io/badge/Codezeilen-28%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Codezeilen: 28,9k](https://img.shields.io/badge/Codezeilen-28%2C9k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 23,0k](https://img.shields.io/badge/Testcode-23%2C0k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.11.3" src="https://img.shields.io/badge/Version-1.12.4-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.11.3" src="https://img.shields.io/badge/Version-1.13.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -313,7 +313,7 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Einlochen ohne Ausblenden:** eine langsame Kugel tropft vorne über die Kante, eine schnelle trifft die Rückwand; eine zweite Kugel wartet an der Kante, solange die erste noch fällt. Dazu ein dumpfer Aufprall im Ton.
 - **Anzeigetafel über Taschen:** liegt eine Tasche unter der Anzeigetafel, wird die Tafel dort als weiches, rundes Fenster durchsichtig (etwa 1,6 × der Taschenradius auf dem Bildschirm). Berechnet wird das nur, wenn die Kamera steht – nie während eines Stoßes.
 - **Lampe:** sie hängt 1,2 m (Pool) bzw. 1,3 m (Snooker) über dem Tuch und blendet aus, wenn sie der Kamera die Sicht auf den Tisch nimmt.
-- **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche, die Kugelrückgabe (Mikrofon im Tisch). Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (Gemurmel aus drei Bars, Gläserklirren), zufällig gemischt und weich überblendet; sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
+- **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche, die Kugelrückgabe (Mikrofon im Tisch). Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (CC0) passend zur gewählten Location – im **Club** ruhiges Bar-Gemurmel, in **Miami Vice** gedämpfter Nachtclub-Synthwave & Club-Atmosphäre, in der **Rocker-Kneipe** Kneipen-Gemurmel & ferne Blues-Rock-Jukebox samt Gläserklirren –, zufällig gemischt und weich überblendet (auch beim Live-Wechsel zwischen den Räumen); sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
 - **Einstellungen** (Pausenmenü): Location (**Club** / **Miami Vice** / **Rocker-Kneipe**), Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
 ## Grafik und Geräte

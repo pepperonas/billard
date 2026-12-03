@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.13.0] - 2026-12-03
+
+### Added
+- Location-specific CC0 background ambience for **Miami Vice** (muffled nightclub synthwave/retrowave PA & club crowd) and **Rocker-Kneipe / Dive Bar** (gritty pub crowd & distant blues-rock jukebox), built with equal-power 40 s cross-fades at −24 LUFS, lazy-loaded per location, offline-cached, and smoothly cross-fading when switching locations live.
+
 ## [1.12.4] - 2026-12-03
 
 ### Changed

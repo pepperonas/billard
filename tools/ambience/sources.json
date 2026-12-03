@@ -44,11 +44,91 @@
       "pieces": 3
     }
   ],
+  "locations": {
+    "miami": [
+      {
+        "key": "m1",
+        "id": 550337,
+        "title": "Synthwave.wav",
+        "author": "Wax_vibe",
+        "preview": "https://cdn.freesound.org/previews/550/550337_12197619-hq.mp3",
+        "pieces": 1,
+        "band": "highpass=f=55,lowpass=f=2200",
+        "maxBurst": 18,
+        "underlay": "https://cdn.freesound.org/previews/178/178016_706234-hq.mp3",
+        "underlayDb": -6
+      },
+      {
+        "key": "m2",
+        "id": 623421,
+        "title": "Film Movie Synthwave Electropop Dance Retrowave 90s Atmo",
+        "author": "szegvari",
+        "preview": "https://cdn.freesound.org/previews/623/623421_2282212-hq.mp3",
+        "pieces": 2,
+        "band": "highpass=f=55,lowpass=f=2200",
+        "maxBurst": 18,
+        "underlay": "https://cdn.freesound.org/previews/178/178016_706234-hq.mp3",
+        "underlayDb": -6
+      },
+      {
+        "key": "m3",
+        "id": 460358,
+        "title": "Circuit Synthwave Alt",
+        "author": "Doctor_Dreamchip",
+        "preview": "https://cdn.freesound.org/previews/460/460358_8462944-hq.mp3",
+        "pieces": 2,
+        "band": "highpass=f=55,lowpass=f=2200",
+        "maxBurst": 18,
+        "underlay": "https://cdn.freesound.org/previews/178/178016_706234-hq.mp3",
+        "underlayDb": -6
+      },
+      {
+        "key": "m4",
+        "id": 178016,
+        "title": "NightclubEntrance_quiet",
+        "author": "LampEight",
+        "preview": "https://cdn.freesound.org/previews/178/178016_706234-hq.mp3",
+        "pieces": 1,
+        "band": "highpass=f=55,lowpass=f=5000",
+        "maxBurst": 14
+      }
+    ],
+    "dive": [
+      {
+        "key": "d1",
+        "id": 376456,
+        "title": "Pub in Cambridge",
+        "author": "domasmo",
+        "preview": "https://cdn.freesound.org/previews/376/376456_4339600-hq.mp3",
+        "pieces": 3,
+        "band": "highpass=f=90,lowpass=f=6500",
+        "maxBurst": 12
+      },
+      {
+        "key": "d2",
+        "id": 422492,
+        "title": "E Blues slop more.wav",
+        "author": "aceinet",
+        "preview": "https://cdn.freesound.org/previews/422/422492_757812-hq.mp3",
+        "pieces": 3,
+        "band": "highpass=f=220,lowpass=f=2100",
+        "maxBurst": 20,
+        "underlay": "https://cdn.freesound.org/previews/376/376456_4339600-hq.mp3",
+        "underlayDb": 4
+      }
+    ]
+  },
   "sha256": {
     "173920_2800886-hq.mp3": "259c1b19f04e277dae68adc96d67195643519a9cede2fb694c6c0eb66946cdef",
     "275639_3095330-hq.mp3": "33e7b515edd6a03d11b7d51b84cfcda2bb07848ce73f9addd8b9d4dae0b235fd",
     "461062_8423797-hq.mp3": "27b2de26f86429a4f08d08cd40ab87b024bc8fdbd04cffe9a1e63ec8b05cbf5c",
     "325195_2291325-hq.mp3": "e70ca4bd87b301b633d9ecb3788e3be093860ae680856ac57a93567662bf8cd5",
-    "325194_2291325-hq.mp3": "a420ad144a6e0acc5c3106563f205a5d12a97c0dc61de78390af1b7918d2c5c1"
+    "325194_2291325-hq.mp3": "a420ad144a6e0acc5c3106563f205a5d12a97c0dc61de78390af1b7918d2c5c1",
+    "550337_12197619-hq.mp3": "f2cb51ecb935a983365a84c2d3f9f8b5a719be96e7da9fa14ac8413c99470ddc",
+    "178016_706234-hq.mp3": "dc82fdf6d942b568366ccaf420cac312c6e358897b37ddab76c06180f7697a6b",
+    "623421_2282212-hq.mp3": "d0e9a3a3f840d7e5b9fb232fbe45e043554fd3739da20f50338f41c2b6e6cb0f",
+    "460358_8462944-hq.mp3": "d170dc8ab7b72b3199d9d778b4430b652ca97b15c72ea81f7ec42c7741302c51",
+    "376456_4339600-hq.mp3": "27ff35e020709931966e20279e8f92af1711845bfa214c040cced9a0700f6651",
+    "422492_757812-hq.mp3": "c0eb223e57c519d8e4004372d9af04fa6f627ee8a92ad6a2a43ab7f8bfff2f2f"
   }
 }

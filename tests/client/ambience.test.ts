@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { AMB_LEVEL, Ambience, type Piece, FIRST_FADE, MIN_LEN, PIECE_S, XFADE, fadeCurve, nextPiece } from '../../client/src/audio/ambience.ts'
+import { AMB_LEVEL, Ambience, ambienceBase, type Piece, FIRST_FADE, MIN_LEN, PIECE_S, XFADE, fadeCurve, nextPiece } from '../../client/src/audio/ambience.ts'
 
 const ROOMS = ['a', 'a', 'a', 'b', 'b', 'b', 'c', 'c']
 function lcg(seed = 1) {
@@ -152,5 +152,15 @@ describe('the built files', () => {
     expect(new Set(f.rooms)).toEqual(new Set(['a', 'b', 'c']))
     for (let i = 1; i <= f.rooms.length; i++) expect(readFileSync(`client/public/assets/amb/room-${i}.mp3`).length).toBeGreaterThan(100_000)
     for (let i = 1; i <= f.clinks; i++) expect(readFileSync(`client/public/assets/amb/clink-${i}.mp3`).length).toBeGreaterThan(1000)
+    expect(ambienceBase('club')).toBe('assets/amb/')
+    expect(ambienceBase('miami')).toBe('assets/amb/miami/')
+    expect(ambienceBase('dive')).toBe('assets/amb/dive/')
+    for (const loc of ['miami', 'dive'] as const) {
+      const lf = JSON.parse(readFileSync(`client/public/assets/amb/${loc}/files.json`, 'utf8'))
+      expect(lf.rooms.length).toBeGreaterThanOrEqual(4)
+      for (let i = 1; i <= lf.rooms.length; i++) {
+        expect(readFileSync(`client/public/assets/amb/${loc}/room-${i}.mp3`).length).toBeGreaterThan(100_000)
+      }
+    }
   })
 })
