@@ -28,7 +28,7 @@ export function buildStage(d: StageDeps, q: Quality): Stage {
   const root = new Group()
   root.name = `stage-${q}`
   const loc = d.location ?? 'club'
-  const tableGroup = buildTable(d.table, q)
+  const tableGroup = buildTable(d.table, q, loc)
   const lighting = buildLighting(d.table, q, loc)
   const t0 = performance.now()
   const balls = new BallSet(d.kind, d.table.R, q, d.table)

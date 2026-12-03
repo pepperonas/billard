@@ -26,6 +26,7 @@ import {
 } from './table-geom.ts'
 import { brushedTexture, loadSurface, netTexture } from './textures.ts'
 import { trayBuild, trayEnds, troughFloor, troughFor } from './ball-return.ts'
+import type { Location } from './room.ts'
 
 const sub3 = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
 const cross = (a: P3, b: P3): P3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x })
@@ -757,7 +758,7 @@ function addMarkings(g: Geo, t: Table): void {
 }
 
 /** Everything the table is made of, merged into one mesh per material. */
-export function buildTable(t: Table, q: Quality): THREE.Group {
+export function buildTable(t: Table, q: Quality, location: Location = 'club'): THREE.Group {
   const d = tableDims(t)
   const dt = detail(q)
   const span = { x: t.length + 2 * d.rail, y: t.width + 2 * d.rail }
@@ -792,7 +793,7 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
   }
   addMarkings(geo.chalk, t)
 
-  const mats = tableMaterials(t, q)
+  const mats = tableMaterials(t, q, location)
   const group = new THREE.Group()
   group.name = `table-${t.kind}`
   for (const [name, g] of Object.entries(geo) as [keyof typeof geo, Geo][]) {
@@ -810,35 +811,36 @@ export function buildTable(t: Table, q: Quality): THREE.Group {
   return simFrame(group) as THREE.Group
 }
 
-function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk' | 'lining' | 'underside', THREE.Material> {
+function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Record<'cloth' | 'cushion' | 'wood' | 'plate' | 'leather' | 'net' | 'pearl' | 'chalk' | 'lining' | 'underside', THREE.Material> {
   const wood = loadSurface('wood', q, 0.9)
   const leather = loadSurface('leather', q, 3)
+  const dive = location === 'dive'
   return {
     // snooker: the rail's underside over the frieze notches (plain dark wood, seen only from below)
-    underside: new THREE.MeshStandardMaterial({ name: 'underside', color: 0x2a1a12, roughness: 0.8 }),
-    cloth: clothMaterial(t.kind, q),
-    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion),
+    underside: new THREE.MeshStandardMaterial({ name: 'underside', color: dive ? 0x18110c : 0x2a1a12, roughness: 0.88 }),
+    cloth: clothMaterial(t.kind, q, CLOTH_NORMAL.bed, dive),
+    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion, dive),
     wood: new THREE.MeshPhysicalMaterial({
       name: 'wood',
-      color: t.kind === 'pool' ? 0xc4826a : 0xb07454,
+      color: dive ? 0x452d1f : t.kind === 'pool' ? 0xc4826a : 0xb07454,
       map: wood.map,
-      roughness: 0.45,
-      clearcoat: 1,
-      clearcoatRoughness: 0.07,
+      roughness: dive ? 0.74 : 0.45,
+      clearcoat: dive ? 0.14 : 1,
+      clearcoatRoughness: dive ? 0.65 : 0.07,
     }),
     plate: t.kind === 'pool'
       ? // aged, darker brass: a bright polished plate mirrored the lamp's diffuser and, seen from the tv camera across a
         // middle pocket, read as a yellow ball lying in the hole (2026-11-24)
-        new THREE.MeshPhysicalMaterial({ name: 'brass', color: 0x5e4527, metalness: 1, roughness: 0.55, roughnessMap: brushedTexture() })
-      : new THREE.MeshPhysicalMaterial({ name: 'iron', color: 0x34322f, metalness: 1, roughness: 0.42, roughnessMap: brushedTexture() }),
+        new THREE.MeshPhysicalMaterial({ name: 'brass', color: dive ? 0x33281e : 0x5e4527, metalness: dive ? 0.72 : 1, roughness: dive ? 0.76 : 0.55, roughnessMap: brushedTexture() })
+      : new THREE.MeshPhysicalMaterial({ name: 'iron', color: dive ? 0x24201c : 0x34322f, metalness: dive ? 0.75 : 1, roughness: dive ? 0.68 : 0.42, roughnessMap: brushedTexture() }),
     leather: new THREE.MeshPhysicalMaterial({
       name: 'leather',
-      color: 0x5a3e30,
+      color: dive ? 0x2c1d16 : 0x5a3e30,
       map: leather.map,
       normalMap: leather.normalMap,
-      roughness: 0.5,
-      clearcoat: 0.3,
-      clearcoatRoughness: 0.35,
+      roughness: dive ? 0.78 : 0.5,
+      clearcoat: dive ? 0.08 : 0.3,
+      clearcoatRoughness: dive ? 0.65 : 0.35,
       side: THREE.DoubleSide,
     }),
     net: t.kind === 'pool'
@@ -851,14 +853,14 @@ function tableMaterials(t: Table, q: Quality): Record<'cloth' | 'cushion' | 'woo
         : // a light cord with open mesh (alpha map): the ball deep in the net is seen through it from the side
           new THREE.MeshStandardMaterial({ name: 'net', color: 0x6a5440, alphaMap: netTexture(40), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide }),
     // pool's ball return: a dark, matt felt lining the tray, so the balls' colours read
-    lining: new THREE.MeshStandardMaterial({ name: 'lining', color: 0x2e231c, roughness: 0.92 }),
-    pearl: new THREE.MeshPhysicalMaterial({ name: 'pearl', color: 0xf3eee2, roughness: 0.2, clearcoat: 1, iridescence: 0.6 }),
+    lining: new THREE.MeshStandardMaterial({ name: 'lining', color: dive ? 0x1e1813 : 0x2e231c, roughness: 0.94 }),
+    pearl: new THREE.MeshPhysicalMaterial({ name: 'pearl', color: dive ? 0xb5a684 : 0xf3eee2, roughness: dive ? 0.44 : 0.2, clearcoat: dive ? 0.35 : 1, iridescence: dive ? 0.1 : 0.6 }),
     chalk: new THREE.MeshStandardMaterial({
       name: 'chalk',
-      color: 0xf2f0e6,
+      color: dive ? 0xd6d0bc : 0xf2f0e6,
       roughness: 1,
       transparent: true,
-      opacity: 0.55,
+      opacity: dive ? 0.36 : 0.55,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,

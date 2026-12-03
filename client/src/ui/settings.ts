@@ -88,7 +88,7 @@ export function saveSettings(s: Settings, store: Store | null = local()): void {
 
 const QUALITY_KEY: Record<QualitySetting, Key> = { auto: 'quality.auto', low: 'quality.low', medium: 'quality.medium', high: 'quality.high', ultra: 'quality.ultra' }
 const GUIDE_KEY: Record<GuideLevel, Key> = { off: 'settings.guidesOff', line: 'settings.guidesLine', ghost: 'settings.guidesGhost' }
-const LOCATION_KEY: Record<Location, Key> = { club: 'location.club', miami: 'location.miami' }
+const LOCATION_KEY: Record<Location, Key> = { club: 'location.club', miami: 'location.miami', dive: 'location.dive' }
 
 /**
  * The settings panel (inside a dialog): one row per setting, segmented choices as radio buttons (keyboard: arrows

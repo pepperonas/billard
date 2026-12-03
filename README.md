@@ -17,7 +17,7 @@
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
 [![Unit-Tests: 1290](https://img.shields.io/badge/Unit--Tests-1290-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 27,5k](https://img.shields.io/badge/Codezeilen-27%2C5k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Codezeilen: 28,3k](https://img.shields.io/badge/Codezeilen-28%2C3k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 22,9k](https://img.shields.io/badge/Testcode-22%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.11.3" src="https://img.shields.io/badge/Version-1.11.6-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.11.3" src="https://img.shields.io/badge/Version-1.12.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -207,10 +207,11 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 
 ### Locations
 
-Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live während einer laufenden Partie, ohne den Tisch zurückzusetzen – zwischen zwei Räumen wechseln:
+Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live während einer laufenden Partie, ohne den Tisch zurückzusetzen – zwischen drei Räumen wechseln:
 
 - **Club:** klassischer Billard-Club mit dunklem Eichenholz, warmen Wandlampen und Bar.
 - **Miami Vice:** luxuriöser Nachtclub im Vice-City-/Art-Déco-Stil mit Panoramafenster auf die nächtliche Miami-Skyline, geäderter Nero-Marquina-Marmorbar samt gepolsterter Lederarmlehne, geriffelter Walnuss-/Messingfront, Rauchglas-/Onyx-Rückwand, Glasflaschen mit Etiketten und Folienkapseln, Kristall-Cocktailgläsern und Leder-Barhockern, modernem DJ-Pult mit LED-Lichtwand, gesteppter Samt-VIP-Lounge, Kassettendecke mit indirektem Neonlicht, Diskokugel und Palmen.
+- **Rocker-Kneipe:** düstere, abgerockte Kaschemme mit verwittertem Backstein, abgeschrabbelten Dielen, rostigem Lüftungsrohr, zerkratzter Wellblech-Bar mit Zapfanlage, Biergläsern und roter Neon-Leuchtschrift, alter Jukebox, Gitarrenverstärker, Dartscheibe, Konzertpostern, vergittertem Kellerfenster, rissiger Vinyl-Sitzecke und einem schäbigen Kneipentisch (ausgeblichenes Tuch mit Bierflecken, Kreidespuren und Brandlöchern, mattem Holz und angelaufenen Beschlägen).
 
 ## Bedienung
 
@@ -313,7 +314,7 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Anzeigetafel über Taschen:** liegt eine Tasche unter der Anzeigetafel, wird die Tafel dort als weiches, rundes Fenster durchsichtig (etwa 1,6 × der Taschenradius auf dem Bildschirm). Berechnet wird das nur, wenn die Kamera steht – nie während eines Stoßes.
 - **Lampe:** sie hängt 1,2 m (Pool) bzw. 1,3 m (Snooker) über dem Tuch und blendet aus, wenn sie der Kamera die Sicht auf den Tisch nimmt.
 - **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche, die Kugelrückgabe (Mikrofon im Tisch). Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (Gemurmel aus drei Bars, Gläserklirren), zufällig gemischt und weich überblendet; sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
-- **Einstellungen** (Pausenmenü): Location (**Club** / **Miami Vice**), Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
+- **Einstellungen** (Pausenmenü): Location (**Club** / **Miami Vice** / **Rocker-Kneipe**), Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
 ## Grafik und Geräte
 

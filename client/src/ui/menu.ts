@@ -286,7 +286,7 @@ export function startMenu(o: {
     ? segment(
         'settings.location',
         'menu-location',
-        LOCATIONS.map((l) => [l, l === 'miami' ? 'location.miami' : 'location.club'] as [Location, Key]),
+        LOCATIONS.map((l) => [l, l === 'miami' ? 'location.miami' : l === 'dive' ? 'location.dive' : 'location.club'] as [Location, Key]),
         o.location ?? 'club',
         (l) => o.onLocation?.(l),
       )

@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.12.0] - 2026-12-03
+
+### Added
+- New **Rocker-Kneipe / Dive Bar** location: dark, gritty roadhouse atmosphere with weathered soot-stained brick walls, scuffed timber floorboards, exposed rafters & rusted HVAC ducting, scarred oak & corrugated-iron bar with beer taps, pint glasses, bottles & vintage red neon sign, battered jukebox, guitar amp stack, wall cue rack, dartboard cabinet, crooked rock gig posters, barred cellar window, cracked vinyl booth, and a heavily worn dive-bar pool/snooker table (faded, beer-stained, chalk-scuffed & cigarette-burned felt, dull battered wood rails, tarnished pocket plates, and dim smoky tungsten lamp).
+
 ## [1.11.6] - 2026-12-03
 
 ### Changed

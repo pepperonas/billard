@@ -170,7 +170,7 @@ export function buildLighting(t: Table, q: Quality, location: Location = 'club')
   const s = QUALITY[q]
   const group = new THREE.Group()
   group.name = 'lighting'
-  const warm = kelvinColor(location === 'miami' ? 4500 : LAMP_KELVIN)
+  const warm = kelvinColor(location === 'miami' ? 4500 : location === 'dive' ? 3050 : LAMP_KELVIN)
   const H = spotHeight(t)
 
   // --- the shadow-casting key light ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ export function buildLighting(t: Table, q: Quality, location: Location = 'club')
   spot.angle = corner * 1.1
   spot.penumbra = Math.min(0.5, Math.max(0.12, 1 - (half(t.length / 2, 0) * 1.06) / spot.angle))
   // illuminance on the cloth's centre ≈ intensity / H² (physical units, candela)
-  spot.intensity = 7 * H * H
+  spot.intensity = (location === 'dive' ? 5.2 : 7) * H * H
   group.add(spot, spot.target)
 
   spot.castShadow = s.shadowMap > 0
@@ -322,17 +322,18 @@ function buildLamp(t: Table, location: Location = 'club'): THREE.Group {
     diffs.push(new THREE.PlaneGeometry(hw - 0.05, l.width - 0.05).rotateX(Math.PI / 2).translate(x, l.bottom + 0.035, 0))
   }
   const miami = location === 'miami'
+  const dive = location === 'dive'
   const shell = mergeGeometries(geos)!
-  const outer = new THREE.Mesh(shell, fading(new THREE.MeshBasicMaterial({ name: 'lamp-enamel', color: miami ? 0x1b122b : 0x1e3b2b, vertexColors: true, side: THREE.FrontSide })))
+  const outer = new THREE.Mesh(shell, fading(new THREE.MeshBasicMaterial({ name: 'lamp-enamel', color: miami ? 0x1b122b : dive ? 0x171816 : 0x1e3b2b, vertexColors: true, side: THREE.FrontSide })))
   outer.name = 'lamp-shade'
   const inner = new THREE.Mesh(
     shell,
-    fading(new THREE.MeshBasicMaterial({ name: 'lamp-inside', color: miami ? new THREE.Color(0xd8e8ff) : kelvinColor(PRACTICAL_KELVIN).multiplyScalar(0.9), vertexColors: true, side: THREE.BackSide })),
+    fading(new THREE.MeshBasicMaterial({ name: 'lamp-inside', color: miami ? new THREE.Color(0xd8e8ff) : kelvinColor(dive ? 2350 : PRACTICAL_KELVIN).multiplyScalar(dive ? 0.72 : 0.9), vertexColors: true, side: THREE.BackSide })),
   )
   inner.name = 'lamp-inside'
   const diffuser = new THREE.Mesh(
     mergeGeometries(diffs)!,
-    fading(new THREE.MeshStandardMaterial({ name: 'lamp-diffuser', color: 0x000000, emissive: miami ? new THREE.Color(0xe6f2ff) : kelvinColor(PRACTICAL_KELVIN), emissiveIntensity: 6, side: THREE.DoubleSide })),
+    fading(new THREE.MeshStandardMaterial({ name: 'lamp-diffuser', color: 0x000000, emissive: miami ? new THREE.Color(0xe6f2ff) : kelvinColor(dive ? 2350 : PRACTICAL_KELVIN), emissiveIntensity: dive ? 4.2 : 6, side: THREE.DoubleSide })),
   )
   diffuser.name = 'lamp-diffuser'
   const top = l.bottom + l.depth
@@ -341,7 +342,7 @@ function buildLamp(t: Table, location: Location = 'club'): THREE.Group {
       new THREE.BoxGeometry(l.length * 0.92, 0.025, 0.05).translate(0, top + 0.0125, 0),
       ...[-1, 1].map((sx) => new THREE.CylinderGeometry(0.006, 0.006, 3, 8).translate((sx * l.length) / 3, top + 1.5, 0)),
     ].map((x) => x.toNonIndexed()))!,
-    fading(new THREE.MeshBasicMaterial({ name: 'lamp-rod', color: miami ? 0x2a2438 : 0x0c0c0c })),
+    fading(new THREE.MeshBasicMaterial({ name: 'lamp-rod', color: miami ? 0x2a2438 : dive ? 0x221c17 : 0x0c0c0c })),
   )
   rods.name = 'lamp-rods'
   const parts: THREE.Mesh[] = [outer, inner, diffuser, rods]
