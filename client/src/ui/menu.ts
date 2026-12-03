@@ -10,6 +10,7 @@ import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
 import { CONTROLS_HELP, PAD_HELP, padHelpTitle, padLabels } from './hint.ts'
 import type { PadVendor } from '../input/pad-nav.ts'
 import { VERSION } from './about.ts'
+import { createDropdown, type Dropdown } from './dropdown.ts'
 import type { Account } from '../achievements/account.ts'
 import type { ProfileStore } from '../achievements/profiles.ts'
 
@@ -112,6 +113,7 @@ export function startMenu(o: {
   names.className = 'names'
   names.append(txt(document.createElement('legend'), () => t('menu.players')))
   const fields: HTMLLabelElement[] = []
+  const pickers: Dropdown[] = []
   const inputs = ([0, 1] as const).map((i) => {
     const lab = document.createElement('label')
     lab.className = 'name-field'
@@ -124,7 +126,6 @@ export function startMenu(o: {
     input.maxLength = NAME_MAX
     input.autocomplete = 'off'
     input.spellcheck = false
-    if (o.profiles) input.setAttribute('list', 'menu-player-list')
     prop(input, 'placeholder', () => tf('menu.player', { n: i + 1 }))
     attr(input, 'aria-label', () => tf('menu.nameLabel', { n: i + 1 }))
     input.value = c.names[i]
@@ -132,6 +133,27 @@ export function startMenu(o: {
       if (e.key === 'Enter') play()
     })
     lab.append(dot, input)
+    if (o.profiles) {
+      const dd = createDropdown({
+        id: `name-pick-${i}`,
+        className: 'dd-name-pick',
+        align: 'right',
+        label: () => '',
+        ariaLabel: () => t('ach.players'),
+        items: () =>
+          (o.profiles?.list ?? []).map((p) => ({
+            label: p.name,
+            meta: `${Object.keys(p.unlocked).length}`,
+            active: p.name.toLocaleLowerCase() === input.value.trim().toLocaleLowerCase(),
+            onSelect: () => {
+              input.value = p.name
+              input.focus()
+            },
+          })),
+      })
+      pickers.push(dd)
+      lab.append(dd.el)
+    }
     names.append(lab)
     fields.push(lab)
     return input
@@ -220,17 +242,14 @@ export function startMenu(o: {
       showMode()
     }
   }
-  const playerList = document.createElement('datalist')
-  playerList.id = 'menu-player-list'
-  const fillPlayers = () => {
-    playerList.replaceChildren()
-    for (const p of o.profiles?.list ?? []) {
-      const opt = document.createElement('option')
-      opt.value = p.name
-      playerList.append(opt)
+  const syncPickers = () => {
+    const has = (o.profiles?.list.length ?? 0) > 0
+    for (let i = 0; i < pickers.length; i++) {
+      pickers[i]!.el.classList.toggle('gone', !has)
+      fields[i]!.classList.toggle('has-pick', has)
     }
   }
-  fillPlayers()
+  syncPickers()
   const acctBar = document.createElement('div')
   acctBar.className = 'menu-account'
   const drawAccount = () => {
@@ -275,7 +294,6 @@ export function startMenu(o: {
     roomSeg,
     codeField,
     names,
-    ...(o.profiles ? [playerList] : []),
     help,
     acctBar,
   )
@@ -284,9 +302,9 @@ export function startMenu(o: {
   const unsubscribe = o.net?.onChange(showNet)
   const unsubAcct = o.account?.onChange(() => {
     drawAccount()
-    fillPlayers()
+    syncPickers()
   })
-  const unsubProfiles = o.profiles?.onChange(fillPlayers)
+  const unsubProfiles = o.profiles?.onChange(syncPickers)
   function play(): void {
     if (c.mode === 'online' && o.net?.offline()) return
     const done = finishChoice(c, [inputs[0]!.value, inputs[1]!.value], codeInput.value)
@@ -305,6 +323,7 @@ export function startMenu(o: {
     body,
     dismissible: false,
     onClose: () => {
+      for (const p of pickers) p.destroy()
       unsubscribe?.()
       unsubAcct?.()
       unsubProfiles?.()

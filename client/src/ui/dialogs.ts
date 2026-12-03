@@ -9,8 +9,8 @@ import type { EightOption, SnookerOption } from '../../../shared/game/index.ts'
  */
 /** Texts are functions: they are written again in place after a language change (`retext.ts`). */
 type Text = () => string
-/** `extra`: a quieter secondary button (the start menu's guide and about). */
-export type Button = { label: Text; primary?: boolean; extra?: boolean; id?: string; onClick: () => void }
+/** `extra`: a quieter secondary button (the start menu's guide and about); `danger`: destructive confirmation. */
+export type Button = { label: Text; primary?: boolean; extra?: boolean; danger?: boolean; id?: string; onClick: () => void }
 export interface ModalOptions {
   title: Text
   /** Extra class on the panel (layout per dialog). */
@@ -95,7 +95,7 @@ export function openModal(o: ModalOptions): Modal {
     for (const b of o.buttons) {
       const el = document.createElement('button')
       el.type = 'button'
-      el.className = b.primary ? 'btn primary' : b.extra ? 'btn extra' : 'btn'
+      el.className = b.danger ? 'btn danger' : b.primary ? 'btn primary' : b.extra ? 'btn extra' : 'btn'
       if (b.id) el.id = b.id
       txt(el, b.label)
       el.addEventListener('click', b.onClick)
@@ -314,5 +314,102 @@ export function lobbyDialog(code: string, link: string, cancel: () => void, rule
 export function messageDialog(title: () => string, button: () => string, done: () => void, id = 'message-ok'): Modal {
   let m: Modal | null = null
   m = openModal({ title, className: 'message', dismissible: false, buttons: [{ label: button, primary: true, id, onClick: () => (m?.close(), done()) }] })
+  return m
+}
+
+/** Custom confirmation dialog (replaces native window.confirm), stacked over the current modal. */
+export function confirmDialog(o: { title: Text; message: Text; confirm: Text; cancel?: Text; danger?: boolean; onConfirm: () => void }): Modal {
+  let m: Modal | null = null
+  m = openModal({
+    title: o.title,
+    className: 'confirm-dialog',
+    body: o.message,
+    dismissible: true,
+    buttons: [
+      {
+        label: o.confirm,
+        primary: !o.danger,
+        danger: !!o.danger,
+        id: 'confirm-ok',
+        onClick: () => {
+          m?.close()
+          o.onConfirm()
+        },
+      },
+      { label: o.cancel ?? (() => t('online.cancel')), id: 'confirm-cancel', onClick: () => m?.close() },
+    ],
+    focus: () => document.getElementById(o.danger ? 'confirm-cancel' : 'confirm-ok'),
+  })
+  return m
+}
+
+/** Custom text input dialog (replaces native window.prompt), stacked over the current modal. */
+export function promptDialog(o: {
+  title: Text
+  placeholder?: Text
+  initial?: string
+  maxLength?: number
+  confirm: Text
+  cancel?: Text
+  validate?: (value: string) => string | null
+  onConfirm: (value: string) => void
+}): Modal {
+  const body = document.createElement('div')
+  body.className = 'prompt-body'
+  const field = document.createElement('label')
+  field.className = 'name-field prompt-field'
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.id = 'prompt-input'
+  input.autocomplete = 'off'
+  input.spellcheck = false
+  if (o.maxLength) input.maxLength = o.maxLength
+  if (o.placeholder) {
+    input.placeholder = o.placeholder()
+    attr(input, 'aria-label', o.placeholder)
+  }
+  input.value = o.initial ?? ''
+  const err = document.createElement('p')
+  err.className = 'prompt-error gone'
+  err.id = 'prompt-error'
+  field.append(input)
+  body.append(field, err)
+  let m: Modal | null = null
+  function submit(): void {
+    const msg = o.validate?.(input.value) ?? null
+    if (msg) {
+      err.textContent = msg
+      err.classList.remove('gone')
+      input.setAttribute('aria-invalid', 'true')
+      input.focus()
+      return
+    }
+    m?.close()
+    o.onConfirm(input.value)
+  }
+  input.addEventListener('input', () => {
+    err.classList.add('gone')
+    input.removeAttribute('aria-invalid')
+  })
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      submit()
+    }
+  })
+  m = openModal({
+    title: o.title,
+    className: 'prompt-dialog',
+    body,
+    dismissible: true,
+    buttons: [
+      { label: o.confirm, primary: true, id: 'prompt-ok', onClick: submit },
+      { label: o.cancel ?? (() => t('online.cancel')), id: 'prompt-cancel', onClick: () => m?.close() },
+    ],
+    focus: () => {
+      input.select()
+      return input
+    },
+  })
   return m
 }

@@ -1,9 +1,11 @@
 import { currentLang, t, tf } from '../i18n.ts'
 import { ACHIEVEMENTS, GROUP_NAME, GROUPS, progressOf, type Achievement } from '../achievements/defs.ts'
-import type { Profile, ProfileStore } from '../achievements/profiles.ts'
+import { same, type Profile, type ProfileStore } from '../achievements/profiles.ts'
 import type { Unlock } from '../achievements/index.ts'
 import type { Account } from '../achievements/account.ts'
-import { openModal, type Modal } from './dialogs.ts'
+import { confirmDialog, openModal, promptDialog, type Modal } from './dialogs.ts'
+import { createDropdown, type Dropdown, type DropdownItem } from './dropdown.ts'
+import { NAME_MAX } from './settings.ts'
 
 const TROPHY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V17h3v3H8v-3h3v-2.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3Zm10 4v3a2 2 0 0 0 1-1.7V7h-1ZM6 7v1.3A2 2 0 0 0 7 10V7H6Z"/></svg>'
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 10V7a4 4 0 1 1 8 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h4V7a2 2 0 1 0-4 0v3Z"/></svg>'
@@ -89,66 +91,197 @@ export function achievementList(p: Profile | null): HTMLElement {
 }
 
 /**
- * „Erfolge“: a chip per profile on this device (the one playing first), its achievements, and rename / delete of the
- * chosen profile (delete asks first). `current` = the names playing now (the first one is chosen).
+ * „Spieler & Erfolge“: compact Google account strip with custom dropdown, custom player selector & actions dropdown
+ * (add / rename / delete via custom dialogs), and the chosen player's achievements.
  */
 export function achievementsDialog(store: ProfileStore, current: readonly string[], account: Account | null = null): Modal {
   const body = document.createElement('div')
   body.className = 'ach-box'
   let chosen = current.find((n) => store.find(n)) ?? store.list[0]?.name ?? null
-  const chips = document.createElement('div')
-  chips.className = 'ach-profiles'
-  chips.setAttribute('role', 'radiogroup')
-  chips.setAttribute('aria-label', t('ach.players'))
-  const view = document.createElement('div')
-  const tools = document.createElement('div')
-  tools.className = 'ach-tools'
-  function draw(): void {
-    chips.replaceChildren()
-    for (const p of store.list) {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.className = 'chip ach-chip'
-      b.setAttribute('role', 'radio')
-      b.setAttribute('aria-checked', String(p.name === chosen))
-      b.textContent = `${p.name} · ${Object.keys(p.unlocked).length}`
-      b.addEventListener('click', () => {
-        chosen = p.name
-        draw()
-      })
-      chips.append(b)
-    }
-    chips.append(
-      toolBtn('ach-add', t('ach.add'), () => {
-        const n = window.prompt(t('ach.addPrompt'), '')
-        const created = n ? store.create(n) : null
+  const activeDropdowns: Dropdown[] = []
+  const track = (dd: Dropdown): Dropdown => (activeDropdowns.push(dd), dd)
+  const dropDropdowns = (list: Dropdown[]) => {
+    for (const d of list) d.destroy()
+    list.length = 0
+  }
+
+  function validateName(raw: string, allowCurrent?: string): string | null {
+    const clean = raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX)
+    if (!clean) return t('ach.nameEmpty')
+    if (store.find(clean) && (!allowCurrent || !same(clean, allowCurrent))) return t('ach.nameTaken')
+    return null
+  }
+
+  function openAddPlayer(): void {
+    promptDialog({
+      title: () => t('ach.addTitle'),
+      placeholder: () => t('ach.addPrompt'),
+      maxLength: NAME_MAX,
+      confirm: () => t('ach.save'),
+      validate: (v) => validateName(v),
+      onConfirm: (v) => {
+        const created = store.create(v)
         if (created) {
           chosen = created.name
           draw()
         }
-      }),
-    )
-    const p = chosen ? store.find(chosen) : null
-    view.replaceChildren(p ? achievementList(p) : empty())
-    tools.replaceChildren()
-    if (p) {
-      tools.append(
-        toolBtn('ach-rename', t('ach.rename'), () => {
-          const n = window.prompt(t('ach.renamePrompt'), p.name)
-          if (n && store.rename(p.name, n)) {
-            chosen = store.find(n)?.name ?? chosen
-            draw()
-          }
-        }),
-        toolBtn('ach-delete', t('ach.delete'), () => {
-          if (!window.confirm(tf('ach.deleteConfirm', { name: p.name }))) return
-          store.remove(p.name)
-          chosen = store.list[0]?.name ?? null
-          draw()
-        }),
-      )
-    }
+      },
+    })
   }
+
+  function openRenamePlayer(p: Profile): void {
+    promptDialog({
+      title: () => t('ach.rename'),
+      placeholder: () => t('ach.renamePrompt'),
+      initial: p.name,
+      maxLength: NAME_MAX,
+      confirm: () => t('ach.save'),
+      validate: (v) => validateName(v, p.name),
+      onConfirm: (v) => {
+        if (store.rename(p.name, v)) {
+          chosen = store.find(v)?.name ?? chosen
+          draw()
+        }
+      },
+    })
+  }
+
+  function openDeletePlayer(p: Profile): void {
+    confirmDialog({
+      title: () => t('ach.delete'),
+      message: () => tf('ach.deleteConfirm', { name: p.name }),
+      confirm: () => t('ach.delete'),
+      danger: true,
+      onConfirm: () => {
+        store.remove(p.name)
+        chosen = store.list[0]?.name ?? null
+        draw()
+      },
+    })
+  }
+
+  const acct = document.createElement('div')
+  acct.className = 'ach-account'
+  const acctDropdowns: Dropdown[] = []
+  function drawAccount(): void {
+    dropDropdowns(acctDropdowns)
+    acct.replaceChildren()
+    const st = account?.state
+    if (!account || !st?.enabled) {
+      acct.classList.add('gone')
+      return
+    }
+    acct.classList.remove('gone')
+    if (!st.signedIn) {
+      const p = document.createElement('p')
+      p.className = 'ach-account-text'
+      p.id = 'ach-account-text'
+      p.textContent = t('acct.pitch')
+      const row = document.createElement('div')
+      row.className = 'ach-tools'
+      const a = document.createElement('a')
+      a.className = 'chip ach-signin'
+      a.id = 'ach-signin'
+      a.href = './api/google/start'
+      a.textContent = t('acct.signIn')
+      row.append(a)
+      acct.append(p, row)
+      return
+    }
+    const bar = document.createElement('div')
+    bar.className = 'ach-account-bar'
+    const status = document.createElement('span')
+    status.className = `ach-account-status${st.error ? ' error' : ''}`
+    status.id = 'ach-account-text'
+    status.textContent = st.syncing ? t('acct.syncing') : st.error ? t('acct.syncError') : t('acct.signedInShort')
+    const dd = createDropdown({
+      id: 'ach-account-menu',
+      label: () => t('acct.menu'),
+      ariaLabel: () => t('acct.menu'),
+      align: 'right',
+      className: 'dd-compact',
+      items: (): DropdownItem[] => [
+        { id: 'ach-sync', label: t('acct.syncNow'), onSelect: () => void account.sync() },
+        { id: 'ach-export', label: t('acct.export'), href: './api/me/export', download: 'billard-konto.json' },
+        { id: 'ach-signout', label: t('acct.signOut'), onSelect: () => void account.signOut() },
+        { label: '', divider: true },
+        {
+          id: 'ach-delete-account',
+          label: t('acct.delete'),
+          danger: true,
+          onSelect: () => {
+            confirmDialog({
+              title: () => t('acct.delete'),
+              message: () => t('acct.deleteConfirm'),
+              confirm: () => t('acct.delete'),
+              danger: true,
+              onConfirm: () => void account.remove(),
+            })
+          },
+        },
+      ],
+    })
+    acctDropdowns.push(dd)
+    bar.append(status, dd.el)
+    acct.append(bar)
+  }
+
+  const playerBar = document.createElement('div')
+  playerBar.className = 'ach-player-bar'
+  const view = document.createElement('div')
+  const playerDropdowns: Dropdown[] = []
+
+  function draw(): void {
+    dropDropdowns(playerDropdowns)
+    playerBar.replaceChildren()
+    const p = chosen ? store.find(chosen) : null
+
+    if (store.list.length > 0) {
+      const sel = createDropdown({
+        id: 'ach-player-select',
+        className: 'dd-grow',
+        label: () => (p ? `${p.name} · ${Object.keys(p.unlocked).length}/${ACHIEVEMENTS.length}` : t('ach.players')),
+        ariaLabel: () => t('ach.players'),
+        items: (): DropdownItem[] => [
+          ...store.list.map((q) => ({
+            label: q.name,
+            meta: `${Object.keys(q.unlocked).length}/${ACHIEVEMENTS.length}`,
+            active: q.name === chosen,
+            onSelect: () => {
+              chosen = q.name
+              draw()
+            },
+          })),
+          { label: '', divider: true },
+          { id: 'ach-add', label: t('ach.add'), onSelect: openAddPlayer },
+        ],
+      })
+      playerDropdowns.push(sel)
+      playerBar.append(sel.el)
+
+      if (p) {
+        const act = createDropdown({
+          id: 'ach-player-actions',
+          className: 'dd-compact',
+          align: 'right',
+          label: () => t('ach.actions'),
+          ariaLabel: () => t('ach.actions'),
+          items: (): DropdownItem[] => [
+            { id: 'ach-rename', label: t('ach.rename'), onSelect: () => openRenamePlayer(p) },
+            { label: '', divider: true },
+            { id: 'ach-delete', label: t('ach.delete'), danger: true, onSelect: () => openDeletePlayer(p) },
+          ],
+        })
+        playerDropdowns.push(act)
+        playerBar.append(act.el)
+      }
+    } else {
+      playerBar.append(toolBtn('ach-add', t('ach.add'), openAddPlayer))
+    }
+
+    view.replaceChildren(p ? achievementList(p) : empty())
+  }
+
   function empty(): HTMLElement {
     const e = document.createElement('div')
     e.append(achievementList(null))
@@ -158,48 +291,7 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
     e.prepend(note)
     return e
   }
-  const acct = document.createElement('div')
-  acct.className = 'ach-account'
-  function drawAccount(): void {
-    acct.replaceChildren()
-    const st = account?.state
-    if (!account || !st?.enabled) {
-      acct.classList.add('gone')
-      return
-    }
-    acct.classList.remove('gone')
-    const p = document.createElement('p')
-    p.className = 'ach-account-text'
-    p.id = 'ach-account-text'
-    const row = document.createElement('div')
-    row.className = 'ach-tools'
-    if (!st.signedIn) {
-      p.textContent = t('acct.pitch')
-      const a = document.createElement('a')
-      a.className = 'chip ach-signin'
-      a.id = 'ach-signin'
-      a.href = './api/google/start'
-      a.textContent = t('acct.signIn')
-      row.append(a)
-    } else {
-      p.textContent = st.syncing ? t('acct.syncing') : st.error ? t('acct.syncError') : t('acct.signedIn')
-      const ex = document.createElement('a')
-      ex.className = 'chip'
-      ex.id = 'ach-export'
-      ex.href = './api/me/export'
-      ex.setAttribute('download', 'billard-konto.json')
-      ex.textContent = t('acct.export')
-      row.append(
-        toolBtn('ach-sync', t('acct.syncNow'), () => void account.sync()),
-        ex,
-        toolBtn('ach-signout', t('acct.signOut'), () => void account.signOut()),
-        toolBtn('ach-delete-account', t('acct.delete'), () => {
-          if (window.confirm(t('acct.deleteConfirm'))) void account.remove()
-        }),
-      )
-    }
-    acct.append(p, row)
-  }
+
   const unsubAcct = account?.onChange(() => {
     if (!body.isConnected) return
     drawAccount()
@@ -209,9 +301,9 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
   const unsubStore = store.onChange(() => {
     if (body.isConnected) draw()
   })
-  body.append(acct, chips, tools, view)
-  draw()
+  body.append(acct, playerBar, view)
   drawAccount()
+  draw()
   let m: Modal | null = null
   m = openModal({
     title: () => t('ach.title'),
@@ -219,12 +311,16 @@ export function achievementsDialog(store: ProfileStore, current: readonly string
     body,
     dismissible: true,
     onClose: () => {
+      dropDropdowns(acctDropdowns)
+      dropDropdowns(playerDropdowns)
+      dropDropdowns(activeDropdowns)
       unsubAcct?.()
       unsubStore()
     },
     buttons: [{ label: () => t('settings.done'), primary: true, id: 'ach-done', onClick: () => m?.close() }],
-    focus: () => body.querySelector<HTMLElement>('.ach-chip[aria-checked="true"]') ?? body.querySelector<HTMLElement>('#ach-signin, #ach-add') ?? body.querySelector('summary'),
+    focus: () => body.querySelector<HTMLElement>('#ach-player-select, #ach-signin, #ach-add') ?? body.querySelector('summary'),
   })
+  void track
   return m
 }
 

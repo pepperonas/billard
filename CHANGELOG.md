@@ -2,6 +2,12 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.10.3] - 2026-12-03
+
+### Changed
+- Cleaner Players & Achievements header: compact Google account bar with a custom "Account" dropdown (sync, export, sign out, delete) and custom player selector & actions dropdowns.
+- Replaced all native browser dialogs (`prompt`, `confirm`) and `<datalist>` dropdowns with styled custom dialogs and custom dropdown menus throughout the app.
+
 ## [1.10.2] - 2026-12-03
 
 ### Changed
