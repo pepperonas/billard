@@ -39,7 +39,7 @@ export function achievementList(p: Profile | null): HTMLElement {
     const items = ACHIEVEMENTS.filter((a) => a.group === g)
     const done = items.filter((a) => p?.unlocked[a.key]).length
     const d = document.createElement('details')
-    d.className = 'guide-section ach-group'
+    d.className = done === items.length ? 'guide-section ach-group done' : done > 0 ? 'guide-section ach-group has' : 'guide-section ach-group'
     d.dataset.group = g
     const s = document.createElement('summary')
     const name = document.createElement('span')

@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.10.2] - 2026-12-03
+
+### Changed
+- Refined menu and Players & Achievements styling: proper spacing between achievement groups, pill counters with progress highlights, gold-accented account card, glass backdrop and subtle club-style framing across menus.
+
 ## [1.10.1] - 2026-12-03
 
 ### Added
