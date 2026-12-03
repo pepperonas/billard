@@ -23,6 +23,7 @@ export type GuideData = { from: Vec2; lines: GuideLines; ghost: Vec2 | null }
 const LIFT = 0.0015
 const RING_SEG = 40
 const WARM = 0xf6e7c1
+const CUE_GHOST = 0xb8c2be
 const CYAN = 0x9fe6f2
 const POT = 0x62f5b8
 const SCRATCH = 0xff7a6b
@@ -91,8 +92,8 @@ export class GuideLayer {
     this.trajDashed = []
     for (let id = 0; id < count; id++) {
       const look = ballLook(snooker ? 'snooker' : '8ball', id)
-      const col = id === 0 ? WARM : !snooker && id === 8 ? '#222226' : look.color
-      this.trajTracks.push(make(col, 0.88, 2.2, TRAJ_TRACK_CAP, true, look.stripe))
+      const col = id === 0 ? CUE_GHOST : !snooker && id === 8 ? '#222226' : look.color
+      this.trajTracks.push(make(col, id === 0 ? 0.32 : 0.88, id === 0 ? 1.5 : 2.2, TRAJ_TRACK_CAP, true, look.stripe))
       this.trajDashed.push(look.stripe)
     }
     this.trajRings = make(POT, 0.95, 2.8, TRAJ_RING_CAP)
@@ -140,10 +141,10 @@ export class GuideLayer {
         const line = this.trajTracks[tr.id]
         if (line) {
           const mat = line.material as LineMaterial
-          const w = tr.potted ? 2.6 : tr.cue ? 2.2 : 2.0
+          const w = tr.cue ? 1.5 : tr.potted ? 2.6 : 2.0
           mat.userData.width = w
           mat.linewidth = w * this.ratio
-          mat.opacity = tr.potted ? 0.96 : tr.cue ? 0.92 : 0.82
+          mat.opacity = tr.cue ? (tr.potted ? 0.55 : 0.32) : tr.potted ? 0.96 : 0.82
           this.fillTrack(line, tr.points, this.trajDashed[tr.id] ?? false)
         }
         if (tr.potted && tr.points.length >= 2) {
