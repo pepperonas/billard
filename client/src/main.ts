@@ -363,15 +363,8 @@ if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { i
 // key G: the next guide level, saved with the settings (the settings panel shows it)
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)
 const toggleCheat = () => {
-  if (!flow.canCheat()) {
-    cheat = false
-    return
-  }
   cheat = !cheat
 }
-flow.onAccountChange(() => {
-  if (!flow.canCheat()) cheat = false
-})
 bindCheatKey(toggleCheat, blocked)
 bindCheatSwipe(canvas, toggleCheat, blocked)
 const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
