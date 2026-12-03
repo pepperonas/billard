@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.10.11] - 2026-12-03
+
+### Fixed
+- Aiming preview stroke power scaling and release pull matching.
+
 ## [1.10.10] - 2026-12-03
 
 ### Changed

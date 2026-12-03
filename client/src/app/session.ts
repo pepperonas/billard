@@ -274,7 +274,13 @@ export function createSession(d: SessionDeps) {
   let trajCache: { key: string; data: TrajectoryData } | null = null
   const magnet = new MagneticSnap()
   let snapCache: { key: string; targets: SnapTarget[] } | null = null
-  const PREVIEW_PULL = 0.55
+  const PREVIEW_PULL = 0.45 * PULL_MAX
+  function previewPull(): number {
+    if (gesture !== null) return gesture.now >= gesture.min && gesture.max >= gesture.min ? gesture.max : PREVIEW_PULL
+    if (keyPulling) return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
+    if (d.padPower?.()) return aim.padPull
+    return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
+  }
   function snapTargets(): readonly SnapTarget[] {
     const p = cuePos()
     const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}`
@@ -295,12 +301,11 @@ export function createSession(d: SessionDeps) {
     if (!canAim()) return null
     const s = aim.state
     const p = cuePos()
-    const rawPull = cueBack()
-    const pull = rawPull > 0.01 ? rawPull : PREVIEW_PULL
+    const pull = previewPull()
     const snapped = magnet.snapped
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(3)}:${snapped ? 1 : 0}`
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
     if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), Math.round(pull * 100), snapped)
+    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), padPercent(pull), snapped)
     trajCache = { key, data }
     return data
   }
