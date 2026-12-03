@@ -6,6 +6,7 @@ import type { Vec2 } from '../../../shared/sim/index.ts'
 import type { GuideLines } from '../aim/predict.ts'
 import type { TrajectoryData } from '../aim/trajectory.ts'
 import type { GuideLevel } from '../params.ts'
+import { ballLook } from './balls.ts'
 
 /**
  * The aim guides: the cue ball's path, the ghost ball where it first touches another ball, the object ball's and the
@@ -25,8 +26,7 @@ const WARM = 0xf6e7c1
 const CYAN = 0x9fe6f2
 const POT = 0x62f5b8
 const SCRATCH = 0xff7a6b
-const TRAJ_CUE_CAP = 600
-const TRAJ_OBJ_CAP = 1400
+const TRAJ_TRACK_CAP = 320
 const TRAJ_RING_CAP = 24 * RING_SEG
 const TRAJ_SCRATCH_CAP = 2 * RING_SEG
 
@@ -37,9 +37,8 @@ export class GuideLayer {
   private readonly after: Line2
   private readonly foot: Line2
   private readonly rim: Line2
-  private readonly trajCue: Line2
-  private readonly trajObj: Line2
-  private readonly trajPot: Line2
+  private readonly trajTracks: Line2[]
+  private readonly trajDashed: boolean[]
   private readonly trajRings: Line2
   private readonly trajScratch: Line2
   private readonly mats: LineMaterial[]
@@ -54,14 +53,25 @@ export class GuideLayer {
     private readonly snooker: boolean,
   ) {
     this.group.name = 'guides'
-    const make = (color: number, opacity: number, width: number, cap: number, offset = true): Line2 => {
-      const m = new LineMaterial({ color: new Color(color), linewidth: width, transparent: true, opacity, depthWrite: false, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+    const make = (color: number | string, opacity: number, width: number, cap: number, offset = true, dashed = false): Line2 => {
+      const m = new LineMaterial({
+        color: new Color(color),
+        linewidth: width,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: offset,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        ...(dashed ? { dashed: true, dashSize: 0.045, gapSize: 0.03, dashScale: 1 } : {}),
+      })
       m.userData.width = width
       // fixed capacity, written in place: replacing a rendered geometry's buffers would leave the GPU copy stale
       const g = new LineGeometry()
       g.setPositions(new Float32Array(cap * 6))
       g.instanceCount = 0
       const l = new Line2(g, m)
+      if (dashed) l.computeLineDistances()
       l.frustumCulled = false
       l.renderOrder = 4
       l.visible = false
@@ -76,12 +86,18 @@ export class GuideLayer {
     this.after = make(WARM, 0.5 * k, 1.5, 1)
     this.foot = make(WARM, 0.85 * k, 1.5, RING_SEG)
     this.rim = make(WARM, 0.55 * k, 1.5, RING_SEG, false)
-    this.trajCue = make(WARM, 0.92, 2.2, TRAJ_CUE_CAP)
-    this.trajObj = make(CYAN, 0.78, 1.8, TRAJ_OBJ_CAP)
-    this.trajPot = make(POT, 0.95, 2.4, TRAJ_OBJ_CAP)
+    const count = snooker ? 22 : 16
+    this.trajTracks = []
+    this.trajDashed = []
+    for (let id = 0; id < count; id++) {
+      const look = ballLook(snooker ? 'snooker' : '8ball', id)
+      const col = id === 0 ? WARM : !snooker && id === 8 ? '#222226' : look.color
+      this.trajTracks.push(make(col, 0.88, 2.2, TRAJ_TRACK_CAP, true, look.stripe))
+      this.trajDashed.push(look.stripe)
+    }
     this.trajRings = make(POT, 0.95, 2.8, TRAJ_RING_CAP)
     this.trajScratch = make(SCRATCH, 0.95, 2.8, TRAJ_SCRATCH_CAP)
-    this.mats = [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot, this.trajRings, this.trajScratch].map((l) => l.material as LineMaterial)
+    this.mats = [this.path, this.object, this.after, this.foot, this.rim, ...this.trajTracks, this.trajRings, this.trajScratch].map((l) => l.material as LineMaterial)
     this.group.visible = false
   }
 
@@ -110,9 +126,7 @@ export class GuideLayer {
       this.after.visible = false
       this.foot.visible = false
       this.rim.visible = false
-      const cueSegs: number[] = []
-      const objSegs: number[] = []
-      const potSegs: number[] = []
+      for (const l of this.trajTracks) l.visible = false
       const ringSegs: number[] = []
       const scratchSegs: number[] = []
       const pushRing = (dst: number[], cx: number, cy: number, rad: number) => {
@@ -123,11 +137,14 @@ export class GuideLayer {
         }
       }
       for (const tr of trajectory.tracks) {
-        const dst = tr.cue ? cueSegs : tr.potted ? potSegs : objSegs
-        for (let i = 0; i < tr.points.length - 1; i++) {
-          const a = tr.points[i]!
-          const b = tr.points[i + 1]!
-          dst.push(a.x, LIFT, -a.y, b.x, LIFT, -b.y)
+        const line = this.trajTracks[tr.id]
+        if (line) {
+          const mat = line.material as LineMaterial
+          const w = tr.potted ? 2.6 : tr.cue ? 2.2 : 2.0
+          mat.userData.width = w
+          mat.linewidth = w * this.ratio
+          mat.opacity = tr.potted ? 0.96 : tr.cue ? 0.92 : 0.82
+          this.fillTrack(line, tr.points, this.trajDashed[tr.id] ?? false)
         }
         if (tr.potted && tr.points.length >= 2) {
           const rDst = tr.cue ? scratchSegs : ringSegs
@@ -138,16 +155,11 @@ export class GuideLayer {
           pushRing(rDst, pEnd.x, pEnd.y, this.R * 1.15)
         }
       }
-      this.fillSegments(this.trajCue, cueSegs)
-      this.fillSegments(this.trajObj, objSegs)
-      this.fillSegments(this.trajPot, potSegs)
       this.fillSegments(this.trajRings, ringSegs)
       this.fillSegments(this.trajScratch, scratchSegs)
       return
     }
-    this.trajCue.visible = false
-    this.trajObj.visible = false
-    this.trajPot.visible = false
+    for (const l of this.trajTracks) l.visible = false
     this.trajRings.visible = false
     this.trajScratch.visible = false
     if (!data) return
@@ -194,10 +206,44 @@ export class GuideLayer {
   /** Frees the lines' geometries and materials (a new table builds its own layer). */
   dispose(): void {
     this.group.removeFromParent()
-    for (const l of [this.path, this.object, this.after, this.foot, this.rim, this.trajCue, this.trajObj, this.trajPot, this.trajRings, this.trajScratch]) {
+    for (const l of [this.path, this.object, this.after, this.foot, this.rim, ...this.trajTracks, this.trajRings, this.trajScratch]) {
       l.geometry.dispose()
       ;(l.material as LineMaterial).dispose()
     }
+  }
+
+  /** Writes a ball's polyline into a fixed-capacity Line2, updating dash distances in place when dashed. */
+  private fillTrack(line: Line2, pts: readonly Vec2[], dashed: boolean): void {
+    if (pts.length < 2) {
+      line.visible = false
+      return
+    }
+    const buf = (line.geometry.attributes.instanceStart as InterleavedBufferAttribute).data
+    const a = buf.array as Float32Array
+    const n = Math.min(pts.length - 1, a.length / 6)
+    const dBuf = dashed ? (line.geometry.attributes.instanceDistanceStart as InterleavedBufferAttribute | undefined)?.data : undefined
+    const dArr = dBuf ? (dBuf.array as Float32Array) : null
+    let dist = 0
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[i]!
+      const p1 = pts[i + 1]!
+      const o = i * 6
+      a[o] = p0.x
+      a[o + 1] = LIFT
+      a[o + 2] = -p0.y
+      a[o + 3] = p1.x
+      a[o + 4] = LIFT
+      a[o + 5] = -p1.y
+      if (dArr) {
+        dArr[i * 2] = dist
+        dist += Math.hypot(p1.x - p0.x, p1.y - p0.y)
+        dArr[i * 2 + 1] = dist
+      }
+    }
+    buf.needsUpdate = true
+    if (dBuf) dBuf.needsUpdate = true
+    line.geometry.instanceCount = n
+    line.visible = true
   }
 
   /** Writes disconnected segments `[x0, y0, z0, x1, y1, z1, …]` directly into the line's buffer. */
