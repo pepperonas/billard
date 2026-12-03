@@ -276,7 +276,7 @@ export function createSession(d: SessionDeps) {
   let snapCache: { key: string; targets: SnapTarget[] } | null = null
   const PREVIEW_PULL = 0.45 * PULL_MAX
   function previewPull(): number {
-    if (gesture !== null) return gesture.now >= gesture.min && gesture.max >= gesture.min ? gesture.max : PREVIEW_PULL
+    if (gesture !== null) return gesture.now >= gesture.min ? gesture.now : PREVIEW_PULL
     if (keyPulling) return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
     if (d.padPower?.()) return aim.padPull
     return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
@@ -478,7 +478,7 @@ export function createSession(d: SessionDeps) {
     release(): void {
       const g = gesture
       gesture = null
-      const p = g?.release() ?? null
+      const p = g ? (d.cheat?.() ? (g.now < g.min ? null : g.now) : g.release()) : null
       if (p === null || !canAim()) {
         aim.setPull(0)
         return

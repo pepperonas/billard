@@ -42,6 +42,7 @@ export class GuideLayer {
   private readonly trajDashed: boolean[]
   private readonly trajRings: Line2
   private readonly trajScratch: Line2
+  private readonly trajRest: Line2
   private readonly mats: LineMaterial[]
   private shown: GuideData | null = null
   private shownTraj: TrajectoryData | null = null
@@ -98,7 +99,8 @@ export class GuideLayer {
     }
     this.trajRings = make(POT, 0.95, 2.8, TRAJ_RING_CAP)
     this.trajScratch = make(SCRATCH, 0.95, 2.8, TRAJ_SCRATCH_CAP)
-    this.mats = [this.path, this.object, this.after, this.foot, this.rim, ...this.trajTracks, this.trajRings, this.trajScratch].map((l) => l.material as LineMaterial)
+    this.trajRest = make(CUE_GHOST, 0.55, 1.6, TRAJ_RING_CAP)
+    this.mats = [this.path, this.object, this.after, this.foot, this.rim, ...this.trajTracks, this.trajRings, this.trajScratch, this.trajRest].map((l) => l.material as LineMaterial)
     this.group.visible = false
   }
 
@@ -130,6 +132,7 @@ export class GuideLayer {
       for (const l of this.trajTracks) l.visible = false
       const ringSegs: number[] = []
       const scratchSegs: number[] = []
+      const restSegs: number[] = []
       const pushRing = (dst: number[], cx: number, cy: number, rad: number) => {
         for (let i = 0; i < RING_SEG; i++) {
           const a0 = (i / RING_SEG) * Math.PI * 2
@@ -147,22 +150,29 @@ export class GuideLayer {
           mat.opacity = tr.cue ? (tr.potted ? 0.55 : 0.32) : tr.potted ? 0.96 : 0.82
           this.fillTrack(line, tr.points, this.trajDashed[tr.id] ?? false)
         }
-        if (tr.potted && tr.points.length >= 2) {
-          const rDst = tr.cue ? scratchSegs : ringSegs
+        if (tr.points.length >= 2) {
           const p0 = tr.points[0]!
           const pEnd = tr.points[tr.points.length - 1]!
-          // highlight the ball on the table and the pocket it drops into
-          pushRing(rDst, p0.x, p0.y, this.R * 1.32)
-          pushRing(rDst, pEnd.x, pEnd.y, this.R * 1.15)
+          if (tr.potted) {
+            const rDst = tr.cue ? scratchSegs : ringSegs
+            // highlight the ball on the table and the pocket it drops into
+            pushRing(rDst, p0.x, p0.y, this.R * 1.32)
+            pushRing(rDst, pEnd.x, pEnd.y, this.R * 1.15)
+          } else {
+            // show where the ball comes to rest (dynamic roll distance)
+            pushRing(restSegs, pEnd.x, pEnd.y, this.R * 0.92)
+          }
         }
       }
       this.fillSegments(this.trajRings, ringSegs)
       this.fillSegments(this.trajScratch, scratchSegs)
+      this.fillSegments(this.trajRest, restSegs)
       return
     }
     for (const l of this.trajTracks) l.visible = false
     this.trajRings.visible = false
     this.trajScratch.visible = false
+    this.trajRest.visible = false
     if (!data) return
     const R = this.R
     const { lines, ghost } = data
@@ -207,7 +217,7 @@ export class GuideLayer {
   /** Frees the lines' geometries and materials (a new table builds its own layer). */
   dispose(): void {
     this.group.removeFromParent()
-    for (const l of [this.path, this.object, this.after, this.foot, this.rim, ...this.trajTracks, this.trajRings, this.trajScratch]) {
+    for (const l of [this.path, this.object, this.after, this.foot, this.rim, ...this.trajTracks, this.trajRings, this.trajScratch, this.trajRest]) {
       l.geometry.dispose()
       ;(l.material as LineMaterial).dispose()
     }
