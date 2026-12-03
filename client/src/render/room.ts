@@ -5,6 +5,10 @@ import { kelvinColor, PRACTICAL_KELVIN } from './lighting.ts'
 import type { Quality } from './quality.ts'
 import { tableDims } from './table-geom.ts'
 import { loadSurface, type TexName } from './textures.ts'
+import { buildMiamiRoom } from './room-miami.ts'
+
+export const LOCATIONS = ['club', 'miami'] as const
+export type Location = (typeof LOCATIONS)[number]
 
 /**
  * The club round the table, in half-darkness: a dark oak floor that reads through its sheen, plaster walls with dark
@@ -144,7 +148,8 @@ export function softRectTexture(): THREE.CanvasTexture {
 
 const DEFAULT_DEPS: RoomDeps = { surface: loadSurface, backlight: backlightTexture, wash: washTexture, softRect: softRectTexture }
 
-export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS): THREE.Group {
+export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, location: Location = 'club'): THREE.Group {
+  if (location === 'miami') return buildMiamiRoom(t, q, deps)
   const g = new THREE.Group()
   g.name = 'room'
   const fy = tableDims(t).floor

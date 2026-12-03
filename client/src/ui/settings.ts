@@ -3,6 +3,8 @@ import { attr, txt } from './retext.ts'
 import { addGlide, segBox } from './seg.ts'
 import { GUIDE_LEVELS, type GuideLevel } from '../params.ts'
 import { LEVELS, type Quality } from '../render/quality.ts'
+import { LOCATIONS, type Location } from '../render/room.ts'
+export { LOCATIONS, type Location }
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import type { EightRules } from '../../../shared/game/index.ts'
 
@@ -25,11 +27,11 @@ export const EIGHT_RULES: readonly EightRules[] = ['wpa', 'pub']
  * `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters;
  * `mode`, `aiLevel` and `eightRules` (the 8-ball rules): the start menu's last choice (it opens with them again).
  */
-export type Settings = { quality: QualitySetting; guides: GuideLevel; volume: number; sound: boolean; ambience: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules }
+export type Settings = { quality: QualitySetting; guides: GuideLevel; location: Location; volume: number; sound: boolean; ambience: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules }
 export const NAME_MAX = 16
 export const SETTINGS_KEY = 'billard-settings'
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...LEVELS]
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', volume: 0.7, sound: true, ambience: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa' }
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', location: 'club', volume: 0.7, sound: true, ambience: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa' }
 
 /** A typed name, cleaned: whitespace collapsed, trimmed, at most NAME_MAX characters ("" stays ""). */
 export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
@@ -46,6 +48,7 @@ export function validSettings(raw: unknown, nav: string | undefined): Settings {
   return {
     quality: pick(o.quality, QUALITY_SETTINGS, d.quality),
     guides: pick(o.guides, GUIDE_LEVELS, d.guides),
+    location: pick(o.location, LOCATIONS, d.location),
     volume: typeof o.volume === 'number' && Number.isFinite(o.volume) && o.volume >= 0 && o.volume <= 1 ? o.volume : d.volume,
     sound: typeof o.sound === 'boolean' ? o.sound : d.sound,
     ambience: typeof o.ambience === 'boolean' ? o.ambience : d.ambience,
@@ -85,6 +88,7 @@ export function saveSettings(s: Settings, store: Store | null = local()): void {
 
 const QUALITY_KEY: Record<QualitySetting, Key> = { auto: 'quality.auto', low: 'quality.low', medium: 'quality.medium', high: 'quality.high', ultra: 'quality.ultra' }
 const GUIDE_KEY: Record<GuideLevel, Key> = { off: 'settings.guidesOff', line: 'settings.guidesLine', ghost: 'settings.guidesGhost' }
+const LOCATION_KEY: Record<Location, Key> = { club: 'location.club', miami: 'location.miami' }
 
 /**
  * The settings panel (inside a dialog): one row per setting, segmented choices as radio buttons (keyboard: arrows
@@ -143,6 +147,7 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
   ambRow.id = 'settings-ambience'
   el.append(
     segment('settings.quality', QUALITY_SETTINGS, (v) => t(QUALITY_KEY[v]), () => get().quality, (quality) => change({ ...get(), quality }, true)),
+    segment('settings.location', LOCATIONS, (v) => t(LOCATION_KEY[v]), () => get().location, (location) => change({ ...get(), location }, true)),
     segment('settings.guides', GUIDE_LEVELS, (v) => t(GUIDE_KEY[v]), () => get().guides, (guides) => change({ ...get(), guides }, true)),
     segment('settings.sound', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().sound ? 'on' : 'off'), (v) => {
       change({ ...get(), sound: v === 'on' }, true)

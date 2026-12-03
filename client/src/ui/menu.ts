@@ -4,7 +4,7 @@ import { openModal, type Modal } from './dialogs.ts'
 import { bindLegalLinks, LEGAL_PAGES } from './legal.ts'
 import { addGlide, segBox } from './seg.ts'
 import { attr, prop, txt } from './retext.ts'
-import { AI_LEVELS, cleanName, EIGHT_RULES, NAME_MAX, type MenuMode } from './settings.ts'
+import { AI_LEVELS, cleanName, EIGHT_RULES, LOCATIONS, NAME_MAX, type Location, type MenuMode } from './settings.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { CODE_ALPHABET, CODE_LENGTH } from '../../../shared/net/index.ts'
 import { CONTROLS_HELP, PAD_HELP, padHelpTitle, padLabels } from './hint.ts'
@@ -91,6 +91,8 @@ function segment<T extends string>(legend: Key, name: string, values: readonly [
 export function startMenu(o: {
   choice: MenuChoice
   kind(k: GameKind): void
+  location?: Location
+  onLocation?: (l: Location) => void
   play(c: MenuChoice): void
   settings(): void
   /** „Anleitung“ and „Über die App“ under the settings (both or neither; debug `&noguide=1` leaves them out). */
@@ -280,6 +282,15 @@ export function startMenu(o: {
     acctBar.classList.toggle('gone', acctBar.childElementCount === 0)
   }
   drawAccount()
+  const locSeg = o.onLocation
+    ? segment(
+        'settings.location',
+        'menu-location',
+        LOCATIONS.map((l) => [l, l === 'miami' ? 'location.miami' : 'location.club'] as [Location, Key]),
+        o.location ?? 'club',
+        (l) => o.onLocation?.(l),
+      )
+    : null
   body.append(
     tag,
     segment('menu.game', 'menu-game', [['8ball', 'menu.eight'], ['snooker', 'menu.snooker']], c.kind, (k) => {
@@ -287,6 +298,7 @@ export function startMenu(o: {
       o.kind(k)
       showMode()
     }),
+    ...(locSeg ? [locSeg] : []),
     modeSeg,
     rulesSeg,
     offlineHint,

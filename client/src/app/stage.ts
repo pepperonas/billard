@@ -8,7 +8,7 @@ import { LevelSwap } from '../render/levels.ts'
 import { buildLighting } from '../render/lighting.ts'
 import { passesFor } from '../render/post.ts'
 import { QUALITY, type Quality } from '../render/quality.ts'
-import { buildRoom } from '../render/room.ts'
+import { buildRoom, type Location } from '../render/room.ts'
 import { buildTable } from '../render/table.ts'
 
 /** One stage per quality level: table, the dark club's lighting, the room, the balls, the cue. */
@@ -21,18 +21,20 @@ export interface StageDeps {
   camera: PerspectiveCamera
   table: Table
   kind: GameKind
+  location?: Location
 }
 
 export function buildStage(d: StageDeps, q: Quality): Stage {
   const root = new Group()
   root.name = `stage-${q}`
+  const loc = d.location ?? 'club'
   const tableGroup = buildTable(d.table, q)
-  const lighting = buildLighting(d.table, q)
+  const lighting = buildLighting(d.table, q, loc)
   const t0 = performance.now()
   const balls = new BallSet(d.kind, d.table.R, q, d.table)
   const buildMs = performance.now() - t0
   const cue = new CueModel(q, d.table.R)
-  root.add(tableGroup, lighting.group, buildRoom(d.table, q), balls.group, cue.group)
+  root.add(tableGroup, lighting.group, buildRoom(d.table, q, undefined, loc), balls.group, cue.group)
   return { q, root, table: tableGroup, lamp: lighting.lamp, balls, cue, buildMs, compiled: 'no', upload: null }
 }
 

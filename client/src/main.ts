@@ -200,6 +200,7 @@ let cheat = false
 const host = createGameHost({
   scene: { renderer, scene, camera },
   kind: tableParam === 'pool' ? '8ball' : 'snooker',
+  location: settings.location,
   level: auto.level,
   session: (t, mode, seed, eightRules) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
@@ -326,6 +327,7 @@ const flow = createFlow({
   apply(s, prev) {
     if (s.lang !== prev.lang) setLang(s.lang)
     if (s.guides !== prev.guides) guideLevel = s.guides
+    if (s.location !== prev.location) host.setLocation(s.location)
     if (s.volume !== prev.volume || s.sound !== prev.sound) audio.setLevel(s.volume, s.sound)
     if (s.ambience !== prev.ambience) audio.setAmbience(s.ambience)
     if (s.quality !== prev.quality && !params.has('q') && auto.pin(s.quality === 'auto' ? null : s.quality)) host.ts.levels.request(auto.level)

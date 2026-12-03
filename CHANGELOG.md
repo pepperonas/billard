@@ -2,6 +2,12 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.11.0] - 2026-12-03
+
+### Added
+- New **Miami Vice** nightclub location (GTA 6 / Vice City aesthetic): glossy midnight terrazzo floor, hot-pink & electric-cyan neon ceiling coves and Art Deco wall arches, backlit synthwave sunset & palm VIP bar, velvet lounge booths, corner palm planters, and a neon-accented nightclub lamp.
+- Live location switcher (**Club** / **Miami Vice**) in the start menu and settings (switches instantaneously without resetting a running frame).
+
 ## [1.10.11] - 2026-12-03
 
 ### Fixed

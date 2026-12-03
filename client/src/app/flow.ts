@@ -186,6 +186,8 @@ export function createFlow(d: FlowDeps) {
     startMenu({
       choice,
       net: d.net,
+      location: settings.location,
+      onLocation: (location) => setSettings({ ...settings, location }),
       kind: (k) => {
         choice = { ...choice, kind: k }
         d.preview(k)

@@ -5,6 +5,7 @@ import { GuideLayer } from '../render/guides.ts'
 import type { LevelSwap } from '../render/levels.ts'
 import { PlaceMarker } from '../render/marker.ts'
 import type { Quality } from '../render/quality.ts'
+import type { Location } from '../render/room.ts'
 import { createLevels, type Stage } from './stage.ts'
 
 /**
@@ -13,7 +14,7 @@ import { createLevels, type Stage } from './stage.ts'
  * into the scene, then frees the old one keeping the textures the new stage shares (the keep-set pattern) — no page
  * reload, nothing left behind on the GPU.
  */
-export type TableScene = { kind: GameKind; table: Table; levels: LevelSwap<Stage>; guides: GuideLayer; marker: PlaceMarker }
+export type TableScene = { kind: GameKind; location: Location; table: Table; levels: LevelSwap<Stage>; guides: GuideLayer; marker: PlaceMarker }
 
 export interface SceneDeps {
   renderer: WebGLRenderer
@@ -21,13 +22,13 @@ export interface SceneDeps {
   camera: PerspectiveCamera
 }
 
-export function buildTableScene(d: SceneDeps, kind: GameKind, q: Quality): TableScene {
+export function buildTableScene(d: SceneDeps, kind: GameKind, q: Quality, location: Location = 'club'): TableScene {
   const table = makeTable(kind === '8ball' ? 'pool' : 'snooker')
-  const levels = createLevels({ ...d, table, kind }, q)
+  const levels = createLevels({ ...d, table, kind, location }, q)
   const guides = new GuideLayer(table.R, kind === 'snooker')
   const marker = new PlaceMarker(table)
   d.scene.add(levels.current.root, guides.group, marker.group)
-  return { kind, table, levels, guides, marker }
+  return { kind, location, table, levels, guides, marker }
 }
 
 /** Frees a table scene (after the next one is in the scene: its stage keeps what it shares). */
