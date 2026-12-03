@@ -6,6 +6,7 @@ import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
+import { computeSnapTargets, MagneticSnap, type SnapTarget } from '../aim/snap.ts'
 import { computeTrajectory, type TrajectoryData } from '../aim/trajectory.ts'
 import type { GuideData } from '../render/guides.ts'
 import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '../game/controller.ts'
@@ -82,6 +83,8 @@ export interface SessionDeps {
   chosenCam: () => CamMode
   /** A short note to the player. */
   note: (text: 'cueBlocked' | 'placeInvalid' | 'moveInvalid') => void
+  /** Local-only cheat mode flag (enables magnetic aim snapping). */
+  cheat?: () => boolean
   /** A stroke's result, told once its playback is over (fouls, notes, the next player). */
   result?: (r: PlayResult & { ok: true }) => void
   /** `prefers-reduced-motion`: no slow motion (and the camera jumps, see the rig). */
@@ -269,16 +272,35 @@ export function createSession(d: SessionDeps) {
 
   let guide: GuideData | null = null
   let trajCache: { key: string; data: TrajectoryData } | null = null
+  const magnet = new MagneticSnap()
+  let snapCache: { key: string; targets: SnapTarget[] } | null = null
   const PREVIEW_PULL = 0.55
+  function snapTargets(): readonly SnapTarget[] {
+    const p = cuePos()
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}`
+    if (snapCache?.key === key) return snapCache.targets
+    const targets = computeSnapTargets(shots.game, table, p, d.mode === 'training')
+    snapCache = { key, targets }
+    return targets
+  }
+  function turnAim(angle: number, fine: boolean): void {
+    if (!d.cheat?.()) {
+      magnet.reset()
+      aim.turn(angle, fine)
+      return
+    }
+    aim.setDir(magnet.turn(aim.state.dir, angle, fine, snapTargets()))
+  }
   function trajectory(): TrajectoryData | null {
     if (!canAim()) return null
     const s = aim.state
     const p = cuePos()
     const rawPull = cueBack()
     const pull = rawPull > 0.01 ? rawPull : PREVIEW_PULL
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(3)}`
+    const snapped = magnet.snapped
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(3)}:${snapped ? 1 : 0}`
     if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), Math.round(pull * 100))
+    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), Math.round(pull * 100), snapped)
     trajCache = { key, data }
     return data
   }
@@ -308,6 +330,7 @@ export function createSession(d: SessionDeps) {
   }
   function newAim(): void {
     own()
+    magnet.reset()
     aim.setDir(defaultAim(shots.game, cuePos()))
     aim.setPull(0)
     aimChanged()
@@ -785,7 +808,7 @@ export function createSession(d: SessionDeps) {
         cloth: (e) => clothPoint(canvas, camera, table.R, e),
         cueSim: cuePos,
         turn(angle, fine) {
-          aim.turn(angle, fine)
+          turnAim(angle, fine)
           aimChanged()
         },
         pull: (m) => pull.move(m),
@@ -893,7 +916,7 @@ export function createSession(d: SessionDeps) {
       moved = true
     }
     if (it.turn) {
-      aim.turn(it.turn * TURN_RATE * dt, it.fine)
+      turnAim(it.turn * TURN_RATE * dt, it.fine)
       moved = true
     }
     if (it.spinX || it.spinY) {

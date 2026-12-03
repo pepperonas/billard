@@ -1,6 +1,6 @@
 {
   "name": "pool",
-  "version": "1.10.8",
+  "version": "1.10.9",
   "private": true,
   "type": "module",
   "scripts": {

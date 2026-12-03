@@ -196,6 +196,7 @@ const pwa = createPwa({
   onUpdate: showToast,
 })
 updateToast.addEventListener('click', () => pwa.reload())
+let cheat = false
 const host = createGameHost({
   scene: { renderer, scene, camera },
   kind: tableParam === 'pool' ? '8ball' : 'snooker',
@@ -203,6 +204,7 @@ const host = createGameHost({
   session: (t, mode, seed, eightRules) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
+    cheat: () => cheat,
     padIntents: () => pad.intents(),
     padPower: () => !padHold && (padState?.().used ?? false),
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
@@ -353,7 +355,6 @@ if (held && (roomParam === null || roomParam === held)) {
 if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { intent: 'create', kind: tableParam === 'snooker' ? 'snooker' : '8ball' } : onlineParam)
 // key G: the next guide level, saved with the settings (the settings panel shows it)
 bindGuideKey(() => flow.setGuides(GUIDE_LEVELS[(GUIDE_LEVELS.indexOf(guideLevel) + 1) % GUIDE_LEVELS.length]!), blocked)
-let cheat = false
 const toggleCheat = () => {
   cheat = !cheat
 }

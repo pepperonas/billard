@@ -518,6 +518,8 @@ body.online { --banner-top: calc(var(--safe-t) + 112px); }
 #traj-overlay.has-scratch .traj-dot { background: #ff7a6b; opacity: 1; box-shadow: 0 0 10px rgba(255, 122, 107, .85); }
 .traj-title { font: 700 11.5px/1.2 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-mute); }
 .traj-power { margin-left: auto; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); font: 700 11px/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.traj-snap { margin-left: auto; padding: 2px 7px; border-radius: 999px; background: rgba(240, 194, 122, .22); border: 1px solid rgba(240, 194, 122, .5); font: 700 10.5px/1.2 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
+.traj-snap + .traj-power { margin-left: 0; }
 #traj-overlay.has-pots .traj-title { color: #9dfad2; }
 #traj-overlay.has-scratch .traj-title { color: var(--foul); }
 .traj-balls { display: flex; flex-wrap: wrap; gap: 7px; }

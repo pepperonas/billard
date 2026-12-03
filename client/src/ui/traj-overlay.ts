@@ -30,13 +30,14 @@ export function createTrajOverlay(el: HTMLElement): TrajOverlay {
       const objects = potted.filter((tr) => !tr.cue)
       const scratch = potted.some((tr) => tr.cue)
       const lang = currentLang()
-      const key = `${lang}:${kind}:${trajectory.powerPct}:${scratch ? 1 : 0}:${objects.map((o) => `${o.id}@${o.safety ?? ''}`).join(',')}`
+      const key = `${lang}:${kind}:${trajectory.powerPct}:${trajectory.snapped ? 1 : 0}:${scratch ? 1 : 0}:${objects.map((o) => `${o.id}@${o.safety ?? ''}`).join(',')}`
       if (key === lastKey) return
       lastKey = key
 
       el.replaceChildren()
       el.classList.toggle('has-pots', objects.length > 0)
       el.classList.toggle('has-scratch', scratch)
+      el.classList.toggle('snapped', !!trajectory.snapped)
 
       const head = document.createElement('div')
       head.className = 'traj-head'
@@ -54,7 +55,14 @@ export function createTrajOverlay(el: HTMLElement): TrajOverlay {
       const pwr = document.createElement('span')
       pwr.className = 'traj-power'
       pwr.textContent = `${trajectory.powerPct}%`
-      head.append(dot, title, pwr)
+      if (trajectory.snapped) {
+        const mag = document.createElement('span')
+        mag.className = 'traj-snap'
+        mag.textContent = lang === 'de' ? 'Magnet' : 'Snap'
+        head.append(dot, title, mag, pwr)
+      } else {
+        head.append(dot, title, pwr)
+      }
       el.append(head)
 
       if (objects.length > 0 || scratch) {

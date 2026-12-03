@@ -13,6 +13,8 @@ export type TrajectoryData = {
   tracks: BallTrack[]
   /** Stroke power percentage (0–100) this preview was simulated at. */
   powerPct: number
+  /** True when the magnetic aim detent is currently locked onto a pocket line. */
+  snapped?: boolean
 }
 
 /** Minimum movement (m) between sampled points along a ball's path to keep polylines smooth yet compact. */
@@ -51,7 +53,7 @@ function pottedIdsOf(world: World, table: Table, cuePos: Vec2, shot: Shot): Set<
  * Simulates the current shot on a cloned world and returns the full polyline path of every ball that moves
  * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags and pot safety score).
  */
-export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot, powerPct = 55): TrajectoryData {
+export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot, powerPct = 55, snapped = false): TrajectoryData {
   const simWorld = cloneWorld(world, table, cuePos)
   const start = new Map<number, Vec2>()
   const pts = new Map<number, Vec2[]>()
@@ -144,5 +146,5 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
       ...(isPotted && id !== 0 ? { safety: safetyMap.get(id) } : {}),
     })
   }
-  return { tracks, powerPct }
+  return { tracks, powerPct, snapped }
 }
