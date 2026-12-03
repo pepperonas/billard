@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.13.1] - 2026-12-03
+
+### Fixed
+- Start menu player-name dropdown positioning (`position: absolute` specificity over `.dd`), keeping the dot, input, chevron button, and opened dropdown menu cleanly aligned inside the modal.
+
 ## [1.13.0] - 2026-12-03
 
 ### Added

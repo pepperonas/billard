@@ -335,10 +335,12 @@ legend { padding: 0; margin-bottom: var(--gap-label); font: 650 12px/1 system-ui
 .name-field input::placeholder { color: #a99d89; }
 .name-field input:focus { outline: 2px solid var(--gold); outline-offset: 1px; border-color: transparent; }
 .name-field.has-pick input { padding-right: 46px; }
-.dd-name-pick { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
-.dd-name-pick .dd-btn { min-height: 40px; min-width: 40px; padding: 0; justify-content: center; border-radius: 10px; border-color: transparent; background: transparent; }
-@media (hover: hover) { .dd-name-pick .dd-btn:hover { background: rgba(240, 194, 122, .12); border-color: rgba(240, 194, 122, .25); } }
-.dd-name-pick .dd-menu { min-width: 210px; }
+.dd.dd-name-pick { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); z-index: 2; }
+.dd.dd-name-pick.open { z-index: 50; }
+.dd.dd-name-pick .dd-btn { min-height: 40px; min-width: 40px; padding: 0; gap: 0; justify-content: center; border-radius: 10px; border-color: transparent; background: transparent; }
+.dd.dd-name-pick .dd-label:empty { display: none; }
+@media (hover: hover) { .dd.dd-name-pick .dd-btn:hover { background: rgba(240, 194, 122, .12); border-color: rgba(240, 194, 122, .25); } }
+.dd.dd-name-pick .dd-menu { min-width: 210px; }
 .name-dot { position: absolute; left: 14px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 8px rgba(240, 194, 122, .6); }
 .name-dot.p1 { background: #9fe6f2; box-shadow: 0 0 8px rgba(159, 230, 242, .5); }
 .options { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
