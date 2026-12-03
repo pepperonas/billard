@@ -1,6 +1,6 @@
 import type { GuideLevel } from '../params.ts'
 import { onLang, t, type Key } from '../i18n.ts'
-import { HintMemory, hintShown, padHintLine, RepickMemory } from '../ui/hint.ts'
+import { HintMemory, hintShown, renderControlBar, RepickMemory } from '../ui/hint.ts'
 import type { PadVendor } from '../input/pad-nav.ts'
 import type { CamMode } from '../render/camera.ts'
 
@@ -29,8 +29,8 @@ export interface HudOptions {
   hintStay?: boolean
   /** Debug (`&repickpill=1`): the move-the-ball pill shows on every ball in hand, the break too (the e2e counter variant). */
   repickAlways?: boolean
-  /** The pads: once one was used, the hint names its glyphs (null before the router exists). */
-  pad?: () => { vendor: PadVendor; used: boolean } | null
+  /** The pads: when connected (or used), the bottom bar shows the controller's authentic icons. */
+  pad?: () => { vendor: PadVendor; used: boolean; connected?: boolean } | null
 }
 
 function localStore(): Storage | null {
@@ -84,11 +84,14 @@ export function createHud(o: HudOptions) {
   // a camera or guide change during a stroke (keys C / G) only marks the texts dirty; `frame` writes them once the stroke
   // is over (a text rewrite mid-stroke was exactly the 70–110 ms stutter of task 6)
   let dirty = false
-  // the pad the hint names ('' = none used yet): rewritten at rest only, when it changes
+  // the pad the hint names ('' = none connected): rewritten at rest only, when it changes
   let padKey: PadVendor | '' = ''
+  let lastBarKey = ''
   const padNow = (): PadVendor | '' => {
     const p = o.pad?.()
-    return p?.used ? p.vendor : ''
+    if (!p) return ''
+    if (p.connected !== undefined) return p.connected ? p.vendor : ''
+    return p.used ? p.vendor : ''
   }
   const update = () => {
     if (o.busy?.()) {
@@ -116,8 +119,12 @@ export function createHud(o: HudOptions) {
     text(repickEl, t(coarse ? 'place.again' : 'place.againKeys'))
     // one short line: a phone only the two gestures; a mouse also the guide level and where the help is
     padKey = padNow()
-    if (padKey) text(hint, padHintLine(padKey))
-    else text(hint, coarse ? t('hint.aimTouch') : `${t('hint.aim')} · ${t('hint.guides')}: ${t(GUIDE_KEY[o.guideLevel()])} (G) · ${t('hint.help')}`)
+    const gLabel = t(GUIDE_KEY[o.guideLevel()])
+    const barKey = `${padKey}|${coarse ? '1' : '0'}|${gLabel}|${t('bar.strike')}`
+    if (barKey !== lastBarKey) {
+      lastBarKey = barKey
+      renderControlBar(hint, { vendor: padKey, coarse, guideLabel: gLabel })
+    }
   }
   update()
   onLang(update)

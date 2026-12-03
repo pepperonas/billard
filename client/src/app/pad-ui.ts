@@ -84,8 +84,12 @@ export class PadRouter {
   private steps = 0
   /** A tapped at the table this frame (the new control): the stroke with the set power. */
   private strikeNow = false
+  /** B / ○ tapped at the table without a focused button: resets spin & cue elevation. */
+  private resetNow = false
+  /** Whether at least one standard gamepad is currently connected. */
+  private connected = false
   /** `state()`'s object, rebuilt only when a field changes (the HUD asks every resting frame). */
-  private st: { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean } | null = null
+  private st: { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean; connected: boolean } | null = null
 
   /**
    * `vendor`: the glyphs forced whatever pad is pressed (debug `&padvendor=`, the e2e counter variant); `hold`: the old
@@ -108,10 +112,16 @@ export class PadRouter {
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000))
     this.last = now
     const presses = this.edges.update(pads, now)
+    this.connected = pads.length > 0
     if (this.edges.lastId && !this.opts.vendor) this.vendor = padVendor(this.edges.lastId)
+    else if (pads.length > 0 && !this.opts.vendor) {
+      const id = (pads[0] as PadLike & { id?: string })?.id
+      if (id) this.vendor = padVendor(id)
+    }
     if (ctx === 'call' && (pads.length > 0 || this.lastButton !== null)) this.env.ensureCallFocus?.()
     if (!intents.pull) this.aUsed = false
     this.strikeNow = false
+    this.resetNow = false
     const hold = this.opts.hold === true
     // D-pad ↑/↓ at the table zooms directly (when no table button/nomination has focus); power stays on left stick ↑/↓
     this.steps = 0
@@ -143,11 +153,12 @@ export class PadRouter {
     const power = hold || ctx !== 'table' ? 0 : intents.power
     const powerStep = this.steps
     const strike = this.strikeNow
+    const reset = intents.reset || this.resetNow
     // nothing masked: the pads' own intents (no new object per frame)
     this.out =
-      pull === intents.pull && zoom === intents.zoom && power === intents.power && powerStep === intents.powerStep && strike === intents.strike
+      pull === intents.pull && zoom === intents.zoom && power === intents.power && powerStep === intents.powerStep && strike === intents.strike && reset === intents.reset
         ? intents
-        : { ...intents, pull, zoom, power, powerStep, strike }
+        : { ...intents, pull, zoom, power, powerStep, strike, reset }
     this.prevPull = this.out.pull
     this.prevCount = pads.length
   }
@@ -207,6 +218,7 @@ export class PadRouter {
       e.activate('table')
     } else if (b === 'a' && !this.opts.hold) this.strikeNow = true
     else if (b === 'b' && has) e.back('table')
+    else if (b === 'b') this.resetNow = true
   }
 
   /** The pads' aim intents for the session: an A the UI used is no pull, the D-pad does not zoom during the call. */
@@ -214,11 +226,11 @@ export class PadRouter {
     return this.out
   }
 
-  /** `used`: a pad button or direction was pressed on this page (the hint then names the pad's glyphs). */
-  state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean } {
+  /** `used`: a pad button or direction was pressed on this page; `connected`: a standard pad is connected right now. */
+  state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean; connected: boolean } {
     const st = this.st
-    if (st && st.vendor === this.vendor && st.lastButton === this.lastButton && st.context === this.ctx) return st
-    return (this.st = { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx, used: this.lastButton !== null })
+    if (st && st.vendor === this.vendor && st.lastButton === this.lastButton && st.context === this.ctx && st.connected === this.connected) return st
+    return (this.st = { vendor: this.vendor, lastButton: this.lastButton, context: this.ctx, used: this.lastButton !== null, connected: this.connected })
   }
 }
 

@@ -287,7 +287,7 @@ function cycleCam(): void {
 }
 const blocked = () => menuUp || modalOpen()
 /** The pads' state once the router exists (created further down; the HUD and the help ask for it later). */
-let padState: (() => { vendor: PadVendor; used: boolean }) | null = null
+let padState: (() => { vendor: PadVendor; used: boolean; connected?: boolean }) | null = null
 const hud = createHud({
   pad: () => padState?.() ?? null,
   hidden: hudHidden, chosenCam: () => vw.chosen, cycleCam, guideLevel: () => guideLevel,

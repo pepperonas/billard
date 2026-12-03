@@ -1,5 +1,5 @@
 import type { Game } from '../../../shared/game/index.ts'
-import { tf, type Key } from '../i18n.ts'
+import { t, tf, type Key } from '../i18n.ts'
 import type { PadButton, PadVendor } from '../input/pad-nav.ts'
 
 /**
@@ -132,3 +132,74 @@ export const PAD_HELP: Key[] = ['help.padAim', 'help.padPower', 'help.padPull', 
 export const padHelpTitle = (v: PadVendor): string => tf('help.pad', { name: v === 'playstation' ? 'PlayStation' : 'Xbox' })
 /** The short line under the table once a pad was used. */
 export const padHintLine = (v: PadVendor): string => tf('hint.pad', padLabels(v))
+
+type BadgeSpec = { text: string; cls: string }
+type BarItem = { badges: BadgeSpec[]; label: string }
+
+/**
+ * Renders the sleek bottom control legend with authentic PlayStation / Xbox controller icons when a pad is connected,
+ * or matching dark-frosted keycaps for keyboard & mouse when no pad is connected.
+ */
+export function renderControlBar(
+  el: HTMLElement,
+  o: { vendor: PadVendor | ''; coarse: boolean; guideLabel: string },
+): void {
+  el.replaceChildren()
+  if (o.coarse && !o.vendor) {
+    el.classList.remove('ctrl-bar')
+    el.textContent = t('hint.aimTouch')
+    return
+  }
+  el.classList.add('ctrl-bar')
+  const items: BarItem[] = o.vendor
+    ? o.vendor === 'playstation'
+      ? [
+          { badges: [{ text: 'L', cls: 'kbd-stick' }], label: t('bar.aimPower') },
+          { badges: [{ text: 'L1', cls: 'kbd-bumper' }], label: t('bar.fine') },
+          { badges: [{ text: '✕', cls: 'kbd-btn ps-x' }], label: t('bar.strike') },
+          { badges: [{ text: 'R', cls: 'kbd-stick' }], label: t('bar.spin') },
+          { badges: [{ text: 'L2', cls: 'kbd-bumper' }, { text: 'R2', cls: 'kbd-bumper' }], label: t('bar.elev') },
+          { badges: [{ text: '○', cls: 'kbd-btn ps-o' }], label: t('bar.reset') },
+          { badges: [{ text: '↑↓', cls: 'kbd-dpad' }], label: t('bar.zoom') },
+          { badges: [{ text: 'Share', cls: 'kbd-pill' }], label: t('bar.cam') },
+        ]
+      : [
+          { badges: [{ text: 'LS', cls: 'kbd-stick' }], label: t('bar.aimPower') },
+          { badges: [{ text: 'LB', cls: 'kbd-bumper' }], label: t('bar.fine') },
+          { badges: [{ text: 'A', cls: 'kbd-btn xb-a' }], label: t('bar.strike') },
+          { badges: [{ text: 'RS', cls: 'kbd-stick' }], label: t('bar.spin') },
+          { badges: [{ text: 'LT', cls: 'kbd-bumper' }, { text: 'RT', cls: 'kbd-bumper' }], label: t('bar.elev') },
+          { badges: [{ text: 'B', cls: 'kbd-btn xb-b' }], label: t('bar.reset') },
+          { badges: [{ text: '↑↓', cls: 'kbd-dpad' }], label: t('bar.zoom') },
+          { badges: [{ text: 'Back', cls: 'kbd-pill' }], label: t('bar.cam') },
+        ]
+    : [
+        { badges: [{ text: '← →', cls: 'kbd-key' }], label: t('bar.aim') },
+        { badges: [{ text: 'Shift', cls: 'kbd-key' }], label: t('bar.fine') },
+        { badges: [{ text: t('bar.space'), cls: 'kbd-key' }], label: t('bar.strike') },
+        { badges: [{ text: 'WASD', cls: 'kbd-key' }], label: t('bar.spin') },
+        { badges: [{ text: '↑ ↓', cls: 'kbd-key' }], label: t('bar.elev') },
+        { badges: [{ text: '0', cls: 'kbd-key' }], label: t('bar.reset') },
+        { badges: [{ text: '+ −', cls: 'kbd-key' }], label: t('bar.zoom') },
+        { badges: [{ text: 'C', cls: 'kbd-key' }], label: t('bar.cam') },
+        { badges: [{ text: 'G', cls: 'kbd-key' }], label: o.guideLabel },
+      ]
+
+  const frag = document.createDocumentFragment()
+  for (const item of items) {
+    const grp = document.createElement('span')
+    grp.className = 'ctrl-item'
+    for (const b of item.badges) {
+      const k = document.createElement('kbd')
+      k.className = b.cls
+      k.textContent = b.text
+      grp.append(k)
+    }
+    const lbl = document.createElement('span')
+    lbl.className = 'ctrl-lbl'
+    lbl.textContent = item.label
+    grp.append(lbl)
+    frag.append(grp)
+  }
+  el.append(frag)
+}

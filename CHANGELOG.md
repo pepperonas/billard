@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.16.1] - 2026-12-04
+
+### Added
+- **Sleek Adaptive Control Bar**: displays authentic color-coded PlayStation (`✕`, `○`, `L1`, `L2`/`R2`, `L`/`R`, `↑↓`, `Share`) or Xbox (`A`, `B`, `LB`, `LT`/`RT`, `LS`/`RS`, `↑↓`, `Back`) controller icons immediately when a gamepad is connected, and seamlessly switches to matching dark-frosted keycaps for keyboard & mouse when no controller is connected.
+
+### Changed
+- **Controller Spin & Elevation Reset**: pressing **B / ○** while aiming at the table now resets spin and cue elevation directly (in addition to `R3`), while **A / ✕** remains the sole strike button.
+
 ## [1.16.0] - 2026-12-03
 
 ### Added
