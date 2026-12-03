@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { AMB_LEVEL, Ambience, ambienceBase, type Piece, FIRST_FADE, MIN_LEN, PIECE_S, XFADE, fadeCurve, nextPiece } from '../../client/src/audio/ambience.ts'
+import { AMB_LEVEL, Ambience, ambienceBase, type Piece, FIRST_FADE, MIN_LEN, MUSIC_OVERLAP, nextMusicPiece, PIECE_S, XFADE, fadeCurve, nextPiece } from '../../client/src/audio/ambience.ts'
 
 const ROOMS = ['a', 'a', 'a', 'b', 'b', 'b', 'c', 'c']
 function lcg(seed = 1) {
@@ -162,5 +162,11 @@ describe('the built files', () => {
         expect(readFileSync(`client/public/assets/amb/${loc}/room-${i}.mp3`).length).toBeGreaterThan(100_000)
       }
     }
+    // music mode continues consecutive parts of the same song, then switches cleanly to another song
+    const mRooms = ['m1', 'm2', 'm2', 'm3', 'm3']
+    expect(nextMusicPiece(() => 0, mRooms, 1)?.file).toBe(2)
+    expect(nextMusicPiece(() => 0, mRooms, 2)?.file).not.toBe(1)
+    expect(nextMusicPiece(() => 0, mRooms, 2)?.file).not.toBe(2)
+    expect(MUSIC_OVERLAP).toBeLessThan(XFADE)
   })
 })

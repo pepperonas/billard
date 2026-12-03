@@ -162,7 +162,8 @@ for (const [loc, list] of Object.entries(cfg.locations ?? {})) {
     if (pieces.length < s.pieces) console.warn(`${loc}/${s.key}: only ${pieces.length} calm pieces`)
   }
   rmSync(tmp, { force: true })
-  writeFileSync(join(dir, 'files.json'), JSON.stringify({ rooms: locRooms, clinks: clink }) + '\n')
+  const meta = { rooms: locRooms, clinks: clink, ...(loc === 'miami' ? { mode: 'music' } : {}) }
+  writeFileSync(join(dir, 'files.json'), JSON.stringify(meta) + '\n')
 }
 if (Object.keys(unpinned).length) {
   if (PIN) {

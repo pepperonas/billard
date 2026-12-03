@@ -22,8 +22,36 @@ export const CLINK_LEVEL: readonly [number, number] = [0.05, 0.12]
 /** How far ahead pieces are scheduled (s); the planner runs every second. */
 export const AHEAD = 10
 
-export type AmbFiles = { rooms: string[]; clinks: number }
+/** Music mode (nightclub): play full pieces sequentially per song, smooth dip-fade with minimal beat overlap. */
+export const MUSIC_FADE_IN = 4.5
+export const MUSIC_FADE_OUT = 5.5
+export const MUSIC_OVERLAP = 1.5
+
+export type AmbFiles = { rooms: string[]; clinks: number; mode?: 'murmur' | 'music' }
 export type Piece = { file: number; offset: number; length: number }
+
+/** Next piece in music mode: continue to the next part of the same song if available, else start a different song at part 1. */
+export function nextMusicPiece(rand: () => number, rooms: readonly string[], last: number | null, ready: (i: number) => boolean = () => true): Piece | null {
+  if (last !== null && last + 1 < rooms.length && rooms[last + 1] === rooms[last] && ready(last + 1)) {
+    return { file: last + 1, offset: 0, length: PIECE_S }
+  }
+  // Pick the first part of a different recording (never repeating the same song immediately)
+  const lastRec = last !== null ? rooms[last] : null
+  const starts: number[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < rooms.length; i++) {
+    const rec = rooms[i]!
+    if (seen.has(rec)) continue
+    seen.add(rec)
+    if (rec !== lastRec && ready(i)) starts.push(i)
+  }
+  if (!starts.length) {
+    for (let i = 0; i < rooms.length; i++) if (ready(i) && (i !== last || rooms.length === 1)) starts.push(i)
+  }
+  if (!starts.length) return null
+  const file = starts[Math.min(starts.length - 1, Math.floor(rand() * starts.length))]!
+  return { file, offset: 0, length: PIECE_S }
+}
 
 /** Asset directory for a location's recorded room ambience (clinks are shared in `assets/amb/`). */
 export function ambienceBase(location: string): string {
@@ -93,7 +121,8 @@ export class Ambience {
       this.failed = true
       return false
     }
-    const first = nextPiece(this.rand, this.files.rooms, null)!
+    const isMusic = this.files.mode === 'music'
+    const first = (isMusic ? nextMusicPiece : nextPiece)(this.rand, this.files.rooms, null)!
     this.planned = first.file
     const ok = (await this.room(first.file)) !== null
     if (!ok) this.failed = true
@@ -131,6 +160,8 @@ export class Ambience {
   /** Schedules pieces until `until` (context time). Nothing is scheduled before a file is loaded. */
   fill(until: number): void {
     if (!this.files) return
+    const isMusic = this.files.mode === 'music'
+    const pick = isMusic ? nextMusicPiece : nextPiece
     const now = this.ctx.currentTime
     // the room was off or the tab slept: start fresh, fading in
     let fresh = this.nextAt === null || this.nextAt < now
@@ -139,33 +170,37 @@ export class Ambience {
       const want = this.planned
       const p =
         want !== null && this.ready(want)
-          ? { ...nextPiece(this.rand, [this.files.rooms[want]!], null)!, file: want }
-          : nextPiece(this.rand, this.files.rooms, this.last, this.ready)
+          ? isMusic
+            ? { file: want, offset: 0, length: PIECE_S }
+            : { ...nextPiece(this.rand, [this.files.rooms[want]!], null)!, file: want }
+          : pick(this.rand, this.files.rooms, this.last, this.ready)
       if (!p) {
         if (want !== null) void this.room(want)
         return
       }
       const buf = this.rooms.get(p.file) as AudioBuffer
       const at = this.nextAt!
-      const fadeIn = fresh ? FIRST_FADE : XFADE
-      const length = Math.min(p.length, buf.duration - p.offset)
-      this.play(buf, at, p.offset, length, fadeIn)
+      const fadeIn = isMusic ? MUSIC_FADE_IN : fresh ? FIRST_FADE : XFADE
+      const fadeOut = isMusic ? MUSIC_FADE_OUT : XFADE
+      const overlap = isMusic ? MUSIC_OVERLAP : XFADE
+      const length = isMusic ? buf.duration : Math.min(p.length, buf.duration - p.offset)
+      this.play(buf, at, isMusic ? 0 : p.offset, length, fadeIn, fadeOut)
       this.last = p.file
-      this.nextAt = at + length - XFADE
+      this.nextAt = at + length - overlap
       fresh = false
-      this.planned = nextPiece(this.rand, this.files.rooms, p.file)!.file
+      this.planned = pick(this.rand, this.files.rooms, p.file)!.file
       void this.room(this.planned)
       if (!this.clinksLoading) void this.loadClinks()
     }
   }
 
-  private play(buf: AudioBuffer, at: number, offset: number, length: number, fadeIn: number): void {
+  private play(buf: AudioBuffer, at: number, offset: number, length: number, fadeIn: number, fadeOut: number): void {
     const src = this.ctx.createBufferSource()
     src.buffer = buf
     const g = this.ctx.createGain()
     g.gain.value = 0
-    g.gain.setValueCurveAtTime(fadeCurve(true).map((v) => v * AMB_LEVEL), at, fadeIn)
-    g.gain.setValueCurveAtTime(fadeCurve(false).map((v) => v * AMB_LEVEL), at + length - XFADE, XFADE)
+    g.gain.setValueCurveAtTime(fadeCurve(true).map((v) => v * AMB_LEVEL), at, Math.min(fadeIn, length / 2))
+    g.gain.setValueCurveAtTime(fadeCurve(false).map((v) => v * AMB_LEVEL), at + length - Math.min(fadeOut, length / 2), Math.min(fadeOut, length / 2))
     src.connect(g).connect(this.out)
     src.start(at, offset, length)
     const entry = { src, gain: g }

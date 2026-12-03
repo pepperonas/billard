@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.13.3] - 2026-12-03
+
+### Fixed
+- Smoother DJ-style song transitions in **Miami Vice** (`mode: "music"`): plays full 40 s tracks sequentially per song (no abrupt 20 s mid-bar cuts) with a gentle 5.5 s fade-out, 1.5 s quiet-tail overlap, and 4.5 s fade-in so beats never clash.
+
 ## [1.13.2] - 2026-12-03
 
 ### Added
