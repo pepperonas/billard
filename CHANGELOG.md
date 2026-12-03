@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.14.0] - 2026-12-03
+
+### Added
+- Custom **Miami Vice** luxury billiard table: vibrant tournament ocean-blue cloth, mirror-polished piano-black lacquered rails, brushed champagne-gold pocket plates, sparkling iridescent crystal diamond inlays flanking every pocket in the wood rails, deep plum leather pockets, and subtle recessed pink/cyan Art Deco under-apron neon strips.
+
 ## [1.13.6] - 2026-12-03
 
 ### Changed

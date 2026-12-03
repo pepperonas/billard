@@ -17,7 +17,7 @@
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
 [![Unit-Tests: 1298](https://img.shields.io/badge/Unit--Tests-1298-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 29,1k](https://img.shields.io/badge/Codezeilen-29%2C1k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Codezeilen: 29,2k](https://img.shields.io/badge/Codezeilen-29%2C2k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 23,1k](https://img.shields.io/badge/Testcode-23%2C1k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.11.3" src="https://img.shields.io/badge/Version-1.13.6-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.11.3" src="https://img.shields.io/badge/Version-1.14.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -210,7 +210,7 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live während einer laufenden Partie, ohne den Tisch zurückzusetzen – zwischen drei Räumen wechseln:
 
 - **Club:** klassischer Billard-Salon mit dunklem Eichenholz, Kassetten-Deckenbalken, warmen Wandlampen, gerahmten Billard-Ölgemälden, Mahagoni-Queuehalter, Holz-Anzeigetafel, Chesterfield-Ledersofa mit Bankierlampe sowie einer Bar mit etikettierten Flaschen, Kristall-Whiskygläsern und Leder-Barhockern.
-- **Miami Vice:** luxuriöser Nachtclub im Vice-City-/Art-Déco-Stil mit Panoramafenster auf die nächtliche Miami-Skyline, geäderter Nero-Marquina-Marmorbar samt gepolsterter Lederarmlehne, geriffelter Walnuss-/Messingfront, Rauchglas-/Onyx-Rückwand, Glasflaschen mit Etiketten und Folienkapseln, Überkopf-Gläserhalter, Kristall-Cocktailgläsern, Chrom-Shaker und Leder-Barhockern, modernem DJ-Pult mit LED-Lichtwand, gesteppter Samt-VIP-Lounge, Kassettendecke mit indirektem Neonlicht, langsam rotierender Diskokugel und Palmen.
+- **Miami Vice:** luxuriöser Nachtclub im Vice-City-/Art-Déco-Stil mit eigenem Custom-Tisch (ozeanblauer Turnierbezug, klavierlackschwarze Banden, champagnergoldene Taschenbeschläge, funkelnde Kristall-Diamanten neben jedem Loch im Holz und dezente pink/cyanfarbene Unterbanden-Neonakzente), Panoramafenster auf die nächtliche Miami-Skyline, geäderter Nero-Marquina-Marmorbar samt gepolsterter Lederarmlehne, geriffelter Walnuss-/Messingfront, Rauchglas-/Onyx-Rückwand, Glasflaschen mit Etiketten und Folienkapseln, Überkopf-Gläserhalter, Kristall-Cocktailgläsern, Chrom-Shaker und Leder-Barhockern, modernem DJ-Pult mit LED-Lichtwand, gesteppter Samt-VIP-Lounge, Kassettendecke mit indirektem Neonlicht, langsam rotierender Diskokugel und Palmen.
 - **Rocker-Kneipe:** düstere, abgerockte Kaschemme mit verwittertem Backstein, abgeschrabbelten Dielen, rostigem Lüftungsrohr, zerkratzter Wellblech-Bar mit Zapfanlage, Bier- & Schnapsgläsern, roter Neon-Leuchtschrift, Aschenbechern mit glimmenden Zigaretten und fein aufsteigendem Zigarettenrauch (samt leichtem Dunst im Lampenkegel), alter Jukebox, Gitarrenverstärker, Dartscheibe mit steckenden Pfeilen, Konzertpostern, vergittertem Kellerfenster, rissiger Vinyl-Sitzecke und einem schäbigen Kneipentisch (ausgeblichenes Tuch mit Bierflecken, Kreidespuren und Brandlöchern, mattem Holz und angelaufenen Beschlägen).
 
 ## Bedienung

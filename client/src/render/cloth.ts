@@ -103,22 +103,40 @@ function diveWearTexture(): THREE.CanvasTexture {
   return tex
 }
 
-export function clothMaterial(kind: 'pool' | 'snooker', q: Quality, normalScale: number = CLOTH_NORMAL.bed, worn = false): THREE.MeshPhysicalMaterial {
-  const base = new THREE.Color(worn ? (kind === 'pool' ? 0x264830 : 0x1f3f2c) : CLOTH_COLOR[kind])
+export function clothMaterial(
+  kind: 'pool' | 'snooker',
+  q: Quality,
+  normalScale: number = CLOTH_NORMAL.bed,
+  style: 'club' | 'dive' | 'miami' | boolean = 'club',
+): THREE.MeshPhysicalMaterial {
+  const mode = style === true ? 'dive' : style === false ? 'club' : style
+  const worn = mode === 'dive'
+  const miami = mode === 'miami'
+  const base = new THREE.Color(
+    worn
+      ? kind === 'pool'
+        ? 0x264830
+        : 0x1f3f2c
+      : miami
+        ? kind === 'pool'
+          ? 0x1482a8
+          : 0x107196
+        : CLOTH_COLOR[kind],
+  )
   // sheen in the cloth's own hue, a little lighter: a rim glow along the fibres, not a pale haze
-  const sheen = base.clone().multiplyScalar(worn ? 1.15 : 1.35)
+  const sheen = base.clone().multiplyScalar(worn ? 1.15 : miami ? 1.45 : 1.35)
   const { normalMap } = loadSurface('cloth', q, 5)
   const m = new THREE.MeshPhysicalMaterial({
     color: base,
-    roughness: worn ? 0.98 : 0.93,
+    roughness: worn ? 0.98 : miami ? 0.9 : 0.93,
     metalness: 0,
     // wool fibres scatter, they do not mirror: at grazing angles a full Fresnel specular laid the warm key and the
     // bar HDRI over the green as a grey-orange film (the olive drift seen in low spectator views)
-    specularIntensity: worn ? 0.2 : 0.35,
+    specularIntensity: worn ? 0.2 : miami ? 0.42 : 0.35,
     envMapIntensity: worn ? 0.32 : 0.5,
-    sheen: worn ? 0.2 : CLOTH_SHEEN[kind],
+    sheen: worn ? 0.2 : miami ? 0.62 : CLOTH_SHEEN[kind],
     sheenColor: sheen,
-    sheenRoughness: worn ? 0.8 : 0.55,
+    sheenRoughness: worn ? 0.8 : miami ? 0.48 : 0.55,
     map: worn ? diveWearTexture() : clothWearTexture(kind, q),
     vertexColors: true,
   })

@@ -724,6 +724,48 @@ function addDiamonds(g: Geo, t: Table): void {
     for (const sx of [-1, 1]) rhomb(sx * (hx + mid), -hy + (k * t.width) / 4, 'y')
 }
 
+/** Custom Miami Vice faceted crystal diamond inlays set into the piano-black wood rails flanking every pocket. */
+function addMiamiPocketDiamonds(g: Geo, t: Table): void {
+  const d = tableDims(t)
+  const mid = (d.cushion + d.rail - d.edge) / 2
+  const hx = t.length / 2
+  const hy = t.width / 2
+  const z0 = t.railH
+  const z1 = t.railH + 0.0014
+  const gem = (x: number, y: number, a: number, b: number, along: 'x' | 'y') => {
+    const pts: Vec2[] = along === 'x'
+      ? [{ x: x + a, y }, { x, y: y + b }, { x: x - a, y }, { x, y: y - b }]
+      : [{ x, y: y + a }, { x: x - b, y }, { x, y: y - a }, { x: x + b, y }]
+    g.slab(pts, z0, z1)
+  }
+  // 3-stone Art Deco diamond clusters flanking each pocket on the wood rails
+  const cornerOff = d.plate + 0.045
+  const midOff = d.plate + 0.025
+  for (const sy of [-1, 1]) {
+    const ry = sy * (hy + mid)
+    // flanking both middle pockets
+    for (const sx of [-1, 1]) {
+      gem(sx * midOff, ry, 0.015, 0.0075, 'x')
+      gem(sx * (midOff + 0.032), ry, 0.0085, 0.0045, 'x')
+    }
+    // flanking the four corner pockets on the long rails
+    for (const sx of [-1, 1]) {
+      const cx = sx * (hx - cornerOff)
+      gem(cx, ry, 0.015, 0.0075, 'x')
+      gem(cx - sx * 0.032, ry, 0.0085, 0.0045, 'x')
+    }
+  }
+  for (const sx of [-1, 1]) {
+    const rx = sx * (hx + mid)
+    // flanking the four corner pockets on the short end rails
+    for (const sy of [-1, 1]) {
+      const cy = sy * (hy - cornerOff)
+      gem(rx, cy, 0.015, 0.0075, 'y')
+      gem(rx, cy - sy * 0.032, 0.0085, 0.0045, 'y')
+    }
+  }
+}
+
 /** Chalk marks on the cloth: snooker baulk line, D and the six colour spots; pool head and foot spot. */
 function addMarkings(g: Geo, t: Table): void {
   const z = 0.0002
@@ -791,6 +833,7 @@ export function buildTable(t: Table, q: Quality, location: Location = 'club'): T
     addDiamonds(geo.pearl, t)
     addReturn(geo, t)
   }
+  if (location === 'miami') addMiamiPocketDiamonds(geo.pearl, t)
   addMarkings(geo.chalk, t)
 
   const mats = tableMaterials(t, q, location)
@@ -808,6 +851,26 @@ export function buildTable(t: Table, q: Quality, location: Location = 'club'): T
     if (name === 'chalk') mesh.renderOrder = 1
     group.add(mesh)
   }
+  if (location === 'miami') {
+    // Subtle recessed Art Deco neon accent strips tucked underneath the table's outer frieze skirt
+    const hx = t.length / 2 + d.rail - d.edge + 0.002
+    const hy = t.width / 2 + d.rail - d.edge + 0.002
+    const stripZ = d.bodyBottom * 0.68
+    const pinkMat = new THREE.MeshStandardMaterial({ name: 'table-neon-pink', color: 0x1a0610, emissive: 0xe8287c, emissiveIntensity: 2.2 })
+    const cyanMat = new THREE.MeshStandardMaterial({ name: 'table-neon-cyan', color: 0x06161a, emissive: 0x00d8e8, emissiveIntensity: 2.0 })
+    for (const sy of [-1, 1]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2 * hx - 0.12, 0.009, 0.009), pinkMat)
+      m.name = 'table-neon-long'
+      m.position.set(0, sy * hy, stripZ)
+      group.add(m)
+    }
+    for (const sx of [-1, 1]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.009, 2 * hy - 0.12, 0.009), cyanMat)
+      m.name = 'table-neon-short'
+      m.position.set(sx * hx, 0, stripZ)
+      group.add(m)
+    }
+  }
   return simFrame(group) as THREE.Group
 }
 
@@ -815,31 +878,45 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
   const wood = loadSurface('wood', q, 0.9)
   const leather = loadSurface('leather', q, 3)
   const dive = location === 'dive'
+  const miami = location === 'miami'
   return {
     // snooker: the rail's underside over the frieze notches (plain dark wood, seen only from below)
-    underside: new THREE.MeshStandardMaterial({ name: 'underside', color: dive ? 0x18110c : 0x2a1a12, roughness: 0.88 }),
-    cloth: clothMaterial(t.kind, q, CLOTH_NORMAL.bed, dive),
-    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion, dive),
+    underside: new THREE.MeshStandardMaterial({ name: 'underside', color: dive ? 0x18110c : miami ? 0x120e1a : 0x2a1a12, roughness: 0.88 }),
+    cloth: clothMaterial(t.kind, q, CLOTH_NORMAL.bed, location),
+    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion, location),
     wood: new THREE.MeshPhysicalMaterial({
       name: 'wood',
-      color: dive ? 0x452d1f : t.kind === 'pool' ? 0xc4826a : 0xb07454,
-      map: wood.map,
-      roughness: dive ? 0.74 : 0.45,
+      color: dive ? 0x452d1f : miami ? 0x181422 : t.kind === 'pool' ? 0xc4826a : 0xb07454,
+      map: miami ? null : wood.map,
+      roughness: dive ? 0.74 : miami ? 0.14 : 0.45,
+      metalness: miami ? 0.16 : 0,
       clearcoat: dive ? 0.14 : 1,
-      clearcoatRoughness: dive ? 0.65 : 0.07,
+      clearcoatRoughness: dive ? 0.65 : miami ? 0.04 : 0.07,
     }),
     plate: t.kind === 'pool'
       ? // aged, darker brass: a bright polished plate mirrored the lamp's diffuser and, seen from the tv camera across a
         // middle pocket, read as a yellow ball lying in the hole (2026-11-24)
-        new THREE.MeshPhysicalMaterial({ name: 'brass', color: dive ? 0x33281e : 0x5e4527, metalness: dive ? 0.72 : 1, roughness: dive ? 0.76 : 0.55, roughnessMap: brushedTexture() })
-      : new THREE.MeshPhysicalMaterial({ name: 'iron', color: dive ? 0x24201c : 0x34322f, metalness: dive ? 0.75 : 1, roughness: dive ? 0.68 : 0.42, roughnessMap: brushedTexture() }),
+        new THREE.MeshPhysicalMaterial({
+          name: 'brass',
+          color: dive ? 0x33281e : miami ? 0xd4a459 : 0x5e4527,
+          metalness: dive ? 0.72 : miami ? 0.96 : 1,
+          roughness: dive ? 0.76 : miami ? 0.24 : 0.55,
+          roughnessMap: brushedTexture(),
+        })
+      : new THREE.MeshPhysicalMaterial({
+          name: 'iron',
+          color: dive ? 0x24201c : miami ? 0xcfa058 : 0x34322f,
+          metalness: dive ? 0.75 : miami ? 0.94 : 1,
+          roughness: dive ? 0.68 : miami ? 0.26 : 0.42,
+          roughnessMap: brushedTexture(),
+        }),
     leather: new THREE.MeshPhysicalMaterial({
       name: 'leather',
-      color: dive ? 0x2c1d16 : 0x5a3e30,
+      color: dive ? 0x2c1d16 : miami ? 0x2d1428 : 0x5a3e30,
       map: leather.map,
       normalMap: leather.normalMap,
-      roughness: dive ? 0.78 : 0.5,
-      clearcoat: dive ? 0.08 : 0.3,
+      roughness: dive ? 0.78 : miami ? 0.36 : 0.5,
+      clearcoat: dive ? 0.08 : miami ? 0.46 : 0.3,
       clearcoatRoughness: dive ? 0.65 : 0.35,
       side: THREE.DoubleSide,
     }),
@@ -853,8 +930,17 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
         : // a light cord with open mesh (alpha map): the ball deep in the net is seen through it from the side
           new THREE.MeshStandardMaterial({ name: 'net', color: 0x6a5440, alphaMap: netTexture(40), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide }),
     // pool's ball return: a dark, matt felt lining the tray, so the balls' colours read
-    lining: new THREE.MeshStandardMaterial({ name: 'lining', color: dive ? 0x1e1813 : 0x2e231c, roughness: 0.94 }),
-    pearl: new THREE.MeshPhysicalMaterial({ name: 'pearl', color: dive ? 0xb5a684 : 0xf3eee2, roughness: dive ? 0.44 : 0.2, clearcoat: dive ? 0.35 : 1, iridescence: dive ? 0.1 : 0.6 }),
+    lining: new THREE.MeshStandardMaterial({ name: 'lining', color: dive ? 0x1e1813 : miami ? 0x0f2736 : 0x2e231c, roughness: 0.94 }),
+    pearl: new THREE.MeshPhysicalMaterial({
+      name: 'pearl',
+      color: dive ? 0xb5a684 : miami ? 0xebfbff : 0xf3eee2,
+      roughness: dive ? 0.44 : miami ? 0.05 : 0.2,
+      metalness: miami ? 0.22 : 0,
+      clearcoat: dive ? 0.35 : 1,
+      iridescence: dive ? 0.1 : miami ? 1.0 : 0.6,
+      iridescenceIOR: miami ? 2.3 : 1.3,
+      ...(miami ? { emissive: 0x5ceeff, emissiveIntensity: 0.55 } : {}),
+    }),
     chalk: new THREE.MeshStandardMaterial({
       name: 'chalk',
       color: dive ? 0xd6d0bc : 0xf2f0e6,
