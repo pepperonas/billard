@@ -45,6 +45,7 @@ import { txt } from './ui/retext.ts'
 import { createPadUi } from './app/pad-ui.ts'
 import type { PadVendor } from './input/pad-nav.ts'
 import { NO_INTENTS } from './input/intents.ts'
+import { RUMBLE_ACTIVATE, StealthCheat } from './input/stealth-cheat.ts'
 import { setLegalIntercept } from './ui/legal.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
@@ -217,6 +218,15 @@ const pwa = createPwa({
 })
 updateToast.addEventListener('click', () => pwa.reload())
 let cheat = false
+const stealthCheat = new StealthCheat()
+/** Current human player key for per-player stealth haptic cheat (null during AI/remote turn or game over). */
+const stealthPlayerKey = (): string | null => {
+  const s = host.session
+  if (!s.interactive || s.aiOwns()) return null
+  if (s.mode === 'training') return 'training'
+  if (s.shots.game.rules.phase === 'over') return null
+  return `p${s.shots.game.rules.turn}`
+}
 const host = createGameHost({
   scene: { renderer, scene, camera },
   kind: tableParam === 'pool' ? '8ball' : 'snooker',
@@ -259,6 +269,7 @@ const host = createGameHost({
   }),
   started(changed) {
     if (changed) debug.swapped()
+    stealthCheat.reset()
     flow.frameStart()
     audio.reset()
     warmer.again()
@@ -425,6 +436,13 @@ const pad = createPadUi({
   toggleCheat: () => {
     if (!blocked()) toggleCheat()
   },
+  activateStealthCheat: () => {
+    if (blocked()) return
+    const key = stealthPlayerKey()
+    if (!key) return
+    stealthCheat.activate(key)
+    pad.rumble(RUMBLE_ACTIVATE)
+  },
 })
 padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
@@ -503,6 +521,16 @@ function frame(now: number): void {
   const cv = view === null ? session.cueView() : null
   st.cue.pose(cv)
   frameUi(uiDeps, host.ts, session, time)
+  // Stealth haptic cheat mode: completely invisible on screen, per-player, resets on game over
+  if (session.shots.game.rules.phase === 'over') {
+    stealthCheat.reset()
+  } else {
+    const key = stealthPlayerKey()
+    const stealthOn = view === null && !menuUp && !session.striking && !session.playing() && session.canAim() && stealthCheat.isActive(key)
+    const verdict = stealthOn ? (session.trajectory()?.verdict ?? null) : null
+    const fx = stealthCheat.tick(verdict, now)
+    if (fx) pad.rumble(fx)
+  }
   if (played) debug.balls(host.session.playT, freezeAt !== null && host.session.playT >= freezeAt)
   const prep = host.ts.levels.preparing
   if (prep) {

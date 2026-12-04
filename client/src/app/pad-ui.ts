@@ -1,6 +1,7 @@
 import { dz, pollGamepads, type PadLike } from '../input/gamepad.ts'
 import { NO_INTENTS, type Intents } from '../input/intents.ts'
 import { leftStick, PadEdges, padVendor, pickFocus, type Dir, type PadButton, type PadVendor, type Rect } from '../input/pad-nav.ts'
+import { rumblePads, StealthComboDetector, triggerPressed, type RumbleEffect } from '../input/stealth-cheat.ts'
 import { dismissTop, topModal } from '../ui/dialogs.ts'
 
 /**
@@ -52,6 +53,8 @@ export interface PadEnv {
   ensureCallFocus?: () => void
   /** Secret full-trajectory preview toggle (LB + Select). */
   toggleCheat?: () => void
+  /** Secret stealth haptic cheat activation (3× LT + RT together). */
+  activateStealthCheat?: () => void
   placeBy(dx: number, dy: number): void
   /** Places the cue ball where it waits: Enter. */
   placeHere(): void
@@ -75,6 +78,8 @@ export class PadRouter {
   private prevPull = false
   private prevCount = 0
   private prevCheatCombo = false
+  private readonly stealthCombo = new StealthComboDetector()
+  private lastPads: readonly PadLike[] = []
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
@@ -112,6 +117,7 @@ export class PadRouter {
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000))
     this.last = now
     const presses = this.edges.update(pads, now)
+    this.lastPads = pads
     this.connected = pads.length > 0
     if (this.edges.lastId && !this.opts.vendor) this.vendor = padVendor(this.edges.lastId)
     else if (pads.length > 0 && !this.opts.vendor) {
@@ -132,6 +138,9 @@ export class PadRouter {
     const cheatCombo = ctx === 'table' && pads.some((p) => (p.buttons[4]?.pressed ?? false) && (p.buttons[8]?.pressed ?? false))
     if (cheatCombo && !this.prevCheatCombo) this.env.toggleCheat?.()
     this.prevCheatCombo = cheatCombo
+    const stealthAllowed = ctx === 'table' || ctx === 'place' || ctx === 'call'
+    if (this.stealthCombo.update(pads, now, stealthAllowed)) this.env.activateStealthCheat?.()
+    const bothTriggers = stealthAllowed && pads.some((p) => triggerPressed(p, 6) && triggerPressed(p, 7))
     for (const b of presses) {
       this.lastButton = b
       if (b === 'select' && (cheatCombo || intents.fine)) continue
@@ -154,11 +163,12 @@ export class PadRouter {
     const powerStep = this.steps
     const strike = this.strikeNow
     const reset = intents.reset || this.resetNow
+    const elev = bothTriggers ? 0 : intents.elev
     // nothing masked: the pads' own intents (no new object per frame)
     this.out =
-      pull === intents.pull && zoom === intents.zoom && power === intents.power && powerStep === intents.powerStep && strike === intents.strike && reset === intents.reset
+      pull === intents.pull && zoom === intents.zoom && power === intents.power && powerStep === intents.powerStep && strike === intents.strike && reset === intents.reset && elev === intents.elev
         ? intents
-        : { ...intents, pull, zoom, power, powerStep, strike, reset }
+        : { ...intents, pull, zoom, power, powerStep, strike, reset, elev }
     this.prevPull = this.out.pull
     this.prevCount = pads.length
   }
@@ -226,6 +236,11 @@ export class PadRouter {
     return this.out
   }
 
+  /** Triggers a short haptic rumble on the currently connected gamepad(s). */
+  rumble(effect: RumbleEffect): void {
+    if (this.lastPads.length > 0) rumblePads(this.lastPads, effect)
+  }
+
   /** `used`: a pad button or direction was pressed on this page; `connected`: a standard pad is connected right now. */
   state(): { vendor: PadVendor; lastButton: PadButton | null; context: PadContext; used: boolean; connected: boolean } {
     const st = this.st
@@ -266,6 +281,7 @@ export interface PadUiDeps {
   pause(): void
   cycleCam(): void
   toggleCheat?: () => void
+  activateStealthCheat?: () => void
   poll?: () => { intents: Intents; pads: PadLike[] }
   /** Debug (`&nopadfocus=1`, the e2e counter): the pad moves and activates no focus (menus, dialogs, call, nomination). */
   noFocus?: boolean
@@ -415,6 +431,7 @@ export function createPadUi(d: PadUiDeps): PadRouter {
       if (first) focusEl(first)
     },
     toggleCheat: d.toggleCheat,
+    activateStealthCheat: d.activateStealthCheat,
     placeBy: (dx, dy) => d.session().placeBy(dx, dy),
     placeHere: () => d.session().placeHere(),
     move(scope, dir) {

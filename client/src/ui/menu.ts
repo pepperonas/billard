@@ -113,7 +113,8 @@ export function startMenu(o: {
   tag.className = 'menu-tagline'
   const names = document.createElement('fieldset')
   names.className = 'names'
-  names.append(txt(document.createElement('legend'), () => t('menu.players')))
+  const namesLegend = txt(document.createElement('legend'), () => t(c.mode === 'match' ? 'menu.players' : 'menu.yourName'))
+  names.append(namesLegend)
   const fields: HTMLLabelElement[] = []
   const pickers: Dropdown[] = []
   const inputs = ([0, 1] as const).map((i) => {
@@ -171,7 +172,7 @@ export function startMenu(o: {
   })
   rulesSeg.classList.add('rules')
   // online: create a room or join one by its code (typed in upper case, only the code's letters and digits)
-  const roomSeg = segment('online.room', 'menu-room', [['create', 'online.create'], ['join', 'online.join']], room.action, (a) => {
+  const roomSeg = segment('online.room', 'menu-room', [['create', 'online.tabCreate'], ['join', 'online.tabJoin']], room.action, (a) => {
     room.action = a
     showMode()
     if (a === 'join') codeInput.focus()
@@ -211,10 +212,19 @@ export function startMenu(o: {
       el.classList.add('row-in')
     }
   }
+  const gameSeg = segment('menu.game', 'menu-game', [['8ball', 'menu.eight'], ['snooker', 'menu.snooker']], c.kind, (k) => {
+    c.kind = k
+    o.kind(k)
+    showMode()
+  })
   const showMode = () => {
     const v = menuShows(c.mode, room.action)
+    const joining = c.mode === 'online' && room.action === 'join'
+    show(gameSeg, !joining)
+    if (locSeg) show(locSeg, !joining)
     show(names, v.names)
     show(fields[1]!, v.name1)
+    namesLegend.textContent = t(v.name1 ? 'menu.players' : 'menu.yourName')
     show(levels, v.level)
     show(help, v.help)
     show(roomSeg, v.room)
@@ -293,18 +303,14 @@ export function startMenu(o: {
     : null
   body.append(
     tag,
-    segment('menu.game', 'menu-game', [['8ball', 'menu.eight'], ['snooker', 'menu.snooker']], c.kind, (k) => {
-      c.kind = k
-      o.kind(k)
-      showMode()
-    }),
+    gameSeg,
     ...(locSeg ? [locSeg] : []),
     modeSeg,
-    rulesSeg,
     offlineHint,
-    levels,
     roomSeg,
     codeField,
+    rulesSeg,
+    levels,
     names,
     help,
     acctBar,

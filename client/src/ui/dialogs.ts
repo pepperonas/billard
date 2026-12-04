@@ -246,13 +246,28 @@ export function lobbyDialog(code: string, link: string, cancel: () => void, rule
   const body = document.createElement('div')
   body.className = 'lobby-body'
   const p = document.createElement('p')
-  p.className = 'modal-text'
+  p.className = 'modal-text lobby-status'
   p.id = 'lobby-text'
   txt(p, () => tf('online.lobby', { code }))
-  const big = document.createElement('p')
+  const codeCard = document.createElement('button')
+  codeCard.type = 'button'
+  codeCard.className = 'lobby-code-card'
+  const big = document.createElement('span')
   big.className = 'lobby-code'
   big.textContent = code
-  big.setAttribute('aria-hidden', 'true')
+  let codeCopied = false
+  const hint = document.createElement('span')
+  hint.className = 'lobby-code-hint'
+  txt(hint, () => t(codeCopied ? 'online.codeCopied' : 'online.codeCopyHint'))
+  codeCard.append(big, hint)
+  codeCard.addEventListener('click', () => {
+    const done = () => {
+      codeCopied = true
+      codeCard.classList.add('copied')
+      hint.textContent = t('online.codeCopied')
+    }
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done, () => {})
+  })
   const field = document.createElement('label')
   field.className = 'name-field lobby-link'
   const input = document.createElement('input')
@@ -263,7 +278,7 @@ export function lobbyDialog(code: string, link: string, cancel: () => void, rule
   attr(input, 'aria-label', () => t('online.link'))
   input.addEventListener('focus', () => input.select())
   field.append(input)
-  body.append(p, big)
+  body.append(p, codeCard)
   if (rules) {
     const r = document.createElement('p')
     r.className = 'modal-text lobby-rules'
