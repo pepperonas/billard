@@ -1,6 +1,6 @@
 import { t } from '../i18n.ts'
 
-export type NoteKind = 'workerFallback' | 'aiFallback' | 'cueBlocked' | 'placeInvalid' | 'moveInvalid' | 'stealthOn' | 'stealthNoRumble'
+export type NoteKind = 'workerFallback' | 'aiFallback' | 'cueBlocked' | 'placeInvalid' | 'moveInvalid'
 
 /**
  * A short note to the player (`#note`), hidden again after `ms`. Shown and hidden with `visibility` (class `off`),

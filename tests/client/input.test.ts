@@ -55,7 +55,7 @@ describe('keys and gamepad', () => {
     const pad = { mapping: 'standard', axes: [-1, 0.05, 0.1, -1], buttons }
     const p = padIntents(pad)
     expect(p.turn).toBeCloseTo(1, 12)
-    expect(p.power).toBeCloseTo(1, 12)
+    expect(p.power).toBeCloseTo(-1, 12)
     expect(p.spinX).toBe(0)
     expect(p.spinY).toBe(0) // without RB, right stick controls power, not spin
     expect(p.elev).toBeCloseTo(0.5, 12)

@@ -28,7 +28,7 @@ export function padIntents(p: PadLike | null): Intents {
     fine: p.buttons[4]?.pressed ?? false,
     zoom: b(13) - b(12),
     reset: p.buttons[11]?.pressed ?? false,
-    power: rb ? 0 : -dz(p.axes[3]) || 0,
+    power: rb ? 0 : dz(p.axes[3]) || 0,
     powerStep: 0,
     strike: false,
   }

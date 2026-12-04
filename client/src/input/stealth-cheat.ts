@@ -16,9 +16,9 @@ export type RumbleEffect = {
   weakMagnitude: number
 }
 
-export const RUMBLE_ACTIVATE: RumbleEffect = { duration: 220, strongMagnitude: 0.75, weakMagnitude: 0.9 }
-export const RUMBLE_HIT_ENTER: RumbleEffect = { duration: 85, strongMagnitude: 0.45, weakMagnitude: 0.65 }
-export const RUMBLE_HIT_HOLD: RumbleEffect = { duration: 140, strongMagnitude: 0.12, weakMagnitude: 0.28 }
+export const RUMBLE_ACTIVATE: RumbleEffect = { duration: 90, strongMagnitude: 0.08, weakMagnitude: 0.18 }
+export const RUMBLE_HIT_ENTER: RumbleEffect = { duration: 55, strongMagnitude: 0.05, weakMagnitude: 0.15 }
+export const RUMBLE_HIT_HOLD: RumbleEffect = { duration: 110, strongMagnitude: 0.02, weakMagnitude: 0.09 }
 
 type HapticPad = PadLike & {
   vibrationActuator?: {

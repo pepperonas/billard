@@ -441,8 +441,7 @@ const pad = createPadUi({
     const key = stealthPlayerKey()
     if (!key) return
     stealthCheat.activate(key)
-    const rumbled = pad.rumble(RUMBLE_ACTIVATE)
-    note(rumbled ? 'stealthOn' : 'stealthNoRumble', 2200)
+    pad.rumble(RUMBLE_ACTIVATE)
   },
 })
 padState = () => pad.state()

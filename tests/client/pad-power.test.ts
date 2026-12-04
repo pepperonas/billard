@@ -39,10 +39,10 @@ function env(ctx: PadContext = 'table') {
 }
 
 describe('pad power: the right stick up/down (and RB + right stick for spin)', () => {
-  it('right stick up raises, down lowers; left stick aims cleanly without changing power; RB switches right stick to spin', () => {
-    expect(padIntents(rstick(pad(), 0, -1)).power).toBe(1)
-    expect(padIntents(rstick(pad(), 0, 1)).power).toBe(-1)
-    expect(padIntents(rstick(pad(), 0, -0.1)).power).toBe(0) // inside the dead zone
+  it('pulling right stick down/back raises power, pushing up lowers; left stick aims cleanly; RB switches right stick to spin', () => {
+    expect(padIntents(rstick(pad(), 0, 1)).power).toBe(1)
+    expect(padIntents(rstick(pad(), 0, -1)).power).toBe(-1)
+    expect(padIntents(rstick(pad(), 0, 0.1)).power).toBe(0) // inside the dead zone
     // left stick never alters power (even diagonally)
     expect(padIntents(stick(pad(), 0.5, -0.8)).power).toBe(0)
     expect(padIntents(stick(pad(), 0.5, -0.8)).turn).toBeLessThan(0)
@@ -77,7 +77,7 @@ describe('PadRouter: the power control at the table', () => {
   it('the right stick passes its power rate at the table only (not while placing)', () => {
     const e = env('table')
     const r = new PadRouter(e)
-    e.set([rstick(pad(), 0, -1)])
+    e.set([rstick(pad(), 0, 1)])
     r.frame(0)
     expect(r.intents().power).toBe(1)
     e.ctx('place')
