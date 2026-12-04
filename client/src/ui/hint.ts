@@ -154,20 +154,22 @@ export function renderControlBar(
   const items: BarItem[] = o.vendor
     ? o.vendor === 'playstation'
       ? [
-          { badges: [{ text: 'L', cls: 'kbd-stick' }], label: t('bar.aimPower') },
+          { badges: [{ text: 'L', cls: 'kbd-stick' }], label: t('bar.aim') },
+          { badges: [{ text: 'R', cls: 'kbd-stick' }], label: t('bar.power') },
+          { badges: [{ text: 'R1', cls: 'kbd-bumper' }, { text: 'R', cls: 'kbd-stick' }], label: t('bar.spin') },
           { badges: [{ text: 'L1', cls: 'kbd-bumper' }], label: t('bar.fine') },
           { badges: [{ text: '✕', cls: 'kbd-btn ps-x' }], label: t('bar.strike') },
-          { badges: [{ text: 'R', cls: 'kbd-stick' }], label: t('bar.spin') },
           { badges: [{ text: 'L2', cls: 'kbd-bumper' }, { text: 'R2', cls: 'kbd-bumper' }], label: t('bar.elev') },
           { badges: [{ text: '○', cls: 'kbd-btn ps-o' }], label: t('bar.reset') },
           { badges: [{ text: '↑↓', cls: 'kbd-dpad' }], label: t('bar.zoom') },
           { badges: [{ text: 'Share', cls: 'kbd-pill' }], label: t('bar.cam') },
         ]
       : [
-          { badges: [{ text: 'LS', cls: 'kbd-stick' }], label: t('bar.aimPower') },
+          { badges: [{ text: 'LS', cls: 'kbd-stick' }], label: t('bar.aim') },
+          { badges: [{ text: 'RS', cls: 'kbd-stick' }], label: t('bar.power') },
+          { badges: [{ text: 'RB', cls: 'kbd-bumper' }, { text: 'RS', cls: 'kbd-stick' }], label: t('bar.spin') },
           { badges: [{ text: 'LB', cls: 'kbd-bumper' }], label: t('bar.fine') },
           { badges: [{ text: 'A', cls: 'kbd-btn xb-a' }], label: t('bar.strike') },
-          { badges: [{ text: 'RS', cls: 'kbd-stick' }], label: t('bar.spin') },
           { badges: [{ text: 'LT', cls: 'kbd-bumper' }, { text: 'RT', cls: 'kbd-bumper' }], label: t('bar.elev') },
           { badges: [{ text: 'B', cls: 'kbd-btn xb-b' }], label: t('bar.reset') },
           { badges: [{ text: '↑↓', cls: 'kbd-dpad' }], label: t('bar.zoom') },

@@ -7,6 +7,7 @@ type Pad = PadLike & { id: string; index: number; connected: boolean }
 const pad = (): Pad => ({ id: 'pad', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) })
 const press = (p: Pad, ...is: number[]): Pad => ({ ...p, buttons: p.buttons.map((b, j) => (is.includes(j) ? { pressed: true, value: 1 } : b)) })
 const stick = (p: Pad, x: number, y: number): Pad => ({ ...p, axes: [x, y, 0, 0] })
+const rstick = (p: Pad, x: number, y: number): Pad => ({ ...p, axes: [0, 0, x, y] })
 
 function env(ctx: PadContext = 'table') {
   const log: string[] = []
@@ -37,17 +38,19 @@ function env(ctx: PadContext = 'table') {
   return e
 }
 
-describe('pad power: the left stick up/down', () => {
-  it('up raises, down lowers; only when the vertical part is larger than the sideways one', () => {
-    expect(padIntents(stick(pad(), 0, -1)).power).toBe(1)
-    expect(padIntents(stick(pad(), 0, 1)).power).toBe(-1)
-    // aiming sideways with a little up in it: the power does not wander
-    expect(padIntents(stick(pad(), 0.8, -0.5)).power).toBe(0)
-    expect(padIntents(stick(pad(), -0.8, 0.5)).power).toBe(0)
-    expect(padIntents(stick(pad(), 0.5, -0.8)).power).toBeGreaterThan(0)
-    expect(padIntents(stick(pad(), 0, -0.1)).power).toBe(0) // inside the dead zone
-    // the sideways part still aims
+describe('pad power: the right stick up/down (and RB + right stick for spin)', () => {
+  it('right stick up raises, down lowers; left stick aims cleanly without changing power; RB switches right stick to spin', () => {
+    expect(padIntents(rstick(pad(), 0, -1)).power).toBe(1)
+    expect(padIntents(rstick(pad(), 0, 1)).power).toBe(-1)
+    expect(padIntents(rstick(pad(), 0, -0.1)).power).toBe(0) // inside the dead zone
+    // left stick never alters power (even diagonally)
+    expect(padIntents(stick(pad(), 0.5, -0.8)).power).toBe(0)
     expect(padIntents(stick(pad(), 0.5, -0.8)).turn).toBeLessThan(0)
+    // holding RB switches right stick to spin and keeps power at 0
+    const sp = padIntents(press(rstick(pad(), 1, -1), 5))
+    expect(sp.power).toBe(0)
+    expect(sp.spinX).toBe(1)
+    expect(sp.spinY).toBe(1)
   })
   it('full deflection takes about 0.6 s from 0 to 100 %, both ways, clamped at the gesture minimum and PULL_MAX', () => {
     expect(PAD_POWER_TIME).toBe(0.6)
@@ -71,10 +74,10 @@ describe('pad power: the left stick up/down', () => {
 })
 
 describe('PadRouter: the power control at the table', () => {
-  it('the stick passes its power rate at the table only (not while placing)', () => {
+  it('the right stick passes its power rate at the table only (not while placing)', () => {
     const e = env('table')
     const r = new PadRouter(e)
-    e.set([stick(pad(), 0, -1)])
+    e.set([rstick(pad(), 0, -1)])
     r.frame(0)
     expect(r.intents().power).toBe(1)
     e.ctx('place')

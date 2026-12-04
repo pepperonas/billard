@@ -47,7 +47,7 @@ describe('keys and gamepad', () => {
     for (const c of ['Minus', 'Slash', 'NumpadSubtract']) expect(keyIntents({ shift: false, held: new Set([c]) }).zoom).toBe(1)
     expect(keyIntents({ shift: false, held: new Set(['Equal', 'Minus']) }).zoom).toBe(0)
   })
-  it('gamepad (standard): left stick aims, right stick spin, LT/RT elevation, A pulls; dead zone; other mappings ignored', () => {
+  it('gamepad (standard): left stick aims, right stick power, RB + right stick spin, LT/RT elevation, A pulls; dead zone; other mappings ignored', () => {
     const btn = (pressed: boolean, value = pressed ? 1 : 0) => ({ pressed, value })
     const buttons = Array.from({ length: 17 }, () => btn(false))
     buttons[0] = btn(true)
@@ -55,10 +55,18 @@ describe('keys and gamepad', () => {
     const pad = { mapping: 'standard', axes: [-1, 0.05, 0.1, -1], buttons }
     const p = padIntents(pad)
     expect(p.turn).toBeCloseTo(1, 12)
-    expect(p.spinX).toBe(0) // in the dead zone
-    expect(p.spinY).toBeCloseTo(1, 12)
+    expect(p.power).toBeCloseTo(1, 12)
+    expect(p.spinX).toBe(0)
+    expect(p.spinY).toBe(0) // without RB, right stick controls power, not spin
     expect(p.elev).toBeCloseTo(0.5, 12)
     expect(p.pull).toBe(true)
+    // holding RB switches right stick to spin and zeroes power
+    const rbBtns = buttons.map((b) => ({ ...b }))
+    rbBtns[5] = btn(true)
+    const sp = padIntents({ ...pad, buttons: rbBtns })
+    expect(sp.spinX).toBe(0) // in the dead zone
+    expect(sp.spinY).toBeCloseTo(1, 12)
+    expect(sp.power).toBe(0)
     expect(padIntents({ ...pad, mapping: '' })).toEqual(NO_INTENTS)
     // D-pad up zooms in, down out
     const dpad = buttons.map((b) => ({ ...b }))

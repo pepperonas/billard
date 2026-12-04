@@ -80,6 +80,9 @@ export class PadRouter {
   private prevCheatCombo = false
   private readonly stealthCombo = new StealthComboDetector()
   private lastPads: readonly PadLike[] = []
+  /** RB held at table: if released quickly without moving the right stick for spin, it triggers repick. */
+  private rbAt: number | null = null
+  private rbSpun = false
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
@@ -141,6 +144,19 @@ export class PadRouter {
     const stealthAllowed = ctx === 'table' || ctx === 'place' || ctx === 'call'
     if (this.stealthCombo.update(pads, now, stealthAllowed)) this.env.activateStealthCheat?.()
     const bothTriggers = stealthAllowed && pads.some((p) => triggerPressed(p, 6) && triggerPressed(p, 7))
+    // RB held + right stick = spin; short RB tap without spin = repick (ball in hand)
+    const rbDown = ctx === 'table' && pads.some((p) => p.buttons[5]?.pressed ?? false)
+    if (rbDown) {
+      if (this.rbAt === null) {
+        this.rbAt = now
+        this.rbSpun = false
+      }
+      if (intents.spinX !== 0 || intents.spinY !== 0) this.rbSpun = true
+    } else if (this.rbAt !== null) {
+      if (ctx === 'table' && !this.rbSpun && now - this.rbAt <= 320) this.env.repick()
+      this.rbAt = null
+      this.rbSpun = false
+    }
     for (const b of presses) {
       this.lastButton = b
       if (b === 'select' && (cheatCombo || intents.fine)) continue
@@ -207,7 +223,10 @@ export class PadRouter {
       } else if (b === 'b') e.back('call')
       return
     }
-    if (b === 'rb') return e.repick()
+    if (b === 'rb') {
+      if (ctx !== 'table') e.repick()
+      return
+    }
     if (ctx === 'place') {
       const st = fine ? PLACE_FINE : PLACE_STEP
       if (dir && !stick) e.placeBy(dir === 'left' ? -st : dir === 'right' ? st : 0, dir === 'up' ? st : dir === 'down' ? -st : 0)
@@ -236,9 +255,9 @@ export class PadRouter {
     return this.out
   }
 
-  /** Triggers a short haptic rumble on the currently connected gamepad(s). */
-  rumble(effect: RumbleEffect): void {
-    if (this.lastPads.length > 0) rumblePads(this.lastPads, effect)
+  /** Triggers a short haptic rumble on the currently connected gamepad(s). Returns true if rumble was accepted. */
+  rumble(effect: RumbleEffect): boolean {
+    return this.lastPads.length > 0 ? rumblePads(this.lastPads, effect) : false
   }
 
   /** `used`: a pad button or direction was pressed on this page; `connected`: a standard pad is connected right now. */

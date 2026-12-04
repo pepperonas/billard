@@ -6,7 +6,7 @@ export const STEALTH_COMBO_WINDOW_MS = 1800
 /** Number of simultaneous LT+RT presses required to activate stealth haptic cheat mode. */
 export const STEALTH_COMBO_PRESSES = 3
 /** Trigger analog threshold (0..1) above which LT / RT counts as pressed. */
-export const TRIGGER_THRESHOLD = 0.5
+export const TRIGGER_THRESHOLD = 0.35
 /** Interval (ms) between gentle hold pulses while staying on a valid ('good') target. */
 export const STEALTH_HOLD_INTERVAL_MS = 180
 
@@ -16,49 +16,69 @@ export type RumbleEffect = {
   weakMagnitude: number
 }
 
-export const RUMBLE_ACTIVATE: RumbleEffect = { duration: 140, strongMagnitude: 0.45, weakMagnitude: 0.65 }
-export const RUMBLE_HIT_ENTER: RumbleEffect = { duration: 75, strongMagnitude: 0.35, weakMagnitude: 0.55 }
-export const RUMBLE_HIT_HOLD: RumbleEffect = { duration: 140, strongMagnitude: 0.08, weakMagnitude: 0.22 }
+export const RUMBLE_ACTIVATE: RumbleEffect = { duration: 220, strongMagnitude: 0.75, weakMagnitude: 0.9 }
+export const RUMBLE_HIT_ENTER: RumbleEffect = { duration: 85, strongMagnitude: 0.45, weakMagnitude: 0.65 }
+export const RUMBLE_HIT_HOLD: RumbleEffect = { duration: 140, strongMagnitude: 0.12, weakMagnitude: 0.28 }
 
 type HapticPad = PadLike & {
   vibrationActuator?: {
+    type?: string
     playEffect?(type: string, params: { startDelay?: number; duration: number; weakMagnitude?: number; strongMagnitude?: number }): Promise<unknown> | void
     pulse?(value: number, duration: number): Promise<unknown> | void
   }
   hapticActuators?: readonly { pulse?(value: number, duration: number): Promise<unknown> | void }[]
 }
 
-/** Triggers a short rumble on all connected gamepads that support Web Gamepad haptics (Chrome/Edge/Firefox). */
-export function rumblePads(pads: readonly PadLike[], effect: RumbleEffect): void {
-  for (const raw of pads) {
+/**
+ * Triggers a short rumble on all connected gamepads that support Web Gamepad haptics (Chrome/Edge/Firefox).
+ * Returns true if at least one gamepad actuator accepted the rumble request.
+ */
+export function rumblePads(pads: readonly PadLike[], effect: RumbleEffect): boolean {
+  let ok = false
+  // Prefer fresh browser Gamepad instances when available so vibrationActuator is live
+  let live: readonly PadLike[] = pads
+  if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+    try {
+      const fresh = [...navigator.getGamepads()].filter((g): g is Gamepad => !!g && g.connected && g.mapping === 'standard')
+      if (fresh.length > 0) live = fresh as unknown as PadLike[]
+    } catch {
+      // fall back to passed pads
+    }
+  }
+  for (const raw of live) {
     const pad = raw as HapticPad
     try {
       const act = pad.vibrationActuator
       if (act?.playEffect) {
-        const res = act.playEffect('dual-rumble', {
+        const kind = act.type && act.type !== 'dual-rumble' ? act.type : 'dual-rumble'
+        const res = act.playEffect(kind, {
           startDelay: 0,
           duration: effect.duration,
           weakMagnitude: effect.weakMagnitude,
           strongMagnitude: effect.strongMagnitude,
         })
         if (res && typeof (res as Promise<unknown>).catch === 'function') (res as Promise<unknown>).catch(() => {})
+        ok = true
         continue
       }
       const mag = Math.max(effect.strongMagnitude, effect.weakMagnitude)
       if (act?.pulse) {
         const res = act.pulse(mag, effect.duration)
         if (res && typeof (res as Promise<unknown>).catch === 'function') (res as Promise<unknown>).catch(() => {})
+        ok = true
         continue
       }
       const legacy = pad.hapticActuators?.[0]
       if (legacy?.pulse) {
         const res = legacy.pulse(mag, effect.duration)
         if (res && typeof (res as Promise<unknown>).catch === 'function') (res as Promise<unknown>).catch(() => {})
+        ok = true
       }
     } catch {
       // ignore unsupported or blocked haptics
     }
   }
+  return ok
 }
 
 export function triggerPressed(pad: PadLike, idx: 6 | 7): boolean {
