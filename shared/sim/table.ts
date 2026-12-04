@@ -1,4 +1,4 @@
-import type { Physics, Pocket, Segment, Table, Vec2 } from './types.ts'
+import type { Physics, Pocket, Segment, Table, TableDefects, Vec2 } from './types.ts'
 
 const SQRT1_2 = Math.sqrt(0.5)
 // cos/sin of 15 deg without trigonometry
@@ -30,7 +30,30 @@ function jaw(a: Vec2, outward: Vec2, t: Vec2, cs: number, sn: number, c: Vec2): 
   return { a, b, n, kind: 'jaw' }
 }
 
-export function makeTable(kind: 'pool' | 'snooker'): Table {
+/**
+ * Authentic worn Rocker-Kneipe table imperfections: 3 subtle shallow cloth hollows (divots) and 2 dead/dented
+ * cushion sections. Coordinates scale with table dimensions so both 8-Ball and Snooker stay balanced and playable,
+ * and every defect is rendered at these exact coordinates on the 3D table.
+ */
+export function makeDiveDefects(length: number, width: number): TableDefects {
+  const hx = length / 2
+  const hy = width / 2
+  return {
+    divots: [
+      { x: -0.22 * hx, y: 0.28 * hy, r: 0.105, slope: 0.44, drag: 0.045 },
+      { x: 0.34 * hx, y: -0.32 * hy, r: 0.095, slope: 0.4, drag: 0.04 },
+      { x: 0.06 * hx, y: 0.04 * hy, r: 0.088, slope: 0.36, drag: 0.035 },
+    ],
+    deadSpots: [
+      // seg 1: far long rail (+y, right half)
+      { seg: 1, pos: 0.46 * hx, half: 0.17, eCushion: 0.68, skew: 0.058 },
+      // seg 2: near long rail (-y, left half)
+      { seg: 2, pos: -0.44 * hx, half: 0.16, eCushion: 0.7, skew: -0.052 },
+    ],
+  }
+}
+
+export function makeTable(kind: 'pool' | 'snooker', worn = false): Table {
   const s = SPEC[kind]
   const hx = s.length / 2
   const hy = s.width / 2
@@ -89,5 +112,16 @@ export function makeTable(kind: 'pool' | 'snooker'): Table {
     noseH: (kind === 'snooker' ? 0.7 : 0.635) * 2 * R,
   }
   const railH = physics.noseH + 0.012
-  return { kind, length: s.length, width: s.width, R, m: s.m, cushions: [...cushions, ...jaws], pockets, railH, physics }
+  return {
+    kind,
+    length: s.length,
+    width: s.width,
+    R,
+    m: s.m,
+    cushions: [...cushions, ...jaws],
+    pockets,
+    railH,
+    physics,
+    ...(worn ? { defects: makeDiveDefects(s.length, s.width) } : {}),
+  }
 }

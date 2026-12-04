@@ -1318,6 +1318,58 @@ function addDiveTableDetails(group: THREE.Group, t: Table, d: ReturnType<typeof 
     }
   }
 
+  // 6. Visible worn gaffer-tape / patched cushion wraps at the EXACT coordinates of `t.defects.deadSpots`
+  if (t.defects?.deadSpots.length) {
+    const tapeMat = new THREE.MeshStandardMaterial({ name: 'dive-cushion-patch', color: 0x262624, roughness: 0.78, metalness: 0.05 })
+    const tapeGeos: THREE.BufferGeometry[] = []
+    for (const ds of t.defects.deadSpots) {
+      const seg = t.cushions[ds.seg]
+      if (!seg) continue
+      const len = ds.half * 2
+      if (ds.seg < 4) {
+        // long rail along x, cushion face at y = seg.a.y, outward is -seg.n.y
+        const sy = Math.sign(seg.a.y)
+        tapeGeos.push(
+          // worn gaffer-tape strip wrapping over the cushion nose & top bevel
+          new THREE.BoxGeometry(len, d.cushion * 0.72, 0.005).translate(ds.pos, seg.a.y + sy * d.cushion * 0.36, t.railH - 0.001),
+          new THREE.BoxGeometry(len, 0.005, t.physics.noseH * 0.65).translate(ds.pos, seg.a.y + sy * 0.001, t.physics.noseH * 0.72),
+        )
+      } else {
+        // short rail along y
+        const sx = Math.sign(seg.a.x)
+        tapeGeos.push(
+          new THREE.BoxGeometry(d.cushion * 0.72, len, 0.005).translate(seg.a.x + sx * d.cushion * 0.36, ds.pos, t.railH - 0.001),
+          new THREE.BoxGeometry(0.005, len, t.physics.noseH * 0.65).translate(seg.a.x + sx * 0.001, ds.pos, t.physics.noseH * 0.72),
+        )
+      }
+    }
+    if (tapeGeos.length) {
+      const patch = new THREE.Mesh(
+        tapeGeos.reduce((acc, g) => {
+          const clean = g.index ? g.toNonIndexed() : g
+          const p = clean.attributes.position!
+          const n = clean.attributes.normal!
+          const curP = (acc.attributes.position?.array as Float32Array | undefined) ?? new Float32Array(0)
+          const curN = (acc.attributes.normal?.array as Float32Array | undefined) ?? new Float32Array(0)
+          const nextP = new Float32Array(curP.length + p.array.length)
+          const nextN = new Float32Array(curN.length + n.array.length)
+          nextP.set(curP)
+          nextP.set(p.array as Float32Array, curP.length)
+          nextN.set(curN)
+          nextN.set(n.array as Float32Array, curN.length)
+          acc.setAttribute('position', new THREE.BufferAttribute(nextP, 3))
+          acc.setAttribute('normal', new THREE.BufferAttribute(nextN, 3))
+          g.dispose()
+          return acc
+        }, new THREE.BufferGeometry()),
+        tapeMat,
+      )
+      patch.name = 'dive-cushion-patches'
+      patch.receiveShadow = true
+      group.add(patch)
+    }
+  }
+
   const addMerged = (name: string, list: THREE.BufferGeometry[], mat: THREE.Material) => {
     const clean = list.map((g) => (g.index ? g.toNonIndexed() : g))
     const merged = new THREE.BufferGeometry()
@@ -1354,8 +1406,8 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
   return {
     // snooker: the rail's underside over the frieze notches (plain dark wood, seen only from below)
     underside: new THREE.MeshStandardMaterial({ name: 'underside', color: dive ? 0x18110c : miami ? 0x120e1a : 0x2a1a12, roughness: 0.88 }),
-    cloth: clothMaterial(t.kind, q, CLOTH_NORMAL.bed, location),
-    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion, location),
+    cloth: clothMaterial(t.kind, q, CLOTH_NORMAL.bed, location, t),
+    cushion: clothMaterial(t.kind, q, CLOTH_NORMAL.cushion, location, t),
     wood: new THREE.MeshPhysicalMaterial({
       name: 'wood',
       color: dive ? 0x5c3c24 : miami ? 0x181422 : t.kind === 'pool' ? 0xc4826a : 0xb07454,

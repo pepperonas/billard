@@ -276,7 +276,7 @@ export class Rooms {
   private startFrame(room: Room, first: Player): void {
     const now = this.now()
     room.first = first
-    room.game = newGame(room.kind, this.opts.seed(), first, { eightRules: room.eightRules })
+    room.game = newGame(room.kind, this.opts.seed(), first, { eightRules: room.eightRules, worn: room.location === 'dive' })
     room.overAt = null
     room.result = null
     room.lastShotAt = null

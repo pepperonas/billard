@@ -171,7 +171,10 @@ export function createSession(d: SessionDeps) {
   }
   const interactive = demoPlayback === null
   const training = d.mode === 'training'
-  const shots: Ctl = training ? new TrainingController(d.kind, d.seed, d.runner) : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0, d.eightRules ?? 'wpa')
+  const wornInit = !!table.defects
+  const shots: Ctl = training
+    ? new TrainingController(d.kind, d.seed, d.runner, wornInit)
+    : new ShotController(d.kind, d.seed, d.runner, d.first ?? 0, d.eightRules ?? 'wpa', wornInit)
   const online = d.mode === 'online' ? (d.online ?? null) : null
   // online: the game is the server's (as started or resumed)
   /** Online: the server's pots list for position `g` (the trays of a reload or resync), if it sent one for it. */
@@ -308,9 +311,10 @@ export function createSession(d: SessionDeps) {
     const p = cuePos()
     const pull = previewPull()
     const snapped = magnet.snapped
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
+    const liveTable = shots.game.world.table
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${liveTable.defects ? 1 : 0}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
     if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, table, p, aimToShot({ ...s, pull }), padPercent(pull), snapped, shots.game, d.mode === 'training')
+    const data = computeTrajectory(shots.game.world, liveTable, p, aimToShot({ ...s, pull }), padPercent(pull), snapped, shots.game, d.mode === 'training')
     trajCache = { key, data }
     return data
   }
@@ -1117,6 +1121,12 @@ export function createSession(d: SessionDeps) {
   }
 
   return {
+    /** Updates live worn-table physics when switching location mid-game offline, invalidating cached trajectory. */
+    setWorn(next: boolean): void {
+      shots.setWorn(next)
+      trajCache = null
+      changed()
+    },
     /** The game is played (false: the demo loop). */
     interactive,
     mode: d.mode,

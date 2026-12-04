@@ -58,6 +58,8 @@ export function createGameHost(o: {
       const old = ts
       ts = buildTableScene(o.scene, ts.kind, ts.levels.level, loc)
       disposeTableScene(old, ts)
+      // Sync live worn-table physics in offline/training games (online is server-authoritative)
+      if (session.mode !== 'online') session.setWorn(loc === 'dive')
       ts.levels.current.balls.setReturn(session.returnList())
       ts.levels.current.balls.reset()
       ts.levels.current.balls.update(session.snap, 0)

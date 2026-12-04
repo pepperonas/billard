@@ -1,5 +1,5 @@
-export type { Ball, Physics, Pocket, Segment, Table, Vec2, Vec3 } from './types.ts'
-export { makeTable } from './table.ts'
+export type { Ball, ClothDivot, CushionDefect, Physics, Pocket, Segment, Table, TableDefects, Vec2, Vec3 } from './types.ts'
+export { makeDiveDefects, makeTable } from './table.ts'
 export { clothStep, isAtRest } from './cloth.ts'
 export { flightStep, onTable } from './flight.ts'
 export type { Shot } from './cue.ts'

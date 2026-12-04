@@ -1,3 +1,4 @@
+import { makeTable } from '../../../shared/sim/index.ts'
 import {
   decide,
   needsCall,
@@ -107,8 +108,16 @@ export class ShotController {
     private readonly first: Player = 0,
     /** The 8-ball rules (also after `reset`); ignored for snooker. */
     private readonly eightRules: EightRules = 'wpa',
+    /** Worn Rocker-Kneipe table physics (subtle cloth hollows & dead cushion spots). */
+    private worn = false,
   ) {
-    this.game = newGame(kind, seed, first, { eightRules })
+    this.game = newGame(kind, seed, first, { eightRules, worn })
+  }
+
+  setWorn(next: boolean): void {
+    this.worn = next
+    const kind = this.game.kind === '8ball' ? 'pool' : 'snooker'
+    this.game = { ...this.game, world: { ...this.game.world, table: makeTable(kind, next) } }
   }
 
   get phase(): ShotPhase {
@@ -327,7 +336,7 @@ export class ShotController {
    * no playback, no placement, no call or nomination, the running flag down.
    */
   reset(seed: number): void {
-    this.game = newGame(this.game.kind, seed, this.first, { eightRules: this.eightRules })
+    this.game = newGame(this.game.kind, seed, this.first, { eightRules: this.eightRules, worn: this.worn })
     this.running = false
     this.pb = null
     this.last = null

@@ -1,4 +1,4 @@
-import type { Ball } from './types.ts'
+import type { Ball, ClothDivot, CushionDefect, Physics, Vec2 } from './types.ts'
 import type { World } from './world.ts'
 import { clothStep } from './cloth.ts'
 import { flightPosition, flightVelocity, onTable } from './flight.ts'
@@ -48,6 +48,83 @@ export const CONTACT_RELEASE = 1e-3
 
 const still = (b: Ball) =>
   b.v.x === 0 && b.v.y === 0 && b.w.x === 0 && b.w.y === 0 && b.w.z === 0 && b.z === 0 && b.vz === 0
+
+/**
+ * Applies smooth shallow bowl gravity & frayed-cloth rolling drag from worn dive-bar divots.
+ * Uses a C1-smooth bowl profile h(d) = -D(1-(d/r)^2)^2 (slope 0 at centre and rim). Only acts on moving balls
+ * above the static rolling-friction threshold so balls always come to rest cleanly without oscillating.
+ */
+function applyDivots(b: Ball, R: number, ph: Physics, divots: readonly ClothDivot[], h: number): void {
+  const speed = Math.sqrt(b.v.x * b.v.x + b.v.y * b.v.y)
+  if (!(speed > 0.025)) return
+  for (let d = 0; d < divots.length; d++) {
+    const dv = divots[d]!
+    const dx = b.p.x - dv.x
+    const dy = b.p.y - dv.y
+    const r2 = dv.r * dv.r
+    const dist2 = dx * dx + dy * dy
+    if (!(dist2 < r2) || dist2 < 1e-12) continue
+    const dist = Math.sqrt(dist2)
+    const u = dist / dv.r
+    const oneMinusU2 = 1 - u * u
+    // inward gravitational pull along the bowl slope
+    const aSlope = dv.slope * u * oneMinusU2
+    const inv = 1 / dist
+    const vx0 = b.v.x
+    const vy0 = b.v.y
+    let vx = vx0 - dx * inv * aSlope * h
+    let vy = vy0 - dy * inv * aSlope * h
+    // extra frayed-cloth rolling drag inside the hollow
+    const sp2 = Math.sqrt(vx * vx + vy * vy)
+    if (sp2 > 0) {
+      const decel = dv.drag * oneMinusU2 * h
+      const scale = Math.max(0, sp2 - decel) / sp2
+      vx *= scale
+      vy *= scale
+    }
+    // keep rolling spin consistent with the slight velocity bend
+    const dvx = vx - vx0
+    const dvy = vy - vy0
+    b.v.x = vx
+    b.v.y = vy
+    b.w.x -= dvy / R
+    b.w.y += dvx / R
+  }
+  void ph
+}
+
+/**
+ * Modulates cushion restitution and contact normal when a ball strikes a worn/dented dead spot on a dive-bar rail.
+ * Smooth bell-curve blend (1 - u^2)^2 ensures continuous response with zero sharp edges or energy gain.
+ */
+function cushionWithDefects(
+  b: Ball,
+  segIdx: number,
+  n: Vec2,
+  ph: Physics,
+  deadSpots: readonly CushionDefect[],
+): { n: Vec2; ph: Physics } {
+  for (let i = 0; i < deadSpots.length; i++) {
+    const ds = deadSpots[i]!
+    if (ds.seg !== segIdx) continue
+    // seg 0..3 are long rails along x; seg 4..5 are short rails along y
+    const coord = segIdx < 4 ? b.p.x : b.p.y
+    const u = Math.abs(coord - ds.pos) / ds.half
+    if (!(u < 1)) continue
+    const w = (1 - u * u) * (1 - u * u)
+    const eEff = ph.eCushion + (ds.eCushion - ph.eCushion) * w
+    // Algebraic unit-vector rotation (zero trig: cross-engine IEEE-754 bit-exact)
+    const t = ds.skew * w
+    const inv = 1 / Math.sqrt(1 + t * t)
+    const cs = inv
+    const sn = t * inv
+    return {
+      n: { x: n.x * cs - n.y * sn, y: n.x * sn + n.y * cs },
+      ph: { ...ph, eCushion: eEff },
+    }
+  }
+  return { n, ph }
+}
 
 /**
  * Per-simulation scratch and contact memory (no module-level state). Allocated once per
@@ -182,8 +259,10 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
       touched[i] = 0
       if (!b.potted && !still(b)) {
         wasMoving[i] = 1
-        if (onTable(b)) clothStep(b, R, ph, h)
-        else {
+        if (onTable(b)) {
+          clothStep(b, R, ph, h)
+          if (table.defects?.divots.length) applyDivots(b, R, ph, table.defects.divots, h)
+        } else {
           air[i] = 1
           anyAir = true
           z0[i] = b.z
@@ -280,7 +359,8 @@ export function step(w: World, dt: number, t: number, events: SimEvent[], scratc
           }
           dirty[i] = 1
           sc.segNow[i * ns + k] = 1
-          const sp = bounceCushion(b, c.n, c.depth, R, m, ph)
+          const eff = table.defects?.deadSpots.length ? cushionWithDefects(b, k, c.n, ph, table.defects.deadSpots) : { n: c.n, ph }
+          const sp = bounceCushion(b, eff.n, c.depth, R, m, eff.ph)
           if (sp > 0) {
             segEvent(i * ns + k, ts, b.id, k, sp)
             hit = true

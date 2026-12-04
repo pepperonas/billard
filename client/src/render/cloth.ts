@@ -1,5 +1,7 @@
 import * as THREE from 'three'
+import type { Table } from '../../../shared/sim/index.ts'
 import type { Quality } from './quality.ts'
+import { tableDims } from './table-geom.ts'
 import { clothWearTexture, loadSurface } from './textures.ts'
 
 /** Tournament green (pool) and the slightly darker snooker green, both towards blue-green: the 3800 K key pulls them warm. */
@@ -23,7 +25,7 @@ export const CLOTH_NORMAL = { bed: 1.5, cushion: 0.7 } as const
  * organic played-in traffic lanes (break zone & rail corridors), delicate chalk dust clouds,
  * and ultra-subtle capillary coaster/pint rings near the rail — zero harsh blobs or fake burn dots.
  */
-function diveWearTexture(): THREE.CanvasTexture | null {
+function diveWearTexture(table?: Table): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null
   const W = 1024
   const H = 512
@@ -254,6 +256,54 @@ function diveWearTexture(): THREE.CanvasTexture | null {
     10,
   )
 
+  // Photorealistic shallow worn cloth divots / hollows drawn at the EXACT physics coordinates of `table.defects.divots`
+  if (table?.defects?.divots.length) {
+    const d = tableDims(table)
+    const spanX = table.length + 2 * d.rail
+    const spanY = table.width + 2 * d.rail
+    for (const dv of table.defects.divots) {
+      const cx = (dv.x / spanX + 0.5) * W
+      const cy = (1 - (dv.y / spanY + 0.5)) * H
+      const rx = (dv.r / spanX) * W
+      const ry = (dv.r / spanY) * H
+      const rad = (rx + ry) * 0.5
+
+      // 1. soft outer worn rim catching subtle lamp highlight
+      const rim = g.createRadialGradient(cx - rad * 0.16, cy - rad * 0.16, rad * 0.35, cx, cy, rad * 1.08)
+      rim.addColorStop(0, 'rgba(248, 244, 228, 0.16)')
+      rim.addColorStop(0.75, 'rgba(230, 225, 206, 0.08)')
+      rim.addColorStop(1, 'rgba(200, 195, 175, 0)')
+      g.fillStyle = rim
+      g.beginPath()
+      g.arc(cx, cy, rad * 1.08, 0, Math.PI * 2)
+      g.fill()
+
+      // 2. shadowed concave bowl depression (gives unmistakable 3D depth under the overhead lamp)
+      const bowl = g.createRadialGradient(cx + rad * 0.14, cy + rad * 0.14, rad * 0.05, cx, cy, rad * 0.92)
+      bowl.addColorStop(0, 'rgba(18, 26, 16, 0.42)')
+      bowl.addColorStop(0.52, 'rgba(24, 34, 22, 0.24)')
+      bowl.addColorStop(0.85, 'rgba(30, 40, 26, 0.06)')
+      bowl.addColorStop(1, 'rgba(30, 40, 26, 0)')
+      g.fillStyle = bowl
+      g.beginPath()
+      g.arc(cx, cy, rad * 0.92, 0, Math.PI * 2)
+      g.fill()
+
+      // 3. frayed exposed wool fibers right at the worn bottom of the divot
+      g.strokeStyle = 'rgba(218, 212, 184, 0.28)'
+      g.lineWidth = 0.9
+      for (let k = 0; k < 12; k++) {
+        const a = r() * Math.PI * 2
+        const dd = r() * rad * 0.32
+        const l = 3 + r() * 6
+        g.beginPath()
+        g.moveTo(cx + Math.cos(a) * dd, cy + Math.sin(a) * dd)
+        g.lineTo(cx + Math.cos(a + 0.4) * (dd + l), cy + Math.sin(a + 0.4) * (dd + l))
+        g.stroke()
+      }
+    }
+  }
+
   const tex = new THREE.CanvasTexture(c)
   tex.channel = 1
   tex.colorSpace = THREE.SRGBColorSpace
@@ -265,6 +315,7 @@ export function clothMaterial(
   q: Quality,
   normalScale: number = CLOTH_NORMAL.bed,
   style: 'club' | 'dive' | 'miami' | boolean = 'club',
+  table?: Table,
 ): THREE.MeshPhysicalMaterial {
   const mode = style === true ? 'dive' : style === false ? 'club' : style
   const worn = mode === 'dive'
@@ -294,7 +345,7 @@ export function clothMaterial(
     sheen: worn ? 0.34 : miami ? 0.62 : CLOTH_SHEEN[kind],
     sheenColor: sheen,
     sheenRoughness: worn ? 0.68 : miami ? 0.48 : 0.55,
-    map: worn ? diveWearTexture() : clothWearTexture(kind, q),
+    map: worn ? diveWearTexture(table) : clothWearTexture(kind, q),
     vertexColors: true,
   })
   if (normalMap) {

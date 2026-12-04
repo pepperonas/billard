@@ -2,6 +2,13 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.18.0] - 2026-12-04
+
+### Added
+- **Physical Rocker-Kneipe Table Imperfections**:
+  - Added 3 subtle, visibly worn cloth divots (shallow concave hollows) and 2 visibly gaffer-taped/damaged dead cushion spots directly into the deterministic simulation (`Table.defects`), synced identically across singleplayer, AI, and online multiplayer.
+  - Rolling balls gently curve and slow when crossing a worn cloth hollow, and cushions hit on a damaged patch rebound noticeably softer with a subtle dented-nose angle deflection — all 100% physically consistent and deterministic.
+
 ## [1.17.0] - 2026-12-04
 
 ### Added

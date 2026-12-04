@@ -102,8 +102,8 @@ function applyPlacements(w: World, pl: Placement[]): void {
 /** Seed for a re-rack, from the game seed and the shot number (never the opening rack's seed for shotNo ≥ 1). */
 const rackSeed = (g: Game) => (g.seed + Math.imul(g.shotNo, 0x9e3779b9)) >>> 0
 
-/** Options of a new game: `eightRules` = the 8-ball rules (WPA by default; ignored for snooker). */
-export type NewGameOptions = { eightRules?: EightRules }
+/** Options of a new game: `eightRules` = the 8-ball rules (WPA by default); `worn` = Rocker-Kneipe table defects. */
+export type NewGameOptions = { eightRules?: EightRules; worn?: boolean }
 
 /**
  * A new game. 8-ball with `eightRules: 'pub'` stores the variant in its rules state (`variant: 'pub'`), so `play`,
@@ -111,7 +111,7 @@ export type NewGameOptions = { eightRules?: EightRules }
  */
 export function newGame(kind: GameKind, seed: number, first: Player, opts: NewGameOptions = {}): Game {
   const s = seed >>> 0
-  const table = makeTable(kind === '8ball' ? 'pool' : 'snooker')
+  const table = makeTable(kind === '8ball' ? 'pool' : 'snooker', opts.worn === true)
   const balls = kind === '8ball' ? rackPool(table, rng(s)) : rackSnooker(table)
   const rules = kind === '8ball' ? newEight(first, opts.eightRules === 'pub' ? 'pub' : 'wpa') : newSnooker(first, s)
   return { kind, world: { table, balls }, rules, seed: s, shotNo: 0, before: null }

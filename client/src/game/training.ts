@@ -1,5 +1,5 @@
 import { copyWorld, newGame, potsOf, rackPool, rackSnooker, rng, type Game, type GameKind, type PlayInput, type SimEvent, type World } from '../../../shared/game/index.ts'
-import type { Vec2 } from '../../../shared/sim/index.ts'
+import { makeTable, type Vec2 } from '../../../shared/sim/index.ts'
 import { Playback, recordTraining, type Snapshot } from '../playback.ts'
 import type { TrainInput } from '../sim/protocol.ts'
 import { freeSpot, placeOk, restBalls } from './placement.ts'
@@ -60,9 +60,16 @@ export class TrainingController {
     kind: GameKind,
     private readonly seed: number,
     private readonly runner: TrainRunner,
+    private worn = false,
   ) {
-    this.game = newGame(kind, seed, 0)
+    this.game = newGame(kind, seed, 0, { worn })
     this.racked()
+  }
+
+  setWorn(next: boolean): void {
+    this.worn = next
+    const kind = this.game.kind === '8ball' ? 'pool' : 'snooker'
+    this.game = { ...this.game, world: { ...this.game.world, table: makeTable(kind, next) } }
   }
 
   get phase(): TrainingPhase {

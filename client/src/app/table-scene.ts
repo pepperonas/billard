@@ -23,7 +23,7 @@ export interface SceneDeps {
 }
 
 export function buildTableScene(d: SceneDeps, kind: GameKind, q: Quality, location: Location = 'club'): TableScene {
-  const table = makeTable(kind === '8ball' ? 'pool' : 'snooker')
+  const table = makeTable(kind === '8ball' ? 'pool' : 'snooker', location === 'dive')
   const levels = createLevels({ ...d, table, kind, location }, q)
   const guides = new GuideLayer(table.R, kind === 'snooker')
   const marker = new PlaceMarker(table)
