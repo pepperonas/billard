@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.19.0] - 2026-12-04
+
+### Changed
+- **Adaptive Dark-Glass Menu Redesign**: redesigned all menus, dialogs, scoreboard, and legal pages with a modern smoked-glass obsidian base (`backdrop-filter: blur(22px)`), color-coded venue swatch dots in the location selector, and live location-driven accent themes (`data-location`: warm champagne-gold for **Classic Club**, electric cyan/magenta for **Miami Vice**, and burnished amber-copper for **Rocker-Kneipe**).
+
 ## [1.18.0] - 2026-12-04
 
 ### Added

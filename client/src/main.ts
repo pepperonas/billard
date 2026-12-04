@@ -51,6 +51,10 @@ import { setLegalIntercept } from './ui/legal.ts'
 // training), render/ (the picture), ui/ (menus, dialogs, scoreboard, settings). URL parameters: params.ts / CLAUDE.md.
 const settings = loadSettings()
 setLang(settings.lang)
+const syncTheme = (loc: typeof settings.location) => {
+  document.documentElement.dataset.location = loc
+}
+syncTheme(settings.location)
 document.documentElement.lang = settings.lang
 const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
@@ -158,6 +162,7 @@ function goOnline(intent: { intent: 'create'; kind: GameKind; eightRules?: Eight
     if (online !== room) return
     // Sync host's room & table theme to both players as soon as the server reports it
     if (room.location && (e.t === 'room' || e.t === 'start' || e.t === 'state')) {
+      syncTheme(room.location)
       host.setLocation(room.location)
       audio.setLocation(room.location)
     }
@@ -337,6 +342,7 @@ const flow = createFlow({
     menuUp = true
     pairing = { ai: null, first: 0 }
     const loc = loadSettings().location
+    syncTheme(loc)
     host.setLocation(loc)
     audio.setLocation(loc)
     host.setGame(host.ts.kind, 'match')
@@ -345,6 +351,7 @@ const flow = createFlow({
     if (s.lang !== prev.lang) setLang(s.lang)
     if (s.guides !== prev.guides) guideLevel = s.guides
     if (s.location !== prev.location) {
+      syncTheme(s.location)
       host.setLocation(s.location)
       audio.setLocation(s.location)
     }
