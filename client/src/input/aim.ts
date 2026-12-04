@@ -25,20 +25,29 @@ export const DEFAULT_ELEV = 0.087
 export const CANCEL_PULL = 0.01
 /** Fine aim turns by this fraction of the normal rotation. */
 export const FINE = 0.1
-/** The controller's power (its pull, set by stick and D-pad, struck by an A tap): a new game starts at 35 % of PULL_MAX. */
-export const PAD_PULL_DEFAULT = 0.35 * PULL_MAX
+/** The controller's power (its pull, set by stick): every turn starts unarmed at 0 % (no accidental A/✕ shots). */
+export const PAD_PULL_DEFAULT = 0
+/** Minimum armed controller pull (3 % of PULL_MAX, above CANCEL_PULL): pulling the stick arms here, pushing below disarms to 0. */
+export const PAD_PULL_MIN = 0.03 * PULL_MAX
 /** Full stick deflection takes this long from 0 to PULL_MAX (s); LB (fine) is 10x slower (FINE). */
 export const PAD_POWER_TIME = 0.6
 /** One D-pad step: this share of PULL_MAX. */
 export const PAD_STEP = 0.01
 /**
- * The controller's next pull: `rate` (stick, −1…1) for `dt` seconds plus `steps` D-pad steps, clamped to the gesture
- * minimum (CANCEL_PULL: under it there is no stroke) and PULL_MAX.
+ * The controller's next pull: `rate` (stick, −1…1) for `dt` seconds plus `steps` D-pad steps.
+ * From 0 % (unarmed), any positive input arms the cue at least at PAD_PULL_MIN (3 %); pushing below PAD_PULL_MIN
+ * disarms cleanly back to 0 %.
  */
 export function padPullNext(pull: number, rate: number, steps: number, fine: boolean, dt: number): number {
   const k = fine ? FINE : 1
-  const next = pull + rate * (PULL_MAX / PAD_POWER_TIME) * dt * k + steps * PAD_STEP * PULL_MAX * k
-  return clamp(next, CANCEL_PULL, PULL_MAX)
+  const delta = rate * (PULL_MAX / PAD_POWER_TIME) * dt * k + steps * PAD_STEP * PULL_MAX * k
+  if (pull < PAD_PULL_MIN) {
+    if (delta <= 0) return 0
+    return clamp(Math.max(PAD_PULL_MIN, pull + delta), PAD_PULL_MIN, PULL_MAX)
+  }
+  const next = pull + delta
+  if (next < PAD_PULL_MIN) return 0
+  return Math.min(PULL_MAX, next)
 }
 /** The controller's power as shown: whole percent of PULL_MAX. */
 export function padPercent(pull: number): number {
@@ -184,9 +193,17 @@ export class Aim {
   setPull(p: number): void {
     this.state.pull = clamp(p, 0, PULL_MAX)
   }
-  /** The controller's set pull, clamped to CANCEL_PULL…PULL_MAX. */
+  /** The controller's set pull: 0 (unarmed) or clamped to PAD_PULL_MIN…PULL_MAX. */
   setPadPull(p: number): void {
-    this.padPull = clamp(p, CANCEL_PULL, PULL_MAX)
+    this.padPull = p < PAD_PULL_MIN ? 0 : Math.min(PULL_MAX, p)
+  }
+  /** True when the controller has power set (≥ 3 %) and A / ✕ may strike. */
+  get padArmed(): boolean {
+    return this.padPull >= PAD_PULL_MIN
+  }
+  /** Resets the controller's power to 0 % (unarmed) at the start of a turn. */
+  resetPadPull(): void {
+    this.padPull = 0
   }
   /** The wished elevation (sine): what the player asked for, before the minimum lifts it. */
   get wished(): number {

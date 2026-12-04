@@ -282,7 +282,7 @@ export function createSession(d: SessionDeps) {
   function previewPull(): number {
     if (gesture !== null && gesture.now > 0) return Math.max(CANCEL_PULL, gesture.now)
     if (keyPulling && aim.state.pull > 0) return Math.max(CANCEL_PULL, aim.state.pull)
-    if (d.padPower?.()) return aim.padPull
+    if (d.padPower?.() && aim.padArmed) return aim.padPull
     return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
   }
   const activeCall = (): number | null => (shots instanceof ShotController ? shots.call : null)
@@ -350,6 +350,7 @@ export function createSession(d: SessionDeps) {
     magnet.reset()
     aim.setDir(defaultAim(shots.game, cuePos()))
     aim.setPull(0)
+    aim.resetPadPull()
     aimChanged()
   }
 
@@ -403,8 +404,9 @@ export function createSession(d: SessionDeps) {
     newAim()
   }
 
-  /** The pad's A tapped: strikes with the set power, as a pull released at that length would. */
+  /** The pad's A tapped: strikes with the set power (only once armed at ≥ 3 % via the right stick). */
   function padStrike(): void {
+    if (!aim.padArmed) return
     if (aim.blocked) {
       d.note('cueBlocked')
       return

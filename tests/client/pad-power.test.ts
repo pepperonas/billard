@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { padIntents, pollGamepads, type PadLike } from '../../client/src/input/gamepad.ts'
-import { Aim, CANCEL_PULL, COMPUTER, PAD_PULL_DEFAULT, PAD_POWER_TIME, PAD_STEP, padPercent, padPullNext, PlayerAims, PULL_MAX } from '../../client/src/input/aim.ts'
+import { Aim, COMPUTER, PAD_PULL_DEFAULT, PAD_PULL_MIN, PAD_POWER_TIME, PAD_STEP, padPercent, padPullNext, PlayerAims, PULL_MAX } from '../../client/src/input/aim.ts'
 import { PadRouter, POWER_REPEAT_AFTER, POWER_REPEAT_EVERY, type PadContext, type PadEnv } from '../../client/src/app/pad-ui.ts'
 
 type Pad = PadLike & { id: string; index: number; connected: boolean }
@@ -52,13 +52,17 @@ describe('pad power: the right stick up/down (and RB + right stick for spin)', (
     expect(sp.spinX).toBe(1)
     expect(sp.spinY).toBe(1)
   })
-  it('full deflection takes about 0.6 s from 0 to 100 %, both ways, clamped at the gesture minimum and PULL_MAX', () => {
+  it('full deflection takes about 0.6 s from 0 to 100 %, arms at 3 % on pull, disarms to 0 below 3 %', () => {
     expect(PAD_POWER_TIME).toBe(0.6)
+    // from 0 %, pulling arms at least at 3 % (PAD_PULL_MIN)
+    expect(padPullNext(0, 1, 0, true, 0.01)).toBeCloseTo(PAD_PULL_MIN, 9)
+    expect(padPullNext(0, -1, 0, false, 0.1)).toBe(0)
     const up = padPullNext(0, 1, 0, false, 0.3)
     expect(up).toBeCloseTo(PULL_MAX / 2, 9)
     expect(padPullNext(up, -1, 0, false, 0.15)).toBeCloseTo(PULL_MAX / 4, 9)
     expect(padPullNext(PULL_MAX * 0.9, 1, 0, false, 1)).toBe(PULL_MAX)
-    expect(padPullNext(PULL_MAX * 0.1, -1, 0, false, 1)).toBe(CANCEL_PULL)
+    // pushing below 3 % disarms back to 0 %
+    expect(padPullNext(PULL_MAX * 0.1, -1, 0, false, 1)).toBe(0)
     // LB: 10x finer (FINE = 0.1)
     expect(padPullNext(0.1, 1, 0, true, 0.2) - 0.1).toBeCloseTo((PULL_MAX / 0.6) * 0.2 * 0.1, 9)
   })
@@ -69,7 +73,8 @@ describe('pad power: the right stick up/down (and RB + right stick for spin)', (
     expect(padPullNext(PULL_MAX * 0.5, 0, 1, true, 0)).toBeCloseTo(PULL_MAX * 0.501, 9)
     expect(padPullNext(PULL_MAX * 0.5, 0, -5, true, 0)).toBeCloseTo(PULL_MAX * 0.495, 9)
     expect(padPercent(PULL_MAX * 0.604)).toBe(60)
-    expect(padPercent(PAD_PULL_DEFAULT)).toBe(35)
+    expect(padPercent(PAD_PULL_DEFAULT)).toBe(0)
+    expect(padPercent(PAD_PULL_MIN)).toBe(3)
   })
 })
 
@@ -183,20 +188,24 @@ describe('PadRouter: the power control at the table', () => {
 })
 
 describe('pad power per person', () => {
-  it('a new game starts at 35 %; each player keeps their own; the computer never changes it; the reset keeps it', () => {
+  it('starts unarmed at 0 %; armed from 3 %; resetPadPull disarms cleanly for the next turn', () => {
     const aim = new Aim({ x: 1, y: 0 })
-    expect(aim.padPull).toBe(PAD_PULL_DEFAULT)
-    expect(PAD_PULL_DEFAULT).toBeCloseTo(0.35 * PULL_MAX, 12)
+    expect(aim.padPull).toBe(0)
+    expect(aim.padArmed).toBe(false)
     const people = new PlayerAims()
     people.use('p0', aim)
     aim.setPadPull(PULL_MAX * 0.8)
+    expect(aim.padArmed).toBe(true)
     people.use('p1', aim)
-    expect(aim.padPull).toBe(PAD_PULL_DEFAULT)
+    expect(aim.padPull).toBe(0)
     aim.setPadPull(PULL_MAX * 0.2)
     people.use(COMPUTER, aim)
     aim.setPadPull(PULL_MAX) // whatever the computer's turn does to it is not kept
     people.use('p0', aim)
     expect(aim.padPull).toBeCloseTo(PULL_MAX * 0.8, 12)
+    aim.resetPadPull()
+    expect(aim.padPull).toBe(0)
+    expect(aim.padArmed).toBe(false)
     people.use('p1', aim)
     expect(aim.padPull).toBeCloseTo(PULL_MAX * 0.2, 12)
     aim.setSpin(0.3, 0.2)
@@ -204,10 +213,13 @@ describe('pad power per person', () => {
     expect(aim.state.a).toBe(0)
     expect(aim.padPull).toBeCloseTo(PULL_MAX * 0.2, 12)
   })
-  it('is clamped to the gesture minimum and PULL_MAX', () => {
+  it('below 3 % disarms to 0; above PULL_MAX clamps to PULL_MAX', () => {
     const aim = new Aim({ x: 1, y: 0 })
     aim.setPadPull(0)
-    expect(aim.padPull).toBe(CANCEL_PULL)
+    expect(aim.padPull).toBe(0)
+    expect(aim.padArmed).toBe(false)
+    aim.setPadPull(PAD_PULL_MIN)
+    expect(aim.padArmed).toBe(true)
     aim.setPadPull(9)
     expect(aim.padPull).toBe(PULL_MAX)
   })

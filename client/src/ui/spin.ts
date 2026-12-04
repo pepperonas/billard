@@ -170,6 +170,7 @@ export function createSpinUi(root: HTMLElement, d: SpinDeps): { update(visible: 
     if (pw !== null) {
       power.textContent = tf('pad.power', { p: String(pw) })
       power.setAttribute('aria-label', tf('pad.powerLabel', { p: String(pw) }))
+      power.classList.toggle('idle', pw === 0)
     }
   }
 
