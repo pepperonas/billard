@@ -1521,15 +1521,16 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     }
   }
 
-  // Layer C: Slow-rolling smoky tavern haze layers inside the warm overhead pool-lamp cone
-  const hazeCount = q === 'low' ? 6 : 12
+  // Layer C: Slow-rolling smoky tavern haze layers inside the warm overhead pool-lamp cone + room-wide Dunst
+  const hazeCount = q === 'low' ? 8 : 18
   for (let i = 0; i < hazeCount; i++) {
+    const roomWide = i >= (q === 'low' ? 4 : 10)
     const mat = new THREE.MeshBasicMaterial({
-      name: 'lamp-haze',
-      color: 0xe2c79f,
+      name: roomWide ? 'room-dunst' : 'lamp-haze',
+      color: roomWide ? 0xcab69b : 0xe2c79f,
       map: plumeTex,
       transparent: true,
-      opacity: 0.04,
+      opacity: roomWide ? 0.055 : 0.045,
       depthWrite: false,
       blending: THREE.NormalBlending,
     })
@@ -1540,18 +1541,18 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
       mesh,
       mat,
       kind: 'haze',
-      ox: (r() - 0.5) * (t.length * 0.78),
-      oy: 0.38 + r() * 0.78,
-      oz: (r() - 0.5) * (t.width * 0.78),
+      ox: roomWide ? (r() - 0.5) * (hx * 1.55) : (r() - 0.5) * (t.length * 0.78),
+      oy: roomWide ? 0.55 + r() * 1.35 : 0.38 + r() * 0.78,
+      oz: roomWide ? (r() - 0.5) * (hz * 1.55) : (r() - 0.5) * (t.width * 0.78),
       phase: r() * Math.PI * 2,
-      speed: 0.11 + r() * 0.08,
+      speed: roomWide ? 0.07 + r() * 0.06 : 0.11 + r() * 0.08,
       life: 1,
-      baseScale: 0.72 + r() * 0.58,
-      maxOpacity: 0.038 + r() * 0.024,
-      driftX: 0.18 + r() * 0.18,
-      driftZ: 0.12 + r() * 0.14,
+      baseScale: roomWide ? 1.35 + r() * 0.95 : 0.72 + r() * 0.58,
+      maxOpacity: roomWide ? 0.052 + r() * 0.03 : 0.044 + r() * 0.026,
+      driftX: roomWide ? 0.32 + r() * 0.25 : 0.18 + r() * 0.18,
+      driftZ: roomWide ? 0.22 + r() * 0.2 : 0.12 + r() * 0.14,
       spin: r() * Math.PI * 2,
-      spinSpeed: (r() > 0.5 ? 1 : -1) * (0.04 + r() * 0.06),
+      spinSpeed: (r() > 0.5 ? 1 : -1) * (0.03 + r() * 0.05),
     })
   }
   g.add(smokeGroup)

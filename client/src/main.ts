@@ -451,6 +451,7 @@ const context = createStageLife({
 const clock: Clock = { last: null }
 let lastNow: number | null = null
 let strokeGoalSeen = false
+let lastStrikes = 0
 let time = 0
 const sbMask = createPocketMask({
   el: document.getElementById('scoreboard')!, canvas, camera, table: () => host.ts.table,
@@ -516,7 +517,12 @@ function frame(now: number): void {
       occBall ? { x: occBall.x, y: host.ts.table.R, z: -occBall.y } : undefined,
       cv ? { x: cv.dir.x, y: 0, z: -cv.dir.y } : undefined,
     )
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!reduced) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)
+    const curStrikes = host.session.strikes
+    const sloshImpulse = curStrikes > lastStrikes ? 0.5 + Math.min(0.85, host.session.lastStroke()?.power ?? 0.6) : 0
+    lastStrikes = curStrikes
+    if (!reduced) (stage().table.userData.update as ((d: number, c: typeof camera, imp?: number) => void) | undefined)?.(dt, camera, sloshImpulse)
     post.render()
     frames++
   }

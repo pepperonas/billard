@@ -872,7 +872,345 @@ export function buildTable(t: Table, q: Quality, location: Location = 'club'): T
     }
   }
   if (location === 'dive') addDiveTableDetails(group, t, d)
-  return simFrame(group) as THREE.Group
+  const out = simFrame(group) as THREE.Group
+  if (location === 'dive') addDiveRailProps(out, t, d)
+  return out
+}
+
+/** Procedural grungy, "versifftes" tavern pint glass texture: dried foam lacing rings, smudges & condensation. */
+function divePintGlassTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const g = c.getContext('2d')!
+  let seed = 707
+  const r = () => {
+    seed = (seed + 0x6d2b79f5) >>> 0
+    let x = seed
+    x = Math.imul(x ^ (x >>> 15), x | 1)
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+  // faint hazy glass tint
+  g.fillStyle = 'rgba(218, 212, 198, 0.22)'
+  g.fillRect(0, 0, 256, 256)
+
+  // sticky dried amber/cream foam lacing rings clinging to the upper inside walls (y = 18..135)
+  for (const ry of [26, 54, 84, 114]) {
+    g.strokeStyle = 'rgba(235, 222, 192, 0.42)'
+    g.lineWidth = 3 + r() * 4
+    g.beginPath()
+    for (let x = 0; x <= 256; x += 8) {
+      const y = ry + Math.sin(x * 0.08 + ry) * 4 + (r() - 0.5) * 4
+      if (x === 0) g.moveTo(x, y)
+      else g.lineTo(x, y)
+    }
+    g.stroke()
+    // foam lacing blobs & drips
+    for (let k = 0; k < 14; k++) {
+      const bx = r() * 256
+      const by = ry + (r() - 0.5) * 14
+      const rad = 3 + r() * 8
+      const gr = g.createRadialGradient(bx, by, 1, bx, by, rad)
+      gr.addColorStop(0, 'rgba(242, 232, 206, 0.48)')
+      gr.addColorStop(1, 'rgba(242, 232, 206, 0)')
+      g.fillStyle = gr
+      g.beginPath()
+      g.arc(bx, by, rad, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
+
+  // greasy fingerprint & palm smudges on the outside glass
+  for (let i = 0; i < 10; i++) {
+    const x = 18 + r() * 220
+    const y = 30 + r() * 165
+    const rad = 14 + r() * 20
+    const gr = g.createRadialGradient(x, y, 2, x, y, rad)
+    gr.addColorStop(0, 'rgba(198, 190, 174, 0.28)')
+    gr.addColorStop(1, 'rgba(198, 190, 174, 0)')
+    g.fillStyle = gr
+    g.beginPath()
+    g.ellipse(x, y, rad, rad * 0.72, r() * Math.PI, 0, Math.PI * 2)
+    g.fill()
+  }
+
+  // tiny condensation droplets on the lower cold beer zone
+  for (let i = 0; i < 60; i++) {
+    const x = r() * 256
+    const y = 128 + r() * 116
+    g.fillStyle = 'rgba(255, 250, 238, 0.34)'
+    g.beginPath()
+    g.arc(x, y, 1 + r() * 1.8, 0, Math.PI * 2)
+    g.fill()
+  }
+
+  // subtle sticky rim residue at the lip
+  g.fillStyle = 'rgba(224, 210, 180, 0.32)'
+  g.fillRect(0, 0, 256, 7)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** Stained soggy cardboard beer coaster texture. */
+function diveCoasterTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 128
+  const g = c.getContext('2d')!
+  g.fillStyle = '#b9a682'
+  g.fillRect(0, 0, 128, 128)
+  g.strokeStyle = '#6c2018'
+  g.lineWidth = 4
+  g.strokeRect(10, 10, 108, 108)
+  g.beginPath()
+  g.arc(64, 64, 38, 0, Math.PI * 2)
+  g.stroke()
+  // dried brown beer-ring stain across the coaster
+  g.strokeStyle = 'rgba(72, 42, 16, 0.42)'
+  g.lineWidth = 6
+  g.beginPath()
+  g.arc(70, 62, 34, 0, Math.PI * 2)
+  g.stroke()
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** Soft wispy curling tobacco-smoke tendril texture for the rail ashtray cigarette. */
+function railSmokeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 128
+  const g = c.getContext('2d')!
+  g.clearRect(0, 0, 128, 128)
+  for (let i = 0; i < 14; i++) {
+    const u = i / 13
+    const x = 64 + Math.sin(u * Math.PI * 2.1) * 14
+    const y = 14 + u * 100
+    const rad = 14 + Math.sin(u * Math.PI) * 18
+    const gr = g.createRadialGradient(x, y, 1, x, y, rad)
+    gr.addColorStop(0, 'rgba(210, 224, 240, 0.22)')
+    gr.addColorStop(0.55, 'rgba(195, 206, 220, 0.08)')
+    gr.addColorStop(1, 'rgba(180, 190, 205, 0)')
+    g.fillStyle = gr
+    g.beginPath()
+    g.arc(x, y, rad, 0, Math.PI * 2)
+    g.fill()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/**
+ * Photorealistic Rocker-Kneipe rail props sitting flush on the far long wood rail (in Three.js Y-up space):
+ * 1. Battered metal ashtray with crushed stubs & a lit cigarette that physically burns down + rising smoke tendrils.
+ * 2. Grungy, foam-laced tavern pint glass on a stained cardboard coaster with stroke-triggered liquid slosh physics.
+ */
+function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeof tableDims>): void {
+  // Cancel simFrame's -PI/2 X rotation so propsRoot uses standard Three.js Y-up coordinates
+  const props = new THREE.Group()
+  props.name = 'dive-rail-props'
+  props.rotation.x = Math.PI / 2
+  tableGroup.add(props)
+
+  const railY = t.railH
+  const railZ = -(t.width / 2 + (d.cushion + d.rail - d.edge) / 2)
+
+  // --- 1. Battered metal ashtray + slowly burning-down cigarette + rising smoke (x = +0.48) -----------------
+  const ax = 0.48
+  const az = railZ
+  const ashGroup = new THREE.Group()
+  ashGroup.name = 'rail-ashtray'
+  ashGroup.position.set(ax, railY, az)
+  props.add(ashGroup)
+
+  const metalMat = new THREE.MeshPhysicalMaterial({ name: 'ashtray-steel', color: 0x7a7670, metalness: 0.88, roughness: 0.34 })
+  const ashBedMat = new THREE.MeshStandardMaterial({ name: 'ash-bed', color: 0x5c5852, roughness: 0.98 })
+  const ashTipMat = new THREE.MeshStandardMaterial({ name: 'cig-ash', color: 0x928e86, roughness: 0.98 })
+  const filterMat = new THREE.MeshStandardMaterial({ name: 'cig-cork', color: 0xc47b3a, roughness: 0.84 })
+  const paperMat = new THREE.MeshStandardMaterial({ name: 'cig-white', color: 0xe6e1d6, roughness: 0.92 })
+  const emberMat = new THREE.MeshStandardMaterial({ name: 'rail-ember', color: 0x380802, emissive: new THREE.Color(0xff4610), emissiveIntensity: 3.4 })
+
+  // Ashtray body, rolled rim & grey ash pile
+  const trayBase = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.014, 20).translate(0, 0.007, 0), metalMat)
+  const trayRim = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.0045, 8, 22).rotateX(Math.PI / 2).translate(0, 0.014, 0), metalMat)
+  const ashPile = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.004, 16).translate(0, 0.013, 0), ashBedMat)
+  // two crushed old stubs resting in the ash
+  const stub1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0036, 0.019, 6).rotateZ(Math.PI / 2).rotateY(0.7).translate(-0.012, 0.017, 0.009), filterMat)
+  const stub2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0036, 0.017, 6).rotateZ(Math.PI / 2).rotateY(-1.1).translate(0.01, 0.017, -0.011), filterMat)
+  ashGroup.add(trayBase, trayRim, ashPile, stub1, stub2)
+
+  // Lit cigarette resting across the rim notch (angled slightly inward)
+  const cigRoot = new THREE.Group()
+  cigRoot.position.set(0, 0.019, 0)
+  cigRoot.rotation.y = 0.42
+  cigRoot.rotation.z = -0.11
+  ashGroup.add(cigRoot)
+
+  const filterLen = 0.022
+  const fullPaperLen = 0.052
+  const cigFilter = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, filterLen, 8).rotateZ(Math.PI / 2).translate(-0.026, 0, 0), filterMat)
+  const paperGeo = new THREE.CylinderGeometry(0.0035, 0.0035, 1, 8).rotateZ(Math.PI / 2).translate(0.5, 0, 0)
+  const cigPaper = new THREE.Mesh(paperGeo, paperMat)
+  cigPaper.position.x = -0.026 + filterLen / 2
+  const emberMesh = new THREE.Mesh(new THREE.SphereGeometry(0.0039, 8, 8), emberMat)
+  const ashTipGeo = new THREE.CylinderGeometry(0.0031, 0.0035, 1, 8).rotateZ(Math.PI / 2).translate(0.5, 0, 0)
+  const ashTip = new THREE.Mesh(ashTipGeo, ashTipMat)
+  cigRoot.add(cigFilter, cigPaper, emberMesh, ashTip)
+
+  // Rising curl-noise smoke tendrils from the rail cigarette
+  const smokeTex = railSmokeTexture()
+  const smokePlane = new THREE.PlaneGeometry(1, 1)
+  const smokeWisps: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; speed: number; dx: number; dz: number }[] = []
+  for (let i = 0; i < 9; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      name: 'rail-cig-smoke',
+      color: 0xc2d0e0,
+      map: smokeTex,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    })
+    const mesh = new THREE.Mesh(smokePlane, mat)
+    mesh.renderOrder = 3
+    props.add(mesh)
+    smokeWisps.push({
+      mesh,
+      mat,
+      phase: i / 9,
+      speed: 0.2 + (i % 3) * 0.035,
+      dx: ((i * 37) % 11 - 5) * 0.008,
+      dz: ((i * 53) % 11 - 5) * 0.008,
+    })
+  }
+
+  // --- 2. Grungy, foam-laced pint glass on stained coaster with sloshing beer (x = -0.50) -------------------
+  const px = -0.5
+  const pz = railZ
+  const pintGroup = new THREE.Group()
+  pintGroup.name = 'rail-pint'
+  pintGroup.position.set(px, railY, pz)
+  props.add(pintGroup)
+
+  // stained cardboard coaster (slightly crooked)
+  const coaster = new THREE.Mesh(
+    new THREE.BoxGeometry(0.082, 0.0024, 0.082).rotateY(0.18).translate(0, 0.0012, 0),
+    new THREE.MeshStandardMaterial({ name: 'beer-coaster', color: 0xffffff, map: diveCoasterTexture(), roughness: 0.95 }),
+  )
+  pintGroup.add(coaster)
+
+  // heavy clear glass bottom + grungy foam-laced tapered glass wall
+  const glassBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.026, 0.025, 0.015, 20).translate(0, 0.0024 + 0.0075, 0),
+    new THREE.MeshPhysicalMaterial({ name: 'pint-base', color: 0xd6d2c6, transparent: true, opacity: 0.46, roughness: 0.1, clearcoat: 1, depthWrite: false }),
+  )
+  const glassWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0355, 0.0255, 0.132, 22, 1, true).translate(0, 0.0024 + 0.066, 0),
+    new THREE.MeshPhysicalMaterial({
+      name: 'pint-grunge-glass',
+      color: 0xffffff,
+      map: divePintGlassTexture(),
+      transparent: true,
+      opacity: 0.56,
+      roughness: 0.16,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.12,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  glassWall.renderOrder = 2
+
+  // golden-amber beer body filling ~58% of the glass
+  const beerMat = new THREE.MeshPhysicalMaterial({ name: 'rail-beer', color: 0xa4540c, roughness: 0.09, clearcoat: 0.95, emissive: 0x321402, emissiveIntensity: 0.12 })
+  const foamMat = new THREE.MeshStandardMaterial({ name: 'rail-foam', color: 0xe6dac0, roughness: 0.92 })
+  const beerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.0305, 0.0242, 0.064, 18).translate(0, 0.017 + 0.032, 0), beerMat)
+
+  // sloshing top liquid surface + uneven creamy foam head (pivoted at the liquid surface!)
+  const sloshPivot = new THREE.Group()
+  sloshPivot.name = 'beer-slosh'
+  sloshPivot.position.set(0, 0.017 + 0.064, 0)
+  const beerTop = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.0302, 0.006, 18), beerMat)
+  const foamHead = new THREE.Mesh(new THREE.CylinderGeometry(0.0314, 0.0308, 0.013, 18).translate(0, 0.0085, 0), foamMat)
+  // uneven organic foam crests on top
+  const foamCrest = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 6).scale(1.5, 0.28, 1.1).translate(0.006, 0.015, -0.004), foamMat)
+  sloshPivot.add(beerTop, foamHead, foamCrest)
+
+  pintGroup.add(glassBase, beerBody, sloshPivot, glassWall)
+
+  // --- Per-frame animation: cigarette burn-down, ember pulse, rising smoke & damped beer slosh --------------
+  let elapsed = 0
+  let sloshX = 0
+  let sloshZ = 0
+  let velX = 0
+  let velZ = 0
+  const emberWorld = new THREE.Vector3()
+  const localEmber = new THREE.Vector3()
+  const coolSmoke = new THREE.Color(0xb8c8dc)
+  const warmSmoke = new THREE.Color(0xdccbb4)
+
+  const update = (dt: number, cam?: THREE.Camera, impulse = 0) => {
+    elapsed += dt
+    // 1. Trigger beer slosh impulse on cue strike!
+    if (impulse > 0) {
+      const ang = elapsed * 7.3 + 0.6
+      const kick = Math.min(2.6, 0.9 + impulse * 1.4)
+      velX += Math.cos(ang) * kick
+      velZ += Math.sin(ang) * kick
+    }
+    // 2. Damped harmonic spring-pendulum slosh physics (realistic ~3 Hz pint slosh)
+    const step = Math.min(0.05, Math.max(0, dt))
+    const k = 340
+    const damp = 2.6
+    velX += (-k * sloshX - damp * velX) * step
+    velZ += (-k * sloshZ - damp * velZ) * step
+    sloshX = Math.max(-0.24, Math.min(0.24, sloshX + velX * step))
+    sloshZ = Math.max(-0.24, Math.min(0.24, sloshZ + velZ * step))
+    sloshPivot.rotation.x = sloshX
+    sloshPivot.rotation.z = sloshZ
+    sloshPivot.position.y = 0.081 + (Math.abs(sloshX) + Math.abs(sloshZ)) * 0.008
+
+    // 3. Slowly burning-down cigarette (~140s full burn cycle, then fresh)
+    const burn = (elapsed * 0.0045) % 0.72
+    const paperLen = Math.max(0.012, fullPaperLen * (1 - burn))
+    const ashLen = Math.min(0.018, 0.004 + burn * 0.022)
+    cigPaper.scale.x = paperLen
+    const tipX = cigPaper.position.x + paperLen
+    emberMesh.position.x = tipX + 0.001
+    ashTip.position.x = tipX + 0.0025
+    ashTip.scale.x = ashLen
+    emberMat.emissiveIntensity = 2.9 + Math.sin(elapsed * 2.4) * 0.75 + Math.sin(elapsed * 6.3) * 0.35
+
+    // 4. Rising curl-noise smoke tendrils from the moving ember tip
+    emberMesh.updateMatrixWorld(true)
+    props.updateMatrixWorld(true)
+    emberMesh.getWorldPosition(emberWorld)
+    localEmber.copy(emberWorld)
+    props.worldToLocal(localEmber)
+    for (const w of smokeWisps) {
+      const u = (elapsed * w.speed + w.phase) % 1
+      const cx = Math.sin(u * 6.2 + w.phase * 14) * (0.006 + u * 0.032)
+      const cz = Math.cos(u * 5.1 + w.phase * 11) * (0.006 + u * 0.028)
+      w.mesh.position.set(localEmber.x + cx + w.dx * u, localEmber.y + 0.014 + u * 0.38, localEmber.z + cz + w.dz * u)
+      const sx = 0.022 + u * 0.085
+      const sy = 0.04 + u * 0.13
+      w.mesh.scale.set(sx, sy, 1)
+      const fade = Math.sin(Math.min(1, u * 4.5) * (Math.PI / 2)) * Math.pow(1 - u, 1.35)
+      w.mat.opacity = 0.22 * fade
+      w.mat.color.copy(coolSmoke).lerp(warmSmoke, Math.min(1, u * 1.1))
+      if (cam) w.mesh.quaternion.copy(cam.quaternion)
+    }
+  }
+  update(0.016)
+  tableGroup.userData.update = update
 }
 
 /**

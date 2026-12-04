@@ -1,4 +1,4 @@
-import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three'
+import { FogExp2, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import { makeTable, type Table } from '../../../shared/sim/index.ts'
 import type { GameKind } from '../../../shared/game/index.ts'
 import { GuideLayer } from '../render/guides.ts'
@@ -28,6 +28,8 @@ export function buildTableScene(d: SceneDeps, kind: GameKind, q: Quality, locati
   const guides = new GuideLayer(table.R, kind === 'snooker')
   const marker = new PlaceMarker(table)
   d.scene.add(levels.current.root, guides.group, marker.group)
+  // Atmospheric smoky tavern haze (Dunst) throughout the Rocker-Kneipe while keeping the table crisp
+  d.scene.fog = location === 'dive' ? new FogExp2(0x16110d, 0.052) : null
   return { kind, location, table, levels, guides, marker }
 }
 

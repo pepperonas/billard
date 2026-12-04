@@ -2,6 +2,15 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.17.0] - 2026-12-04
+
+### Added
+- **Ultra-Realistic Grungy Rocker-Kneipe Table & Atmospheric Haze**:
+  - Added photorealistic hand-stitched felt repairs (sewn-up tears with angled olive-khaki linen stitches, needle pinholes & tension creases) plus frayed pocket-throat wear on the dive-bar cloth.
+  - Placed a battered metal ashtray on the wooden rail rim with crushed stubs, a lit cigarette that physically burns down with a breathing ember & growing ash tip, and fine curling blue-silver smoke tendrils.
+  - Placed a grungy, foam-laced tavern pint glass on a stained cardboard coaster on the rail rim whose amber beer & creamy foam head physically slosh with damped spring-pendulum physics on every cue strike.
+  - Added exponential atmospheric tavern haze (`FogExp2`) and drifting room-wide smoke layers throughout the Rocker-Kneipe while keeping the playing surface crisp.
+
 ## [1.16.1] - 2026-12-04
 
 ### Added

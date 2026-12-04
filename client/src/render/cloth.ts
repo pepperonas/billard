@@ -156,12 +156,103 @@ function diveWearTexture(): THREE.CanvasTexture | null {
   }
 
   // subtle micro-weave grain across the entire cloth
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 2800; i++) {
     const x = r() * W
     const y = r() * H
-    g.fillStyle = r() > 0.5 ? 'rgba(255, 250, 238, 0.045)' : 'rgba(24, 20, 14, 0.05)'
+    g.fillStyle = r() > 0.5 ? 'rgba(255, 250, 238, 0.05)' : 'rgba(24, 20, 14, 0.055)'
     g.fillRect(x, y, 2, 1.5)
   }
+
+  // heavier frayed/faded wear around all 6 pocket throats (years of balls & hands rubbing the cloth)
+  for (const [px, py] of [[18, 18], [W / 2, 12], [W - 18, 18], [18, H - 18], [W / 2, H - 12], [W - 18, H - 18]] as const) {
+    const gr = g.createRadialGradient(px, py, 6, px, py, 56)
+    gr.addColorStop(0, 'rgba(245, 240, 224, 0.22)')
+    gr.addColorStop(0.55, 'rgba(215, 206, 185, 0.09)')
+    gr.addColorStop(1, 'rgba(200, 195, 175, 0)')
+    g.fillStyle = gr
+    g.beginPath()
+    g.arc(px, py, 56, 0, Math.PI * 2)
+    g.fill()
+  }
+
+  // photorealistic hand-stitched felt repairs ("Nähte wo der Tisch geflickt wurde")
+  const drawSeam = (pts: readonly [number, number][], stitches: number) => {
+    // 1. subtle pale puckered tension halo around the repaired tear
+    g.save()
+    g.lineCap = 'round'
+    g.lineJoin = 'round'
+    g.strokeStyle = 'rgba(232, 226, 205, 0.14)'
+    g.lineWidth = 10
+    g.beginPath()
+    pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)))
+    g.stroke()
+
+    // 2. dark pinched seam groove down the closed tear
+    g.strokeStyle = 'rgba(14, 18, 12, 0.72)'
+    g.lineWidth = 1.6
+    g.beginPath()
+    pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)))
+    g.stroke()
+
+    // 3. crisp individual hand-sewn olive-khaki linen cross-stitches + tiny needle pinholes
+    for (let i = 0; i < stitches; i++) {
+      const u = (i + 0.5) / stitches
+      const seg = u * (pts.length - 1)
+      const idx = Math.min(pts.length - 2, Math.floor(seg))
+      const f = seg - idx
+      const [x0, y0] = pts[idx]!
+      const [x1, y1] = pts[idx + 1]!
+      const mx = x0 + (x1 - x0) * f
+      const my = y0 + (y1 - y0) * f
+      const dx = x1 - x0
+      const dy = y1 - y0
+      const len = Math.hypot(dx, dy) || 1
+      // perpendicular normal with slight authentic handmade angle jitter
+      const nx = -dy / len
+      const ny = dx / len
+      const tx = dx / len
+      const ty = dy / len
+      const half = 4.2 + (r() - 0.5) * 1.4
+      const skew = (r() - 0.5) * 1.8
+      const ax = mx - nx * half - tx * skew
+      const ay = my - ny * half - ty * skew
+      const bx = mx + nx * half + tx * skew
+      const by = my + ny * half + ty * skew
+
+      // tiny dark needle puncture holes at stitch ends
+      g.fillStyle = 'rgba(10, 12, 8, 0.65)'
+      g.fillRect(ax - 0.8, ay - 0.8, 1.6, 1.6)
+      g.fillRect(bx - 0.8, by - 0.8, 1.6, 1.6)
+
+      // stitch shadow
+      g.strokeStyle = 'rgba(12, 16, 10, 0.45)'
+      g.lineWidth = 1.8
+      g.beginPath()
+      g.moveTo(ax + 0.7, ay + 0.8)
+      g.lineTo(bx + 0.7, by + 0.8)
+      g.stroke()
+
+      // coarse hand-sewn olive-tan linen thread
+      g.strokeStyle = 'rgba(182, 174, 138, 0.84)'
+      g.lineWidth = 1.15
+      g.beginPath()
+      g.moveTo(ax, ay)
+      g.lineTo(bx, by)
+      g.stroke()
+    }
+    g.restore()
+  }
+
+  // Repair 1: classic curved ~78px stitched tear on the mid-left cloth
+  drawSeam(
+    [[292, 348], [314, 336], [340, 331], [364, 338]],
+    14,
+  )
+  // Repair 2: smaller L-shaped ~54px stitched tear on the upper-right side
+  drawSeam(
+    [[668, 124], [692, 134], [712, 152]],
+    10,
+  )
 
   const tex = new THREE.CanvasTexture(c)
   tex.channel = 1
