@@ -58,6 +58,9 @@ export interface PadEnv {
   placeBy(dx: number, dy: number): void
   /** Places the cue ball where it waits: Enter. */
   placeHere(): void
+  /** A hold-to-open target in a modal (e.g. holding A/✕ on Settings for 3 s opens hidden stealth settings). */
+  holdTarget?(): boolean
+  triggerHold?(): void
   move(scope: FocusScope, dir: Dir): void
   activate(scope: FocusScope): void
   back(scope: FocusScope): void
@@ -83,6 +86,8 @@ export class PadRouter {
   /** RB held at table: if released quickly without moving the right stick for spin, it triggers repick. */
   private rbAt: number | null = null
   private rbSpun = false
+  /** A/✕ held on a modal hold-target (Settings button): 3 s opens hidden settings, shorter tap activates normally. */
+  private modalHoldAt: number | null = null
   private out: Intents = NO_INTENTS
   private vendor: PadVendor = 'xbox'
   private lastButton: PadButton | null = null
@@ -115,6 +120,7 @@ export class PadRouter {
     const ctx = this.env.context()
     if (ctx !== this.ctx) {
       this.edges.swallow()
+      this.modalHoldAt = null
       this.ctx = ctx
     }
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000))
@@ -160,7 +166,24 @@ export class PadRouter {
     for (const b of presses) {
       this.lastButton = b
       if (b === 'select' && (cheatCombo || intents.fine)) continue
+      if (ctx === 'modal' && b === 'a' && this.env.holdTarget?.()) {
+        this.aUsed = true
+        this.modalHoldAt = now
+        continue
+      }
       this.route(ctx, b, intents.fine)
+    }
+    // Check 3 s controller hold on Settings button (short release falls back to normal activate)
+    if (this.modalHoldAt !== null) {
+      if (ctx !== 'modal' || !this.env.holdTarget?.()) {
+        this.modalHoldAt = null
+      } else if (!intents.pull) {
+        this.modalHoldAt = null
+        this.env.activate('modal')
+      } else if (now - this.modalHoldAt >= 3000) {
+        this.modalHoldAt = null
+        this.env.triggerHold?.()
+      }
     }
     if (ctx === 'place' && dt > 0) {
       const s = leftStick(pads, dz)
@@ -453,6 +476,10 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     activateStealthCheat: d.activateStealthCheat,
     placeBy: (dx, dy) => d.session().placeBy(dx, dy),
     placeHere: () => d.session().placeHere(),
+    holdTarget: () => active('modal')?.dataset.stealthHold === '1',
+    triggerHold: () => {
+      active('modal')?.dispatchEvent(new CustomEvent('stealth-hold'))
+    },
     move(scope, dir) {
       if (d.noFocus) return
       const all = candidates(scope)

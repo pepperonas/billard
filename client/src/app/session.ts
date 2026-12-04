@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { SimEvent, Table, Vec2 } from '../../../shared/sim/index.ts'
-import { gameHash, needsCall, needsNomination, type EightRules, type Game, type GameKind, type PlayInput, type PlayResult, type Player } from '../../../shared/game/index.ts'
+import { gameHash, needsCall, needsNomination, type EightRules, type Game, type GameKind, type PlayInput, type PlayResult, type Player, type PotEntry } from '../../../shared/game/index.ts'
 import type { OnlineGame } from '../net/online.ts'
 import type { LivePose } from '../../../shared/net/index.ts'
 import { AdoptQueue } from '../net/adopt.ts'
@@ -1364,6 +1364,41 @@ export function createSession(d: SessionDeps) {
     resetSpin(): void {
       if (!interactive || !canAim()) return
       aim.reset()
+      aimChanged()
+    },
+    /** Exports the current local game position & aim for sessionStorage reload persistence. */
+    exportState(): { game: Game; pots?: readonly PotEntry[]; trainPots?: readonly PotEntry[]; aim: { dir: Vec2; a: number; b: number; elev: number } } {
+      const s = aim.state
+      return {
+        game: structuredClone(shots.game),
+        ...(shots instanceof ShotController
+          ? { pots: shots.pots.strokes.map((st, idx) => ({ shotNo: idx + 1, shooter: st.shooter, ids: [...st.ids], foul: st.foul })) }
+          : { trainPots: shots.pots.map((st, idx) => ({ shotNo: idx + 1, shooter: st.shooter, ids: [...st.ids], foul: st.foul })) }),
+        aim: { dir: { ...s.dir }, a: s.a, b: s.b, elev: aim.wished },
+      }
+    },
+    /** Restores a previously exported local game position & aim (after a page refresh). */
+    restoreState(
+      game: Game,
+      pots?: readonly PotEntry[],
+      trainPots?: readonly PotEntry[],
+      aimSaved?: { dir: Vec2; a: number; b: number; elev: number },
+    ): void {
+      if (shots instanceof ShotController) shots.adopt(structuredClone(game), pots)
+      else shots.adopt(structuredClone(game), trainPots)
+      atRest(0)
+      suggest()
+      own()
+      magnet.reset()
+      if (aimSaved) {
+        aim.setDir(aimSaved.dir)
+        aim.setSpin(aimSaved.a, aimSaved.b)
+        aim.setElev(aimSaved.elev)
+      } else {
+        aim.setDir(defaultAim(shots.game, cuePos()))
+      }
+      aim.setPull(0)
+      aim.resetPadPull()
       aimChanged()
     },
     /** Debug (`__billard.aim`): place the cue ball for ball in hand, set direction / pull / spin / elevation. */

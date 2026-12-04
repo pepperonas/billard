@@ -45,7 +45,8 @@ import { txt } from './ui/retext.ts'
 import { createPadUi } from './app/pad-ui.ts'
 import type { PadVendor } from './input/pad-nav.ts'
 import { NO_INTENTS } from './input/intents.ts'
-import { RUMBLE_ACTIVATE, StealthCheat } from './input/stealth-cheat.ts'
+import { loadStealthConfig, RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
+import { clearLiveState, loadLiveState, saveLiveState } from './app/persist.ts'
 import { setLegalIntercept } from './ui/legal.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
@@ -256,7 +257,10 @@ const host = createGameHost({
     repickLocked: params.get('debug') === '1' && params.get('repicklocked') === '1',
     sound: audio.sink,
     ownStroke: () => hud.stroke(),
-    stroke: (x) => flow.strokeDone(x),
+    stroke: (x) => {
+      flow.strokeDone(x)
+      persistNow()
+    },
     replayed: () => flow.replayed(),
     ...(mode === 'online' && online?.seat != null
       ? {
@@ -359,6 +363,7 @@ const flow = createFlow({
   },
   mainMenu() {
     dropOnline()
+    clearLiveState()
     menuUp = true
     pairing = { ai: null, first: 0 }
     const loc = loadSettings().location
@@ -394,12 +399,41 @@ function heldRoom(): string | null {
     return null
   }
 }
+const canPersist = view === null && !direct && !hudHidden && !onlineParam && !demo && params.get('debug') !== '1'
+function persistNow(): void {
+  if (!canPersist || online !== null) return
+  if (menuUp) {
+    saveLiveState({ v: 1, menuUp: true, mode: 'match', kind: host.ts.kind, pairing, cam: vw.chosen })
+    return
+  }
+  const s = host.session
+  if (!s.interactive || s.mode === 'online') return
+  const snap = s.exportState()
+  saveLiveState({ v: 1, menuUp: false, mode: s.mode, kind: host.ts.kind, pairing, cam: vw.chosen, ...snap })
+}
 const held = !direct && !hudHidden ? heldRoom() : null
+const restored = canPersist && !held && roomParam === null ? loadLiveState() : null
 if (held && (roomParam === null || roomParam === held)) {
   // a reload in a room: back to the seat without the menu (a refused resume ends in the menu with a message)
   menuUp = false
   goOnline({ intent: 'join', code: held })
+} else if (restored && !restored.menuUp && restored.game) {
+  menuUp = false
+  pairing = { ...restored.pairing }
+  if (CAM_MODES.includes(restored.cam)) vw.chosen = restored.cam
+  const rules = restored.game.rules.kind === '8ball' ? eightRulesOf(restored.game.rules) : 'wpa'
+  host.setGame(restored.kind, restored.mode, rules)
+  host.session.restoreState(restored.game, restored.pots, restored.trainPots, restored.aim)
+  setCam(vw.chosen)
+  hud.update()
 } else if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball', roomParam ?? undefined)
+if (canPersist) {
+  window.addEventListener('pagehide', persistNow)
+  window.addEventListener('beforeunload', persistNow)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) persistNow()
+  })
+}
 // the online duel by URL without the menu (scripts and checks)
 if (onlineParam && view === null) goOnline(onlineParam.intent === 'create' ? { intent: 'create', kind: tableParam === 'snooker' ? 'snooker' : '8ball' } : onlineParam)
 // key G: the next guide level, saved with the settings (the settings panel shows it)
@@ -449,7 +483,8 @@ const pad = createPadUi({
     const key = stealthPlayerKey()
     if (!key) return
     stealthCheat.activate(key)
-    pad.rumble(RUMBLE_ACTIVATE)
+    const cfg = loadStealthConfig()
+    if (stealthRumbleEnabled(cfg)) pad.rumble(scaleRumble(RUMBLE_ACTIVATE, cfg.strength))
   },
 })
 padState = () => pad.state()
@@ -537,9 +572,15 @@ function frame(now: number): void {
     const key = stealthPlayerKey()
     const stealthOn = view === null && !menuUp && !session.striking && !session.playing() && session.canAim() && stealthCheat.isActive(key)
     const verdict = stealthOn ? (session.trajectory()?.verdict ?? null) : null
-    setLens(verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '')
-    const fx = stealthCheat.tick(verdict, now)
-    if (fx) pad.rumble(fx)
+    if (stealthOn) {
+      const cfg = loadStealthConfig()
+      setLens(stealthLensEnabled(cfg) ? (verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '') : '')
+      const fx = stealthCheat.tick(verdict, now)
+      if (fx && stealthRumbleEnabled(cfg)) pad.rumble(scaleRumble(fx, cfg.strength))
+    } else {
+      setLens('')
+      stealthCheat.tick(null, now)
+    }
   }
   if (played) debug.balls(host.session.playT, freezeAt !== null && host.session.playT >= freezeAt)
   const prep = host.ts.levels.preparing

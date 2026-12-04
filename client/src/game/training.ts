@@ -72,6 +72,20 @@ export class TrainingController {
     this.game = { ...this.game, world: { ...this.game.world, table: makeTable(kind, next) } }
   }
 
+  /** Restores a saved training table position (page refresh). */
+  adopt(game: Game, pots?: readonly PotStroke[]): void {
+    this.pb = null
+    this.running = false
+    this.placed = null
+    this.last = null
+    this.history.length = 0
+    this.potHistory.length = 0
+    this.game = { ...game, world: copyWorld(game.world) }
+    this.potList = pots ? pots.map((p) => ({ ...p, ids: [...p.ids] })) : []
+    this.rest = null
+    this.emit()
+  }
+
   get phase(): TrainingPhase {
     if (this.running) return 'running'
     if (this.cueGone() && !this.placed) return 'place'

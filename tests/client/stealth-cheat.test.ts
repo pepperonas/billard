@@ -9,6 +9,9 @@ import {
   StealthCheat,
   StealthComboDetector,
   rumblePads,
+  scaleRumble,
+  stealthLensEnabled,
+  stealthRumbleEnabled,
 } from '../../client/src/input/stealth-cheat.ts'
 
 function pad(lt: number, rt: number): PadLike {
@@ -101,5 +104,19 @@ describe('StealthCheat (per-player, game-end reset, haptic ticks)', () => {
       weakMagnitude: RUMBLE_ACTIVATE.weakMagnitude,
       strongMagnitude: RUMBLE_ACTIVATE.strongMagnitude,
     })
+  })
+
+  it('stealth mode config toggles lens / rumble and scales rumble strength', () => {
+    expect(stealthLensEnabled({ mode: 'both', strength: 'subtle' })).toBe(true)
+    expect(stealthRumbleEnabled({ mode: 'both', strength: 'subtle' })).toBe(true)
+    expect(stealthLensEnabled({ mode: 'lens', strength: 'subtle' })).toBe(true)
+    expect(stealthRumbleEnabled({ mode: 'lens', strength: 'subtle' })).toBe(false)
+    expect(stealthLensEnabled({ mode: 'rumble', strength: 'subtle' })).toBe(false)
+    expect(stealthRumbleEnabled({ mode: 'rumble', strength: 'subtle' })).toBe(true)
+    const med = scaleRumble(RUMBLE_HIT_ENTER, 'medium')
+    const str = scaleRumble(RUMBLE_HIT_ENTER, 'strong')
+    expect(med.weakMagnitude).toBeGreaterThan(RUMBLE_HIT_ENTER.weakMagnitude)
+    expect(str.weakMagnitude).toBeGreaterThan(med.weakMagnitude)
+    expect(str.weakMagnitude).toBeLessThanOrEqual(1)
   })
 })

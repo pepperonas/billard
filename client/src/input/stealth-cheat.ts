@@ -16,6 +16,47 @@ export type RumbleEffect = {
   weakMagnitude: number
 }
 
+export type StealthMode = 'both' | 'lens' | 'rumble'
+export type StealthStrength = 'subtle' | 'medium' | 'strong'
+export type StealthConfig = { mode: StealthMode; strength: StealthStrength }
+export const DEFAULT_STEALTH_CONFIG: StealthConfig = { mode: 'both', strength: 'subtle' }
+export const STEALTH_CONFIG_KEY = 'billard-stealth-cfg'
+
+export function loadStealthConfig(): StealthConfig {
+  try {
+    const raw = localStorage.getItem(STEALTH_CONFIG_KEY)
+    if (!raw) return { ...DEFAULT_STEALTH_CONFIG }
+    const p = JSON.parse(raw) as Partial<StealthConfig>
+    const mode: StealthMode = p.mode === 'lens' || p.mode === 'rumble' || p.mode === 'both' ? p.mode : 'both'
+    const strength: StealthStrength = p.strength === 'medium' || p.strength === 'strong' || p.strength === 'subtle' ? p.strength : 'subtle'
+    return { mode, strength }
+  } catch {
+    return { ...DEFAULT_STEALTH_CONFIG }
+  }
+}
+
+export function saveStealthConfig(cfg: StealthConfig): void {
+  try {
+    localStorage.setItem(STEALTH_CONFIG_KEY, JSON.stringify(cfg))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export const stealthLensEnabled = (cfg: StealthConfig): boolean => cfg.mode === 'both' || cfg.mode === 'lens'
+export const stealthRumbleEnabled = (cfg: StealthConfig): boolean => cfg.mode === 'both' || cfg.mode === 'rumble'
+
+export function scaleRumble(fx: RumbleEffect, strength: StealthStrength): RumbleEffect {
+  if (strength === 'subtle') return fx
+  const mul = strength === 'strong' ? 4 : 2.2
+  const durMul = strength === 'strong' ? 1.35 : 1.15
+  return {
+    duration: Math.round(fx.duration * durMul),
+    strongMagnitude: Math.min(1, fx.strongMagnitude * mul),
+    weakMagnitude: Math.min(1, fx.weakMagnitude * mul),
+  }
+}
+
 export const RUMBLE_ACTIVATE: RumbleEffect = { duration: 90, strongMagnitude: 0.08, weakMagnitude: 0.18 }
 export const RUMBLE_HIT_ENTER: RumbleEffect = { duration: 55, strongMagnitude: 0.05, weakMagnitude: 0.15 }
 export const RUMBLE_HIT_HOLD: RumbleEffect = { duration: 110, strongMagnitude: 0.02, weakMagnitude: 0.09 }

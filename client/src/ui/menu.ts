@@ -1,6 +1,8 @@
 import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { t, tf, type Key } from '../i18n.ts'
 import { openModal, type Modal } from './dialogs.ts'
+import { bindSettingsHold, stealthSettingsDialog } from './stealth-settings.ts'
+import { loadMenuScroll, saveMenuScroll } from '../app/persist.ts'
 import { bindLegalLinks, LEGAL_PAGES } from './legal.ts'
 import { addGlide, segBox } from './seg.ts'
 import { attr, prop, txt } from './retext.ts'
@@ -354,6 +356,11 @@ export function startMenu(o: {
     focus: () => (c.mode === 'online' && room.action === 'join' && codeInput.value.length !== CODE_LENGTH ? codeInput : document.getElementById('menu-play')),
   })
   m.el.append(legalFooter())
+  bindSettingsHold(m.el.querySelector('#menu-settings'), () => void stealthSettingsDialog())
+  // Persist and restore scroll position inside the start menu across page reloads
+  const savedScroll = loadMenuScroll()
+  if (savedScroll > 0) requestAnimationFrame(() => (m!.el.scrollTop = savedScroll))
+  m.el.addEventListener('scroll', () => saveMenuScroll(m!.el.scrollTop), { passive: true })
   showMode()
   showNet()
   shown = true
@@ -425,6 +432,7 @@ export function pauseMenu(o: { resume(): void; settings(): void; controls?: () =
   ver.id = 'pause-version'
   ver.textContent = `v${VERSION}`
   m.el.append(ver)
+  bindSettingsHold(m.el.querySelector('#pause-settings'), () => void stealthSettingsDialog())
   return m
 }
 

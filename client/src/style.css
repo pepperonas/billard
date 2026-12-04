@@ -19,7 +19,7 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
   --banner-top: calc(var(--safe-t) + 92px);
   --safe-l: max(12px, var(--inset-l)); --safe-r: max(12px, var(--inset-r));
   /* one spacing grid for every dialog: between groups, label → control, items in a group, the button stack */
-  --gap-group: 18px; --gap-label: 8px; --gap-item: 10px; --gap-stack: 10px; --pad-panel: 26px;
+  --gap-group: 18px; --gap-label: 8px; --gap-item: 10px; --gap-stack: 12px; --pad-panel: 26px;
   --ease-out: cubic-bezier(.2, .8, .2, 1); --t-fast: .14s;
   --serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
 }
@@ -283,9 +283,8 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 .menu.pause h2 { text-align: center; }
 /* the start menu's guide and about: quieter full-width buttons under Play and Settings (full width on purpose: a
    half-width pair drew the pad's ↓ from the 8-ball rules straight past the names and Play, pad-nav pickFocus) */
-/* same height as the buttons above, quieter; a little more room before the first of them sets them apart */
+/* same height as the buttons above, quieter; uniform spacing across all start menu buttons */
 .btn.extra { font-size: 15px; font-weight: 600; color: var(--ink-soft); background: rgba(255, 255, 255, .02); border-color: rgba(241, 236, 226, .14); }
-.btn:not(.extra) + .btn.extra { margin-top: 8px; }
 @media (hover: hover) { .btn.extra:hover { color: var(--ink); background: rgba(240, 194, 122, .07); border-color: var(--line-gold); } }
 /* the guide (start menu → Anleitung): one <details> per section, the first open */
 .menu.guide-dialog, .menu.about-dialog, .menu.changelog-dialog, .menu.legal-dialog { width: min(560px, 100%); }
