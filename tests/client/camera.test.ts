@@ -313,6 +313,18 @@ describe('zoom', () => {
     expect(rig.zoom).toBe(1.5)
     for (let i = 0; i < 10; i++) rig.zoomBy(3)
     expect(rig.zoom).toBe(ZOOM_MAX)
+    rig.resetZoom()
+    expect(rig.zoom).toBe(1)
+  })
+  it('top view zoomed in shifts focus smoothly toward the cue ball while keeping distance scaled', () => {
+    const t = tables[0]!
+    const cue = { x: -0.8, y: 0.25 }
+    const base = poseFor('top', t, 390 / 844, { cue, zoom: 1 })
+    const zoomed = poseFor('top', t, 390 / 844, { cue, zoom: 0.5 })
+    expect(dist(zoomed)).toBeCloseTo(0.5 * dist(base), 6)
+    // look point moved toward cue (three: x = cue.x, z = -cue.y)
+    expect(zoomed.look.x).toBeLessThan(-0.3)
+    expect(zoomed.look.z).toBeLessThan(-0.1)
   })
 })
 

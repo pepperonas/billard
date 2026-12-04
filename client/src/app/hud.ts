@@ -99,8 +99,15 @@ export function createHud(o: HudOptions) {
       return
     }
     dirty = false
-    const label = `${t('hud.camera')}: ${t(CAM_KEY[o.chosenCam()])}`
-    text(camBtn.querySelector('.label')!, label)
+    const camName = t(CAM_KEY[o.chosenCam()])
+    const label = `${t('hud.camera')}: ${camName}`
+    const prefix = camBtn.querySelector('.cam-prefix')
+    if (prefix) {
+      text(prefix, `${t('hud.camera')}: `)
+      text(camBtn.querySelector('.label')!, camName)
+    } else {
+      text(camBtn.querySelector('.label')!, label)
+    }
     attr(camBtn, 'aria-label', label)
     attr(camBtn, 'title', t('hud.cameraKey'))
     text(menuBtn.querySelector('.label')!, t('hud.menu'))

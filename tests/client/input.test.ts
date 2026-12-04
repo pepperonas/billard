@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { padIntents } from '../../client/src/input/gamepad.ts'
 import { mergeIntents, NO_INTENTS } from '../../client/src/input/intents.ts'
 import { keyIntents } from '../../client/src/input/keys.ts'
-import { angleAround, grabsBall, isPinch, MIN_TARGET_PX } from '../../client/src/input/pointer.ts'
+import { angleAround, grabsBall, isPinch, MIN_TARGET_PX, touchAimGain } from '../../client/src/input/pointer.ts'
 import { cueAxis } from '../../client/src/render/cue.ts'
 import { REST_GAP } from '../../client/src/input/aim.ts'
 
@@ -22,6 +22,15 @@ describe('pointer helpers', () => {
   it('measures the turn round the cue ball across ±π', () => {
     expect(angleAround({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 })).toBeCloseTo(Math.PI / 2, 12)
     expect(angleAround({ x: 0, y: 0 }, { x: -1, y: 0.01 }, { x: -1, y: -0.01 })).toBeCloseTo(0.02, 3)
+  })
+  it('touchAimGain: slow finger movement gives fine precision, brisk swipe ramps up smoothly', () => {
+    expect(touchAimGain(0.05)).toBeCloseTo(0.3, 6)
+    expect(touchAimGain(0.12)).toBeCloseTo(0.3, 6)
+    expect(touchAimGain(0.35)).toBeCloseTo(1.0, 6)
+    expect(touchAimGain(1.2)).toBeCloseTo(2.2, 6)
+    expect(touchAimGain(5.0)).toBeCloseTo(2.2, 6)
+    expect(touchAimGain(0.25)).toBeGreaterThan(0.3)
+    expect(touchAimGain(0.25)).toBeLessThan(1.0)
   })
 })
 

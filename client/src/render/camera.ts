@@ -53,8 +53,12 @@ export const AIM_PITCH = 25
 export const AIM_ABOVE_CUE = 14
 /** Free border round the table in the overview poses, per side, as a fraction of the image. */
 export const FIT_MARGIN = 0.035
+/** Tighter free border on upright phones (≥ 2 %): maximises table size on narrow screens. */
+export const FIT_MARGIN_PORTRAIT = 0.022
 /** Spring rate (rad/s): a camera move settles in about 1.5 s. */
 export const SPRING = 4.5
+/** Fast spring rate while actively pinching / scrolling zoom so touch zoom tracks fingers snappily. */
+export const SPRING_ZOOM = 16
 /** Into the stroke pose 4× faster: the camera is there before the cue ball reaches the first object ball. */
 export const SPRING_STROKE = 4 * SPRING
 /** Back from a stroke (after the hold) 2× slower: a calm return, no swing (a phone camera reached 8 m/s). */
@@ -254,7 +258,20 @@ export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): 
     // portrait: screen up = +x (the long side runs up the screen); landscape: screen up = −z (sim +y)
     const up = portrait ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, -1)
     const toCam = new THREE.Vector3(0, 1, 0)
-    return overview(look, toCam, up, fov, aspect, t, ctx.safe, zoom)
+    const p = overview(look, toCam, up, fov, aspect, t, ctx.safe, zoom)
+    // when zoomed in on the top view, pan the focus smoothly toward the cue ball so pinch-zoom stays on the shot
+    if (zoom < 1 && ctx.cue) {
+      const k = Math.min(1, (1 - zoom) / 0.55)
+      const cx = Math.max(-t.length * 0.45, Math.min(t.length * 0.45, ctx.cue.x))
+      const cz = Math.max(-t.width * 0.45, Math.min(t.width * 0.45, -ctx.cue.y))
+      const dx = (cx - p.look.x) * k
+      const dz = (cz - p.look.z) * k
+      p.look.x += dx
+      p.look.z += dz
+      p.pos.x += dx
+      p.pos.z += dz
+    }
+    return p
   }
   if (mode === 'aim') {
     const cue = ctx.cue ?? { x: 0, y: 0 }
@@ -436,11 +453,12 @@ export function overviewPoints(t: Table): THREE.Vector3[] {
  */
 function overview(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, fov: number, aspect: number, t: Table, safe: Safe | undefined, zoom: number): Pose {
   const pts = overviewPoints(t)
+  const margin = aspect < 1 ? FIT_MARGIN_PORTRAIT : FIT_MARGIN
   if (!safe) {
-    const d = fitDistance(look, toCam, up, fov, aspect, pts, FIT_MARGIN)
+    const d = fitDistance(look, toCam, up, fov, aspect, pts, margin)
     return { pos: look.clone().addScaledVector(toCam, d * zoom), look, up, fov }
   }
-  const { d, shift } = fitSafe(look, toCam, up, fov, aspect, pts, FIT_MARGIN, safe)
+  const { d, shift } = fitSafe(look, toCam, up, fov, aspect, pts, margin, safe)
   const l = look.clone().add(shift)
   return { pos: l.clone().addScaledVector(toCam, d * zoom), look: l, up, fov }
 }
@@ -470,6 +488,8 @@ export class CameraRig {
    * that is not a stroke pose (a hold can end before the stroke pose is dropped: slow motion near the end of a stroke).
    */
   private rate = SPRING
+  /** Seconds left of the snappy zoom spring (pinch / wheel / reset). */
+  private zoomBoost = 0
   /** The goal frozen while the camera holds after a stroke, and the seconds left. */
   private held: { g: number[]; left: number } | null = null
   /** The tv lean's follow point as used (eased towards the moving balls when they are slow), and the fastest ball. */
@@ -548,6 +568,13 @@ export class CameraRig {
   zoomBy(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return
     this.zooms[this.current] = clampZoom(this.zooms[this.current] * factor)
+    this.zoomBoost = 0.25
+  }
+
+  /** Resets the current camera's zoom back to 1. */
+  resetZoom(): void {
+    this.zooms[this.current] = 1
+    this.zoomBoost = 0.25
   }
 
   /**
@@ -659,7 +686,8 @@ export class CameraRig {
     const held = this.held
     const g = held ? held.g : flat(this.goal)
     const boxPose = this.mode === 'aim' && this.ctx.stroke !== undefined && 'box' in this.ctx.stroke && !held
-    const w = boxPose ? SPRING_STROKE : this.rate
+    if (this.zoomBoost > 0) this.zoomBoost = Math.max(0, this.zoomBoost - h)
+    const w = boxPose ? SPRING_STROKE : this.zoomBoost > 0 && !held ? Math.max(this.rate, SPRING_ZOOM) : this.rate
     if (!this.x || still) {
       this.x = g
       this.v.fill(0)

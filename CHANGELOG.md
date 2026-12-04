@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.20.1] - 2026-12-04
+
+### Fixed
+- **8-Ball Pocket Call Tracking**: ensured pocket call state and aim caches stay synchronized whenever the called pocket is chosen or changed.
+
 ## [1.20.0] - 2026-12-04
 
 ### Changed

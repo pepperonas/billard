@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { MagneticSnap, SNAP_ENTER, SNAP_EXIT } from '../../client/src/aim/snap.ts'
+import { computeSnapTargets, MagneticSnap, SNAP_ENTER, SNAP_EXIT } from '../../client/src/aim/snap.ts'
 import { computeTrajectory } from '../../client/src/aim/trajectory.ts'
+import { newGame } from '../../shared/game/index.ts'
 import { makeTable, rackPool, type World } from '../../shared/sim/index.ts'
 
 describe('computeTrajectory', () => {
@@ -20,6 +21,51 @@ describe('computeTrajectory', () => {
     // source world untouched
     expect(cue.p).toEqual(before)
     expect(cue.v).toEqual({ x: 0, y: 0 })
+  })
+
+  it('judges 8-ball pots against the called pocket (good only in called pocket, skull in any other pocket)', () => {
+    const g = newGame('8ball', 1, 0)
+    const table = g.world.table
+    // Clear all solids so player 0 is legally on the 8-ball
+    if (g.rules.kind === '8ball') {
+      g.rules.phase = 'groups'
+      g.rules.groups = ['solids', 'stripes']
+      g.rules.turn = 0
+    }
+    const pk0 = table.pockets[0]!
+    const dir = { x: pk0.c.x, y: pk0.c.y }
+    const len = Math.hypot(dir.x, dir.y)
+    const u = { x: dir.x / len, y: dir.y / len }
+    const cuePos = { x: pk0.c.x - u.x * 0.45, y: pk0.c.y - u.y * 0.45 }
+    const eightPos = { x: pk0.c.x - u.x * 0.2, y: pk0.c.y - u.y * 0.2 }
+    for (const b of g.world.balls) {
+      if (b.id === 0) {
+        b.p = { ...cuePos }
+        b.potted = false
+      } else if (b.id === 8) {
+        b.p = { ...eightPos }
+        b.potted = false
+      } else {
+        b.potted = true
+      }
+    }
+    const shot = { dir: u, power: 3, a: 0, b: 0, elev: 0.087 }
+    // Calling pocket 0 (where the 8-ball actually drops) -> good
+    const right = computeTrajectory(g.world, table, cuePos, shot, 50, false, g, false, 0)
+    expect(right.verdict).toBe('good')
+    // Calling a different pocket (e.g. pocket 1) -> skull (instant loss)
+    const wrong = computeTrajectory(g.world, table, cuePos, shot, 50, false, g, false, 1)
+    expect(wrong.verdict).toBe('skull')
+    // Calling no pocket -> skull
+    const none = computeTrajectory(g.world, table, cuePos, shot, 50, false, g, false, null)
+    expect(none.verdict).toBe('skull')
+
+    // Snap targets for the 8-ball only include the called pocket
+    const targetsRight = computeSnapTargets(g, table, cuePos, false, 0)
+    expect(targetsRight.length).toBe(1)
+    expect(targetsRight[0]!.ballId).toBe(8)
+    const targetsWrong = computeSnapTargets(g, table, cuePos, false, 1)
+    expect(targetsWrong.every((t) => Math.abs(t.dir.x * u.x + t.dir.y * u.y) < 0.99)).toBe(true)
   })
 })
 

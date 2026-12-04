@@ -28,6 +28,7 @@ import type { AiLevel } from '../../shared/ai/index.ts'
 import type { Player } from '../../shared/game/index.ts'
 import type { Stage } from './app/stage.ts'
 import { createSpinUi } from './ui/spin.ts'
+import { createTouchPowerUi } from './ui/touch-power.ts'
 import { bindZoom } from './input/zoom.ts'
 import { createBadges } from './ui/badges.ts'
 import { createTrajOverlay } from './ui/traj-overlay.ts'
@@ -394,6 +395,14 @@ const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
   reset: () => host.session.resetSpin(), spinMax: host.session.spinMax,
   stickyThumb: params.get('debug') === '1' && params.get('stickythumb') === '1',
 })
+const touchPowerUi = createTouchPowerUi(document.getElementById('touch-power')!, {
+  canAim: () => host.session.canAim(),
+  read: () => host.session.pullState(),
+  begin: () => host.session.touchPull.begin(),
+  move: (r) => host.session.touchPull.move(r),
+  release: () => host.session.touchPull.release(),
+  cancel: () => host.session.touchPull.cancel(),
+})
 bindCameraKey(cycleCam, blocked)
 /**
  * The controllers (app/pad-ui.ts): every connected pad plays for whoever is on turn; menus, dialogs, the call and the
@@ -418,8 +427,8 @@ const pad = createPadUi({
   },
 })
 padState = () => pad.state()
-// zoom: mouse wheel and a two-finger pinch on the table (keys + / − and the D-pad go through the session's controls)
-if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), blocked })
+// zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
+if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked })
 let frames = 0
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,
@@ -467,7 +476,7 @@ const sbMask = createPocketMask({
 const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
   trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!, document.getElementById('traj-verdict')),
-  menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
+  menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi, touchPower: touchPowerUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt
   pocketMask: () => {

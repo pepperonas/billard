@@ -285,12 +285,14 @@ export function createSession(d: SessionDeps) {
     if (d.padPower?.()) return aim.padPull
     return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
   }
+  const activeCall = (): number | null => (shots instanceof ShotController ? shots.call : null)
   function snapField(): { targets: readonly SnapTarget[]; hazards: readonly HazardZone[] } {
     const p = cuePos()
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${p.x.toFixed(4)}:${p.y.toFixed(4)}`
+    const call = activeCall()
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${call ?? 'n'}:${p.x.toFixed(4)}:${p.y.toFixed(4)}`
     if (snapCache?.key === key) return snapCache
     const training = d.mode === 'training'
-    const targets = computeSnapTargets(shots.game, table, p, training)
+    const targets = computeSnapTargets(shots.game, table, p, training, call)
     const hazards = computeHazardZones(shots.game, table, p, training)
     snapCache = { key, targets, hazards }
     return snapCache
@@ -311,10 +313,11 @@ export function createSession(d: SessionDeps) {
     const p = cuePos()
     const pull = previewPull()
     const snapped = magnet.snapped
+    const call = activeCall()
     const liveTable = shots.game.world.table
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${liveTable.defects ? 1 : 0}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
+    const key = `${shots.game.seed}:${shots.game.shotNo}:${liveTable.defects ? 1 : 0}:${call ?? 'n'}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
     if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, liveTable, p, aimToShot({ ...s, pull }), padPercent(pull), snapped, shots.game, d.mode === 'training')
+    const data = computeTrajectory(shots.game.world, liveTable, p, aimToShot({ ...s, pull }), padPercent(pull), snapped, shots.game, d.mode === 'training', call)
     trajCache = { key, data }
     return data
   }
@@ -670,6 +673,7 @@ export function createSession(d: SessionDeps) {
   function call(pocket: number): void {
     if (locked()) return
     if (shots instanceof ShotController && strike === null && shots.setCall(pocket)) {
+      magnet.reset()
       changed()
       aimChanged()
     }
@@ -916,7 +920,7 @@ export function createSession(d: SessionDeps) {
           const v = cueView()
           if (!v) return null
           const { tip, toButt } = cueAxis(v, table.R)
-          return { a: toScreen(canvas, camera, tip), b: toScreen(canvas, camera, tip.clone().addScaledVector(toButt, 0.6)), r: 6 }
+          return { a: toScreen(canvas, camera, tip), b: toScreen(canvas, camera, tip.clone().addScaledVector(toButt, 1.1)), r: 6 }
         },
         pullAxis,
         cloth: (e) => clothPoint(canvas, camera, table.R, e),
@@ -1308,6 +1312,32 @@ export function createSession(d: SessionDeps) {
     cueOnScreen,
     cueView,
     pullAxis,
+    /** Live pull fraction (0..1) and whether a pull gesture is active (for the touch power rail). */
+    pullState: () => ({
+      ratio: gesture !== null ? Math.min(1, Math.max(0, gesture.now / PULL_MAX)) : 0,
+      pulling: gesture !== null,
+      cancel: gesture !== null && gesture.now < gesture.min,
+    }),
+    /** Direct pull control from the touch power rail (ratio in 0..1). */
+    touchPull: {
+      begin: () => {
+        if (!canAim() || keyPulling) return false
+        pull.begin(CANCEL_PULL)
+        return true
+      },
+      move: (ratio: number) => {
+        if (!canAim()) {
+          pull.cancel()
+          return
+        }
+        pull.move(Math.min(1, Math.max(0, ratio)) * PULL_MAX)
+      },
+      release: () => {
+        if (!canAim()) pull.cancel()
+        else pull.release()
+      },
+      cancel: () => pull.cancel(),
+    },
     action,
     /** The fastest ball's speed (m/s) as of the last `action` call. */
     get fastest(): number {

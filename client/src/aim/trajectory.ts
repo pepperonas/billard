@@ -46,16 +46,16 @@ function rotateDir(dir: Vec2, rad: number): Vec2 {
   return { x: dir.x * c - dir.y * s, y: dir.x * s + dir.y * c }
 }
 
-function pottedIdsOf(world: World, table: Table, cuePos: Vec2, shot: Shot): Set<number> {
+function pottedMapOf(world: World, table: Table, cuePos: Vec2, shot: Shot): Map<number, number | undefined> {
   const w = cloneWorld(world, table, cuePos)
   strikeCue(w, shot)
   const { events } = simulate(w, undefined, 16, 12)
-  const out = new Set<number>()
-  for (const e of events) if (e.type === 'pocket') out.add(e.a)
+  const out = new Map<number, number | undefined>()
+  for (const e of events) if (e.type === 'pocket' && !out.has(e.a)) out.set(e.a, e.pocket)
   return out
 }
 
-function assessVerdict(events: readonly SimEvent[], potted: ReadonlySet<number>, game: Game | undefined, training: boolean): ShotVerdict {
+function assessVerdict(events: readonly SimEvent[], potted: ReadonlySet<number>, game: Game | undefined, training: boolean, calledPocket: number | null): ShotVerdict {
   const scratch = potted.has(0)
   const offTable = events.some((e) => e.type === 'offTable')
   const firstBallEv = events.find((e) => e.type === 'ball' && (e.a === 0 || e.b === 0))
@@ -64,10 +64,14 @@ function assessVerdict(events: readonly SimEvent[], potted: ReadonlySet<number>,
   const wrongFirst = !training && legal !== null && firstHit !== null && !legal.has(firstHit)
   const noHit = firstHit === null
 
-  // 8-ball potted illegally -> skull (instant loss)
+  // 8-ball potted illegally (or into a non-called pocket) -> skull (instant loss)
   if (potted.has(8) && game?.rules.kind === '8ball') {
     const eightLegal = legal?.has(8) ?? false
     if (!eightLegal || scratch || wrongFirst || offTable) return 'skull'
+    if (!training) {
+      const eightEv = events.find((e) => e.type === 'pocket' && e.a === 8)
+      if (calledPocket === null || eightEv?.pocket !== calledPocket) return 'skull'
+    }
     return 'good'
   }
 
@@ -90,7 +94,17 @@ function assessVerdict(events: readonly SimEvent[], potted: ReadonlySet<number>,
  * Simulates the current shot on a cloned world and returns the full polyline path of every ball that moves
  * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags, safety score and verdict).
  */
-export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot: Shot, powerPct = 55, snapped = false, game?: Game, training = false): TrajectoryData {
+export function computeTrajectory(
+  world: World,
+  table: Table,
+  cuePos: Vec2,
+  shot: Shot,
+  powerPct = 55,
+  snapped = false,
+  game?: Game,
+  training = false,
+  calledPocket: number | null = null,
+): TrajectoryData {
   const simWorld = cloneWorld(world, table, cuePos)
   const start = new Map<number, Vec2>()
   const pts = new Map<number, Vec2[]>()
@@ -153,10 +167,15 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
       { ...shot, dir: rotateDir(shot.dir, -PERTURB_ANGLE) },
       { ...shot, dir: rotateDir(shot.dir, PERTURB_ANGLE) },
     ]
-    const runs = variants.map((v) => pottedIdsOf(world, table, cuePos, v))
+    const runs = variants.map((v) => pottedMapOf(world, table, cuePos, v))
+    const checkCalledEight = !training && game?.rules.kind === '8ball' && calledPocket !== null
     for (const id of pottedObjects) {
       let hits = 0
-      for (const r of runs) if (r.has(id)) hits++
+      for (const r of runs) {
+        if (!r.has(id)) continue
+        if (id === 8 && checkCalledEight && r.get(8) !== calledPocket) continue
+        hits++
+      }
       const spd = potSpeed.get(id) ?? 0
       const speedScore = Math.min(1, spd / 0.5) * 20
       const pct = Math.round(Math.max(5, Math.min(100, hits * 20 + speedScore)))
@@ -183,6 +202,6 @@ export function computeTrajectory(world: World, table: Table, cuePos: Vec2, shot
       ...(isPotted && id !== 0 ? { safety: safetyMap.get(id) } : {}),
     })
   }
-  const verdict = assessVerdict(events, potted, game, training)
+  const verdict = assessVerdict(events, potted, game, training, calledPocket)
   return { tracks, powerPct, snapped, verdict }
 }

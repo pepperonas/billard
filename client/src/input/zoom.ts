@@ -19,7 +19,11 @@ export function pinchFactor(d0: number, d1: number): number {
   return d0 > 0 && d1 > 0 ? d0 / d1 : 1
 }
 
-export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; blocked(): boolean }, signal?: AbortSignal): void {
+/** Max duration (ms) and pointer drift (px) for a two-finger quick tap that resets zoom to 1. */
+export const TWO_TAP_MS = 280
+export const TWO_TAP_SLOP = 14
+
+export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; reset?(): void; blocked(): boolean }, signal?: AbortSignal): void {
   const opt = { signal }
   canvas.addEventListener(
     'wheel',
@@ -30,9 +34,12 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
     { signal, passive: false },
   )
   const pts = new Map<number, { x: number; y: number }>()
+  const downAt = new Map<number, { x: number; y: number }>()
   let last: number | null = null
   let start: number | null = null
   let pinching = false
+  let twoTapStart: number | null = null
+  let twoTapMoved = false
   const dist = () => {
     const [a, b] = [...pts.values()]
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
@@ -41,10 +48,16 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
     'pointerdown',
     (e) => {
       if (e.pointerType === 'mouse') return
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const pt = { x: e.clientX, y: e.clientY }
+      pts.set(e.pointerId, pt)
+      downAt.set(e.pointerId, pt)
       if (pts.size === 2) {
         start = last = dist()
         pinching = false
+        twoTapStart = performance.now()
+        twoTapMoved = false
+      } else if (pts.size > 2) {
+        twoTapStart = null
       }
     },
     opt,
@@ -53,20 +66,34 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
     'pointermove',
     (e) => {
       if (!pts.has(e.pointerId)) return
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const pt = { x: e.clientX, y: e.clientY }
+      pts.set(e.pointerId, pt)
+      const origin = downAt.get(e.pointerId)
+      if (origin && Math.hypot(pt.x - origin.x, pt.y - origin.y) > TWO_TAP_SLOP) twoTapMoved = true
       if (pts.size !== 2 || last === null || start === null) return
       const now = dist()
       // only a real pinch (the same threshold the table input uses), not the jitter of a two-finger turn
       if (!pinching && isPinch(start, now)) pinching = true
-      if (pinching && !d.blocked()) d.zoom(pinchFactor(last, now))
+      if (pinching && !d.blocked()) {
+        const f = Math.min(1.35, Math.max(0.74, pinchFactor(last, now)))
+        d.zoom(f)
+      }
       last = now
     },
     opt,
   )
-  const end = (e: PointerEvent) => {
+  const end = (e: PointerEvent, cancelled: boolean) => {
     pts.delete(e.pointerId)
+    downAt.delete(e.pointerId)
+    if (cancelled) twoTapStart = null
     if (pts.size < 2) last = start = null
+    if (pts.size === 0 && twoTapStart !== null) {
+      const elapsed = performance.now() - twoTapStart
+      if (!cancelled && !pinching && !twoTapMoved && elapsed <= TWO_TAP_MS && !d.blocked()) d.reset?.()
+      twoTapStart = null
+      twoTapMoved = false
+    }
   }
-  window.addEventListener('pointerup', end, opt)
-  window.addEventListener('pointercancel', end, opt)
+  window.addEventListener('pointerup', (e) => end(e, false), opt)
+  window.addEventListener('pointercancel', (e) => end(e, true), opt)
 }

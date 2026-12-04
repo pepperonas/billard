@@ -60,14 +60,17 @@ export function legalTargetIds(game: Game, training: boolean): Set<number> {
  * cue ball has unobstructed line of sight to the ghost ball, cut angle < ~82°, and the
  * object ball has a clear path to the pocket.
  */
-export function computeSnapTargets(game: Game, table: Table, cuePos: Vec2, training: boolean): SnapTarget[] {
+export function computeSnapTargets(game: Game, table: Table, cuePos: Vec2, training: boolean, calledPocket: number | null = null): SnapTarget[] {
   const legal = legalTargetIds(game, training)
   const balls = game.world.balls.map((b) => (b.id === 0 ? { ...b, p: { x: cuePos.x, y: cuePos.y }, potted: false } : b))
   const R = table.R
   const out: SnapTarget[] = []
   for (const b of balls) {
     if (!legal.has(b.id) || b.potted) continue
-    for (const pk of table.pockets) {
+    for (let pkIdx = 0; pkIdx < table.pockets.length; pkIdx++) {
+      // When the 8-ball is on in 8-ball match play, only snap onto the called pocket
+      if (!training && game.rules.kind === '8ball' && b.id === 8 && calledPocket !== null && pkIdx !== calledPocket) continue
+      const pk = table.pockets[pkIdx]!
       const px = pk.c.x - b.p.x
       const py = pk.c.y - b.p.y
       const pDist = Math.hypot(px, py)
