@@ -16,9 +16,9 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1326](https://img.shields.io/badge/Unit--Tests-1326-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1330](https://img.shields.io/badge/Unit--Tests-1330-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![Codezeilen: 32,6k](https://img.shields.io/badge/Codezeilen-32%2C6k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 23,6k](https://img.shields.io/badge/Testcode-23%2C6k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Testcode: 23,7k](https://img.shields.io/badge/Testcode-23%2C7k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.20.1-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.20.2-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -217,7 +217,8 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 
 ### Zielen und Stoßen
 
-- **Zielen:** übers Tuch ziehen (Maus) oder wischen (Touch). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
+- **Zielen:** übers Tuch ziehen (Maus) oder wischen (Touch — geschwindigkeitsabhängig: langsam für Mikro-Präzision, zügig für schnelle Drehungen). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
+- **Stoßkraft (Touch):** direkt an der weißen Kugel / Queue zurückziehen oder über die vertikale Kraft-Leiste am linken Bildschirmrand (0–100 %, ohne Verdecken der Kugel). Tippen mit einem zweiten Finger beim Ausholen bricht den Stoß sauber ab.
 - **Stoßen:** auf dem Spielball (oder der Queue) drücken, zurückziehen und loslassen. Die Kraft folgt allein der Länge des Auszugs; zurückschieben unter die Mindestlänge bricht ab.
 - **Effet und Erhöhung:** Scheibe und Schieber unten rechts (Erhöhung bis 71°). Liegt eine Kugel oder die Bande im Weg, hebt das Spiel die Queue selbst so weit an, dass sie darüber passt. Die Anzeige am Schieber zeigt immer die Erhöhung, mit der gestoßen wird; den eigenen Wunschwert gibt das Spiel zurück, sobald die Queue wieder frei liegt, und `↑`/`↓` verändern diesen Wunschwert.
 - **Zurücksetzen:** der ↺-Knopf an Scheibe und Schieber, die Taste `0` oder am Controller R3 setzt Effet auf die Mitte und die Erhöhung auf 5°. Das geht nur beim Zielen.
@@ -229,7 +230,7 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 
 - `C` oder der Kamera-Knopf wechselt Zielen → Oben → TV → vier Zuschauer (an der Längsseite, gegenüber, an der Ecke, hinter dem Kopfende). Im Hochformat auf dem Handy setzt die Zielkamera etwas weiter zurück und steiler an, damit Tischbreite und Taschen sichtbar bleiben; die Zuschauer schauen von den Enden über den Tisch.
 - Beim Stoß rahmt die Zielkamera alle Kugeln, die sich bewegen, und hält kurz, wenn alles liegt; erst dann kehrt sie zurück. Die TV-Kamera folgt den Kugeln.
-- Zoom: Mausrad, zwei Finger oder `+`/`−` (stufenlos von `0,35×` bis `3,2×` der Grunddistanz).
+- Zoom: Mausrad, zwei Finger (Pinch-to-Zoom; kurzer 2-Finger-Tap setzt auf `1×` zurück) oder `+`/`−` (stufenlos von `0,35×` bis `3,2×` der Grunddistanz). In der Draufsicht fokussiert das Hineinzoomen automatisch die weiße Kugel.
 - Wiederholung: `R` oder der Knopf zeigt den letzten Stoß aus der TV-Kamera, jede Taste bricht ab. Knappe Momente (eine Kugel klappert in der Tasche, eine bleibt an der Kante liegen) laufen kurz in Zeitlupe, nicht bei „Bewegung reduzieren“.
 
 ### Tastatur
@@ -257,23 +258,23 @@ Die Hinweise zeigen die Tasten des Controllers, der zuletzt benutzt wurde: Sony-
 | | PlayStation | Xbox |
 |---|---|---|
 | Zielen (fein: halten) | linker Stick ← → (L1) | linker Stick ← → (LB) |
-| Stoßkraft stufenlos (fein: halten) | linker Stick ↑ ↓ (L1) | linker Stick ↑ ↓ (LB) |
-| Stoßkraft in 1-%-Schritten | Steuerkreuz ↑ ↓ | Steuerkreuz ↑ ↓ |
-| Stoßen mit der eingestellten Kraft | ✕ antippen | A antippen |
-| Effet | rechter Stick | rechter Stick |
+| Stoßkraft stufenlos (fein: halten) | rechter Stick ↓ / ↑ (L1) | rechter Stick ↓ / ↑ (LB) |
+| Stoßen mit der eingestellten Kraft (ab 3 %) | ✕ antippen | A antippen |
+| Effet | R1 halten + rechter Stick | RB halten + rechter Stick |
 | Queue anheben / senken | R2 / L2 | RT / LT |
-| Effet und Erhöhung zurück | R3 | R3 (rechten Stick drücken) |
-| Zoom | L1 + Steuerkreuz ↑ ↓ | LB + Steuerkreuz ↑ ↓ |
+| Effet und Erhöhung zurück | ○ oder R3 | B oder R3 (rechten Stick drücken) |
+| Zoom | Steuerkreuz ↑ ↓ | Steuerkreuz ↑ ↓ |
 | Kamera | Share | Back / View |
 | Wiederholung (oder abbrechen) | △ | Y |
+| Loch neu ansagen (8-Ball) | □ | X |
 | Pause / Menü | Options | Menu |
 | Zurück, Dialog schließen | ○ | B |
 | Ball in Hand: schieben, setzen | linker Stick (oder Steuerkreuz in kleinen Schritten), ✕ | linker Stick (oder Steuerkreuz), A |
-| Ball in Hand neu setzen | R1 | RB |
+| Ball in Hand neu setzen | R1 kurz antippen | RB kurz antippen |
 
-- **Stoßkraft:** Statt ✕/A zu halten, stellt man die Kraft ein und tippt dann ✕/A an. Der linke Stick nach oben erhöht sie, nach unten senkt er sie, in beide Richtungen und jederzeit; voll ausgelenkt geht es in 0,6 s von 0 auf 100 %, mit L1/LB gehalten ein Viertel so schnell. Der Stick verändert die Kraft nur, wenn er mehr nach oben oder unten als zur Seite zeigt, so wandert sie beim Zielen nicht mit. Das Steuerkreuz ↑ ↓ ändert sie um je 1 %, gehalten nach 400 ms alle 60 ms. Die Kraft ist ein Ausholweg und läuft durch dieselbe Kennlinie wie die Maus: gleiche Weite, gleich starker Stoß. Unter der kleinsten Ausholweite gibt es keinen Stoß, deshalb geht sie nicht tiefer.
-- Jede Person behält ihre eigene Kraft, wie Effet und Erhöhung; eine neue Partie beginnt bei 35 %. R3 setzt nur Effet und Erhöhung zurück, die Kraft bleibt. Der Computer und der Online-Gegner verändern sie nicht.
-- Sobald ein Controller benutzt wurde, steht die Queue beim Zielen um die eingestellte Kraft zurückgezogen, und über dem Effet-Feld steht „Kraft 60 %“. Ein Antippen von ✕/A holt bis dorthin aus und stößt; Halten hat keine Bedeutung und löst keinen zweiten Stoß aus. Maus, Tastatur und Touch bleiben wie bisher.
+- **Stoßkraft:** Statt ✕/A zu halten, stellt man die Kraft mit dem rechten Stick ein und tippt dann ✕/A an. Rechten Stick nach hinten/unten ziehen erhöht die Kraft, nach vorne/oben drücken senkt sie; voll ausgelenkt geht es in 0,6 s von 0 auf 100 %, mit L1/LB gehalten 10× feiner. Jeder Zug beginnt sicher bei **0 %** (✕/A ist gesperrt, sodass keine versehentlichen Fehlstöße passieren); sobald man den rechten Stick zieht, schaltet die Kraft ab **3 %** scharf. Zurückdrücken unter 3 % entsichert wieder auf 0 %.
+- **Effet:** **R1 / RB gedrückt halten** und den rechten Stick bewegen (die eingestellte Stoßkraft bleibt dabei unverändert). ○/B oder R3 setzt Effet und Neigung zurück.
+- Sobald ein Controller benutzt wurde, steht die Queue beim Zielen um die eingestellte Kraft zurückgezogen, und über dem Effet-Feld steht „Kraft 60 %“ (bei 0 % gedimmt). Ein Antippen von ✕/A ab 3 % stößt ab; Halten hat keine Bedeutung und löst keinen zweiten Stoß aus. Maus, Tastatur und Touch bleiben wie bisher.
 - **Menüs und Dialoge:** Steuerkreuz oder linker Stick wählt das nächste Element in dieser Richtung, ✕/A bestätigt, ○/B oder Options/Menu geht zurück. ←/→ auf einem Umschalter oder Schieber wirkt wie mit der Tastatur. Gehaltene Richtungen wiederholen nach 400 ms alle 120 ms.
 - Die Entscheidung nach einem Foul lässt sich nicht wegdrücken, nur wählen.
 - **Ansage (8-Ball):** Steuerkreuz wählt die Tasche, ✕/A sagt sie an. **Farbwahl (Snooker):** Steuerkreuz ←/→ springt in die Farbleiste, ✕/A wählt.

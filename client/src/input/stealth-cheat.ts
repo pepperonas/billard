@@ -164,24 +164,37 @@ export class StealthComboDetector {
   }
 }
 
+export type StealthSource = 'pad' | 'lens'
+
 /**
- * Per-player stealth haptic cheat state for the current game:
+ * Per-player stealth haptic/lens cheat state for the current game:
  * - Activated for whichever player is currently at the table (never leaks to the other player).
+ * - Source `'pad'` (3× LT+RT): respects stealth settings (lens / rumble / both).
+ * - Source `'lens'` (3 s hold on Camera button): lens indicator only (no controller rumble).
  * - Cleared when the game ends or restarts (must be re-activated for the next round).
  * - Emits a crisp rumble when entering a valid shot ('good') and a subtle hold hum while staying on it.
  */
 export class StealthCheat {
-  private readonly activePlayers = new Set<string>()
+  private readonly activePlayers = new Map<string, StealthSource>()
   private wasGood = false
   private lastHoldAt = -Infinity
 
-  /** Activates stealth haptic cheat for `playerKey` until the game ends. */
-  activate(playerKey: string): void {
-    this.activePlayers.add(playerKey)
+  /** Activates stealth cheat for `playerKey` until the game ends (`source`: 'pad' or 'lens'). */
+  activate(playerKey: string, source: StealthSource = 'pad'): void {
+    this.activePlayers.set(playerKey, source)
+  }
+
+  sourceOf(playerKey: string | null): StealthSource | null {
+    return playerKey !== null ? (this.activePlayers.get(playerKey) ?? null) : null
   }
 
   isActive(playerKey: string | null): boolean {
     return playerKey !== null && this.activePlayers.has(playerKey)
+  }
+
+  /** True when activated via the 3 s Camera-button hold (lens-only indicator, no rumble). */
+  isLensOnly(playerKey: string | null): boolean {
+    return this.sourceOf(playerKey) === 'lens'
   }
 
   /** Resets all players (called at game over and when a new game starts). */

@@ -2,6 +2,17 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.20.2] - 2026-12-04
+
+### Added
+- **Reload State Persistence**: active offline games (2-player, vs AI, training — including ball positions, scores, trays, aim, and camera) as well as the start menu scroll position are now preserved across page reloads via `sessionStorage`.
+- **Dedicated Touch Power Rail**: added a sleek left-edge vertical power slider on touch devices with live `%` readout and cancel zone, plus two-finger tap-to-reset zoom, two-finger pull cancel, velocity-adaptive touch aiming, and subtle haptic feedback.
+
+### Changed
+- **Compact Smartphone HUD & Mobile Framing**: drastically slimmed the mobile scoreboard, camera pill, spin/elevation panel, and trajectory overlays for portrait and landscape phones, with tighter portrait camera margins and cue-focused top-view zoom.
+- **Cleaner Online Menu & Lobby**: eliminated duplicate create/join labels (`Neuer Raum` / `Mit Code` vs `Raum erstellen` / `Raum beitreten`), hid host-controlled game/location pickers when joining, added a pulsing lobby status and tap-to-copy room code card, and unified start menu button spacing.
+- **Refined Controller Mapping**: separated aiming (**Left Stick** left/right) from shot power (**Right Stick** pull back / push forward), moved spin to **RB / R1 + Right Stick**, and reset controller power to **0 %** per turn (arms from **3 %** so `A` / `✕` never fires accidentally).
+
 ## [1.20.1] - 2026-12-04
 
 ### Fixed

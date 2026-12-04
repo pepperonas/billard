@@ -46,6 +46,7 @@ import { createPadUi } from './app/pad-ui.ts'
 import type { PadVendor } from './input/pad-nav.ts'
 import { NO_INTENTS } from './input/intents.ts'
 import { loadStealthConfig, RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
+import { bindSettingsHold } from './ui/stealth-settings.ts'
 import { clearLiveState, loadLiveState, saveLiveState } from './app/persist.ts'
 import { setLegalIntercept } from './ui/legal.ts'
 
@@ -222,12 +223,21 @@ let cheat = false
 const stealthCheat = new StealthCheat()
 const camBtnEl = document.getElementById('cam-btn')
 let lastLens = ''
+let lensFlashUntil = 0
 const setLens = (v: '' | 'good' | 'bad') => {
   if (v === lastLens || !camBtnEl) return
   lastLens = v
   if (v) camBtnEl.dataset.lens = v
   else delete camBtnEl.dataset.lens
 }
+// Holding the Camera button for 3 s activates stealth lens-only mode for the active player (no controller needed)
+bindSettingsHold(camBtnEl, () => {
+  if (blocked()) return
+  const key = stealthPlayerKey()
+  if (!key) return
+  stealthCheat.activate(key, 'lens')
+  lensFlashUntil = performance.now() + 260
+})
 /** Current human player key for per-player stealth haptic cheat (null during AI/remote turn or game over). */
 const stealthPlayerKey = (): string | null => {
   const s = host.session
@@ -564,21 +574,29 @@ function frame(now: number): void {
   const cv = view === null ? session.cueView() : null
   st.cue.pose(cv)
   frameUi(uiDeps, host.ts, session, time)
-  // Stealth haptic cheat mode: completely invisible on screen (except the tiny 4px camera-lens tell), per-player, resets on game over
+  // Stealth haptic/lens cheat mode: invisible on screen (except the tiny 4px camera-lens tell), per-player, resets on game over
   if (session.shots.game.rules.phase === 'over') {
     stealthCheat.reset()
+    lensFlashUntil = 0
     setLens('')
   } else {
     const key = stealthPlayerKey()
     const stealthOn = view === null && !menuUp && !session.striking && !session.playing() && session.canAim() && stealthCheat.isActive(key)
     const verdict = stealthOn ? (session.trajectory()?.verdict ?? null) : null
     if (stealthOn) {
-      const cfg = loadStealthConfig()
-      setLens(stealthLensEnabled(cfg) ? (verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '') : '')
-      const fx = stealthCheat.tick(verdict, now)
-      if (fx && stealthRumbleEnabled(cfg)) pad.rumble(scaleRumble(fx, cfg.strength))
+      const lensOnly = stealthCheat.isLensOnly(key)
+      const flashing = now < lensFlashUntil
+      if (lensOnly) {
+        setLens(flashing ? 'good' : verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '')
+        stealthCheat.tick(null, now)
+      } else {
+        const cfg = loadStealthConfig()
+        setLens(stealthLensEnabled(cfg) ? (flashing ? 'good' : verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '') : '')
+        const fx = stealthCheat.tick(verdict, now)
+        if (fx && stealthRumbleEnabled(cfg)) pad.rumble(scaleRumble(fx, cfg.strength))
+      }
     } else {
-      setLens('')
+      setLens(now < lensFlashUntil ? 'good' : '')
       stealthCheat.tick(null, now)
     }
   }
