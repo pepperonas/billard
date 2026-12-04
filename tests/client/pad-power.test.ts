@@ -59,10 +59,12 @@ describe('pad power: the left stick up/down', () => {
     // LB: 10x finer (FINE = 0.1)
     expect(padPullNext(0.1, 1, 0, true, 0.2) - 0.1).toBeCloseTo((PULL_MAX / 0.6) * 0.2 * 0.1, 9)
   })
-  it('a D-pad step is 1 % of the pull range; the percent shown is rounded', () => {
+  it('a D-pad step is 1 % of the pull range (0.1 % with LB fine); the percent shown is rounded', () => {
     expect(PAD_STEP).toBe(0.01)
     expect(padPullNext(PULL_MAX * 0.5, 0, 1, false, 0)).toBeCloseTo(PULL_MAX * 0.51, 9)
     expect(padPullNext(PULL_MAX * 0.5, 0, -3, false, 0)).toBeCloseTo(PULL_MAX * 0.47, 9)
+    expect(padPullNext(PULL_MAX * 0.5, 0, 1, true, 0)).toBeCloseTo(PULL_MAX * 0.501, 9)
+    expect(padPullNext(PULL_MAX * 0.5, 0, -5, true, 0)).toBeCloseTo(PULL_MAX * 0.495, 9)
     expect(padPercent(PULL_MAX * 0.604)).toBe(60)
     expect(padPercent(PAD_PULL_DEFAULT)).toBe(35)
   })

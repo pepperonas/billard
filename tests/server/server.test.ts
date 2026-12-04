@@ -226,6 +226,31 @@ describe('server: websocket', () => {
     expect(sa.hash).toBe(gameHash(s.rooms.room(code)!.game!))
   })
 
+  it('sustained 30 Hz live pose bursts stay well below MAX_RATE and relay without closing', async () => {
+    const s = await boot()
+    const a = new Client(s.port)
+    const b = new Client(s.port)
+    await Promise.all([a.opened(), b.opened()])
+    a.send({ t: 'create', v: 'dev', kind: '8ball', name: 'A' })
+    const code = (await a.until('room')).code
+    b.send({ t: 'join', v: 'dev', code, name: 'B' })
+    await Promise.all([a.until('start'), b.until('start')])
+    for (let i = 0; i < 45; i++) {
+      const ang = i * 0.02
+      a.send({ t: 'live', pose: { phase: 'aim', dir: { x: Math.cos(ang), y: Math.sin(ang) }, back: 0.05, a: 0, b: 0, elev: 0.087 } })
+    }
+    const targetX = Math.cos(44 * 0.02)
+    const deadline = Date.now() + 2000
+    while (b.msgs.filter((m) => m.t === 'live').length < 45 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    const lives = b.msgs.filter((m): m is Extract<ServerMsg, { t: 'live' }> => m.t === 'live')
+    expect(lives.length).toBe(45)
+    expect(lives.at(-1)!.seat).toBe(0)
+    expect(lives.at(-1)!.pose.dir?.x).toBeCloseTo(targetX, 6)
+    expect(a.ws.readyState).toBe(1)
+  })
+
   it('more than the allowed rate in one second closes with 1008', async () => {
     const s = await boot()
     const c = new Client(s.port)

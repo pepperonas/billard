@@ -120,6 +120,31 @@ describe('MagneticSnap', () => {
     expect(angleOf(freed)).toBeGreaterThan(SNAP_ENTER)
   })
 
+  it('locks onto the nearest crossed target when a fast sweep crosses multiple targets', () => {
+    const m = new MagneticSnap()
+    const tNear: SnapTarget = { angle: 0.0, dir: dirOf(0.0), ballId: 1 }
+    const tFar: SnapTarget = { angle: 0.25, dir: dirOf(0.25), ballId: 2 }
+    // Sweep from -0.15 across both 0.0 and 0.25 in one event -> catches tNear first
+    const locked = m.turn(dirOf(-0.15), 0.5, false, [tFar, tNear], [], 'neutral', 2.2)
+    expect(m.snapped).toBe(true)
+    expect(locked).toEqual(tNear.dir)
+  })
+
+  it('scales verdictLock break-free threshold with exitScale', () => {
+    const m = new MagneticSnap()
+    const d0 = dirOf(0.5)
+    m.turn(d0, 0.01, false, [], [], 'neutral', 2.2)
+    const d1 = m.turn(d0, 0.01, false, [], [], 'good', 2.2)
+    expect(m.snapped).toBe(true)
+    // Normal VERDICT_EXIT is still held when exitScale = 2.2
+    const d2 = m.turn(d1, VERDICT_EXIT, false, [], [], 'good', 2.2)
+    expect(m.snapped).toBe(true)
+    // Pushing past VERDICT_EXIT * 2.2 releases cleanly
+    const d3 = m.turn(d2, VERDICT_EXIT * 1.5, false, [], [], 'good', 2.2)
+    expect(m.snapped).toBe(false)
+    expect(angleOf(d3)).toBeGreaterThan(0.5)
+  })
+
   it('steps aside during fine aim', () => {
     const m = new MagneticSnap()
     m.turn(dirOf(0.01), -0.01, false, [target0])
