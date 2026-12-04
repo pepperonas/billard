@@ -295,7 +295,7 @@ export function createSession(d: SessionDeps) {
     snapCache = { key, targets, hazards }
     return snapCache
   }
-  function turnAim(angle: number, fine: boolean): void {
+  function turnAim(angle: number, fine: boolean, fromPointer = false): void {
     if (!d.cheat?.()) {
       magnet.reset()
       aim.turn(angle, fine)
@@ -303,7 +303,7 @@ export function createSession(d: SessionDeps) {
     }
     const { targets, hazards } = snapField()
     const curVerdict = trajCache?.data.verdict ?? 'neutral'
-    aim.setDir(magnet.turn(aim.state.dir, angle, fine, targets, hazards, curVerdict))
+    aim.setDir(magnet.turn(aim.state.dir, angle, fine, targets, hazards, curVerdict, fromPointer ? 2.2 : 1))
   }
   function trajectory(): TrajectoryData | null {
     if (!canAim()) return null
@@ -910,7 +910,7 @@ export function createSession(d: SessionDeps) {
         cloth: (e) => clothPoint(canvas, camera, table.R, e),
         cueSim: cuePos,
         turn(angle, fine) {
-          turnAim(angle, fine)
+          turnAim(angle, fine, true)
           aimChanged()
         },
         pull: (m) => pull.move(m),
@@ -1044,7 +1044,7 @@ export function createSession(d: SessionDeps) {
         keyPulling = true
         pull.begin()
       }
-      pull.move(s.pull + (PULL_MAX / KEY_PULL_TIME) * dt)
+      pull.move(s.pull + (PULL_MAX / KEY_PULL_TIME) * fineK * dt)
     } else if (keyPulling) {
       keyPulling = false
       pull.release()

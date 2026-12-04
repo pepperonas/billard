@@ -1,6 +1,6 @@
 import type { Vec2 } from '../../../shared/sim/index.ts'
 import { segmentDistance } from '../render/picking.ts'
-import { pullOf } from './aim.ts'
+import { FINE, PULL_MAX } from './aim.ts'
 
 /**
  * Mouse and touch on the table. A press on the cue ball (within twice its radius on screen, at least a 44 px target)
@@ -93,7 +93,7 @@ export const LONG_PRESS_SLOP = 8
 type Drag =
   | { kind: 'place'; id: number }
   | { kind: 'move'; id: number; ball: number }
-  | { kind: 'pull'; id: number; start: Px; back: Px; pxPerM: number }
+  | { kind: 'pull'; id: number; last: Px; pull: number; back: Px; pxPerM: number }
   | { kind: 'turn'; id: number; last: Px; lastCloth: Vec2 | null }
   | { kind: 'two'; ids: [number, number]; d0: number; mid: Px; lastCloth: Vec2 | null; pinch: boolean }
 
@@ -184,7 +184,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     const onCue = cue && segmentDistance(p, cue.a, cue.b) <= Math.max(MIN_TARGET_PX, cue.r)
     if (grabsBall(Math.hypot(p.x - c.x, p.y - c.y), c.r) || onCue) {
       const ax = d.pullAxis()
-      drag = { kind: 'pull', id: e.pointerId, start: p, back: ax.back, pxPerM: ax.pxPerM }
+      drag = { kind: 'pull', id: e.pointerId, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM }
       d.beginPull(ax.pxPerM)
     } else drag = { kind: 'turn', id: e.pointerId, last: p, lastCloth: d.cloth(e) }
     if (ball !== null) {
@@ -238,7 +238,10 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       return
     }
     if (drag.kind === 'pull' && e.pointerId === drag.id) {
-      const m = pullOf({ x: p.x - drag.start.x, y: p.y - drag.start.y }, drag.back, drag.pxPerM)
+      const step = ((p.x - drag.last.x) * drag.back.x + (p.y - drag.last.y) * drag.back.y) / drag.pxPerM
+      drag.last = p
+      drag.pull = Math.max(0, Math.min(PULL_MAX, drag.pull + step * (e.shiftKey ? FINE : 1)))
+      const m = drag.pull
       // a pull, however slow and small, is a stroke being drawn: the pending pick-up of the cue ball is off (from
       // REPICK_PULL_PX along the pull axis — below that a resting finger's jitter, which must not spoil a long press)
       if (m * drag.pxPerM >= REPICK_PULL_PX && press?.repick && press.id === e.pointerId) clearPress()

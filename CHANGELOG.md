@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.19.3] - 2026-12-04
+
+### Fixed
+- **10× Precision Mode on Shot Power**: holding **Shift** while pulling back the cue (mouse drag or `Space`) and holding **LB / L1** while adjusting controller shot power now both scale power adjustments by 10× (`0.1×`) for fine dosing.
+
 ## [1.19.2] - 2026-12-04
 
 ### Changed

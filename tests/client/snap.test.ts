@@ -102,6 +102,24 @@ describe('MagneticSnap', () => {
     expect(angleOf(blockedSkull)).toBeCloseTo(-0.3, 6)
   })
 
+  it('catches targets swept across in a single fast pointer event and scales hold strength with exitScale', () => {
+    const m = new MagneticSnap()
+    // Fast mouse drag sweeps from -0.20 rad straight across 0 to +0.20 rad in one event -> locks onto target0
+    const locked = m.turn(dirOf(-0.2), 0.4, false, [target0], [], 'neutral', 2.2)
+    expect(m.snapped).toBe(true)
+    expect(locked).toEqual(target0.dir)
+
+    // With exitScale = 2.2, a normal SNAP_EXIT push stays firmly locked
+    const stillLocked = m.turn(locked, SNAP_EXIT, false, [target0], [], 'neutral', 2.2)
+    expect(m.snapped).toBe(true)
+    expect(stillLocked).toEqual(target0.dir)
+
+    // Pushing past SNAP_EXIT * 2.2 releases cleanly
+    const freed = m.turn(stillLocked, SNAP_EXIT * 1.5, false, [target0], [], 'neutral', 2.2)
+    expect(m.snapped).toBe(false)
+    expect(angleOf(freed)).toBeGreaterThan(SNAP_ENTER)
+  })
+
   it('steps aside during fine aim', () => {
     const m = new MagneticSnap()
     m.turn(dirOf(0.01), -0.01, false, [target0])

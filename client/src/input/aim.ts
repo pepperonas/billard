@@ -27,7 +27,7 @@ export const CANCEL_PULL = 0.01
 export const FINE = 0.1
 /** The controller's power (its pull, set by stick and D-pad, struck by an A tap): a new game starts at 35 % of PULL_MAX. */
 export const PAD_PULL_DEFAULT = 0.35 * PULL_MAX
-/** Full stick deflection takes this long from 0 to PULL_MAX (s); LB (fine) a quarter of the rate. */
+/** Full stick deflection takes this long from 0 to PULL_MAX (s); LB (fine) is 10x slower (FINE). */
 export const PAD_POWER_TIME = 0.6
 /** One D-pad step: this share of PULL_MAX. */
 export const PAD_STEP = 0.01
@@ -36,7 +36,8 @@ export const PAD_STEP = 0.01
  * minimum (CANCEL_PULL: under it there is no stroke) and PULL_MAX.
  */
 export function padPullNext(pull: number, rate: number, steps: number, fine: boolean, dt: number): number {
-  const next = pull + rate * (PULL_MAX / PAD_POWER_TIME) * dt * (fine ? 0.25 : 1) + steps * PAD_STEP * PULL_MAX
+  const k = fine ? FINE : 1
+  const next = pull + rate * (PULL_MAX / PAD_POWER_TIME) * dt * k + steps * PAD_STEP * PULL_MAX * k
   return clamp(next, CANCEL_PULL, PULL_MAX)
 }
 /** The controller's power as shown: whole percent of PULL_MAX. */

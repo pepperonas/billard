@@ -181,9 +181,12 @@ export class MagneticSnap {
     targets: readonly SnapTarget[],
     hazards: readonly HazardZone[] = [],
     curVerdict: ShotVerdict = 'neutral',
+    exitScale = 1,
   ): Vec2 {
     const step = fine ? rawAngle * FINE_FACTOR : rawAngle
     const curAngle = Math.atan2(curDir.y, curDir.x)
+    const snapExit = SNAP_EXIT * exitScale
+    const verdictExit = VERDICT_EXIT * exitScale
 
     // Fine aim always gives unobstructed manual micro-control
     if (fine) {
@@ -206,13 +209,13 @@ export class MagneticSnap {
       this.barrier = 0
       this.barrierHazard = null
       this.escape += step
-      if (Math.abs(this.escape) < SNAP_EXIT) {
+      if (Math.abs(this.escape) < snapExit) {
         this.prevVerdict = curVerdict
         return this.locked.dir
       }
       // Clean break-free: nudge smoothly out without snapping right back into the same target
       const outDir = Math.sign(this.escape) || 1
-      const a = this.locked.angle + outDir * (SNAP_ENTER + 0.012) + (this.escape - outDir * SNAP_EXIT)
+      const a = this.locked.angle + outDir * (SNAP_ENTER + 0.012) + (this.escape - outDir * snapExit)
       this.releasedTarget = this.locked
       this.releasedAngle = this.locked.angle
       this.locked = null
@@ -230,13 +233,13 @@ export class MagneticSnap {
         this.barrier = 0
         this.barrierHazard = null
         this.escape += step
-        if (Math.abs(this.escape) < VERDICT_EXIT) {
+        if (Math.abs(this.escape) < verdictExit) {
           this.prevVerdict = curVerdict
           return this.verdictLock.dir
         }
         // Clean break-free from the hit detent
         const outDir = Math.sign(this.escape) || 1
-        const a = this.verdictLock.angle + outDir * 0.018 + (this.escape - outDir * VERDICT_EXIT)
+        const a = this.verdictLock.angle + outDir * 0.018 + (this.escape - outDir * verdictExit)
         this.releasedAngle = this.verdictLock.angle
         this.verdictLock = null
         this.escape = 0
@@ -252,10 +255,10 @@ export class MagneticSnap {
       this.barrier = 0
       this.barrierHazard = null
       this.prevVerdict = curVerdict
-      if (Math.abs(this.escape) < VERDICT_EXIT) return this.verdictLock.dir
+      if (Math.abs(this.escape) < verdictExit) return this.verdictLock.dir
       // Very fast swipe in a single frame: still let it break free cleanly
       const outDir = Math.sign(this.escape) || 1
-      const a = curAngle + outDir * 0.018 + (this.escape - outDir * VERDICT_EXIT)
+      const a = curAngle + outDir * 0.018 + (this.escape - outDir * verdictExit)
       this.releasedAngle = curAngle
       this.verdictLock = null
       this.escape = 0
@@ -312,6 +315,28 @@ export class MagneticSnap {
 
     // 4. Strong magnetic attraction & lock-in onto valid direct pocket targets
     if (targets.length > 0) {
+      // Catch targets swept across in a single event (e.g. mouse drag) so fast movement never tunnels past a pocket line
+      if (Math.abs(effStep) > 1e-6) {
+        let crossed: SnapTarget | null = null
+        let crossedDist = Infinity
+        const dirSign = Math.sign(effStep)
+        const sweep = Math.abs(effStep)
+        for (const t of targets) {
+          if (t === this.releasedTarget) continue
+          const toT = wrapAngle(t.angle - curAngle)
+          if (toT * dirSign > 0 && Math.abs(toT) <= sweep && Math.abs(toT) < crossedDist) {
+            crossedDist = Math.abs(toT)
+            crossed = t
+          }
+        }
+        if (crossed) {
+          this.locked = crossed
+          this.escape = 0
+          this.prevVerdict = curVerdict
+          return crossed.dir
+        }
+      }
+
       let best: SnapTarget | null = null
       let bestDiff = SNAP_ATTRACT
       for (const t of targets) {
