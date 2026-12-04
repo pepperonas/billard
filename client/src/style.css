@@ -59,8 +59,8 @@ html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-
 .ico-cam { width: 16px; height: 11px; border: 2px solid currentColor; border-radius: 3px; box-sizing: border-box; }
 .ico-replay { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; box-sizing: border-box; }
 .ico-replay::after { content: ''; position: absolute; right: -4px; top: -2px; border: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; transform: rotate(20deg); }
-.ico-cam::after { content: ''; position: absolute; left: 3px; top: 1.5px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transition: background-color .14s, box-shadow .14s; }
-#cam-btn[data-lens='good'] .ico-cam::after { background: #5ef2a8; box-shadow: 0 0 6px rgba(94, 242, 168, .85); }
+.ico-cam::after { content: ''; position: absolute; left: 3px; top: 1.5px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transition: opacity .12s, background-color .14s, box-shadow .14s; }
+#cam-btn[data-lens='good'] .ico-cam::after { opacity: 0; }
 #cam-btn[data-lens='bad'] .ico-cam::after { background: #ff6b6b; box-shadow: 0 0 6px rgba(255, 107, 107, .85); }
 
 /* the scoreboard */
