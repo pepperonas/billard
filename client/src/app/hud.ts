@@ -189,10 +189,12 @@ export function editable(target: EventTarget | null): boolean {
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
 }
 
+let cheatChordHeld = false
+
 /** Key C cycles the camera: one press, one step (a held key repeats), not with a modifier, not while typing or in a dialog. */
 export function bindCameraKey(cycle: () => void, blocked: () => boolean = () => false): void {
   window.addEventListener('keydown', (e) => {
-    if (!e.shiftKey && (e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) cycle()
+    if (!e.shiftKey && !cheatChordHeld && (e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) cycle()
   })
 }
 
@@ -203,13 +205,23 @@ export function bindGuideKey(cycle: () => void, blocked: () => boolean = () => f
   })
 }
 
-/** Hold Shift + press C toggles the full-trajectory preview without cycling the camera (mirrors LB + Select on pad). */
+/** Hold Shift + press C OR hold X + press C toggles the full-trajectory preview without cycling the camera. */
 export function bindCheatKey(toggle: () => void, blocked: () => boolean = () => false): void {
   window.addEventListener('keydown', (e) => {
-    if (e.shiftKey && e.code === 'KeyC' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) {
+    if (e.code === 'KeyX' && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target)) {
+      cheatChordHeld = true
+      return
+    }
+    if ((e.shiftKey || cheatChordHeld) && e.code === 'KeyC' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) {
       e.stopImmediatePropagation()
       toggle()
     }
+  })
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyX') cheatChordHeld = false
+  })
+  window.addEventListener('blur', () => {
+    cheatChordHeld = false
   })
 }
 
