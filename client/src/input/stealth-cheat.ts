@@ -184,6 +184,22 @@ export class StealthCheat {
     this.activePlayers.set(playerKey, source)
   }
 
+  /** Deactivates stealth cheat for `playerKey`. */
+  deactivate(playerKey: string): void {
+    this.activePlayers.delete(playerKey)
+    this.wasGood = false
+  }
+
+  /** Toggles stealth cheat for `playerKey`. Returns true if now active, false if deactivated. */
+  toggle(playerKey: string, source: StealthSource = 'pad'): boolean {
+    if (this.activePlayers.has(playerKey)) {
+      this.deactivate(playerKey)
+      return false
+    }
+    this.activate(playerKey, source)
+    return true
+  }
+
   sourceOf(playerKey: string | null): StealthSource | null {
     return playerKey !== null ? (this.activePlayers.get(playerKey) ?? null) : null
   }

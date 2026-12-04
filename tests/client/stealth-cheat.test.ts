@@ -139,4 +139,19 @@ describe('StealthCheat (per-player, game-end reset, haptic ticks)', () => {
     expect(sc.isLensOnly('p0')).toBe(false)
     expect(sc.sourceOf('p1')).toBeNull()
   })
+
+  it('toggle activates and deactivates cleanly per player', () => {
+    const sc = new StealthCheat()
+    expect(sc.toggle('p0', 'lens')).toBe(true)
+    expect(sc.isActive('p0')).toBe(true)
+    expect(sc.isLensOnly('p0')).toBe(true)
+    // second toggle deactivates p0
+    expect(sc.toggle('p0', 'lens')).toBe(false)
+    expect(sc.isActive('p0')).toBe(false)
+    // controller toggle activates and deactivates p1 independently
+    expect(sc.toggle('p1', 'pad')).toBe(true)
+    expect(sc.isActive('p1')).toBe(true)
+    expect(sc.toggle('p1', 'pad')).toBe(false)
+    expect(sc.isActive('p1')).toBe(false)
+  })
 })
