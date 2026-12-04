@@ -702,12 +702,13 @@ export function createSession(d: SessionDeps) {
     if (!aiTurn || !(shots instanceof ShotController)) return
     if (own()) aimChanged()
     const s = aim.state
+    const rv = remoteView
     const act = aiTurn.update(dt, {
       game: shots.game,
       phase: phase(),
       // the computer waits for the camera's hold after a stroke too (the player sees where the balls stopped)
       blocked: (d.aiBlock !== false && d.blocked()) || d.lost() || replay !== null || strike !== null || rig.holding,
-      aim: { dir: s.dir, a: s.a, b: s.b, elev: s.elev },
+      aim: rv ? { dir: rv.dir, a: rv.a, b: rv.b, elev: rv.elev } : { dir: s.dir, a: s.a, b: s.b, elev: s.elev },
     })
     if (act) applyAi(act, shots)
     // a position the computer gave up (R9) is the person's: the ball-in-hand suggestion comes back
@@ -785,16 +786,19 @@ export function createSession(d: SessionDeps) {
   /** Online opponent's live smoothed cue/aim state while it is their turn (never includes cheat trajectories). */
   let remoteView: { dir: Vec2; back: number; a: number; b: number; elev: number } | null = null
   let remoteGuide: GuideData | null = null
+  let remoteGuideKey = ''
   let liveSentAt = -1
   let liveLastKey = ''
+  let liveLastPhase = ''
 
   function syncLive(dt: number): void {
     if (!online || !interactive) return
     const atRestPhase = !strike && !replay && phase() !== 'running'
-    // 1. Broadcast our own live aim/place/call pose (max ~15 Hz, deduplicated, never sends cheat trajectory)
+    // 1. Broadcast our own live aim/place/call pose (max ~30 Hz, deduplicated, immediate on phase/call switch, never sends cheat trajectory)
     if (!locked() && atRestPhase) {
       remoteView = null
       remoteGuide = null
+      remoteGuideKey = ''
       const ph = phase()
       if (ph === 'aim' || ph === 'nominate' || ph === 'place' || ph === 'call') {
         const s = aim.state
@@ -821,8 +825,10 @@ export function createSession(d: SessionDeps) {
           }
           key = `a|${s.dir.x.toFixed(4)},${s.dir.y.toFixed(4)}|${bk.toFixed(3)}|${s.a.toFixed(2)},${s.b.toFixed(2)}|${s.elev.toFixed(3)}|${callVal ?? ''}`
         }
-        if (key !== liveLastKey && (liveSentAt < 0 || clock - liveSentAt >= 0.065)) {
+        const phaseSwitched = ph !== liveLastPhase
+        if (key !== liveLastKey && (phaseSwitched || liveSentAt < 0 || clock - liveSentAt >= 0.033)) {
           liveLastKey = key
+          liveLastPhase = ph
           liveSentAt = clock
           online.sendLive(pose)
         }
@@ -830,12 +836,14 @@ export function createSession(d: SessionDeps) {
       return
     }
     liveLastKey = ''
+    liveLastPhase = ''
 
     // 2. Smoothly render the opponent's live pose on their turn
     const rl = aiOn() && atRestPhase ? online.opponentLive : null
     if (!rl || rl.phase !== 'aim' || !rl.dir) {
       remoteView = null
       remoteGuide = null
+      remoteGuideKey = ''
       return
     }
     const dl = Math.hypot(rl.dir.x, rl.dir.y)
@@ -849,7 +857,7 @@ export function createSession(d: SessionDeps) {
     if (!remoteView) {
       remoteView = { dir: { x: tx, y: ty }, back: tBack, a: tA, b: tB, elev: tElev }
     } else {
-      const k = 1 - Math.exp(-Math.max(0, dt) * 18)
+      const k = 1 - Math.exp(-Math.max(0, dt) * 24)
       const nx = remoteView.dir.x + (tx - remoteView.dir.x) * k
       const ny = remoteView.dir.y + (ty - remoteView.dir.y) * k
       const nl = Math.hypot(nx, ny) || 1
@@ -859,12 +867,16 @@ export function createSession(d: SessionDeps) {
       remoteView.b += (tB - remoteView.b) * k
       remoteView.elev += (tElev - remoteView.elev) * k
     }
-    const w = shots.game.world
     const p = cuePos()
-    const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
-    const c = firstContact({ balls }, table, 0, remoteView.dir, p)
-    remoteGuide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, remoteView.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
-    rig.aim(p, remoteView.dir, remoteView.elev, d.oldAim ? undefined : c?.kind === 'ball' ? [c.ghost, c.ball] : [])
+    const gKey = `${shots.game.shotNo}|${p.x.toFixed(4)},${p.y.toFixed(4)}|${remoteView.dir.x.toFixed(4)},${remoteView.dir.y.toFixed(4)}|${remoteView.elev.toFixed(3)}`
+    if (gKey !== remoteGuideKey) {
+      remoteGuideKey = gKey
+      const w = shots.game.world
+      const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
+      const c = firstContact({ balls }, table, 0, remoteView.dir, p)
+      remoteGuide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, remoteView.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
+      rig.aim(p, remoteView.dir, remoteView.elev, d.oldAim ? undefined : c?.kind === 'ball' ? [c.ghost, c.ball] : [])
+    }
   }
 
   function cueView(): CueView | null {
@@ -1102,7 +1114,7 @@ export function createSession(d: SessionDeps) {
     if (pots) shots.pots.seed(pots)
   }
   const offOnline = online?.on((e) => {
-    if (disposed) return
+    if (disposed || e.t === 'live') return
     if (e.t === 'state') adoptServer(structuredClone(e.game))
     else changed()
     reseedPots()
@@ -1389,11 +1401,11 @@ export function createSession(d: SessionDeps) {
       }
       if (strike) {
         strike.t += dt
-        if (!strike.hit && strike.t >= STRIKE_TIME) {
+        if (strike.t < STRIKE_TIME || !strike.ready) return { step: dt, played: false }
+        if (!strike.hit) {
           strike.hit = true
           d.sound?.strike(strike.power)
         }
-        if (strike.t < STRIKE_TIME || !strike.ready) return { step: dt, played: false }
         strike = null
         playT = 0
         lastPosT = 0 // the playback clock starts again: the tv lean's speed is measured from here

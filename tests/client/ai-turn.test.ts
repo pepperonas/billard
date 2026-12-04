@@ -330,6 +330,19 @@ describe('AiTurn', () => {
       expect(runner.think.mock.calls.map((c) => c[2])).toEqual([g.seed]) // no second request with seed + 1
     })
 
+    it('remote: strikes rapidly (~0.1s) instead of playing the 1.2s computer AI animation', async () => {
+      const g = game(1)
+      const runner = onDemand()
+      const ai = new AiTurn({ player: 1, level: 0, runner, minThink: 0, remote: true })
+      const aim = { dir: { ...input.shot.dir }, a: 0, b: 0, elev: 0.087 }
+      const ctx = () => ({ game: g, phase: 'aim' as ShotPhase, blocked: false, aim })
+      ai.update(DT, ctx())
+      runner.answer(0, shotMove)
+      await flush()
+      const frames = await run(ai, 0.25, ctx)
+      expect(strikesOf(frames)).toEqual([input])
+    })
+
     it('remote: refused() drops back to idle and asks the server again instead of hanging in done', async () => {
       const g = game(1)
       const runner = onDemand()

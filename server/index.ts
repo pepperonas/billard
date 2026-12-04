@@ -11,7 +11,7 @@ import { makeSend } from './send.ts'
 import { AccountStore, createApi, type GoogleConfig } from './accounts.ts'
 
 /** More messages than this in one second from one connection are not a person playing. */
-export const MAX_RATE = 60
+export const MAX_RATE = 100
 /** Open connections from one address: generous, because a mobile carrier puts many players behind one. */
 export const MAX_PER_ADDRESS = 32
 const HEARTBEAT_MS = 15_000
@@ -139,7 +139,7 @@ export function start(o: StartOptions): Promise<Running> {
   // server's errors on itself (and would throw there with nobody listening)
   let listenFailed: ((e: unknown) => void) | null = null
   http.once('error', (e) => listenFailed?.(e))
-  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MESSAGE })
+  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MESSAGE, perMessageDeflate: false })
   // runtime errors after the listen (the websocket server's own, and the http server's, which it re-emits): logged, the
   // process goes on; a listen error goes to `start`'s promise instead
   wss.on('error', (err) => {
@@ -148,6 +148,7 @@ export function start(o: StartOptions): Promise<Running> {
   const alive = new WeakMap<WebSocket, boolean>()
   const perIp = new Map<string, number>()
   wss.on('connection', (ws, req) => {
+    req.socket.setNoDelay(true)
     const raw = ipOf(req.socket.remoteAddress, req.headers['x-real-ip'])
     const ip = addressKey(raw)
     const open = (perIp.get(ip) ?? 0) + 1

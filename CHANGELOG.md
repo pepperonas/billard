@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.20.0] - 2026-12-04
+
+### Changed
+- **Low-Latency Online Mode**:
+  - Replaced the 1.2 s AI-style aim/pull animation for online opponent strokes with a seamless ~0.10 s handoff directly from the streamed live cue pose, eliminating the >1 s desync between both players.
+  - Upgraded live aim/pull streaming from 15 Hz to **30 Hz** with instant phase/call switches, eliminated redundant per-frame `firstContact`/DOM churn on incoming live poses, and synchronized strike audio with ball impulse when network RTT exceeds 90 ms.
+  - Enabled `TCP_NODELAY` (`setNoDelay(true)`), disabled per-message deflate, raised the per-socket rate headroom (`MAX_RATE = 100`), and disabled nginx WebSocket proxy buffering (`proxy_buffering off; tcp_nodelay on;`).
+
 ## [1.19.3] - 2026-12-04
 
 ### Fixed

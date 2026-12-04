@@ -10,6 +10,9 @@ import { fallbackMove } from './ai-fallback.ts'
 export const AIM_TIME = 0.7
 /** Seconds the cue is drawn back to the pull of the chosen power. */
 export const PULL_TIME = 0.5
+/** Snappy online-opponent cue handoff (live pose already streamed while they aimed). */
+export const REMOTE_AIM_TIME = 0.1
+export const REMOTE_PULL_TIME = 0.06
 /** Seconds „Computer denkt …“ shows at least, even when the answer is there at once. */
 export const MIN_THINK = 0.8
 
@@ -231,8 +234,15 @@ export class AiTurn {
       a.from = ctx.aim ? { dir: { ...ctx.aim.dir }, a: ctx.aim.a, b: ctx.aim.b, elev: ctx.aim.elev } : a.to
       a.t = 0
     } else a.t += dt
-    if (a.t < AIM_TIME) return { kind: 'aim', ...blend(a.from, a.to, smooth(a.t / AIM_TIME)), pull: 0 }
-    if (a.t < AIM_TIME + PULL_TIME) return { kind: 'aim', ...a.to, dir: { ...a.to.dir }, pull: a.pull * smooth((a.t - AIM_TIME) / PULL_TIME) }
+    let aimT = AIM_TIME
+    let pullT = PULL_TIME
+    if (this.remote) {
+      const aligned = a.from.dir.x * a.to.dir.x + a.from.dir.y * a.to.dir.y > 0.999
+      aimT = aligned ? 0.03 : REMOTE_AIM_TIME
+      pullT = REMOTE_PULL_TIME
+    }
+    if (a.t < aimT) return { kind: 'aim', ...blend(a.from, a.to, smooth(a.t / aimT)), pull: 0 }
+    if (a.t < aimT + pullT) return { kind: 'aim', ...a.to, dir: { ...a.to.dir }, pull: a.pull * smooth((a.t - aimT) / pullT) }
     if (!a.full) {
       a.full = true
       return { kind: 'aim', ...a.to, dir: { ...a.to.dir }, pull: a.pull }
