@@ -1021,14 +1021,15 @@ export function createSession(d: SessionDeps) {
       turnAim(it.turn * TURN_RATE * dt, it.fine)
       moved = true
     }
+    const fineK = it.fine ? 0.1 : 1
     if (it.spinX || it.spinY) {
-      aim.setSpin(s.a + it.spinX * SPIN_RATE * dt, s.b + it.spinY * SPIN_RATE * dt)
+      aim.setSpin(s.a + it.spinX * SPIN_RATE * fineK * dt, s.b + it.spinY * SPIN_RATE * fineK * dt)
       moved = true
     }
     if (it.elev) {
       // ↑/↓ change the wish: from a cue lifted at the rail they step from what was asked for, not from the lift
       const from = d.elevFromShown ? s.elev : aim.wished
-      aim.setElev(Math.min(ELEV_MAX, Math.max(0, from + it.elev * ELEV_RATE * dt)))
+      aim.setElev(Math.min(ELEV_MAX, Math.max(0, from + it.elev * ELEV_RATE * fineK * dt)))
       moved = true
     }
     if (moved) aimChanged()

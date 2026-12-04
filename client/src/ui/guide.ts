@@ -137,7 +137,7 @@ const de: GuideSection[] = [
       {
         ul: [
           'Zu zweit: Ihr spielt abwechselnd am selben Gerät. Jeder behält sein eigenes Effet.',
-          'Gegen Computer: Im ersten Spiel stößt du an. Die Stärke reicht von Anfänger über Amateur und Fortgeschritten bis Profi. Der Anfänger verfehlt oft, der Profi trifft fast alles und denkt einen Stoß voraus.',
+          'Gegen Computer: Im ersten Spiel stößt du an. Die Stärke reicht von Anfänger über Amateur und Experte bis Profi. Der Anfänger verfehlt oft, der Profi trifft fast alles und denkt einen Stoß voraus.',
           'Online: „Raum erstellen“ gibt dir einen Code aus sechs Zeichen und einen Link. Schick den Link, oder dein Gegner wählt „Beitreten“ und tippt den Code ein. Wer den Raum erstellt, stößt an. Für jeden Stoß gibt es 60 Sekunden.',
           'Training: freie Stöße ohne Regeln. „Zurück“ nimmt einen Stoß zurück, „Aufstellen“ baut neu auf, Kugeln verschiebst du mit langem Drücken oder Alt-Ziehen.',
         ],
@@ -286,7 +286,7 @@ const en: GuideSection[] = [
       {
         ul: [
           'Two players: you take turns on the same device. Each keeps their own spin.',
-          'Vs computer: you break in the first frame. The strength goes from Beginner through Amateur and Advanced to Pro. The beginner misses often, the pro hits almost everything and thinks a stroke ahead.',
+          'Vs computer: you break in the first frame. The strength goes from Beginner through Amateur and Expert to Pro. The beginner misses often, the pro hits almost everything and thinks a stroke ahead.',
           'Online: “Create room” gives you a code of six characters and a link. Send the link, or your opponent chooses “Join” and types the code. Whoever creates the room breaks. Each stroke has 60 seconds.',
           'Practice: free strokes without rules. “Undo” takes a stroke back, “Re-rack” sets up again, and you move balls with a long press or Alt-drag.',
         ],

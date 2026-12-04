@@ -2,6 +2,12 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.19.2] - 2026-12-04
+
+### Changed
+- **Compact AI Strength Labels**: renamed *Fortgeschritten* → **Experte** (*Advanced* → **Expert**) so all four difficulty tiers (*Anfänger · Amateur · Experte · Profi*) fit cleanly without clipping.
+- **Full 10× Precision Mode**: holding **Shift** (keyboard/mouse) or **LB / L1** (controller) now slows spin (`WASD` / Right Stick) and cue elevation (`↑/↓` / `LT`/`RT`) by 10× as well, matching fine aiming.
+
 ## [1.19.1] - 2026-12-04
 
 ### Fixed

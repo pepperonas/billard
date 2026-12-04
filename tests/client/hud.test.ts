@@ -85,7 +85,7 @@ describe('hud model', () => {
     expect(playerNames(names, { player: 1, level: 0 })).toEqual(['Ada', 'Computer (Anfänger)'])
     expect(playerNames(names, null)).toEqual(names)
     setLang('en')
-    expect(playerNames(names, { player: 1, level: 2 })).toEqual(['Ada', 'Computer (Advanced)'])
+    expect(playerNames(names, { player: 1, level: 2 })).toEqual(['Ada', 'Computer (Expert)'])
     const g = newGame('8ball', 1, 0)
     g.rules = { ...g.rules, phase: 'over', winner: 1 } as Game['rules']
     expect(hudModel({ mode: 'match', game: g, names: playerNames(names, { player: 1, level: 1 }) }).over).toEqual({ winner: 1, name: 'Computer (Amateur)' })
