@@ -219,6 +219,14 @@ const pwa = createPwa({
 updateToast.addEventListener('click', () => pwa.reload())
 let cheat = false
 const stealthCheat = new StealthCheat()
+const camBtnEl = document.getElementById('cam-btn')
+let lastLens = ''
+const setLens = (v: '' | 'good' | 'bad') => {
+  if (v === lastLens || !camBtnEl) return
+  lastLens = v
+  if (v) camBtnEl.dataset.lens = v
+  else delete camBtnEl.dataset.lens
+}
 /** Current human player key for per-player stealth haptic cheat (null during AI/remote turn or game over). */
 const stealthPlayerKey = (): string | null => {
   const s = host.session
@@ -521,13 +529,15 @@ function frame(now: number): void {
   const cv = view === null ? session.cueView() : null
   st.cue.pose(cv)
   frameUi(uiDeps, host.ts, session, time)
-  // Stealth haptic cheat mode: completely invisible on screen, per-player, resets on game over
+  // Stealth haptic cheat mode: completely invisible on screen (except the tiny 4px camera-lens tell), per-player, resets on game over
   if (session.shots.game.rules.phase === 'over') {
     stealthCheat.reset()
+    setLens('')
   } else {
     const key = stealthPlayerKey()
     const stealthOn = view === null && !menuUp && !session.striking && !session.playing() && session.canAim() && stealthCheat.isActive(key)
     const verdict = stealthOn ? (session.trajectory()?.verdict ?? null) : null
+    setLens(verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '')
     const fx = stealthCheat.tick(verdict, now)
     if (fx) pad.rumble(fx)
   }
