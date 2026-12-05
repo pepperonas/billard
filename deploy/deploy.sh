@@ -97,7 +97,8 @@ remote "chown -R root:billard $DIR/site && chmod -R u=rwX,g=rX,o=rX $DIR/site"
 
 if [[ "${1:-}" == "setup" || "${1:-}" == "nginx" ]]; then
   copy deploy/billard.celox.io.conf /etc/nginx/sites-available/billard.celox.io
-  remote "$CERTBOT_GUARD; mkdir -p /etc/nginx/snippets; [ -f /etc/nginx/snippets/billard-download-latest.conf ] || touch /etc/nginx/snippets/billard-download-latest.conf; nginx -t && systemctl reload nginx"
+  remote "mkdir -p /etc/nginx/snippets; [ -f /etc/nginx/snippets/billard-download-latest.conf ] || touch /etc/nginx/snippets/billard-download-latest.conf"
+  remote "$CERTBOT_GUARD; nginx -t && systemctl reload nginx"
 fi
 curl -fsS -o /dev/null -w "$URL %{http_code}\n" "$URL"
 curl -fsS -o /dev/null -w "${URL}en/ %{http_code}\n" "${URL}en/"
