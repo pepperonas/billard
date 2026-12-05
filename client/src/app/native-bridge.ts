@@ -45,6 +45,7 @@ declare global {
   interface Window {
     AndroidBillard?: {
       onState(json: string): void
+      onError?(message: string): void
       onHaptic?(kind: string): void
     }
     __billardNative?: Record<string, unknown>
@@ -270,12 +271,23 @@ export function installNativeBridge(d: NativeBridgeDeps) {
   const pushNow = () => {
     const bridge = window.AndroidBillard
     if (!bridge) return
-    const json = JSON.stringify(buildSnapshot())
-    if (json === lastSent) return
-    lastSent = json
-    lastPushMs = performance.now()
-    bridge.onState(json)
+    try {
+      const json = JSON.stringify(buildSnapshot())
+      if (json === lastSent) return
+      lastSent = json
+      lastPushMs = performance.now()
+      bridge.onState(json)
+    } catch (err) {
+      bridge.onError?.(err instanceof Error ? err.message : String(err))
+    }
   }
+
+  window.addEventListener('error', (e) => {
+    window.AndroidBillard?.onError?.(e.message || 'Runtime error')
+  })
+  window.addEventListener('unhandledrejection', (e) => {
+    window.AndroidBillard?.onError?.(String(e.reason ?? 'Unhandled rejection'))
+  })
 
   const api = {
     startGame(raw: string) {
@@ -397,6 +409,8 @@ export function installNativeBridge(d: NativeBridgeDeps) {
   }
 
   window.__billardNative = api
+  // Push initial ready state immediately so Compose reveals the 3D table & menu without delay
+  pushNow()
   return {
     tick(now: number) {
       if (now - lastPushMs >= 50) pushNow()

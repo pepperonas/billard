@@ -80,7 +80,10 @@ useOldFade(params.get('debug') === '1' && params.get('oldfade') === '1')
 useFlatNet(params.get('debug') === '1' && params.get('flatnet') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
-const { renderer, auto } = createRenderer(canvas, params, () => loading.fail('error.webgl'))
+const { renderer, auto } = createRenderer(canvas, params, () => {
+  loading.fail('error.webgl')
+  window.AndroidBillard?.onError?.('WebGL not available')
+})
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
 const scene = new Scene()
 scene.background = new Color(0x050404)

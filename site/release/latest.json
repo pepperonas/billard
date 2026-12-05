@@ -1,14 +1,14 @@
 {
-  "versionCode": 3,
-  "versionName": "1.21.0",
-  "url": "https://billard.celox.io/download/billard-1.21.0.apk",
-  "sha256": "c268a773274aea25d4ee8fa34923bab606a40a9de3b6a8aab881003387fb6439",
-  "size": 13345424,
+  "versionCode": 4,
+  "versionName": "1.21.1",
+  "url": "https://billard.celox.io/download/billard-1.21.1.apk",
+  "sha256": "e6c31323520959e4db3470ffb54c1112d193359b04f32f13a5516ac41e667563",
+  "size": 13426408,
   "minSdk": 28,
   "signingCertSha256": "b763cc69918c6cbd4eaf50de8048c206cae75d9d49b6ded473f4537a491df074",
-  "publishedAt": "2026-12-05T02:59:21Z",
+  "publishedAt": "2026-12-05T11:19:27Z",
   "notes": {
-    "de": "Billard v1.21.0 – 8-Ball & Snooker mit 3D-Physik, Touch- & Controller-Unterstützung und automatischen Updates.",
-    "en": "Billard v1.21.0 – 8-Ball & Snooker with 3D physics, touch & controller support, and built-in self-updates."
+    "de": "Billard v1.21.1 – 8-Ball & Snooker mit 3D-Physik, Touch- & Controller-Unterstützung und automatischen Updates.",
+    "en": "Billard v1.21.1 – 8-Ball & Snooker with 3D physics, touch & controller support, and built-in self-updates."
   }
 }

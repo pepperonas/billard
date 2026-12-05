@@ -70,6 +70,7 @@ data class StealthState(
 
 data class GameState(
     val ready: Boolean = false,
+    val bootError: String? = null,
     val screen: String = "menu",
     val paused: Boolean = false,
     val kind: String = "8ball",
@@ -122,7 +123,21 @@ class GameEngineController {
     @JavascriptInterface
     fun onState(json: String) {
         val parsed = runCatching { parseGameState(json) }.getOrNull() ?: return
-        _state.value = parsed
+        _state.value = parsed.copy(bootError = null)
+    }
+
+    @JavascriptInterface
+    fun onError(message: String) {
+        reportError(message)
+    }
+
+    fun reportError(message: String) {
+        _state.value = _state.value.copy(bootError = message)
+    }
+
+    fun reload() {
+        _state.value = _state.value.copy(bootError = null, ready = false)
+        mainHandler.post { webView?.reload() }
     }
 
     private fun eval(js: String) {

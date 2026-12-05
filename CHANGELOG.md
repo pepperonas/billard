@@ -2,6 +2,14 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.21.1] - 2026-12-05
+
+### Fixed
+- **Android 3D Canvas Loading**: replaced generic `WebViewAssetLoader` MIME guessing with an explicit asset handler setting exact MIME types (`application/javascript`, `image/webp`, `audio/mpeg`, etc.) and `Access-Control-Allow-Origin: *` headers for ES modules and Web Workers, set explicit `MATCH_PARENT` `LayoutParams` on the WebView inside Compose `AndroidView`, wired lifecycle resume/pause, and added immediate native bridge ready push with on-screen error recovery.
+
+### Changed
+- **Material 3 Expressive App Icon**: redesigned the Billard app icon as a full Android Adaptive Icon (`background`, `foreground`, and Material You `monochrome` layers) plus matching Web/PWA icons following Material 3 Expressive geometry and contrast guidelines.
+
 ## [1.21.0] - 2026-12-05
 
 ### Added
