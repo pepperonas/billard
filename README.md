@@ -337,6 +337,14 @@ Ein Stufenwechsel baut die neue Szene neben der alten auf und tauscht erst dann,
 - Icons: `node tools/icons.mjs` zeichnet App-Icon (8-Ball auf Filz-Kachel) und Tab-Icon (`favicon.svg`, `favicon-16/32.png`, `favicon.ico` mit 16/32/48) und rendert sie mit Chromium.
 - Link-Vorschau: `og.jpg` (1200×630) rendert `npm run build` aus dem Spiel selbst. Kugeln und Schriftzug liegen im mittleren Quadrat, weil WhatsApp Chat-Vorschauen quadratisch beschneidet.
 
+### Android-Direktdownload und Play Protect
+
+Die native Android-App (Paket `io.celox.billard`) enthält die 3D-Spiel-Engine für Offline-Partien. Der integrierte Updater prüft Größe, SHA-256, Paketname, Versionscode und Signaturzertifikat des Updates. Anschließend öffnet er mit `REQUEST_INSTALL_PACKAGES` den Android-Installer, in dem du die Installation bestätigst. [Android-Quellcode](android/app/src/main/kotlin/io/celox/billard/update)
+
+**Stand 5. Dezember 2026.** Beim Installieren der direkt heruntergeladenen APK 1.21.1 (Versionscode 4) wurde die Play-Protect-Meldung „Schädliche App blockiert“ beobachtet. Der Dialog nennt keinen konkreten Auslöser. Ein Einspruch zur Überprüfung der Einstufung wurde bei Google eingereicht. Das Ergebnis steht aus. [Google zum Play-Protect-Einspruch](https://developers.google.com/android/play-protect/warning-dev-guidance#appeal-play-protect-warning-status)
+
+Während der Prüfung kannst du Billard direkt im Browser spielen oder über das Browsermenü zum Startbildschirm hinzufügen. [Billard im Browser](https://billard.celox.io/)
+
 ## Datenschutz
 
 Kein Tracking, keine Werbung, keine externen Anfragen. Einstellungen, Spieler und Erfolge liegen im Browser. Ein Konto ist freiwillig: Die Anmeldung mit Google speichert nur eine Kennung von Google (keine E-Mail, kein Name) und die Spieler mit Zählern und Erfolgen; ein Cookie hält das Gerät angemeldet, Export und Löschung gehen unter „Erfolge“ selbst. Online werden IP-Adresse und eingegebener Name nur im Arbeitsspeicher des Servers gehalten, solange der Raum besteht. Details: [`datenschutz.html`](https://billard.celox.io/datenschutz.html), Anbieter: [`impressum.html`](https://billard.celox.io/impressum.html). Im Spiel öffnen beide Texte als Dialog (Startmenü unten und „Über die App“), Quelle ist jeweils die Seite selbst.
