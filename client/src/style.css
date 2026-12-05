@@ -721,3 +721,24 @@ body.online { --banner-top: calc(var(--safe-t) + 112px); }
 @media (max-height: 500px) and (pointer: coarse) {
   .tp-track { height: min(124px, 34dvh); }
 }
+
+/* Native Android Jetpack Compose shell (`?native=1`): hide all HTML chrome; only 3D canvas + pocket hotspots stay */
+html.native-app #hud,
+html.native-app #modal-root,
+html.native-app #spin-ui,
+html.native-app #touch-power,
+html.native-app #actions,
+html.native-app #hint,
+html.native-app #repick-hint,
+html.native-app #banner,
+html.native-app #prompt,
+html.native-app #loading,
+html.native-app #update-toast,
+html.native-app #online-line,
+html.native-app #play-badges,
+html.native-app #note,
+html.native-app #ach-toast,
+html.native-app #traj-overlay,
+html.native-app #traj-verdict {
+  display: none !important;
+}

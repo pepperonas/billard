@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.21.0] - 2026-12-05
+
+### Added
+- **Native Jetpack Compose Android App**: rebuilt the Android app (`io.celox.billard`) with a 100 % native Jetpack Compose Material 3 UI (adaptive Club / Miami Vice / Dive Bar dark-glass theme, start menu, portrait & landscape smartphone HUD, native haptic touch power rail, interactive cue-ball spin & elevation control, pause/settings/guide/about/decision/lobby/game-over dialogs, and signed self-updater) backed by an offline-bundled 3D WebGL physics engine served via `WebViewAssetLoader`.
+
 ## [1.20.3] - 2026-12-05
 
 ### Fixed

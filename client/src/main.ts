@@ -48,6 +48,7 @@ import { NO_INTENTS } from './input/intents.ts'
 import { loadStealthConfig, RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
 import { bindSettingsHold } from './ui/stealth-settings.ts'
 import { clearLiveState, loadLiveState, saveLiveState } from './app/persist.ts'
+import { installNativeBridge } from './app/native-bridge.ts'
 import { setLegalIntercept } from './ui/legal.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
@@ -64,6 +65,9 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
 const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
+const isNativeApp = params.get('native') === '1'
+if (isNativeApp) document.documentElement.classList.add('native-app')
+let nativePaused = false
 // debug &nolegal=1 (the e2e counter): Datenschutz and Impressum navigate to their pages instead of opening as dialogs
 setLegalIntercept(!(params.get('debug') === '1' && params.get('nolegal') === '1'))
 // debug `&oldpocket=1`: the deep pocket bags before round 2 (the e2e check's broken variant), before any table is built
@@ -149,7 +153,8 @@ const fakeVersion = params.get('debug') === '1' ? params.get('fakev') ?? undefin
  */
 function goOnline(intent: { intent: 'create'; kind: GameKind; eightRules?: EightRules } | { intent: 'join'; code: string }, fresh = false, name = loadSettings().names[0] ?? ''): void {
   dropOnline()
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
+  const localAssetHost = location.hostname === 'appassets.androidplatform.net'
+  const url = localAssetHost ? 'wss://billard.celox.io/ws' : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
   const conn = new Connection({
     url,
     socket: (u) => new WebSocket(u) as unknown as WebSocketLike,
@@ -213,7 +218,7 @@ const showToast = () => {
 const padHold = params.get('debug') === '1' && params.get('padhold') === '1'
 const pwa = createPwa({
   win: window,
-  register: import.meta.env.PROD && !(params.get('debug') === '1' && params.get('nosw') === '1'),
+  register: !isNativeApp && import.meta.env.PROD && !(params.get('debug') === '1' && params.get('nosw') === '1'),
   quiet: () =>
     pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing() && !host.session.aiOwns() && !(online !== null && online.over === null),
   onUpdate: showToast,
@@ -257,7 +262,7 @@ const host = createGameHost({
   level: auto.level,
   session: (t, mode, seed, eightRules) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
-    lost: () => context.lost, blocked: () => menuUp || modalOpen() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
+    lost: () => context.lost, blocked: () => menuUp || modalOpen() || nativePaused || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     cheat: () => cheat,
     padIntents: () => pad.intents(),
     padPower: () => !padHold && (padState?.().used ?? false),
@@ -328,7 +333,7 @@ function cycleCam(): void {
   hud.update()
   flow.cameraUsed(vw.chosen)
 }
-const blocked = () => menuUp || modalOpen()
+const blocked = () => menuUp || modalOpen() || nativePaused
 /** The pads' state once the router exists (created further down; the HUD and the help ask for it later). */
 let padState: (() => { vendor: PadVendor; used: boolean; connected?: boolean }) | null = null
 const hud = createHud({
@@ -440,7 +445,7 @@ if (held && (roomParam === null || roomParam === held)) {
   host.session.restoreState(restored.game, restored.pots, restored.trainPots, restored.aim)
   setCam(vw.chosen)
   hud.update()
-} else if (menuUp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball', roomParam ?? undefined)
+} else if (menuUp && !isNativeApp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball', roomParam ?? undefined)
 if (canPersist) {
   window.addEventListener('pagehide', persistNow)
   window.addEventListener('beforeunload', persistNow)
@@ -651,6 +656,79 @@ function frame(now: number): void {
     frames++
   }
   if (frames > 0) loading.firstFrame()
+  nativeBridge?.tick(now)
   requestAnimationFrame(frame)
 }
+const nativeBridge = isNativeApp
+  ? installNativeBridge({
+      session: () => host.session,
+      kind: () => host.ts.kind,
+      location: () => loadSettings().location,
+      menuUp: () => menuUp,
+      paused: () => nativePaused,
+      setPaused: (on) => {
+        nativePaused = on
+      },
+      chosenCam: () => vw.chosen,
+      lens: () => lastLens as '' | 'good' | 'bad',
+      room: () => online,
+      start: (c, loc) => {
+        syncTheme(loc)
+        host.setLocation(loc)
+        audio.setLocation(loc)
+        dropOnline()
+        menuUp = false
+        audio.unlockNow()
+        pairing = { ai: c.mode === 'ai' ? c.level : null, first: 0 }
+        if (c.mode === 'online') {
+          if (host.ts.kind !== c.kind || host.session.mode !== 'match') host.setGame(c.kind, 'match')
+          const o = c.online ?? { action: 'create', code: '' }
+          goOnline(o.action === 'join' ? { intent: 'join', code: o.code } : { intent: 'create', kind: c.kind, eightRules: c.eightRules ?? 'wpa' }, o.action === 'create', c.names[0])
+          return
+        }
+        host.setGame(c.kind, c.mode === 'training' ? 'training' : 'match', c.eightRules ?? 'wpa')
+      },
+      preview: (kind, loc) => {
+        syncTheme(loc)
+        host.setLocation(loc)
+        audio.setLocation(loc)
+        if (kind !== host.ts.kind) host.setGame(kind, 'match')
+      },
+      restart: () => {
+        if (pairing.ai !== null && host.session.mode === 'match') pairing = { ...pairing, first: pairing.first === 0 ? 1 : 0 }
+        host.setGame(host.ts.kind, host.session.mode)
+      },
+      mainMenu: () => {
+        dropOnline()
+        clearLiveState()
+        menuUp = true
+        pairing = { ai: null, first: 0 }
+        const loc = loadSettings().location
+        syncTheme(loc)
+        host.setLocation(loc)
+        audio.setLocation(loc)
+        host.setGame(host.ts.kind, 'match')
+      },
+      cycleCam,
+      toggleStealthLens: () => {
+        if (blocked()) return
+        const key = stealthPlayerKey()
+        if (!key) return
+        const on = stealthCheat.toggle(key, 'lens')
+        flashLens(on ? 'good' : 'bad')
+      },
+      applySettings: (s, prev) => {
+        if (s.lang !== prev.lang) setLang(s.lang)
+        if (s.guides !== prev.guides) guideLevel = s.guides
+        if (s.location !== prev.location) {
+          syncTheme(s.location)
+          host.setLocation(s.location)
+          audio.setLocation(s.location)
+        }
+        if (s.volume !== prev.volume || s.sound !== prev.sound) audio.setLevel(s.volume, s.sound)
+        if (s.ambience !== prev.ambience) audio.setAmbience(s.ambience)
+        if (s.quality !== prev.quality && !params.has('q') && auto.pin(s.quality === 'auto' ? null : s.quality)) host.ts.levels.request(auto.level)
+      },
+    })
+  : null
 requestAnimationFrame(frame)

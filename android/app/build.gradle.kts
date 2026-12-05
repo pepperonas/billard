@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val keystorePropsFile = rootProject.file("../keystore.properties")
@@ -16,7 +17,7 @@ val appVersionCode: Int = versionProps.getProperty("versionCode").toInt()
 
 android {
     namespace = "io.celox.billard"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.celox.billard"
@@ -24,7 +25,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
-        buildConfigField("String", "GAME_URL", "\"https://billard.celox.io/play/\"")
+        buildConfigField("String", "GAME_URL", "\"https://appassets.androidplatform.net/assets/game/index.html?native=1\"")
         buildConfigField("String", "MANIFEST_URL", "\"https://billard.celox.io/download/latest.json\"")
     }
 
@@ -56,6 +57,7 @@ android {
     }
 
     buildFeatures {
+        compose = true
         buildConfig = true
     }
 
@@ -66,7 +68,14 @@ android {
 }
 
 dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3:1.5.0-rc01")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.webkit:webkit:1.13.0")
     testImplementation("junit:junit:4.13.2")
 }

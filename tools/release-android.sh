@@ -39,8 +39,13 @@ if [[ "$cur_name" != "$V" ]]; then
 else
   code="$cur_code"
 fi
-echo "release: building io.celox.billard v$V (versionCode $code)"
+echo "release: building offline 3D game bundle for Android assets"
+npm run build >/dev/null
+rm -rf android/app/src/main/assets/game
+mkdir -p android/app/src/main/assets/game
+rsync -a --exclude='og.jpg' --exclude='sw.js' dist/ android/app/src/main/assets/game/
 
+echo "release: building io.celox.billard v$V (versionCode $code)"
 (cd android && ./gradlew :app:assembleRelease)
 APK=android/app/build/outputs/apk/release/app-release.apk
 [[ -f "$APK" ]] || die "APK not found at $APK"
