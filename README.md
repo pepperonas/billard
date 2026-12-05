@@ -16,9 +16,9 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1332](https://img.shields.io/badge/Unit--Tests-1332-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 33,2k](https://img.shields.io/badge/Codezeilen-33%2C2k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 23,8k](https://img.shields.io/badge/Testcode-23%2C8k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1341](https://img.shields.io/badge/Unit--Tests-1341-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 33,3k](https://img.shields.io/badge/Codezeilen-33%2C3k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 23,9k](https://img.shields.io/badge/Testcode-23%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.21.1-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.22.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -242,12 +242,16 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 | `W` `A` `S` `D` | Effet |
 | Leertaste halten, loslassen | Queue zurückziehen, stoßen |
 | `0` | Effet und Erhöhung zurücksetzen |
+| Ball in Hand: Pfeiltasten, `Enter` | Spielball verschieben (mit Umschalt: fein), setzen |
 | `M` | gesetzten Spielball wieder aufnehmen (Ball in Hand) |
+| `1`–`6` · Pfeiltasten + `Enter` | 8-Ball: Tasche ansagen · `Q` neu ansagen |
+| `2`–`7` (`1` Rote beim Free Ball) | Snooker: Farbe ansagen (Gelb 2 … Schwarz 7) |
+| `Z` / `Rücktaste` · `N` | Training: letzten Stoß zurück · neu aufstellen |
 | `C` · `G` · `R` | Kamera · Zielhilfe · Wiederholung |
 | `+` / `−` | Zoom |
-| `Esc` | Pausenmenü |
+| `Esc` / `P` | Pausenmenü |
 
-Das ganze Spiel ist ohne Maus bedienbar, Dialoge auch mit `Tab` und `Enter`.
+Das ganze Spiel ist ohne Maus bedienbar: In Menüs und Dialogen wählen die Pfeiltasten (wie das Steuerkreuz) oder `Tab` das nächste Element, `←`/`→` stellen Umschalter und Schieber um, `Enter` bestätigt, `Esc` geht zurück.
 
 ## Controller (PlayStation und Xbox)
 

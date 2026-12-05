@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.22.0] - 2026-12-05
+
+### Added
+- **Keyboard-only play**: menus and dialogs follow the arrow keys like the D-pad (←/→ switch segments and sliders, Enter confirms), the 8-ball pocket call walks with the arrows + Enter, snooker colours are nominated with 2–7 (1 = a red on a free ball), `P` pauses, `Q` takes a called pocket back, and practice mode gets `Z` / Backspace (undo) and `N` (re-rack). A top-bar button no longer swallows Space after it was used.
+
 ## [1.21.1] - 2026-12-05
 
 ### Fixed

@@ -526,5 +526,83 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     focused: () => !!(document.activeElement as HTMLElement | null)?.closest?.(TABLE_ROOTS) && active('table') !== null,
     cancelPull: () => d.session().cancelPull(),
   }
+  if (!d.noFocus && typeof window !== 'undefined') bindKeyNav(env)
   return new PadRouter(env, { ...(d.vendor ? { vendor: d.vendor } : {}), ...(d.hold ? { hold: true } : {}) })
+}
+
+// --- the keyboard as a pad: menus, dialogs, the pocket call and the table's shortcuts ---------------------------------
+
+export type KeyFocus = { typing: boolean; sideways: boolean; checkable: boolean }
+export type KeyNavAction =
+  | { t: 'move'; scope: FocusScope; dir: Dir }
+  | { t: 'activate'; scope: FocusScope }
+  | { t: 'pause' }
+  | { t: 'recall' }
+  | { t: 'click'; id: 'undo-btn' | 'rerack-btn' }
+  | null
+
+const ARROWS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+
+/**
+ * What a key does beyond aiming (pure, the DOM part is `bindKeyNav`):
+ * - a dialog / menu: the arrows move the focus like the D-pad (←/→ stay the field's own in a text field, a segment or a
+ *   slider: they choose the next option or step it), Enter on a segment option chooses it (buttons and links take
+ *   Enter themselves);
+ * - the 8-ball call: the arrows walk the pocket hotspots, Enter / Space call the focused one (keys 1–6 call directly);
+ * - at the table: P pauses (as Esc), Q takes a called pocket back, Z / Backspace undo and N re-racks in training.
+ */
+export function keyNavAction(ctx: PadContext, key: string, f: KeyFocus, repeat = false): KeyNavAction {
+  const dir = ARROWS[key]
+  if (ctx === 'modal') {
+    if (dir) {
+      if ((f.typing || f.sideways) && (dir === 'left' || dir === 'right')) return null
+      return { t: 'move', scope: 'modal', dir }
+    }
+    return key === 'Enter' && f.checkable ? { t: 'activate', scope: 'modal' } : null
+  }
+  if (f.typing || ctx === 'off' || ctx === 'replay') return null
+  if (ctx === 'call') {
+    if (dir) return { t: 'move', scope: 'call', dir }
+    if (key === 'Enter' || key === ' ') return { t: 'activate', scope: 'call' }
+  }
+  if (repeat) return null
+  const k = key.length === 1 ? key.toLowerCase() : key
+  if (k === 'p') return { t: 'pause' }
+  if (ctx === 'call') return null
+  if (k === 'q') return { t: 'recall' }
+  if (k === 'z' || k === 'Backspace') return { t: 'click', id: 'undo-btn' }
+  if (k === 'n') return { t: 'click', id: 'rerack-btn' }
+  return null
+}
+
+function keyFocus(): KeyFocus {
+  const a = document.activeElement
+  const input = a instanceof HTMLInputElement ? a : null
+  const typing = a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || (input !== null && !['radio', 'checkbox', 'range', 'button', 'submit'].includes(input.type))
+  return { typing, sideways: input !== null && (input.type === 'radio' || input.type === 'range'), checkable: input !== null && (input.type === 'radio' || input.type === 'checkbox') }
+}
+
+/** Lets the keyboard drive everything the pad drives (see `keyNavAction`). */
+export function bindKeyNav(env: PadEnv, target: Window = window): void {
+  // capture: before the table's own key listener (it takes the arrows for aiming, also under a dialog)
+  target.addEventListener('keydown', (e) => {
+    // a shortcut of the browser, or an open dropdown (it walks its own items)
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+    if ((document.activeElement as HTMLElement | null)?.closest?.('.dd')) return
+    const ctx = env.context()
+    const act = keyNavAction(ctx, e.key, keyFocus(), e.repeat)
+    if (!act) return
+    if (act.t === 'move') {
+      if (act.scope === 'call') env.ensureCallFocus?.()
+      env.move(act.scope, act.dir)
+    } else if (act.t === 'activate') env.activate(act.scope)
+    else if (act.t === 'pause') env.pause()
+    else if (act.t === 'recall') env.recall?.()
+    else {
+      const el = document.getElementById(act.id)
+      if (!el || el.hidden || !usable(el)) return
+      el.click()
+    }
+    e.preventDefault()
+  }, true)
 }

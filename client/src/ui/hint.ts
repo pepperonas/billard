@@ -107,7 +107,7 @@ export class RepickMemory {
 /** The controls help card (pause menu → „Bedienung“): sections of short lines. */
 export const CONTROLS_HELP: { title: Key; lines: Key[] }[] = [
   { title: 'help.touch', lines: ['help.aim', 'help.fine', 'help.pull', 'help.zoom'] },
-  { title: 'help.keys', lines: ['help.keyAim', 'help.keyElev', 'help.keySpin', 'help.keyPull', 'help.keyCam', 'help.keyZoom'] },
+  { title: 'help.keys', lines: ['help.keyAim', 'help.keyElev', 'help.keySpin', 'help.keyPull', 'help.keyCam', 'help.keyZoom', 'help.keyCall', 'help.keyTraining', 'help.keyMenus'] },
   { title: 'help.bih', lines: ['help.bihPlace', 'help.bihAgain', 'help.bihHold', 'help.bihKeys', 'help.bihButton'] },
 ]
 

@@ -31,6 +31,17 @@ export function keyIntents(e: { shift: boolean; held: ReadonlySet<string> }): In
   }
 }
 
+/**
+ * Snooker nomination by key: 2–7 name the colour of that value (yellow 2 … black 7, ids 16–21); 1 names a red when a
+ * free ball allows one (the first red still on the list). Null when the key names nothing on the list.
+ */
+export function nominationForKey(key: string, nominatable: readonly number[]): number | null {
+  if (!/^[1-7]$/.test(key)) return null
+  const n = Number(key)
+  const id = n === 1 ? nominatable.find((x) => x >= 1 && x <= 15) : n + 14
+  return id !== undefined && nominatable.includes(id) ? id : null
+}
+
 export class KeyInput {
   private readonly held = new Set<string>()
   private shift = false
@@ -42,7 +53,11 @@ export class KeyInput {
     target.addEventListener('keydown', (e) => {
       this.shift = e.shiftKey
       if (!KEYS.has(e.code) || e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return
-      if (e.code === 'Space' && (e.target as HTMLElement | null)?.tagName === 'BUTTON') return
+      const t = e.target as HTMLElement | null
+      // a top-bar button (menu, replay, camera) keeps no hold on Space: after a click or a dialog it would open again
+      // instead of drawing the cue; Enter still activates it
+      if (e.code === 'Space' && t?.tagName === 'BUTTON' && t.closest?.('#hud')) t.blur()
+      else if (e.code === 'Space' && t?.tagName === 'BUTTON') return
       this.held.add(e.code)
       if (RESET.includes(e.code)) this.resetTap = true
       e.preventDefault()

@@ -18,7 +18,7 @@ import { returnOrder } from '../game/return-order.ts'
 import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, padPercent, padPullNext, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepads } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
-import { KeyInput } from '../input/keys.ts'
+import { KeyInput, nominationForKey } from '../input/keys.ts'
 import { bindPointer } from '../input/pointer.ts'
 import type { Demo } from '../params.ts'
 import type { Playback, Snapshot } from '../playback.ts'
@@ -973,6 +973,15 @@ export function createSession(d: SessionDeps) {
           repick()
           e.preventDefault()
           return
+        }
+        // snooker: 2–7 nominate the colour of that value (1: a red on a free ball)
+        if (!e.repeat && shots instanceof ShotController && needsNomination(shots.game.rules) && phase() !== 'running') {
+          const id = nominationForKey(e.key, shots.nominatable)
+          if (id !== null) {
+            nominate(id)
+            e.preventDefault()
+            return
+          }
         }
         if (/^[1-6]$/.test(e.key) && shots instanceof ShotController && needsCall(shots.game) && !e.repeat) {
           const pocket = order[Number(e.key) - 1]
