@@ -6,3 +6,11 @@ temp/
 .superpowers/
 dist-sim/
 dist-ai/
+release.jks
+keystore.properties
+build/
+site/dist/
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/

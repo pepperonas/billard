@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Billard</string>
+    <string name="update_available">Update available: v%1$s</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading update (%1$d%%)…</string>
+    <string name="update_verifying">Verifying signature…</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_permission">Allow installing updates from Billard</string>
+    <string name="offline_title">No internet connection</string>
+    <string name="offline_retry">Retry</string>
+</resources>

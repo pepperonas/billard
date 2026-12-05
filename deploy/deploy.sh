@@ -31,6 +31,7 @@ npm test
 npm run typecheck
 npm run build
 npm run build:server
+node site/build.mjs site/dist
 
 if [[ "${1:-}" == "setup" ]]; then
   remote "$CERTBOT_GUARD"
@@ -85,7 +86,19 @@ echo "+ rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ $HOST:
 rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/dist/"
 remote "chown -R root:billard $DIR/dist && chmod -R u=rwX,g=rX,o= $DIR/dist"
 remote "bash -s -- $DIR" < deploy/prune-assets.sh
-if [[ "${1:-}" == "setup" ]]; then
-  remote "$CERTBOT_GUARD; nginx -t && systemctl reload nginx"
+
+# Deploy bilingual landing page (site/dist -> /opt/billard/site/)
+remote "mkdir -p $DIR/site/site $DIR/site/en $DIR/download"
+echo "+ rsync -az --delay-updates site/dist/site/ $HOST:$DIR/site/site/" >&2
+rsync -az --delay-updates site/dist/site/ "$HOST:$DIR/site/site/"
+echo "+ rsync -az --delete-after --delay-updates --exclude=/site/ site/dist/ $HOST:$DIR/site/" >&2
+rsync -az --delete-after --delay-updates --exclude=/site/ site/dist/ "$HOST:$DIR/site/"
+remote "chown -R root:billard $DIR/site && chmod -R u=rwX,g=rX,o=rX $DIR/site"
+
+if [[ "${1:-}" == "setup" || "${1:-}" == "nginx" ]]; then
+  copy deploy/billard.celox.io.conf /etc/nginx/sites-available/billard.celox.io
+  remote "$CERTBOT_GUARD; mkdir -p /etc/nginx/snippets; [ -f /etc/nginx/snippets/billard-download-latest.conf ] || touch /etc/nginx/snippets/billard-download-latest.conf; nginx -t && systemctl reload nginx"
 fi
 curl -fsS -o /dev/null -w "$URL %{http_code}\n" "$URL"
+curl -fsS -o /dev/null -w "${URL}en/ %{http_code}\n" "${URL}en/"
+curl -fsS -o /dev/null -w "${URL}play/ %{http_code}\n" "${URL}play/"
