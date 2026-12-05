@@ -2,6 +2,15 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.20.3] - 2026-12-05
+
+### Fixed
+- **Android App Fullscreen & Navigation**: hardened immersive fullscreen across focus changes, added `DisplayCutout` safe-area inset injection, disabled WebView overscroll/scrollbars/font-scaling distortion, kept all `billard.celox.io` navigation inside the app, hid unsupported WebView Google OAuth links, and mapped the Android Back button to in-game Pause/Escape.
+- **Smartphone Start Menu Layout**: compacted the mobile start menu and arranged secondary actions in a 2×2 grid beneath the primary **Play** button so all buttons fit cleanly above the fold on smartphones.
+
+### Changed
+- **Smartphone HUD Polish**: widened the touch power rail hit target, compacted landscape prompts and icon-only menu/replay pills so nothing covers the cushions, and disabled accidental native text selection during touch play.
+
 ## [1.20.2] - 2026-12-04
 
 ### Added

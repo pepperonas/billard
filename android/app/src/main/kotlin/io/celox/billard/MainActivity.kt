@@ -5,11 +5,13 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -22,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -44,11 +47,17 @@ class MainActivity : ComponentActivity() {
     private lateinit var updateLater: Button
     private var pendingManifest: UpdateManifest? = null
     private var lastUpdateCheckMs = 0L
+    private var lastInsetsCss: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            @Suppress("DEPRECATION")
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
 
@@ -61,6 +70,9 @@ class MainActivity : ComponentActivity() {
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#080D0B"))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -71,19 +83,39 @@ class MainActivity : ComponentActivity() {
                 loadWithOverviewMode = true
                 builtInZoomControls = false
                 displayZoomControls = false
+                setSupportZoom(false)
+                setSupportMultipleWindows(false)
+                textZoom = 100
+                userAgentString = "$userAgentString BillardAndroidApp/${BuildConfig.VERSION_NAME}"
+            }
+            val wv = this
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(wv, true)
             }
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
-                    // Keep billard.celox.io inside the app; open external links (GitHub, etc.) in browser
-                    if (uri.host == "billard.celox.io") return false
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    // Keep billard.celox.io inside the app; redirect landing page roots back to /play/
+                    if (uri.host == "billard.celox.io") {
+                        val path = uri.path.orEmpty()
+                        if (path.isEmpty() || path == "/" || path == "/en" || path == "/en/") {
+                            view.loadUrl(BuildConfig.GAME_URL)
+                            return true
+                        }
+                        return false
+                    }
+                    // Only open explicit external http(s) links (e.g. GitHub / PayPal from About dialog)
+                    if (uri.scheme == "https" || uri.scheme == "http") {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    }
                     return true
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
                     offlineOverlay.visibility = View.GONE
+                    injectSafeInsets()
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -94,6 +126,22 @@ class MainActivity : ComponentActivity() {
             }
         }
         root.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val d = resources.displayMetrics.density.coerceAtLeast(1f)
+            val t = (cutout.top / d).toInt()
+            val b = (cutout.bottom / d).toInt()
+            val l = (cutout.left / d).toInt()
+            val r = (cutout.right / d).toInt()
+            lastInsetsCss =
+                "document.documentElement.style.setProperty('--inset-t','${t}px');" +
+                "document.documentElement.style.setProperty('--inset-b','${b}px');" +
+                "document.documentElement.style.setProperty('--inset-l','${l}px');" +
+                "document.documentElement.style.setProperty('--inset-r','${r}px');"
+            injectSafeInsets()
+            insets
+        }
 
         offlineOverlay = buildOfflineOverlay()
         root.addView(offlineOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -109,8 +157,14 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack()
-                else finish()
+                // Let the game handle Back as Escape (close sub-dialog / toggle pause menu); exit only from start menu
+                webView.evaluateJavascript(
+                    "(function(){var m=document.querySelector('#modal-root .panel.modal:last-of-type');" +
+                        "if(m&&m.classList.contains('start')&&document.querySelectorAll('#modal-root .panel.modal').length===1)return 'exit';" +
+                        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return 'handled';})()",
+                ) { res ->
+                    if (res?.contains("exit") == true) finish()
+                }
             }
         })
 
@@ -124,11 +178,22 @@ class MainActivity : ComponentActivity() {
         if (url != BuildConfig.GAME_URL) webView.loadUrl(url)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemBars()
         webView.onResume()
         checkUpdates(force = false)
+    }
+
+    private fun injectSafeInsets() {
+        if (lastInsetsCss.isNotEmpty() && ::webView.isInitialized) {
+            webView.evaluateJavascript(lastInsetsCss, null)
+        }
     }
 
     override fun onPause() {

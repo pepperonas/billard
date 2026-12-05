@@ -264,12 +264,13 @@ export function startMenu(o: {
     }
   }
   syncPickers()
+  const inAndroidApp = typeof navigator !== 'undefined' && /BillardAndroidApp\//.test(navigator.userAgent)
   const acctBar = document.createElement('div')
   acctBar.className = 'menu-account'
   const drawAccount = () => {
     acctBar.replaceChildren()
     const st = o.account?.state
-    if (st?.enabled) {
+    if (st?.enabled && !inAndroidApp) {
       if (!st.signedIn) {
         const a = txt(document.createElement('a'), () => t('acct.signIn'))
         a.className = 'chip ach-signin'
