@@ -108,7 +108,7 @@ ssh "$HOST" "mkdir -p $DL /etc/nginx/snippets"
 scp -q "$OUT/$NAME" "$HOST:$DL/.$NAME.part"
 ssh "$HOST" "set -e; cd $DL; echo '$sha  .$NAME.part' | sha256sum -c --quiet; mv -f .$NAME.part $NAME"
 scp -q "$OUT/latest.json" "$HOST:$DL/.latest.json.part"
-ssh "$HOST" "set -e; cd $DL; mv -f .latest.json.part latest.json; chown -R root:billard $DL && chmod -R u=rwX,g=rX,o=rX $DL"
+ssh "$HOST" "set -e; cd $DL; mv -f .latest.json.part latest.json; chmod o+x /opt/billard && chown -R root:billard $DL && chmod -R u=rwX,g=rX,o=rX $DL"
 scp -q "$OUT/billard-download-latest.conf" "$HOST:/etc/nginx/snippets/.billard-download-latest.conf.new"
 ssh "$HOST" "set -e; mv -f /etc/nginx/snippets/.billard-download-latest.conf.new $SNIPPET && nginx -t && systemctl reload nginx"
 # Prune APKs beyond newest 5

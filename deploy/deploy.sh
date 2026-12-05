@@ -93,7 +93,7 @@ echo "+ rsync -az --delay-updates site/dist/site/ $HOST:$DIR/site/site/" >&2
 rsync -az --delay-updates site/dist/site/ "$HOST:$DIR/site/site/"
 echo "+ rsync -az --delete-after --delay-updates --exclude=/site/ site/dist/ $HOST:$DIR/site/" >&2
 rsync -az --delete-after --delay-updates --exclude=/site/ site/dist/ "$HOST:$DIR/site/"
-remote "chown -R root:billard $DIR/site && chmod -R u=rwX,g=rX,o=rX $DIR/site"
+remote "chmod o+x $DIR && chown -R root:billard $DIR/site $DIR/download && chmod -R u=rwX,g=rX,o=rX $DIR/site $DIR/download"
 
 if [[ "${1:-}" == "setup" || "${1:-}" == "nginx" ]]; then
   copy deploy/billard.celox.io.conf /etc/nginx/sites-available/billard.celox.io
