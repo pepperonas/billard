@@ -4,6 +4,7 @@ import { cleanStats, emptyStats, mergeStats, STAT_KEYS, strokeShape, type Stats 
 import { applyStroke, newSeatFrame, type StrokeInfo } from '../../client/src/achievements/track.ts'
 import { award, cleanProfiles, mergeProfile, newProfile, ProfileStore, PROFILES_KEY } from '../../client/src/achievements/profiles.ts'
 import { Achiever } from '../../client/src/achievements/index.ts'
+import { ANIM_KINDS, animOf, medalSvg, ribbonOf, tierOf, TIERS } from '../../client/src/ui/ach-badge.ts'
 import { newGame, type EightState, type SnookerState } from '../../shared/game/index.ts'
 import type { SimEvent } from '../../shared/sim/index.ts'
 
@@ -264,6 +265,55 @@ describe('Achiever', () => {
     ach.camera(['Ana', null], 'top')
     ach.camera(['Ana', null], 'tv')
     expect(st.find('Ana')!.stats.cameras).toBe(2)
+  })
+  it('flags frameEnd unlocks separately from mid-game unlocks', () => {
+    const st = new ProfileStore(new Mem())
+    const ach = new Achiever(st, () => new Date('2026-12-01T12:00:00Z'))
+    const log: { frameEnd: boolean; keys: string[] }[] = []
+    ach.onUnlock((u, meta) => log.push({ frameEnd: meta.frameEnd, keys: u.map((x) => x.key) }))
+    const base = { input: { shot: { dir: { x: 1, y: 0 }, ...shot } }, cueStart: { x: 0, y: 0 }, posOf: () => null, foul: false }
+    const potOne: SimEvent[] = [{ t: 0, type: 'ball', a: 0, b: 1, speed: 1 }, { t: 1, type: 'pocket', a: 1, pocket: 0, speed: 1 }]
+    const potEight: SimEvent[] = [{ t: 0, type: 'ball', a: 0, b: 8, speed: 1 }, { t: 1, type: 'pocket', a: 8, pocket: 0, speed: 1 }]
+    ach.stroke({ ...base, before: eight({ phase: 'open', turn: 0 }), after: eight({ phase: 'open', turn: 0 }), events: potOne }, 'match', ['Ana', null], null)
+    ach.stroke({ ...base, before: eight({ phase: 'groups', turn: 0 }), after: eight({ phase: 'over', winner: 0, turn: 0 }), events: potEight }, 'match', ['Ana', null], null)
+    expect(log).toHaveLength(2)
+    expect(log[0]!.frameEnd).toBe(false)
+    expect(log[0]!.keys).toContain('firstPot')
+    expect(log[1]!.frameEnd).toBe(true)
+    expect(log[1]!.keys).toEqual(expect.arrayContaining(['firstFrame', 'firstWin', 'firstPoolWin']))
+  })
+})
+
+describe('achievement medals & animations', () => {
+  it('every achievement has a valid tier, thematic animation, and unlocked/locked SVG', () => {
+    for (const a of ACHIEVEMENTS) {
+      expect(TIERS).toContain(tierOf(a))
+      expect(ANIM_KINDS).toContain(animOf(a))
+      const on = medalSvg(a)
+      const off = medalSvg(a, { locked: true })
+      expect(on.startsWith('<svg ')).toBe(true)
+      expect(on.endsWith('</svg>')).toBe(true)
+      expect(off).toContain('tier-locked')
+    }
+  })
+  it('generates unique gradient IDs across multiple medal instances', () => {
+    const a = ACHIEVEMENTS.find((x) => x.key === 'maximum')!
+    const s1 = medalSvg(a)
+    const s2 = medalSvg(a)
+    const id1 = s1.match(/id="(ar-[^"]+)"/)?.[1]
+    const id2 = s2.match(/id="(ar-[^"]+)"/)?.[1]
+    expect(id1).toBeTruthy()
+    expect(id2).toBeTruthy()
+    expect(id1).not.toBe(id2)
+    expect(tierOf(a)).toBe('legend')
+    expect(animOf(a)).toBe('century')
+    expect(ribbonOf(a)).toBeNull()
+  })
+  it('formats count ribbons cleanly and omits them for number emblems', () => {
+    expect(ribbonOf(ACHIEVEMENTS.find((x) => x.key === 'pots100')!)).toBe('100')
+    expect(ribbonOf(ACHIEVEMENTS.find((x) => x.key === 'pots2500')!)).toBe('2,5K')
+    expect(ribbonOf(ACHIEVEMENTS.find((x) => x.key === 'break50')!)).toBeNull()
+    expect(ribbonOf(ACHIEVEMENTS.find((x) => x.key === 'firstPot')!)).toBeNull()
   })
 })
 

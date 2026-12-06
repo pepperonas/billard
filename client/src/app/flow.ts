@@ -21,10 +21,11 @@ import { createOnlineHud } from './online-hud.ts'
 import { guideDialog } from '../ui/guide.ts'
 import { aboutDialog } from '../ui/about.ts'
 import { staleDecision } from './decision-dialog.ts'
-import { Achiever, type Seats } from '../achievements/index.ts'
+import { Achiever, type Seats, type Unlock } from '../achievements/index.ts'
 import { ProfileStore } from '../achievements/profiles.ts'
 import { Account } from '../achievements/account.ts'
-import { achievementsDialog, createAchToast } from '../ui/achievements.ts'
+import { ACHIEVEMENTS } from '../achievements/defs.ts'
+import { achName, achievementsDialog, createAchToast, endAchievementsGrid, type AchToast } from '../ui/achievements.ts'
 import type { StrokeDone } from './session.ts'
 import type { CamMode } from '../render/camera.ts'
 
@@ -110,7 +111,21 @@ export function createFlow(d: FlowDeps) {
   }
   const account = d.hidden ? null : new Account(profiles)
   const toastEl = document.getElementById('ach-toast')
-  if (toastEl && !d.hidden) achiever.onUnlock(createAchToast(toastEl, (text) => announcer.say(text), () => seats().filter(Boolean).length > 1))
+  const achByKey = new Map(ACHIEVEMENTS.map((a) => [a.key, a]))
+  const achToast: AchToast | null =
+    toastEl && !d.hidden ? createAchToast(toastEl, (text) => announcer.say(text), () => seats().filter(Boolean).length > 1) : null
+  let pendingEndUnlocks: Unlock[] = []
+  if (!d.hidden) {
+    achiever.onUnlock((us, meta) => {
+      if (meta.frameEnd || dialogFor === 'over') {
+        pendingEndUnlocks.push(...us)
+        for (const u of us) {
+          const a = achByKey.get(u.key)
+          if (a) announcer.say(tf('ach.announce', { name: achName(a), player: u.profile }))
+        }
+      } else achToast?.(us)
+    })
+  }
   const openAchievements = () => void achievementsDialog(profiles, seats().filter((n): n is string => !!n).concat(settings.names.map((n, i) => displayName(n, i as 0 | 1))), account)
   const banner = createBanner(document.getElementById('banner')!, announcer.say)
   // back from Google (`?account=signedin|error`): the address is cleaned, the profiles synced, the result said once
@@ -355,6 +370,7 @@ export function createFlow(d: FlowDeps) {
       achiever.replay(seats())
     },
     frameStart(): void {
+      pendingEndUnlocks = []
       achiever.frameStart()
     },
     achievements: { store: profiles, open: openAchievements },
@@ -454,6 +470,11 @@ export function createFlow(d: FlowDeps) {
             overNote.className = 'over-note'
             overNote.id = 'over-note'
           }
+          achToast?.clear()
+          const achEl = pendingEndUnlocks.length
+            ? endAchievementsGrid(pendingEndUnlocks, seats().filter(Boolean).length > 1)
+            : null
+          pendingEndUnlocks = []
           dialog = gameOverDialog(ended.name, overResult(g, { ...model, over: ended }), () => {
             // online „Nochmal“ asks the opponent for another frame (it starts when both asked; the dialog stays meanwhile)
             if (on) {
@@ -471,7 +492,7 @@ export function createFlow(d: FlowDeps) {
             on?.leave()
             d.mainMenu()
             openStart(choice.kind)
-          }, { note: overNote ?? undefined, stayOnAgain: !!on })
+          }, { note: overNote ?? undefined, stayOnAgain: !!on, achievements: achEl ?? undefined })
         }
         // the end dialog's online line: who forfeited, the rematch asked for or waited for, the opponent gone
         if (on && dialogFor === 'over' && overNote) {

@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.23.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.24.0" src="https://img.shields.io/badge/Version-1.24.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -200,7 +200,7 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 
 - **100 Erfolge** in zwölf Gruppen (Erste Schritte, Kugeln, Partien, Serien, 8-Ball, Snooker, Technik, Gefühl, gegen den Computer, Online, Training, Ausdauer): vom ersten Stoß über Bandenstoß, Kombination, Sprung und Massé bis zum Break and Run, Century und 147.
 - **Spieler sind Namen:** Jeder Name aus dem Startmenü wird ein Spieler auf diesem Gerät, sobald er stößt; außerdem lassen sich Spieler direkt in der Verwaltung anlegen und im Startmenü per eigenem Dropdown auswählen. Zu zweit zählen beide, gegen den Computer und online der eigene Platz. Die Erfolge liegen im Browser, auch ohne Anmeldung.
-- **Meldung:** Ein neuer Erfolg erscheint oben rechts als kleine Karte für drei Sekunden (und für Bildschirmleser als Ansage).
+- **Medaillen & Meldung:** Jeder Erfolg hat eine eigene SVG-Medaille mit passendem Motiv und fünf Metall-Stufen (Bronze, Silber, Gold, Platin, Legend). Während der Partie erscheint ein neuer Erfolg oben rechts als kompakte, nicht blockierende Karte mit einer zum Erfolg passenden Animation (und Ansage für Bildschirmleser). Erfolge, die durch den Abschluss einer Partie freigeschaltet werden, erscheinen gemeinsam und länger animiert in einem Grid direkt im Spielende-Dialog.
 - **Übersicht („Spieler & Erfolge“):** Direkt über die Konto-/Spieler-Leiste im Startmenü sowie im Pausenmenü erreichbar. Kompakte Konto-Leiste mit eigenem „Konto“-Dropdown, Spieler-Auswahl- und Aktions-Dropdowns sowie eigenen Dialogen zum Hinzufügen, Umbenennen und Löschen. Je Spieler der Stand „n von 100“, Gruppen zum Aufklappen und je Erfolg Datum oder Fortschritt (etwa 38/100 Kugeln).
 - **Konto (freiwillig):** „Mit Google anmelden“ direkt im Startmenü oder in der Übersicht gleicht die Spieler mit dem Konto ab, sie stehen dann auf jedem angemeldeten Gerät bereit (Zähler je Feld das Höhere, Erfolge mit dem früheren Datum). Manueller Abgleich, Datenexport, Abmelden und Konto löschen sind im „Konto“-Dropdown erreichbar.
 - **Versionsanzeige:** Die aktuelle Versionsnummer steht unten in der Fußzeile des Start- und Pausenmenüs sowie im Dialog „Über die App“.

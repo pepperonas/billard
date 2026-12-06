@@ -6,6 +6,7 @@ import type { StrokeDone } from '../app/session.ts'
 /** Who plays on a seat: a profile name, or null (the computer, the online opponent, nobody). */
 export type Seats = [string | null, string | null]
 export type Unlock = { profile: string; key: string }
+export type UnlockMeta = { frameEnd: boolean }
 
 /**
  * The achievements at runtime: feeds every finished stroke to the profiles playing it, counts the small things (a
@@ -14,10 +15,10 @@ export type Unlock = { profile: string; key: string }
  */
 export class Achiever {
   private frames: [SeatFrame, SeatFrame] = [newSeatFrame(), newSeatFrame()]
-  private listeners: ((u: Unlock[]) => void)[] = []
+  private listeners: ((u: Unlock[], meta: UnlockMeta) => void)[] = []
   constructor(readonly store: ProfileStore, private now: () => Date = () => new Date()) {}
 
-  onUnlock(f: (u: Unlock[]) => void): void {
+  onUnlock(f: (u: Unlock[], meta: UnlockMeta) => void): void {
     this.listeners.push(f)
   }
   frameStart(): void {
@@ -41,8 +42,9 @@ export class Achiever {
       if (seat === shooter) this.day(p, now)
       touched.push(p)
     }
-    if (x.after.phase === 'over' && x.before.phase !== 'over') this.frameStart()
-    this.commit(touched, now)
+    const frameEnd = x.after.phase === 'over' && x.before.phase !== 'over'
+    if (frameEnd) this.frameStart()
+    this.commit(touched, now, frameEnd)
   }
 
   /** A replay watched by the person(s) at this page. */
@@ -73,13 +75,13 @@ export class Achiever {
     p.lastDay = d
     p.stats.days += 1
   }
-  private commit(ps: Profile[], now: Date): void {
+  private commit(ps: Profile[], now: Date, frameEnd = false): void {
     const out: Unlock[] = []
     for (const p of ps) {
       p.updated = now.getTime()
       for (const key of award(p, now)) out.push({ profile: p.name, key })
     }
     this.store.save()
-    if (out.length) for (const l of this.listeners) l(out)
+    if (out.length) for (const l of this.listeners) l(out, { frameEnd })
   }
 }

@@ -2,6 +2,13 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.24.0] - 2026-12-06
+
+### Added
+- **Bespoke achievement medals**: replaced the generic trophy/lock icons with custom 64×64 SVG medals across five metallic tiers (`bronze`, `silver`, `gold`, `platinum`, `legend`), distinct emblems per feat, count ribbons, radiant rays/glints for higher tiers, and pewter silhouettes for locked achievements.
+- **Thematic in-game unlock animations**: each achievement now plays a fitting unlock animation (`pot`, `break`, `flame`, `curve`, `bank`, `jump`, `feather`, `trophy`, `century`, `target`, `night`, `online`) with sheen sweep, ring pulse, and sparkles inside the non-blocking top-right toast.
+- **Post-game achievement grid**: achievements unlocked by finishing a frame are now presented together inside the Game Over dialog (spotlight card for one, responsive staggered grid for multiple) with longer celebratory animations and ongoing ambient glow, without blocking “Play again” or “Menu”. Fully respects `prefers-reduced-motion`.
+
 ## [1.23.0] - 2026-12-06
 
 ### Added

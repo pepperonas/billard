@@ -6,9 +6,7 @@ import type { Account } from '../achievements/account.ts'
 import { confirmDialog, openModal, promptDialog, type Modal } from './dialogs.ts'
 import { createDropdown, type Dropdown, type DropdownItem } from './dropdown.ts'
 import { NAME_MAX } from './settings.ts'
-
-const TROPHY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V17h3v3H8v-3h3v-2.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3Zm10 4v3a2 2 0 0 0 1-1.7V7h-1ZM6 7v1.3A2 2 0 0 0 7 10V7H6Z"/></svg>'
-const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 10V7a4 4 0 1 1 8 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h4V7a2 2 0 1 0-4 0v3Z"/></svg>'
+import { animOf, medalSvg, tierOf } from './ach-badge.ts'
 
 export const achName = (a: Achievement) => a[currentLang()][0]
 export const achDesc = (a: Achievement) => a[currentLang()][1]
@@ -56,12 +54,13 @@ export function achievementList(p: Profile | null): HTMLElement {
     const sorted = [...items].sort((a, b) => Number(!!p?.unlocked[b.key]) - Number(!!p?.unlocked[a.key]))
     for (const a of sorted) {
       const on = p?.unlocked[a.key]
+      const tier = tierOf(a)
       const li = document.createElement('li')
-      li.className = on ? 'ach on' : 'ach'
+      li.className = on ? `ach on tier-${tier}` : 'ach'
       li.dataset.key = a.key
       const ico = document.createElement('span')
       ico.className = 'ach-ico'
-      ico.innerHTML = on ? TROPHY : LOCK
+      ico.innerHTML = medalSvg(a, { locked: !on })
       const txt = document.createElement('div')
       txt.className = 'ach-txt'
       const h = document.createElement('strong')
@@ -334,14 +333,31 @@ function toolBtn(id: string, label: string, f: () => void): HTMLButtonElement {
   return b
 }
 
+function fxSparks(count: number): HTMLElement {
+  const wrap = document.createElement('span')
+  wrap.className = 'ach-fx-sparks'
+  for (let i = 0; i < count; i++) {
+    const s = document.createElement('i')
+    s.style.setProperty('--ang', `${Math.round((i * 360) / count)}deg`)
+    s.style.setProperty('--d', `${(i % 2) * 0.08}s`)
+    wrap.append(s)
+  }
+  return wrap
+}
+
 /**
- * The unlock toast: a small card under the camera button, one at a time for `SHOW_MS`, sliding in (no slide with reduced
- * motion, CSS). Shown and hidden by a class (visibility + transform, never `display`: the HUD rule). Announced politely.
+ * The in-game unlock toast: a compact card under the camera button, non-blocking (`pointer-events: none`), showing
+ * the achievement's bespoke medal and thematic unlock animation (`data-anim` + `data-tier`). Queue-aware so rapid
+ * multi-unlocks stay brisk and never get in the way of aiming.
  */
 export const SHOW_MS = 3200
-export function createAchToast(el: HTMLElement, announce: (text: string) => void, multi: () => boolean): (u: Unlock[]) => void {
+export type AchToast = ((u: Unlock[]) => void) & { clear(): void }
+
+export function createAchToast(el: HTMLElement, announce: (text: string) => void, multi: () => boolean): AchToast {
   const queue: Unlock[] = []
   let timer: number | null = null
+  const sheen = document.createElement('span')
+  sheen.className = 'ach-toast-sheen'
   const title = document.createElement('span')
   title.className = 'ach-toast-title'
   const name = document.createElement('strong')
@@ -349,11 +365,25 @@ export function createAchToast(el: HTMLElement, announce: (text: string) => void
   who.className = 'ach-toast-who'
   const ico = document.createElement('span')
   ico.className = 'ach-ico'
-  ico.innerHTML = TROPHY
+  const ring = document.createElement('span')
+  ring.className = 'ach-fx-ring'
+  const medalWrap = document.createElement('span')
+  medalWrap.className = 'ach-medal-wrap'
+  ico.append(ring, fxSparks(6), medalWrap)
   const col = document.createElement('span')
   col.className = 'ach-toast-col'
   col.append(title, name, who)
-  el.append(ico, col)
+  el.append(sheen, ico, col)
+
+  function clear(): void {
+    queue.length = 0
+    if (timer !== null) {
+      window.clearTimeout(timer)
+      timer = null
+    }
+    el.classList.remove('show')
+  }
+
   function next(): void {
     timer = null
     const u = queue.shift()
@@ -363,18 +393,104 @@ export function createAchToast(el: HTMLElement, announce: (text: string) => void
     }
     const a = byKey.get(u.key)
     if (!a) return next()
+    const tier = tierOf(a)
+    const anim = animOf(a)
+    el.dataset.tier = tier
+    el.dataset.anim = anim
+    medalWrap.innerHTML = medalSvg(a)
     title.textContent = t('ach.unlocked')
     name.textContent = achName(a)
     who.textContent = multi() ? u.profile : achDesc(a)
+    el.classList.remove('show')
+    void el.offsetWidth
     el.classList.add('show')
     announce(tf('ach.announce', { name: achName(a), player: u.profile }))
+    const ms = queue.length > 0 ? 2500 : tier === 'gold' || tier === 'platinum' || tier === 'legend' ? 3800 : SHOW_MS
     timer = window.setTimeout(() => {
       el.classList.remove('show')
-      timer = window.setTimeout(next, 350)
-    }, SHOW_MS)
+      timer = window.setTimeout(next, 320)
+    }, ms)
   }
-  return (us) => {
+
+  const push = ((us: Unlock[]) => {
     queue.push(...us)
     if (timer === null) next()
+  }) as AchToast
+  push.clear = clear
+  return push
+}
+
+/**
+ * Post-game achievements showcase for the Game Over dialog: displays all achievements unlocked by finishing the frame
+ * together in a responsive grid (or a single spotlight card) with staggered, longer celebratory animations that never
+ * block the „Nochmal“ / „Menü“ buttons.
+ */
+export function endAchievementsGrid(unlocks: readonly Unlock[], multi: boolean): HTMLElement | null {
+  const seen = new Set<string>()
+  const items: { u: Unlock; a: Achievement }[] = []
+  for (const u of unlocks) {
+    const id = `${u.profile}:${u.key}`
+    if (seen.has(id)) continue
+    const a = byKey.get(u.key)
+    if (!a) continue
+    seen.add(id)
+    items.push({ u, a })
   }
+  if (!items.length) return null
+
+  const sec = document.createElement('section')
+  sec.className = 'over-ach'
+  const head = document.createElement('div')
+  head.className = 'over-ach-head'
+  head.textContent = items.length === 1 ? t('ach.unlocked') : tf('ach.frameUnlocked', { n: String(items.length) })
+  sec.setAttribute('aria-label', head.textContent)
+  sec.append(head)
+
+  const grid = document.createElement('div')
+  grid.className =
+    items.length === 1 ? 'over-ach-grid single' : items.length >= 5 ? 'over-ach-grid compact' : 'over-ach-grid'
+
+  items.forEach(({ u, a }, i) => {
+    const tier = tierOf(a)
+    const anim = animOf(a)
+    const card = document.createElement('div')
+    card.className = 'over-ach-card'
+    card.dataset.tier = tier
+    card.dataset.anim = anim
+    card.dataset.key = a.key
+    card.style.setProperty('--i', String(i))
+
+    const sheen = document.createElement('span')
+    sheen.className = 'over-ach-sheen'
+
+    const ico = document.createElement('span')
+    ico.className = 'over-ach-ico'
+    const ring = document.createElement('span')
+    ring.className = 'ach-fx-ring'
+    const medalWrap = document.createElement('span')
+    medalWrap.className = 'ach-medal-wrap'
+    medalWrap.innerHTML = medalSvg(a)
+    ico.append(ring, fxSparks(8), medalWrap)
+
+    const meta = document.createElement('div')
+    meta.className = 'over-ach-meta'
+    const title = document.createElement('strong')
+    title.textContent = achName(a)
+    const desc = document.createElement('span')
+    desc.className = 'over-ach-desc'
+    desc.textContent = achDesc(a)
+    meta.append(title, desc)
+    if (multi) {
+      const who = document.createElement('span')
+      who.className = 'over-ach-who'
+      who.textContent = u.profile
+      meta.append(who)
+    }
+
+    card.append(sheen, ico, meta)
+    grid.append(card)
+  })
+
+  sec.append(grid)
+  return sec
 }

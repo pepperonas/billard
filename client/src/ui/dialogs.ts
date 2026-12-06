@@ -213,7 +213,13 @@ function wrap(text: Text, el: HTMLElement): HTMLElement {
  * the winner (online: who forfeited, the rematch, the opponent gone — the caller keeps it current). `stayOnAgain`
  * (online): "again" asks the opponent and the dialog stays until the next frame starts.
  */
-export function gameOverDialog(winner: string, result: HTMLElement | null, again: () => void, menu: () => void, o: { note?: HTMLElement; stayOnAgain?: boolean } = {}): Modal {
+export function gameOverDialog(
+  winner: string,
+  result: HTMLElement | null,
+  again: () => void,
+  menu: () => void,
+  o: { note?: HTMLElement; stayOnAgain?: boolean; achievements?: HTMLElement } = {},
+): Modal {
   const body = document.createElement('div')
   body.className = 'over-body'
   const w = document.createElement('p')
@@ -222,10 +228,11 @@ export function gameOverDialog(winner: string, result: HTMLElement | null, again
   body.append(w)
   if (o.note) body.append(o.note)
   if (result) body.append(result)
+  if (o.achievements) body.append(o.achievements)
   let m: Modal | null = null
   m = openModal({
     title: () => t('over.title'),
-    className: 'over',
+    className: o.achievements ? 'over has-ach' : 'over',
     body,
     dismissible: false,
     buttons: [
