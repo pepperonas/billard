@@ -17,6 +17,25 @@ export const MAX_PER_ADDRESS = 32
 const HEARTBEAT_MS = 15_000
 const TICK_MS = 250
 
+/**
+ * One `Range: bytes=a-b` (also `a-` and `-n`) of a file of `size` bytes: null when there is no usable range header (the
+ * whole file is sent), 'bad' when it lies outside the file (416).
+ */
+export function byteRange(header: string, size: number): { start: number; end: number } | 'bad' | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!m || (m[1] === '' && m[2] === '')) return null
+  let start: number
+  let end: number
+  if (m[1] === '') {
+    start = Math.max(0, size - Number(m[2]))
+    end = size - 1
+  } else {
+    start = Number(m[1])
+    end = m[2] === '' ? size - 1 : Math.min(size - 1, Number(m[2]))
+  }
+  return start > end || start >= size ? 'bad' : { start, end }
+}
+
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -33,6 +52,7 @@ const TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.hdr': 'image/vnd.radiance',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.ktx2': 'image/ktx2',
   '.md': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
@@ -112,9 +132,13 @@ export function start(o: StartOptions): Promise<Running> {
     const file = normalize(join(root, path))
     if (!file.startsWith(root + sep)) return void res.writeHead(403).end()
     let mtimeMs = -1
+    let size = 0
     try {
       const st = statSync(file)
-      if (st.isFile()) mtimeMs = st.mtimeMs
+      if (st.isFile()) {
+        mtimeMs = st.mtimeMs
+        size = st.size
+      }
     } catch {
       /* not there */
     }
@@ -124,15 +148,20 @@ export function start(o: StartOptions): Promise<Running> {
     const modified = Math.floor(mtimeMs / 1000) * 1000
     const since = Date.parse(String(req.headers['if-modified-since'] ?? ''))
     const fresh = Number.isFinite(since) && modified <= since
-    res.writeHead(fresh ? 304 : 200, {
+    // the help clips: Safari plays a video only from a server that answers byte ranges
+    const range = !fresh && extname(file) === '.mp4' ? byteRange(String(req.headers.range ?? ''), size) : null
+    if (range === 'bad') return void res.writeHead(416, { 'content-range': `bytes */${size}` }).end()
+    res.writeHead(fresh ? 304 : range ? 206 : 200, {
       ...(fresh ? {} : { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }),
+      ...(extname(file) === '.mp4' ? { 'accept-ranges': 'bytes' } : {}),
+      ...(range ? { 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'content-length': String(range.end - range.start + 1) } : {}),
       'cache-control': HASHED.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache',
       'last-modified': new Date(modified).toUTCString(),
       'x-content-type-options': 'nosniff',
       ...(o.csp ? { 'content-security-policy': CSP } : {}),
     })
     if (fresh || req.method === 'HEAD') return void res.end()
-    createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    createReadStream(file, range ? { start: range.start, end: range.end } : undefined).on('error', () => res.destroy()).pipe(res)
   })
 
   // a listen error must reach `start`'s promise: registered before the websocket server, which re-emits the http

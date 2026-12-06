@@ -9,7 +9,7 @@ import { useOldPockets } from './render/table-geom.ts'
 import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
-import { bindCameraKey, bindCheatKey, bindCheatSwipe, bindGuideKey, createHud } from './app/hud.ts'
+import { bindCameraKey, bindCheatKey, bindCheatSwipe, bindGuideKey, bindHelpKey, createHud } from './app/hud.ts'
 import { loadingScreen } from './app/loading.ts'
 import { createRenderer } from './app/renderer.ts'
 import { createFlow } from './app/flow.ts'
@@ -49,6 +49,8 @@ import { loadStealthConfig, RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthL
 import { bindSettingsHold } from './ui/stealth-settings.ts'
 import { clearLiveState, loadLiveState, saveLiveState } from './app/persist.ts'
 import { installNativeBridge } from './app/native-bridge.ts'
+import { controlsTourDialog, pickDevice, tourSeen } from './ui/controls-tour.ts'
+import { topModal } from './ui/dialogs.ts'
 import { setLegalIntercept } from './ui/legal.ts'
 
 // Thin wiring. The parts: app/ (renderer, the table scene per game, stage per quality level, fixed views, the session =
@@ -305,6 +307,13 @@ const host = createGameHost({
     if (changed) debug.swapped()
     stealthCheat.reset()
     flow.frameStart()
+    // the first game started from the menu: the controls help opens once by itself (never online, in scripts or the app)
+    if (autoTour) {
+      autoTour = false
+      if (!tourSeen()) setTimeout(() => {
+        if (!menuUp && !modalOpen() && online === null) openTour()
+      }, 900)
+    }
     audio.reset()
     warmer.again()
     setCam(vw.chosen)
@@ -337,12 +346,21 @@ function cycleCam(): void {
   flow.cameraUsed(vw.chosen)
 }
 const blocked = () => menuUp || modalOpen() || nativePaused
+/** The first game started from the start menu: the controls help opens once by itself (`started`). */
+let autoTour = false
+/** The animated controls help („So spielst du“): the ⓘ button, key H, the pause menu, the guide, the first game. */
+function openTour(): void {
+  if (topModal()?.classList.contains('tour-dialog')) return
+  const p = padState?.()
+  controlsTourDialog({ device: pickDevice({ coarse: matchMedia('(pointer: coarse)').matches, pad: !!p?.connected }), vendor: () => padState?.().vendor ?? 'xbox' })
+}
 /** The pads' state once the router exists (created further down; the HUD and the help ask for it later). */
 let padState: (() => { vendor: PadVendor; used: boolean; connected?: boolean }) | null = null
 const hud = createHud({
   pad: () => padState?.() ?? null,
   hidden: hudHidden, chosenCam: () => vw.chosen, cycleCam, guideLevel: () => guideLevel,
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
+  help: () => openTour(),
   recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
   busy: () => hudDefer && (host.session.striking || host.session.playing()),
   pulling: () => host.session.pulling,
@@ -363,6 +381,7 @@ const flow = createFlow({
     dropOnline()
     menuUp = false
     audio.unlockNow()
+    autoTour = c.mode !== 'online' && !isNativeApp && params.get('debug') !== '1'
     pairing = { ai: c.mode === 'ai' ? c.level : null, first: 0 }
     if (c.mode === 'online') {
       // the table behind shows the game chosen; the frame starts once the room has its second player
@@ -408,6 +427,7 @@ const flow = createFlow({
     hud.update()
   },
   menuOpen: () => menuUp,
+  tour: () => openTour(),
   room: () => online,
   net: pwa,
   reload: () => pwa.reload(),
@@ -479,6 +499,7 @@ const touchPowerUi = createTouchPowerUi(document.getElementById('touch-power')!,
   cancel: () => host.session.touchPull.cancel(),
 })
 bindCameraKey(cycleCam, blocked)
+bindHelpKey(() => openTour(), blocked)
 /**
  * The controllers (app/pad-ui.ts): every connected pad plays for whoever is on turn; menus, dialogs, the call and the
  * nomination by D-pad + A, B back, Start the pause, X the camera, Y the replay, RB the ball in hand again.

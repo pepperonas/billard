@@ -106,8 +106,10 @@ export class RepickMemory {
 
 /** The controls help card (pause menu → „Bedienung“): sections of short lines. */
 export const CONTROLS_HELP: { title: Key; lines: Key[] }[] = [
-  { title: 'help.touch', lines: ['help.aim', 'help.fine', 'help.pull', 'help.zoom'] },
+  { title: 'help.mouse', lines: ['help.aim', 'help.pull', 'help.mouseFine', 'help.mouseZoom'] },
+  { title: 'help.touchOnly', lines: ['help.touchAim', 'help.touchPull', 'help.touchFine', 'help.zoom'] },
   { title: 'help.keys', lines: ['help.keyAim', 'help.keyElev', 'help.keySpin', 'help.keyPull', 'help.keyCam', 'help.keyZoom', 'help.keyCall', 'help.keyTraining', 'help.keyMenus'] },
+  { title: 'help.combo', lines: ['help.comboStrike', 'help.comboFine', 'help.comboMove'] },
   { title: 'help.bih', lines: ['help.bihPlace', 'help.bihAgain', 'help.bihHold', 'help.bihKeys', 'help.bihButton'] },
 ]
 
@@ -133,8 +135,26 @@ export const padHelpTitle = (v: PadVendor): string => tf('help.pad', { name: v =
 /** The short line under the table once a pad was used. */
 export const padHintLine = (v: PadVendor): string => tf('hint.pad', padLabels(v))
 
-type BadgeSpec = { text: string; cls: string }
+type BadgeSpec = { text: string; cls: string; mouse?: boolean }
 type BarItem = { badges: BadgeSpec[]; label: string }
+
+/** The desktop legend: what the mouse does and what the keys do, side by side for each action (both work together). */
+export type DesktopBarItem = BarItem
+export function desktopBarItems(guideLabel: string): BarItem[] {
+  return [
+    { badges: [{ text: t('bar.drag'), cls: 'kbd-mouse', mouse: true }, { text: '← →', cls: 'kbd-key' }], label: t('bar.aim') },
+    { badges: [{ text: t('bar.pullBack'), cls: 'kbd-mouse', mouse: true }, { text: t('bar.space'), cls: 'kbd-key' }], label: t('bar.strike') },
+    { badges: [{ text: 'Shift', cls: 'kbd-key' }], label: t('bar.fine') },
+    { badges: [{ text: 'WASD', cls: 'kbd-key' }], label: t('bar.spin') },
+    { badges: [{ text: '↑ ↓', cls: 'kbd-key' }], label: t('bar.elev') },
+    { badges: [{ text: t('bar.wheel'), cls: 'kbd-mouse', mouse: true }, { text: '+ −', cls: 'kbd-key' }], label: t('bar.zoom') },
+    { badges: [{ text: 'C', cls: 'kbd-key' }], label: t('bar.cam') },
+    { badges: [{ text: 'G', cls: 'kbd-key' }], label: guideLabel },
+    { badges: [{ text: 'H', cls: 'kbd-key' }], label: t('bar.help') },
+  ]
+}
+
+const MOUSE_SVG = '<svg viewBox="0 0 12 16" aria-hidden="true"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1v5M1.2 6h9.6" stroke="currentColor" stroke-width="1.2"/><rect x="1.7" y="1.7" width="3.6" height="3.8" rx="1.6" fill="currentColor" opacity=".75"/></svg>'
 
 /**
  * Renders the sleek bottom control legend with authentic PlayStation / Xbox controller icons when a pad is connected,
@@ -175,17 +195,7 @@ export function renderControlBar(
           { badges: [{ text: '↑↓', cls: 'kbd-dpad' }], label: t('bar.zoom') },
           { badges: [{ text: 'Back', cls: 'kbd-pill' }], label: t('bar.cam') },
         ]
-    : [
-        { badges: [{ text: '← →', cls: 'kbd-key' }], label: t('bar.aim') },
-        { badges: [{ text: 'Shift', cls: 'kbd-key' }], label: t('bar.fine') },
-        { badges: [{ text: t('bar.space'), cls: 'kbd-key' }], label: t('bar.strike') },
-        { badges: [{ text: 'WASD', cls: 'kbd-key' }], label: t('bar.spin') },
-        { badges: [{ text: '↑ ↓', cls: 'kbd-key' }], label: t('bar.elev') },
-        { badges: [{ text: '0', cls: 'kbd-key' }], label: t('bar.reset') },
-        { badges: [{ text: '+ −', cls: 'kbd-key' }], label: t('bar.zoom') },
-        { badges: [{ text: 'C', cls: 'kbd-key' }], label: t('bar.cam') },
-        { badges: [{ text: 'G', cls: 'kbd-key' }], label: o.guideLabel },
-      ]
+    : desktopBarItems(o.guideLabel)
 
   const frag = document.createDocumentFragment()
   for (const item of items) {
@@ -194,7 +204,9 @@ export function renderControlBar(
     for (const b of item.badges) {
       const k = document.createElement('kbd')
       k.className = b.cls
-      k.textContent = b.text
+      // a fixed inline icon of this module (never text from outside)
+      if (b.mouse) k.innerHTML = MOUSE_SVG
+      k.append(b.text)
       grp.append(k)
     }
     const lbl = document.createElement('span')

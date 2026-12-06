@@ -35,6 +35,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.celox.billard.bridge.GameEngineController
 import io.celox.billard.ui.AboutDialog
+import io.celox.billard.ui.ControlsTourDialog
+import io.celox.billard.ui.tourSeen
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import io.celox.billard.ui.DecisionDialog
 import io.celox.billard.ui.GameCanvasHost
 import io.celox.billard.ui.GameHudOverlay
@@ -51,7 +56,7 @@ import io.celox.billard.ui.theme.LocalBillardPalette
 import io.celox.billard.update.SelfUpdater
 import io.celox.billard.update.UpdateManifest
 
-private enum class SubDialog { NONE, SETTINGS, STEALTH, GUIDE, ABOUT }
+private enum class SubDialog { NONE, SETTINGS, STEALTH, GUIDE, ABOUT, TOUR }
 
 /**
  * Native Jetpack Compose Android host for Billard (`io.celox.billard`).
@@ -179,11 +184,31 @@ private fun BillardApp(
     val state by engine.state.collectAsState()
     var subDialog by remember { mutableStateOf(SubDialog.NONE) }
     val de = state.settings.lang != "en"
+    val context = LocalContext.current
+    // the help opened during play pauses the table; closing it resumes (unless it came from the pause menu)
+    var tourResumes by remember { mutableStateOf(false) }
+    val openTour = { fromPlay: Boolean ->
+        tourResumes = fromPlay && !state.paused
+        if (tourResumes) engine.setPaused(true)
+        subDialog = SubDialog.TOUR
+    }
+    val closeSub = {
+        if (subDialog == SubDialog.TOUR && tourResumes) engine.setPaused(false)
+        tourResumes = false
+        subDialog = SubDialog.NONE
+    }
+    // the first game (not online): the controls help opens once by itself
+    LaunchedEffect(state.screen) {
+        if (state.screen == "playing" && state.mode != "online" && !tourSeen(context)) {
+            delay(900)
+            if (subDialog == SubDialog.NONE && !state.paused) openTour(true)
+        }
+    }
 
     // Native Android Back handling
     BackHandler {
         when {
-            subDialog != SubDialog.NONE -> subDialog = SubDialog.NONE
+            subDialog != SubDialog.NONE -> closeSub()
             state.screen == "playing" && state.paused -> engine.setPaused(false)
             state.screen == "playing" -> engine.setPaused(true)
             state.screen == "lobby" -> engine.mainMenu()
@@ -264,6 +289,7 @@ private fun BillardApp(
                         onResetSpin = { engine.resetSpin() },
                         onAction = { engine.action(it) },
                         onNominate = { engine.nominate(it) },
+                        onHelp = { openTour(true) },
                     )
                 }
 
@@ -303,6 +329,7 @@ private fun BillardApp(
                         onResume = { engine.setPaused(false) },
                         onSettings = { subDialog = SubDialog.SETTINGS },
                         onStealthSettings = { subDialog = SubDialog.STEALTH },
+                        onControls = { openTour(false) },
                         onRestart = { engine.restart() },
                         onMainMenu = { engine.mainMenu() },
                     )
@@ -321,8 +348,9 @@ private fun BillardApp(
                         onApply = { m, s -> engine.applyStealth(m, s) },
                         onClose = { subDialog = SubDialog.NONE },
                     )
-                    SubDialog.GUIDE -> GuideDialog(de = de, onClose = { subDialog = SubDialog.NONE })
+                    SubDialog.GUIDE -> GuideDialog(de = de, onClose = { subDialog = SubDialog.NONE }, onTour = { openTour(false) })
                     SubDialog.ABOUT -> AboutDialog(de = de, onClose = { subDialog = SubDialog.NONE })
+                    SubDialog.TOUR -> ControlsTourDialog(de = de, onClose = { closeSub() })
                     SubDialog.NONE -> Unit
                 }
             }

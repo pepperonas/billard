@@ -116,6 +116,7 @@ fun PauseDialog(
     onStealthSettings: () -> Unit,
     onRestart: () -> Unit,
     onMainMenu: () -> Unit,
+    onControls: () -> Unit = {},
 ) {
     val p = LocalBillardPalette.current
     GlassModalShell(title = if (de) "Pause" else "Paused", onDismiss = onResume) {
@@ -132,6 +133,7 @@ fun PauseDialog(
         ) {
             Text(if (de) "Einstellungen" else "Settings", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
+        SecondaryBtn(if (de) "Bedienung" else "Controls", onControls)
         if (!isOnline) {
             SecondaryBtn(if (de) "Neues Spiel" else "New game", onRestart)
         }
@@ -248,9 +250,10 @@ fun StealthSettingsDialog(
 }
 
 @Composable
-fun GuideDialog(de: Boolean, onClose: () -> Unit) {
+fun GuideDialog(de: Boolean, onClose: () -> Unit, onTour: () -> Unit = {}) {
     val p = LocalBillardPalette.current
     GlassModalShell(title = if (de) "Anleitung" else "How to play", onDismiss = onClose) {
+        PrimaryBtn(if (de) "▶  Steuerung als Video ansehen" else "▶  Watch the controls", onTour)
         GuideBlock(
             title = if (de) "Steuerung am Smartphone" else "Smartphone Controls",
             text = if (de) {

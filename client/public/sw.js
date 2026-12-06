@@ -59,8 +59,9 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
-  // other origins, the duel's socket path and the account API are never touched
-  if (url.origin !== location.origin || url.pathname.endsWith('/ws') || url.pathname.includes('/api/')) return
+  // other origins, the duel's socket path and the account API are never touched; nor are the help clips (videos ask for
+  // byte ranges, which the Cache API cannot store: the browser's own HTTP cache keeps them)
+  if (url.origin !== location.origin || url.pathname.endsWith('/ws') || url.pathname.includes('/api/') || url.pathname.includes('/help/')) return
   if (request.mode === 'navigate') {
     // The page: network first, so a deploy shows at once; the cached copy only when offline. Only the game itself (the
     // scope root or its index.html) is the offline start page './'; any other page (the privacy page) is stored under its

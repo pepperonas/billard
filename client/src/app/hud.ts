@@ -21,6 +21,8 @@ export interface HudOptions {
   recall: () => void
   /** Replay the last stroke (or skip the replay running). */
   replay: () => void
+  /** Opens the controls help („So spielst du“). */
+  help?: () => void
   /** A stroke starts or runs: `update` then waits for the first quiet frame (no DOM change mid-stroke). */
   busy?: () => boolean
   /** A pull is held: the first pad press must not rewrite the hint under it (a layout change mid-pull). */
@@ -56,6 +58,7 @@ export function createHud(o: HudOptions) {
   const replaceBtn = document.getElementById('replace-btn') as HTMLButtonElement
   const recallBtn = document.getElementById('recall-btn') as HTMLButtonElement
   const replayBtn = document.getElementById('replay-btn') as HTMLButtonElement
+  const helpBtn = document.getElementById('help-btn') as HTMLButtonElement | null
   const hint = document.getElementById('hint')!
   const repickEl = document.getElementById('repick-hint')!
   box.hidden = o.hidden
@@ -72,6 +75,10 @@ export function createHud(o: HudOptions) {
   replaceBtn.addEventListener('click', o.replace)
   recallBtn.addEventListener('click', o.recall)
   replayBtn.addEventListener('click', o.replay)
+  if (helpBtn) {
+    if (o.help) helpBtn.addEventListener('click', o.help)
+    else helpBtn.hidden = true
+  }
   let hintOn = false
   // only what really changed is written: rewriting the same text still invalidates the layout, and a layout change
   // while the table renders costs a 70–110 ms frame
@@ -116,6 +123,11 @@ export function createHud(o: HudOptions) {
     text(replayBtn.querySelector('.label')!, t('hud.replay'))
     attr(replayBtn, 'aria-label', t('hud.replay'))
     attr(replayBtn, 'title', t('hud.replayKey'))
+    if (helpBtn) {
+      text(helpBtn.querySelector('.label')!, t('hud.help'))
+      attr(helpBtn, 'aria-label', t('hud.help'))
+      attr(helpBtn, 'title', t('hud.helpKey'))
+    }
     text(undoBtn, t('hud.undo'))
     attr(undoBtn, 'title', t('hud.undoHelp'))
     text(rerackBtn, t('hud.rerack'))
@@ -202,6 +214,13 @@ let cheatChordHeld = false
 export function bindCameraKey(cycle: () => void, blocked: () => boolean = () => false): void {
   window.addEventListener('keydown', (e) => {
     if (!cheatChordHeld && (e.key === 'c' || e.key === 'C') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) cycle()
+  })
+}
+
+/** Key H opens the controls help: not with a modifier, not while typing or in a dialog. */
+export function bindHelpKey(open: () => void, blocked: () => boolean = () => false): void {
+  window.addEventListener('keydown', (e) => {
+    if ((e.key === 'h' || e.key === 'H') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(e.target) && !blocked()) open()
   })
 }
 

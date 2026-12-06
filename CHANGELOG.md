@@ -2,6 +2,16 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.23.0] - 2026-12-06
+
+### Added
+- **„So spielst du“ – animated controls help**: a new ⓘ Help button left of the camera button (key `H`) opens short real gameplay clips for **mouse, touch, keyboard and controller** (aim, strike, spin & cue angle, camera & zoom, placing the ball), one plain sentence per step, the player's device pre-selected. Opens once by itself on the first game from the start menu; the pause menu's “Controls” and the guide open it too. Also in the native Android app (Media3 player, touch + controller).
+- `tools/help-clips.mjs` records all 20 clips automatically from the real game (GPU Chrome, real input, drawn pointer / finger / keycaps / mini controller, ffmpeg H.264).
+- The server answers byte ranges for `.mp4` (Safari plays video only that way); the service worker leaves the clips to the HTTP cache instead of installing them.
+
+### Changed
+- The desktop control bar shows mouse and keyboard side by side (drag / ← →, pull the ball back / Space, wheel / + −, H help); the controls card is split into Mouse, Touch, Keyboard and Mouse + Keyboard.
+
 ## [1.22.0] - 2026-12-05
 
 ### Added

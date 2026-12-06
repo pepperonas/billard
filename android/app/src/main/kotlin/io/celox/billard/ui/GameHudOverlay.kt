@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
@@ -88,6 +89,7 @@ fun GameHudOverlay(
     onResetSpin: () -> Unit,
     onAction: (String) -> Unit,
     onNominate: (Int) -> Unit,
+    onHelp: () -> Unit = {},
 ) {
     val p = LocalBillardPalette.current
     val de = state.settings.lang != "en"
@@ -130,6 +132,9 @@ fun GameHudOverlay(
                                 Icon(Icons.Rounded.Replay, contentDescription = "Replay", tint = if (state.replaying) p.accent else p.ink, modifier = Modifier.size(19.dp))
                             }
                         }
+                        HudIconButton(onClick = onHelp) {
+                            Icon(Icons.Outlined.Info, contentDescription = if (de) "Hilfe" else "Help", tint = p.ink, modifier = Modifier.size(21.dp))
+                        }
                         CameraPillButton(
                             label = state.camLabel,
                             lens = state.lens,
@@ -153,6 +158,9 @@ fun GameHudOverlay(
                             HudIconButton(onClick = onToggleReplay) {
                                 Icon(Icons.Rounded.Replay, contentDescription = "Replay", tint = if (state.replaying) p.accent else p.ink, modifier = Modifier.size(19.dp))
                             }
+                        }
+                        HudIconButton(onClick = onHelp) {
+                            Icon(Icons.Outlined.Info, contentDescription = if (de) "Hilfe" else "Help", tint = p.ink, modifier = Modifier.size(21.dp))
                         }
                         CameraPillButton(
                             label = state.camLabel,

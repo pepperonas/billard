@@ -320,9 +320,19 @@ export const fillGlyphs = (s: string, v: PadVendor): string => {
 }
 
 /** The guide dialog: sections as `<details>` (the first open), Escape or „Fertig“ closes it and gives the focus back. */
-export function guideDialog(vendor: () => PadVendor = () => 'xbox', lang: Lang = currentLang()): Modal {
+export function guideDialog(vendor: () => PadVendor = () => 'xbox', lang: Lang = currentLang(), tour?: () => void): Modal {
   const body = document.createElement('div')
   body.className = 'guide'
+  // the controls as short videos, first: most questions are „how do I strike?“
+  if (tour) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.id = 'guide-tour'
+    b.className = 'btn primary guide-tour'
+    b.textContent = `▶  ${t('tour.open')}`
+    b.addEventListener('click', tour)
+    body.append(b)
+  }
   GUIDE[lang].forEach((s, i) => {
     const d = document.createElement('details')
     d.className = 'guide-section'
@@ -360,7 +370,7 @@ export function guideDialog(vendor: () => PadVendor = () => 'xbox', lang: Lang =
     body,
     dismissible: true,
     buttons: [{ label: () => t('settings.done'), primary: true, id: 'guide-done', onClick: () => m?.close() }],
-    focus: () => body.querySelector('summary'),
+    focus: () => body.querySelector<HTMLElement>('#guide-tour') ?? body.querySelector('summary'),
   })
   return m
 }

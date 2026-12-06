@@ -65,6 +65,8 @@ export interface FlowDeps {
   reload?: () => void
   /** Debug (`&noguide=1`, the e2e counter): the start menu without „Anleitung“ and „Über die App“. */
   noGuide?: boolean
+  /** The animated controls help („So spielst du“): the pause menu's „Bedienung“ and the guide open it. */
+  tour?: () => void
 }
 
 /**
@@ -199,7 +201,7 @@ export function createFlow(d: FlowDeps) {
         d.start(c)
       },
       settings: openSettings,
-      ...(d.noGuide ? {} : { guide: () => void guideDialog(d.padVendor), about: () => void aboutDialog() }),
+      ...(d.noGuide ? {} : { guide: () => void guideDialog(d.padVendor, undefined, d.tour), about: () => void aboutDialog() }),
       achievements: openAchievements,
       account,
       profiles,
@@ -216,7 +218,7 @@ export function createFlow(d: FlowDeps) {
       ...(r ? { rules: () => rulesLine(r) } : {}),
       resume: () => {},
       settings: openSettings,
-      controls: () => void controlsHelp(d.padVendor),
+      controls: d.tour ?? (() => void controlsHelp(d.padVendor)),
       achievements: openAchievements,
       newGame: () => {
         lastModel = null

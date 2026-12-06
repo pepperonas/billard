@@ -16,8 +16,8 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1341](https://img.shields.io/badge/Unit--Tests-1341-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 33,3k](https://img.shields.io/badge/Codezeilen-33%2C3k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Unit-Tests: 1350](https://img.shields.io/badge/Unit--Tests-1350-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 33,8k](https://img.shields.io/badge/Codezeilen-33%2C8k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 23,9k](https://img.shields.io/badge/Testcode-23%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.22.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.20.1" src="https://img.shields.io/badge/Version-1.23.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -215,6 +215,8 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 
 ## Bedienung
 
+**Hilfe „So spielst du“:** Der ⓘ-Button oben rechts (links neben der Kamera, Taste `H`) öffnet kurze echte Spiel-Clips zur Steuerung – je fünf Schritte (Zielen, Stoßen, Effet, Kamera, Kugel setzen) für **Maus, Touch, Tastatur und Controller**, das eigene Gerät ist vorausgewählt. Beim allerersten Spiel aus dem Startmenü öffnet sie sich einmal von selbst; das Pausenmenü („Bedienung“) und die Anleitung führen ebenfalls dorthin. Die Clips nimmt `node tools/help-clips.mjs` automatisch aus dem echten Spiel auf (GPU-Chrome, echte Eingaben, eingeblendeter Mauszeiger/Finger/Tasten/Controller, ffmpeg → `client/public/help/*.mp4`).
+
 ### Zielen und Stoßen
 
 - **Zielen:** übers Tuch ziehen (Maus) oder wischen (Touch — geschwindigkeitsabhängig: langsam für Mikro-Präzision, zügig für schnelle Drehungen). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
@@ -248,6 +250,7 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 | `2`–`7` (`1` Rote beim Free Ball) | Snooker: Farbe ansagen (Gelb 2 … Schwarz 7) |
 | `Z` / `Rücktaste` · `N` | Training: letzten Stoß zurück · neu aufstellen |
 | `C` · `G` · `R` | Kamera · Zielhilfe · Wiederholung |
+| `H` | Hilfe „So spielst du“ (kurze Videos zur Steuerung) |
 | `+` / `−` | Zoom |
 | `Esc` / `P` | Pausenmenü |
 
