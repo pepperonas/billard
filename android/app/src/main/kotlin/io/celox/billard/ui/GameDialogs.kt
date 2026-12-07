@@ -5,20 +5,23 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -35,20 +38,32 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import io.celox.billard.BuildConfig
 import io.celox.billard.bridge.DecisionState
 import io.celox.billard.bridge.GameSettingsState
@@ -57,7 +72,45 @@ import io.celox.billard.bridge.OverState
 import io.celox.billard.bridge.StealthState
 import io.celox.billard.ui.theme.LocalBillardPalette
 import io.celox.billard.update.UpdateManifest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
+
+@Composable
+internal fun Modifier.tapOrHold3s(
+    onTap: () -> Unit,
+    onHold: () -> Unit,
+    holdMs: Long = 3000L,
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    return this.pointerInput(onTap, onHold, holdMs) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var held = false
+            var cancelled = false
+            val job = scope.launch {
+                delay(holdMs)
+                held = true
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onHold()
+            }
+            do {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || !change.pressed) break
+                val pos = change.position
+                val outside = pos.x < 0f || pos.y < 0f || pos.x > size.width || pos.y > size.height
+                if (outside || change.isConsumed) {
+                    cancelled = true
+                    job.cancel()
+                }
+            } while (true)
+            job.cancel()
+            if (!held && !cancelled) onTap()
+        }
+    }
+}
 
 @Composable
 private fun GlassModalShell(
@@ -106,7 +159,6 @@ private fun GlassModalShell(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PauseDialog(
     de: Boolean,
@@ -128,7 +180,7 @@ fun PauseDialog(
                 .clip(RoundedCornerShape(13.dp))
                 .background(Color(0x0DFFFFFF))
                 .border(1.dp, p.line, RoundedCornerShape(13.dp))
-                .combinedClickable(onClick = onSettings, onLongClick = onStealthSettings),
+                .tapOrHold3s(onTap = onSettings, onHold = onStealthSettings),
             contentAlignment = Alignment.Center,
         ) {
             Text(if (de) "Einstellungen" else "Settings", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -171,8 +223,8 @@ fun SettingsDialog(
         SegmentedRow(
             options = listOf(
                 "off" to (if (de) "Aus" else "Off"),
-                "short" to (if (de) "Kurz" else "Short"),
-                "full" to (if (de) "Lang" else "Full"),
+                "line" to (if (de) "Kurz" else "Short"),
+                "ghost" to (if (de) "Lang" else "Full"),
             ),
             selected = settings.guides,
             onSelect = { onApply(mapOf("guides" to it)) },
@@ -224,13 +276,40 @@ fun StealthSettingsDialog(
     onApply: (mode: String, strength: String) -> Unit,
     onClose: () -> Unit,
 ) {
-    GlassModalShell(title = if (de) "Erweitertes Feedback" else "Extended Feedback", onDismiss = onClose) {
+    val p = LocalBillardPalette.current
+    val context = LocalContext.current
+    var clip by remember { mutableStateOf("traj") }
+
+    val player = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(clip) {
+        player.setMediaItem(MediaItem.fromUri(Uri.parse("asset:///game/help/fb-$clip.mp4")))
+        player.prepare()
+        player.play()
+    }
+
+    val caption = when (clip) {
+        "lens" -> if (de) "Stealth-Linse (pro Spieler, ohne Flugbahn): Kamera-Button 3 s halten. Grüner Punkt = Treffer, roter Punkt = Foul."
+        else "Stealth lens (per player, no trajectory): Hold Camera button for 3 s. Green dot = pot, red dot = foul."
+        "pad" -> if (de) "Stealth-Vibration & Linse (pro Spieler): 3× gleichzeitig LT + RT (L2 + R2) drücken. Nutzt die Einstellungen oben."
+        else "Stealth rumble & lens (per player): Press LT + RT (L2 + R2) together 3×. Uses the settings above."
+        else -> if (de) "Flugbahn & Magnet-Zielen: Touch 3-Finger hoch → runter · Tastatur X halten + C · Controller LB + View (L1 + Share)."
+        else "Trajectory & magnetic aim: Touch 3-finger swipe up → down · Keyboard hold X + C · Controller LB + View (L1 + Share)."
+    }
+
+    GlassModalShell(title = if (de) "Erweitertes Feedback" else "Extended feedback", onDismiss = onClose) {
         SettingLabel(if (de) "FEEDBACK" else "FEEDBACK")
         SegmentedRow(
             options = listOf(
                 "both" to (if (de) "Beides" else "Both"),
                 "lens" to (if (de) "Nur Linse" else "Lens only"),
-                "rumble" to (if (de) "Nur Vibration" else "Rumble only"),
+                "rumble" to (if (de) "Nur Vibration" else "Vibration only"),
             ),
             selected = stealth.mode,
             onSelect = { onApply(it, stealth.strength) },
@@ -238,12 +317,51 @@ fun StealthSettingsDialog(
         SettingLabel(if (de) "VIBRATIONSSTÄRKE" else "VIBRATION STRENGTH")
         SegmentedRow(
             options = listOf(
-                "light" to (if (de) "Sehr leicht" else "Very light"),
+                "subtle" to (if (de) "Sehr leicht" else "Very light"),
                 "medium" to (if (de) "Mittel" else "Medium"),
                 "strong" to (if (de) "Stark" else "Strong"),
             ),
             selected = stealth.strength,
             onSelect = { onApply(stealth.mode, it) },
+        )
+        SettingLabel(if (de) "MODI & AKTIVIERUNG" else "MODES & ACTIVATION")
+        SegmentedRow(
+            options = listOf(
+                "traj" to (if (de) "Flugbahn" else "Trajectory"),
+                "lens" to (if (de) "Linse" else "Lens"),
+                "pad" to "Controller",
+            ),
+            selected = clip,
+            onSelect = { clip = it },
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF050505))
+                .border(1.dp, p.lineAccent, RoundedCornerShape(14.dp))
+                .then(if (clip == "lens") Modifier.heightIn(max = 220.dp).aspectRatio(360f / 702f) else Modifier.aspectRatio(16f / 10f)),
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.parseColor("#050505"))
+                        this.player = player
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(
+            text = caption,
+            color = p.inkSoft,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
         PrimaryBtn(if (de) "Fertig" else "Done", onClose)
     }
@@ -257,9 +375,9 @@ fun GuideDialog(de: Boolean, onClose: () -> Unit, onTour: () -> Unit = {}) {
         GuideBlock(
             title = if (de) "Steuerung am Smartphone" else "Smartphone Controls",
             text = if (de) {
-                "• Wischen auf dem Tisch: Zielen\n• Power-Regler links nach unten ziehen & loslassen: Stoßen (über das obere Ende ziehen zum Abbrechen)\n• Zwei Finger: Zoomen (Doppeltipp mit 2 Fingern setzt Zoom zurück)\n• Weiße Kugel unten rechts: Effet (Spin) & Queue-Neigung einstellen"
+                "• Wischen auf dem Tisch: Zielen (Fadenkreuz links oder zwei Finger: fein zielen)\n• Power-Regler links nach unten ziehen & loslassen: Stoßen (beim Ziehen nach rechts: feine Stoßstärke · nach oben: abbrechen)\n• Zwei Finger: Zoomen (Doppeltipp mit 2 Fingern setzt Zoom zurück)\n• Weiße Kugel unten rechts: Effet (Spin) & Queue-Neigung einstellen"
             } else {
-                "• Drag on the table: Aim\n• Pull the left power rail down & release: Strike (drag above the top to cancel)\n• Two fingers: Pinch to zoom (two-finger tap resets zoom)\n• Bottom-right cue ball: Adjust spin (english) & cue elevation"
+                "• Drag on the table: Aim (left crosshair or two fingers: fine aim)\n• Pull the left power rail down & release: Strike (slide right while pulling: fine power · drag above top: cancel)\n• Two fingers: Pinch to zoom (two-finger tap resets zoom)\n• Bottom-right cue ball: Adjust spin (english) & cue elevation"
             },
         )
         GuideBlock(

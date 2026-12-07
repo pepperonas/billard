@@ -497,6 +497,8 @@ const touchPowerUi = createTouchPowerUi(document.getElementById('touch-power')!,
   move: (r) => host.session.touchPull.move(r),
   release: () => host.session.touchPull.release(),
   cancel: () => host.session.touchPull.cancel(),
+  fineAim: () => host.session.fineAim,
+  toggleFineAim: () => host.session.toggleFineAim(),
 })
 bindCameraKey(cycleCam, blocked)
 bindHelpKey(() => openTour(), blocked)

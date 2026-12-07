@@ -170,9 +170,7 @@ async function smooth(page, from, to, ms, steps = Math.max(8, Math.round(ms / 16
 async function touch(cdp, type, points) {
   await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ x: Math.round(p.x), y: Math.round(p.y), id: i, radiusX: 8, radiusY: 8, force: 1 })) })
 }
-async function touchPath(cdp, from, to, ms, hold = 120) {
-  await touch(cdp, 'touchStart', [from])
-  await sleep(hold)
+async function touchMovePath(cdp, from, to, ms) {
   const steps = Math.max(8, Math.round(ms / 16))
   for (let i = 1; i <= steps; i++) {
     const k = i / steps
@@ -180,6 +178,11 @@ async function touchPath(cdp, from, to, ms, hold = 120) {
     await touch(cdp, 'touchMove', [{ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }])
     await sleep(ms / steps)
   }
+}
+async function touchPath(cdp, from, to, ms, hold = 120) {
+  await touch(cdp, 'touchStart', [from])
+  await sleep(hold)
+  await touchMovePath(cdp, from, to, ms)
   await sleep(140)
   await touch(cdp, 'touchEnd', [])
 }
@@ -256,17 +259,32 @@ const CLIPS = [
   // touch (a phone held upright)
   { id: 'touch-aim', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const c = (await state(page)).cue
+    const fine = await rectOf(page, '#touch-power .tp-fine')
     await sleep(300)
-    await touchPath(cdp, { x: PHONE.width * 0.82, y: c.y - 200 }, { x: PHONE.width * 0.2, y: c.y - 200 }, 1500)
-    await sleep(300)
-    await touchPath(cdp, { x: PHONE.width * 0.25, y: c.y - 200 }, { x: PHONE.width * 0.55, y: c.y - 200 }, 800)
-    await sleep(600)
+    // Coarse single-finger aim swipe
+    await touchPath(cdp, { x: PHONE.width * 0.82, y: c.y - 200 }, { x: PHONE.width * 0.25, y: c.y - 200 }, 1100)
+    await sleep(280)
+    // Tap crosshair button on left to activate 0.1x fine aim
+    await touch(cdp, 'touchStart', [{ x: fine.cx, y: fine.cy }]); await sleep(140); await touch(cdp, 'touchEnd', [])
+    await sleep(320)
+    // Fine single-finger micro-adjustment
+    await touchPath(cdp, { x: PHONE.width * 0.3, y: c.y - 200 }, { x: PHONE.width * 0.72, y: c.y - 200 }, 1000)
+    await sleep(550)
   } },
   { id: 'touch-strike', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const r = await rectOf(page, '#touch-power .tp-track')
+    const p0 = { x: r.cx, y: r.y + 6 }
+    const p1 = { x: r.cx, y: r.y + r.h * 0.55 }
+    const p2 = { x: r.cx + 68, y: r.y + r.h * 0.55 }
+    const p3 = { x: r.cx + 68, y: r.y + r.h * 0.9 }
     await sleep(300)
-    await touchPath(cdp, { x: r.cx, y: r.y + 6 }, { x: r.cx, y: r.y + r.h * 0.8 }, 1100, 200)
-    await sleep(2600)
+    await touch(cdp, 'touchStart', [p0]); await sleep(180)
+    // Coarse pull down, then slide thumb right for fine power scrubbing, then fine-tune & release
+    await touchMovePath(cdp, p0, p1, 750); await sleep(160)
+    await touchMovePath(cdp, p1, p2, 420); await sleep(180)
+    await touchMovePath(cdp, p2, p3, 620); await sleep(220)
+    await touch(cdp, 'touchEnd', [])
+    await sleep(2400)
   } },
   { id: 'touch-spin', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const d = await rectOf(page, '#spin-disc')
@@ -361,14 +379,54 @@ const CLIPS = [
   } },
 ]
 
+// Hidden feedback menu demo clips (recorded only with --stealth or explicit --only=fb-...)
+const STEALTH_CLIPS = [
+  { id: 'fb-traj', vp: DESK, ov: 'keys', keys: [['KeyX', 'X'], ['KeyC', 'C'], ['ArrowLeft', '←'], ['ArrowRight', '→']], showTraj: true, run: async ({ page }) => {
+    await sleep(300)
+    await page.keyboard.down('KeyX'); await sleep(180)
+    await page.keyboard.down('KeyC'); await sleep(180); await page.keyboard.up('KeyC')
+    await sleep(160); await page.keyboard.up('KeyX')
+    await sleep(450)
+    await hold(page, 'ArrowLeft', 900); await sleep(260)
+    await hold(page, 'ArrowRight', 1300); await sleep(500)
+  } },
+  { id: 'fb-lens', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
+    const cam = await rectOf(page, '#cam-btn')
+    const c = (await state(page)).cue
+    await sleep(250)
+    // Hold Camera button 3 s to toggle stealth lens
+    await touch(cdp, 'touchStart', [{ x: cam.cx, y: cam.cy }])
+    await sleep(3200)
+    await touch(cdp, 'touchEnd', [])
+    await sleep(450)
+    // Swipe gently across balls so the tiny camera lens dot reacts
+    await touchPath(cdp, { x: PHONE.width * 0.72, y: c.y - 200 }, { x: PHONE.width * 0.28, y: c.y - 200 }, 1500)
+    await sleep(450)
+  } },
+  { id: 'fb-pad', vp: DESK, ov: 'pad', run: async ({ page }) => {
+    await sleep(300)
+    // 3x simultaneous LT + RT activates stealth rumble & lens
+    for (let i = 0; i < 3; i++) {
+      await pad(page, () => { window.__pad.buttons[6] = 1; window.__pad.buttons[7] = 1 }); await sleep(160)
+      await pad(page, () => { window.__pad.buttons[6] = 0; window.__pad.buttons[7] = 0 }); await sleep(220)
+    }
+    await sleep(400)
+    await pad(page, () => { window.__pad.axes[0] = -0.55 }); await sleep(900)
+    await pad(page, () => { window.__pad.axes[0] = 0.55 }); await sleep(900)
+    await pad(page, () => { window.__pad.axes[0] = 0 }); await sleep(400)
+  } },
+]
+
 function ffmpeg(args) {
   const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'inherit' })
   if (r.status !== 0) throw new Error(`ffmpeg failed: ${args.join(' ')}`)
 }
 
 const results = []
-for (const clip of CLIPS) {
+const POOL = process.argv.includes('--stealth') || ONLY.some((id) => id.startsWith('fb-')) ? [...CLIPS, ...STEALTH_CLIPS] : CLIPS
+for (const clip of POOL) {
   if (ONLY.length && !ONLY.includes(clip.id)) continue
+  if (!ONLY.length && process.argv.includes('--stealth') && !clip.id.startsWith('fb-')) continue
   const dir = join(RAW, clip.id)
   mkdirSync(dir, { recursive: true })
   const ctx = await browser.newContext({
@@ -390,7 +448,15 @@ for (const clip of CLIPS) {
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
   }
-  await page.evaluate(([m, keys]) => { window.__ov.mode(m); if (keys) window.__ov.keys(keys) }, [clip.ov, clip.keys ?? null])
+  await page.evaluate(([m, keys, showTraj]) => {
+    window.__ov.mode(m)
+    if (keys) window.__ov.keys(keys)
+    if (showTraj) {
+      const s = document.createElement('style')
+      s.textContent = '#traj-overlay, #traj-verdict { visibility: visible !important; }'
+      document.head.append(s)
+    }
+  }, [clip.ov, clip.keys ?? null, !!clip.showTraj])
   if (clip.ov === 'mouse') await page.mouse.move(clip.vp.width * 0.62, clip.vp.height * 0.7)
   // let the camera settle on the aim pose before the clip starts
   await sleep(1500)

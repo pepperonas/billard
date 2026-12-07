@@ -1,11 +1,9 @@
 package io.celox.billard.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +52,6 @@ import io.celox.billard.ui.theme.LocalBillardPalette
 
 private val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StartMenuOverlay(
     state: GameState,
@@ -157,9 +154,9 @@ fun StartMenuOverlay(
                     SectionLabel(if (de) "ORT" else "LOCATION")
                     SegmentedRow(
                         options = listOf(
-                            "club" to "Club",
-                            "miami" to "Miami",
-                            "dive" to "Dive Bar",
+                            "club" to "Grand Hall",
+                            "miami" to "Vice Lounge",
+                            "dive" to "Route 66",
                         ),
                         selected = location,
                         dots = mapOf(
@@ -318,9 +315,9 @@ fun StartMenuOverlay(
                             .clip(RoundedCornerShape(13.dp))
                             .background(Color(0x0DFFFFFF))
                             .border(1.dp, p.line, RoundedCornerShape(13.dp))
-                            .combinedClickable(
-                                onClick = onOpenSettings,
-                                onLongClick = onOpenStealthSettings,
+                            .tapOrHold3s(
+                                onTap = onOpenSettings,
+                                onHold = onOpenStealthSettings,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {

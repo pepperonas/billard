@@ -224,6 +224,7 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       canReplay: s.canReplay(),
       replaying: s.replaying,
       canAim,
+      fineAim: s.fineAim,
       pulling: pull.pulling,
       power: pull.ratio,
       spin: {
@@ -351,6 +352,10 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     },
     toggleStealthLens() {
       d.toggleStealthLens()
+      pushNow()
+    },
+    toggleFineAim() {
+      d.session().toggleFineAim()
       pushNow()
     },
     setSpin(sx: number, sy: number) {

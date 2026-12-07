@@ -50,7 +50,7 @@ data class BannerState(val text: String, val kind: String, val seq: Int)
 
 data class GameSettingsState(
     val lang: String = "de",
-    val guides: String = "full",
+    val guides: String = "ghost",
     val sound: Boolean = true,
     val ambience: Boolean = true,
     val volume: Float = 0.8f,
@@ -65,7 +65,7 @@ data class GameSettingsState(
 
 data class StealthState(
     val mode: String = "both",
-    val strength: String = "light",
+    val strength: String = "subtle",
 )
 
 data class GameState(
@@ -85,6 +85,7 @@ data class GameState(
     val canReplay: Boolean = false,
     val replaying: Boolean = false,
     val canAim: Boolean = false,
+    val fineAim: Boolean = false,
     val pulling: Boolean = false,
     val power: Float = 0f,
     val spin: SpinState = SpinState(),
@@ -182,6 +183,7 @@ class GameEngineController {
     fun cycleCamera() = eval("window.__billardNative&&window.__billardNative.cycleCamera()")
     fun toggleReplay() = eval("window.__billardNative&&window.__billardNative.toggleReplay()")
     fun toggleStealthLens() = eval("window.__billardNative&&window.__billardNative.toggleStealthLens()")
+    fun toggleFineAim() = eval("window.__billardNative&&window.__billardNative.toggleFineAim()")
     fun setSpin(x: Float, y: Float) = eval("window.__billardNative&&window.__billardNative.setSpin($x,$y)")
     fun setElevation(deg: Float) = eval("window.__billardNative&&window.__billardNative.setElevation($deg)")
     fun resetSpin() = eval("window.__billardNative&&window.__billardNative.resetSpin()")
@@ -280,7 +282,7 @@ internal fun parseGameState(json: String): GameState {
     val settings = if (setObj != null) {
         GameSettingsState(
             lang = setObj.optString("lang", "de"),
-            guides = setObj.optString("guides", "full"),
+            guides = setObj.optString("guides", "ghost"),
             sound = setObj.optBoolean("sound", true),
             ambience = setObj.optBoolean("ambience", true),
             volume = setObj.optDouble("volume", 0.8).toFloat(),
@@ -295,7 +297,7 @@ internal fun parseGameState(json: String): GameState {
     } else GameSettingsState()
 
     val stealth = if (stlObj != null) {
-        StealthState(stlObj.optString("mode", "both"), stlObj.optString("strength", "light"))
+        StealthState(stlObj.optString("mode", "both"), stlObj.optString("strength", "subtle"))
     } else StealthState()
 
     return GameState(
@@ -314,6 +316,7 @@ internal fun parseGameState(json: String): GameState {
         canReplay = o.optBoolean("canReplay", false),
         replaying = o.optBoolean("replaying", false),
         canAim = o.optBoolean("canAim", false),
+        fineAim = o.optBoolean("fineAim", false),
         pulling = o.optBoolean("pulling", false),
         power = o.optDouble("power", 0.0).toFloat(),
         spin = if (spinObj != null) SpinState(

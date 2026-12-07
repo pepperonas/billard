@@ -85,10 +85,10 @@ private fun words(de: Boolean, device: String, step: String): StepWords = when (
         else StepWords("Place the ball", "After a foul, move the white ball with the left stick and put it down with A (✕). Choose pockets with the D-pad and A (✕).")
     }
     else -> when (step) {
-        "aim" -> if (de) StepWords("Zielen", "Mit dem Finger über den Tisch wischen. Die weiße Linie zeigt, wohin die Kugel rollt. Mit zwei Fingern geht es ganz fein.")
-        else StepWords("Aim", "Swipe across the table with one finger. The white line shows where the ball will go. Use two fingers for fine aiming.")
-        "strike" -> if (de) StepWords("Stoßen", "Den Regler am linken Rand mit dem Finger nach unten ziehen – je weiter, desto fester. Loslassen, und die Kugel rollt. Nach oben herausziehen bricht ab.")
-        else StepWords("Strike", "Pull the slider on the left edge down with your finger – the further, the harder. Let go and the ball rolls. Drag out at the top to cancel.")
+        "aim" -> if (de) StepWords("Zielen", "Mit dem Finger über den Tisch wischen. Die weiße Linie zeigt, wohin die Kugel rollt. Mit dem Fadenkreuz links (oder zwei Fingern) zielst du ganz fein.")
+        else StepWords("Aim", "Swipe across the table with one finger. The white line shows where the ball will go. Tap the crosshair on the left (or use two fingers) for fine aiming.")
+        "strike" -> if (de) StepWords("Stoßen", "Den Regler am linken Rand mit dem Finger nach unten ziehen – je weiter, desto fester. Beim Ziehen nach rechts wischen stellt die Kraft ganz fein ein. Nach oben herausziehen bricht ab.")
+        else StepWords("Strike", "Pull the slider on the left edge down – the further, the harder. Slide your thumb to the right while pulling for fine power control. Drag out at the top to cancel.")
         "spin" -> if (de) StepWords("Effet und Neigung", "Unten rechts die kleine weiße Kugel antippen und den roten Punkt verschieben. Der Schieber daneben hebt den Queue an. Musst du am Anfang nicht benutzen.")
         else StepWords("Spin and cue angle", "Tap the small white ball at the bottom right and move the red dot. The slider next to it raises the cue. You don’t need this at first.")
         "camera" -> if (de) StepWords("Kamera und Zoom", "Oben rechts die Kamera antippen, um die Ansicht zu wechseln. Zwei Finger auseinanderziehen zum Vergrößern, zusammenschieben zum Verkleinern.")

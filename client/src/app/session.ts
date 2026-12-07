@@ -245,6 +245,7 @@ export function createSession(d: SessionDeps) {
   }
   let gesture: PullGesture | null = null
   let keyPulling = false
+  let fineAim = false
   /** The cue ball in hand was picked up again by a pointer drag that is still on (the camera stays as it was). */
   let dragRepick = false
   let resetHeld = false
@@ -423,6 +424,7 @@ export function createSession(d: SessionDeps) {
   function launch(input: PlayInput, shownPull: number, byAi = false): void {
     const shot = input.shot
     strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power }
+    fineAim = false
     lastPower = shot.power
     strokeAim = { from: cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
@@ -915,6 +917,7 @@ export function createSession(d: SessionDeps) {
         canvas,
         canAim,
         keysBusy: () => keyPulling,
+        fineAim: () => fineAim,
         beginPull: (pxPerM) => pull.begin(tapGuard(pxPerM)),
         aimCam: () => rig.mode === 'aim',
         cueBall: cueOnScreen,
@@ -1348,6 +1351,14 @@ export function createSession(d: SessionDeps) {
         else pull.release()
       },
       cancel: () => pull.cancel(),
+    },
+    get fineAim(): boolean {
+      return fineAim
+    },
+    toggleFineAim(): boolean {
+      fineAim = !fineAim
+      changed()
+      return fineAim
     },
     action,
     /** The fastest ball's speed (m/s) as of the last `action` call. */

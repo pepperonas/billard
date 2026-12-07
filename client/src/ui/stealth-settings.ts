@@ -35,8 +35,11 @@ function seg<T extends string>(legend: Key, name: string, values: readonly [T, K
   return fs
 }
 
+type StealthClipId = 'traj' | 'lens' | 'pad'
+
 /**
  * Hidden settings dialog (opened by holding the Settings button for 3 s via pointer or controller A/✕).
+ * Includes compact looping demo clips + activation reference for all hidden modes.
  * Fully navigable with controller D-pad / stick, A and B.
  */
 export function stealthSettingsDialog(onChange?: (cfg: StealthConfig) => void): Modal {
@@ -48,6 +51,35 @@ export function stealthSettingsDialog(onChange?: (cfg: StealthConfig) => void): 
   }
   const body = document.createElement('div')
   body.className = 'settings'
+
+  let activeClip: StealthClipId = 'traj'
+  const stage = document.createElement('div')
+  stage.className = 'stealth-stage'
+  const video = document.createElement('video')
+  video.className = 'stealth-video'
+  video.muted = true
+  video.loop = true
+  video.playsInline = true
+  video.autoplay = true
+  video.preload = 'metadata'
+  stage.append(video)
+
+  const caption = document.createElement('p')
+  caption.className = 'stealth-caption'
+
+  const showClip = (id: StealthClipId) => {
+    activeClip = id
+    stage.classList.toggle('portrait', id === 'lens')
+    const base = `./help/fb-${id}`
+    video.poster = `${base}.jpg`
+    if (!video.src.endsWith(`/help/fb-${id}.mp4`)) {
+      video.src = `${base}.mp4`
+      video.load()
+    }
+    void video.play().catch(() => {})
+    caption.textContent = t(`stealth.clip.${id}` as Key)
+  }
+
   body.append(
     seg<StealthMode>(
       'stealth.mode',
@@ -71,13 +103,33 @@ export function stealthSettingsDialog(onChange?: (cfg: StealthConfig) => void): 
       cfg.strength,
       (strength) => update({ ...cfg, strength }),
     ),
+    seg<StealthClipId>(
+      'stealth.demos',
+      'stealth-demo',
+      [
+        ['traj', 'stealth.tab.traj'],
+        ['lens', 'stealth.tab.lens'],
+        ['pad', 'stealth.tab.pad'],
+      ],
+      activeClip,
+      showClip,
+    ),
+    stage,
+    caption,
   )
+  showClip(activeClip)
+
   let m: Modal | null = null
   m = openModal({
     title: () => t('stealth.title'),
     className: 'settings-dialog stealth-dialog',
     body,
     dismissible: true,
+    onClose: () => {
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+    },
     buttons: [{ label: () => t('settings.done'), primary: true, id: 'stealth-done', onClick: () => m?.close() }],
   })
   return m

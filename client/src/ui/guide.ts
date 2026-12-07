@@ -19,7 +19,7 @@ const de: GuideSection[] = [
     title: 'Worum es geht',
     blocks: [
       { p: 'Billard am echten Tisch, nur im Browser: Du stößt mit dem weißen Spielball die anderen Kugeln in die sechs Taschen.' },
-      { p: 'Es gibt zwei Spiele: 8-Ball (die bekannte Kneipenvariante mit Vollen und Halben) und Snooker (Rot und Farben, Punkte zählen). Spielen kannst du zu zweit an einem Gerät, gegen den Computer, online gegen jemand anderen oder allein im Training.' },
+      { p: 'Es gibt zwei Spiele: 8-Ball (die bekannte Kneipenvariante mit Vollen und Halben) und Snooker (Rot und Farben, Punkte zählen). Spielen kannst du mit 2 Spielern an einem Gerät, gegen die KI, online gegen jemand anderen oder allein im Training.' },
       { p: 'Die Kugeln rollen nach echter Physik: Tempo, Effet und Banden wirken wie am Tisch.' },
     ],
   },
@@ -39,9 +39,9 @@ const de: GuideSection[] = [
       { p: 'Finger (Handy, Tablet)' },
       {
         ul: [
-          'Wischen: zielen. Mit zwei Fingern geht es feiner.',
-          'Auf den Spielball tippen, nach hinten ziehen, loslassen: Stoß.',
-          'Zwei Finger spreizen: zoomen.',
+          'Wischen: zielen. Das Fadenkreuz links (oder zwei Finger) schaltet auf feines Zielen um.',
+          'Power-Regler links nach unten ziehen, loslassen: Stoß. Beim Ziehen nach rechts wischen stellt die Stärke ganz fein ein; nach oben herausziehen bricht ab.',
+          'Zwei Finger spreizen: zoomen (kurzer Zwei-Finger-Tipp setzt den Zoom zurück).',
         ],
       },
       { p: 'Tastatur' },
@@ -57,10 +57,10 @@ const de: GuideSection[] = [
       {
         ul: [
           '{ls} ← →: zielen ({lb} halten: fein).',
-          '{ls} ↑ ↓: Kraft einstellen, Steuerkreuz ↑ ↓ in 1-%-Schritten.',
+          '{rs} ↑ ↓: Kraft stufenlos einstellen ({lb} halten: fein).',
           '{a} antippen: Stoß mit dieser Kraft.',
-          '{rs}: Effet, {rt}/{lt}: Queue anheben oder senken, {r3}: zurück.',
-          'In Menüs wählt das Steuerkreuz, {a} bestätigt, {b} geht zurück.',
+          '{rb} + {rs}: Effet, {rt}/{lt}: Queue anheben oder senken, {b} / {r3}: zurück.',
+          'Steuerkreuz ↑ ↓: Zoom. In Menüs wählt das Steuerkreuz, {a} bestätigt, {b} geht zurück.',
         ],
       },
       { p: 'Ball in Hand heißt: Du darfst den Spielball selbst hinlegen. Zieh ihn an seinen Platz oder tipp dorthin; ein roter Ring zeigt, dass er dort nicht liegen darf. Bis zum Stoß kannst du ihn noch einmal umsetzen (lang drücken und ziehen, oder der Knopf „Ball neu setzen“).' },
@@ -76,7 +76,7 @@ const de: GuideSection[] = [
           'Zoom: Mausrad, zwei Finger oder + und −.',
           'Wiederholung: der Knopf oben rechts oder die Taste R zeigt deinen letzten Stoß noch einmal. Eine beliebige Taste oder ein Tippen bricht ab.',
           'Knappe Momente, etwa wenn eine Kugel an der Tasche wackelt, laufen von selbst kurz in Zeitlupe.',
-          'Zielhilfe: die Taste G schaltet zwischen Linie, Geisterkugel (zeigt, wo der Spielball die Kugel trifft) und aus.',
+          'Ziellinie: die Taste G schaltet zwischen Kurz, Lang (mit Geisterkugel) und Aus.',
         ],
       },
     ],
@@ -136,8 +136,8 @@ const de: GuideSection[] = [
       { p: 'Den Modus wählst du im Startmenü.' },
       {
         ul: [
-          'Zu zweit: Ihr spielt abwechselnd am selben Gerät. Jeder behält sein eigenes Effet.',
-          'Gegen Computer: Im ersten Spiel stößt du an. Die Stärke reicht von Anfänger über Amateur und Experte bis Profi. Der Anfänger verfehlt oft, der Profi trifft fast alles und denkt einen Stoß voraus.',
+          '2 Spieler: Ihr spielt abwechselnd am selben Gerät. Jeder behält sein eigenes Effet.',
+          'Gegen KI: Im ersten Spiel stößt du an. Die Stärke reicht von Leicht über Mittel und Stark bis Profi. Auf Leicht verfehlt die KI oft, der Profi trifft fast alles und denkt einen Stoß voraus.',
           'Online: „Raum erstellen“ gibt dir einen Code aus sechs Zeichen und einen Link. Schick den Link, oder dein Gegner wählt „Beitreten“ und tippt den Code ein. Wer den Raum erstellt, stößt an. Für jeden Stoß gibt es 60 Sekunden.',
           'Training: freie Stöße ohne Regeln. „Zurück“ nimmt einen Stoß zurück, „Aufstellen“ baut neu auf, Kugeln verschiebst du mit langem Drücken oder Alt-Ziehen.',
         ],
@@ -168,7 +168,7 @@ const en: GuideSection[] = [
     title: 'What it is about',
     blocks: [
       { p: 'Billiards at a real table, right in your browser: you strike the white cue ball to send the other balls into the six pockets.' },
-      { p: 'There are two games: 8-ball (the well-known pub game with solids and stripes) and snooker (reds and colours, points count). You can play two players on one device, against the computer, online against someone else, or on your own in practice.' },
+      { p: 'There are two games: 8-ball (the well-known pub game with solids and stripes) and snooker (reds and colours, points count). You can play 2 players on one device, against the AI, online against someone else, or on your own in practice.' },
       { p: 'The balls roll with real physics: speed, spin and cushions behave as at a table.' },
     ],
   },
@@ -188,9 +188,9 @@ const en: GuideSection[] = [
       { p: 'Fingers (phone, tablet)' },
       {
         ul: [
-          'Swipe: aim. With two fingers it is finer.',
-          'Touch the cue ball, pull back, let go: strike.',
-          'Spread two fingers: zoom.',
+          'Swipe: aim. The crosshair on the left (or two fingers) switches to fine aiming.',
+          'Pull the left power rail down, let go: strike. Slide your thumb to the right while pulling for fine power control; drag above the top to cancel.',
+          'Spread two fingers: zoom (two-finger tap resets zoom).',
         ],
       },
       { p: 'Keyboard' },
@@ -206,10 +206,10 @@ const en: GuideSection[] = [
       {
         ul: [
           '{ls} ← →: aim (hold {lb}: fine).',
-          '{ls} ↑ ↓: set the power, D-pad ↑ ↓ in 1 % steps.',
+          '{rs} ↑ ↓: set the power smoothly (hold {lb}: fine).',
           'Tap {a}: strike with that power.',
-          '{rs}: spin, {rt}/{lt}: raise or lower the cue, {r3}: reset.',
-          'In menus the D-pad chooses, {a} confirms, {b} goes back.',
+          '{rb} + {rs}: spin, {rt}/{lt}: raise or lower the cue, {b} / {r3}: reset.',
+          'D-pad ↑ ↓: zoom. In menus the D-pad chooses, {a} confirms, {b} goes back.',
         ],
       },
       { p: 'Ball in hand means you may place the cue ball yourself. Drag it to its spot or tap there; a red ring shows it may not lie there. Until you strike you can move it again (press and hold, then drag, or the “Move cue ball” button).' },
@@ -225,7 +225,7 @@ const en: GuideSection[] = [
           'Zoom: mouse wheel, two fingers or + and −.',
           'Replay: the button top right or the key R shows your last stroke again. Any key or a tap skips it.',
           'Close moments, such as a ball rattling in a pocket, play in slow motion by themselves.',
-          'Aim guide: the key G switches between line, ghost ball (shows where the cue ball meets the ball) and off.',
+          'Aiming guide: the key G switches between short, full (with ghost ball) and off.',
         ],
       },
     ],
@@ -285,8 +285,8 @@ const en: GuideSection[] = [
       { p: 'You choose the mode in the start menu.' },
       {
         ul: [
-          'Two players: you take turns on the same device. Each keeps their own spin.',
-          'Vs computer: you break in the first frame. The strength goes from Beginner through Amateur and Expert to Pro. The beginner misses often, the pro hits almost everything and thinks a stroke ahead.',
+          '2 Players: you take turns on the same device. Each keeps their own spin.',
+          'Vs AI: you break in the first frame. The level goes from Easy through Medium and Hard to Pro. Easy misses often, Pro hits almost everything and thinks a stroke ahead.',
           'Online: “Create room” gives you a code of six characters and a link. Send the link, or your opponent chooses “Join” and types the code. Whoever creates the room breaks. Each stroke has 60 seconds.',
           'Practice: free strokes without rules. “Undo” takes a stroke back, “Re-rack” sets up again, and you move balls with a long press or Alt-drag.',
         ],

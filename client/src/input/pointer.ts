@@ -80,6 +80,8 @@ export interface PointerDeps {
   cueSim(): Vec2
   /** The keyboard / gamepad is drawing the cue: presses are ignored. */
   keysBusy(): boolean
+  /** Touch fine-aim toggle active (1-finger turns and direct touch pulls use FINE precision). */
+  fineAim?(): boolean
   turn(angle: number, fine: boolean): void
   /** A pull starts; `pxPerM` sets its tap guard (10 px on screen). */
   beginPull(pxPerM: number): void
@@ -287,7 +289,8 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     if (drag.kind === 'pull' && e.pointerId === drag.id) {
       const step = ((p.x - drag.last.x) * drag.back.x + (p.y - drag.last.y) * drag.back.y) / drag.pxPerM
       drag.last = p
-      drag.pull = Math.max(0, Math.min(PULL_MAX, drag.pull + step * (e.shiftKey ? FINE : 1)))
+      const fine = e.shiftKey || (drag.touch && (d.fineAim?.() ?? false))
+      drag.pull = Math.max(0, Math.min(PULL_MAX, drag.pull + step * (fine ? FINE : 1)))
       const m = drag.pull
       // a pull, however slow and small, is a stroke being drawn: the pending pick-up of the cue ball is off (from
       // REPICK_PULL_PX along the pull axis — below that a resting finger's jitter, which must not spoil a long press)
@@ -295,7 +298,8 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       d.pull(m)
     } else if (drag.kind === 'turn' && e.pointerId === drag.id) {
       const nowT = e.timeStamp || performance.now()
-      drag.lastCloth = turnStep(drag.last, p, drag.lastCloth, e.shiftKey, drag.touch, nowT - drag.lastT)
+      const fine = e.shiftKey || (drag.touch && (d.fineAim?.() ?? false))
+      drag.lastCloth = turnStep(drag.last, p, drag.lastCloth, fine, drag.touch, nowT - drag.lastT)
       drag.last = p
       drag.lastT = nowT
     } else if (drag.kind === 'two' && drag.ids.includes(e.pointerId)) {

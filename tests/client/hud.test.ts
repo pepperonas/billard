@@ -79,16 +79,16 @@ describe('hud model', () => {
     expect(turnChange(a, a)).toBeNull()
     expect(turnChange(a, b)).toBe('Bo')
   })
-  it('against the computer: its player shows "Computer (<level>)" on the scoreboard and at the game end', () => {
+  it('against the AI: its player shows "KI (<level>)" / "AI (<level>)" on the scoreboard and at the game end', () => {
     setLang('de')
-    expect(playerNames(names, { player: 1, level: 3 })).toEqual(['Ada', 'Computer (Profi)'])
-    expect(playerNames(names, { player: 1, level: 0 })).toEqual(['Ada', 'Computer (Anfänger)'])
+    expect(playerNames(names, { player: 1, level: 3 })).toEqual(['Ada', 'KI (Profi)'])
+    expect(playerNames(names, { player: 1, level: 0 })).toEqual(['Ada', 'KI (Leicht)'])
     expect(playerNames(names, null)).toEqual(names)
     setLang('en')
-    expect(playerNames(names, { player: 1, level: 2 })).toEqual(['Ada', 'Computer (Expert)'])
+    expect(playerNames(names, { player: 1, level: 2 })).toEqual(['Ada', 'AI (Hard)'])
     const g = newGame('8ball', 1, 0)
     g.rules = { ...g.rules, phase: 'over', winner: 1 } as Game['rules']
-    expect(hudModel({ mode: 'match', game: g, names: playerNames(names, { player: 1, level: 1 }) }).over).toEqual({ winner: 1, name: 'Computer (Amateur)' })
+    expect(hudModel({ mode: 'match', game: g, names: playerNames(names, { player: 1, level: 1 }) }).over).toEqual({ winner: 1, name: 'AI (Medium)' })
     setLang('de')
   })
 })

@@ -281,6 +281,7 @@ private fun BillardApp(
                         onCycleCam = { engine.cycleCamera() },
                         onToggleStealthLens = { engine.toggleStealthLens() },
                         onToggleReplay = { engine.toggleReplay() },
+                        onToggleFineAim = { engine.toggleFineAim() },
                         onBeginPower = { engine.beginPowerPull() },
                         onMovePower = { engine.setPowerPull(it) },
                         onReleasePower = { engine.releasePowerPull(it) },

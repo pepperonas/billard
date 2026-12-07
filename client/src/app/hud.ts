@@ -251,11 +251,25 @@ export function bindCheatKey(toggle: () => void, blocked: () => boolean = () => 
   })
 }
 
-/** Three-finger swipe down on touch screens toggles the full-trajectory preview (local client only). */
-export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, blocked: () => boolean = () => false): void {
+/** Maximum time (ms) between the 3-finger swipe up and the follow-up 3-finger swipe down. */
+export const CHEAT_SWIPE_WINDOW_MS = 1800
+
+/**
+ * Three-finger swipe up followed by three-finger swipe down on touch screens toggles the full-trajectory preview
+ * (local client only). Works both as two separate swipes within CHEAT_SWIPE_WINDOW_MS and as one continuous
+ * up-then-down motion; a lone swipe down never triggers.
+ */
+export function bindCheatSwipe(
+  canvas: HTMLCanvasElement,
+  toggle: () => void,
+  blocked: () => boolean = () => false,
+  now: () => number = () => performance.now(),
+): void {
   const pts = new Map<number, { x: number; y: number }>()
   let startX: number | null = null
   let startY: number | null = null
+  let armedUntil = -Infinity
+  let armedInStroke = false
   let fired = false
   const avg = () => {
     let x = 0
@@ -273,9 +287,11 @@ export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, bl
       const c = avg()
       startX = c.x
       startY = c.y
+      armedInStroke = false
       fired = false
     } else if (pts.size > 3) {
       startX = startY = null
+      armedInStroke = false
     }
   })
   window.addEventListener('pointermove', (e) => {
@@ -285,7 +301,23 @@ export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, bl
     const c = avg()
     const dy = c.y - startY
     const dx = Math.abs(c.x - startX)
-    if (dy >= 55 && dy > dx * 1.3) {
+    const t = now()
+    if (armedInStroke && c.y < startY) {
+      startX = c.x
+      startY = c.y
+      armedUntil = t + CHEAT_SWIPE_WINDOW_MS
+      return
+    }
+    if (dy <= -55 && -dy > dx * 1.3) {
+      armedUntil = t + CHEAT_SWIPE_WINDOW_MS
+      armedInStroke = true
+      startX = c.x
+      startY = c.y
+      return
+    }
+    if (t <= armedUntil && dy >= 55 && dy > dx * 1.3) {
+      armedUntil = -Infinity
+      armedInStroke = false
       fired = true
       if (!blocked()) toggle()
     }
@@ -294,6 +326,7 @@ export function bindCheatSwipe(canvas: HTMLCanvasElement, toggle: () => void, bl
     pts.delete(e.pointerId)
     if (pts.size < 3) {
       startX = startY = null
+      armedInStroke = false
       fired = false
     }
   }
