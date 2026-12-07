@@ -64,7 +64,16 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
   }
 
   addAsset('icon', join(root, 'client', 'public', 'icon-192.png'))
-  for (const shot of ['pool-film-ultra.png', 'pool-kugelrueckgabe.jpg', 'controller-kraft.jpg', 'snooker-film.png', 'pool-tv-spiel.jpg']) {
+  for (const shot of [
+    'pool-film-ultra.png',
+    'pool-kugelrueckgabe.jpg',
+    'controller-kraft.jpg',
+    'snooker-film.png',
+    'pool-tv-spiel.jpg',
+    'venue-club.jpg',
+    'venue-miami.jpg',
+    'venue-dive.jpg',
+  ]) {
     addAsset(shot, join(root, 'docs', 'screenshots', shot))
   }
 
@@ -114,8 +123,9 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
         <span>Billard</span>
       </a>
       <nav class="nav" aria-label="Navigation">
-        <a href="#features">${esc(c.nav.features)}</a>
         <a href="#venues">${esc(c.nav.venues)}</a>
+        <a href="#devices">${esc(c.nav.devices)}</a>
+        <a href="#features">${esc(c.nav.features)}</a>
         <a href="#android">${esc(c.nav.android)}</a>
       </nav>
       <div class="nav-actions">
@@ -149,6 +159,54 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
       </div>
     </section>
 
+    <section class="sec" id="venues">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="eyebrow">${esc(c.venues.eyebrow)}</p>
+          <h2>${esc(c.venues.title)}</h2>
+          <p class="sec-lead">${esc(c.venues.lead)}</p>
+        </div>
+        <div class="venue-grid">
+          ${c.venues.items
+            .map(
+              (v) => `<article class="venue">
+            <img class="venue-img" src="${assetMap.get(v.img)}" alt="${esc(v.alt)}" loading="lazy" />
+            <div class="venue-body">
+              <div class="venue-head">
+                <span class="vdot ${esc(v.dot)}" aria-hidden="true"></span>
+                <h3>${esc(v.name)}</h3>
+                <span class="venue-tag">${esc(v.tag)}</span>
+              </div>
+              <p>${esc(v.text)}</p>
+            </div>
+          </article>`,
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="devices">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="eyebrow">${esc(c.devices.eyebrow)}</p>
+          <h2>${esc(c.devices.title)}</h2>
+          <p class="sec-lead">${esc(c.devices.lead)}</p>
+        </div>
+        <div class="dev-grid">
+          ${c.devices.items
+            .map(
+              (d) => `<article class="dev-card">
+            <span class="tag">${esc(d.tag)}</span>
+            <h3>${esc(d.title)}</h3>
+            <p>${esc(d.text)}</p>
+          </article>`,
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
     <section class="sec" id="features">
       <div class="wrap">
         <div class="sec-head">
@@ -169,21 +227,12 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
             )
             .join('')}
         </div>
-      </div>
-    </section>
-
-    <section class="sec" id="venues">
-      <div class="wrap">
-        <div class="sec-head">
-          <p class="eyebrow">${esc(c.venues.eyebrow)}</p>
-          <h2>${esc(c.venues.title)}</h2>
-        </div>
-        <div class="venue-grid">
-          ${c.venues.items
+        <div class="more-grid">
+          ${c.features.more
             .map(
-              (v) => `<div class="venue">
-            <div class="venue-head"><span class="vdot ${esc(v.dot)}" aria-hidden="true"></span><h3>${esc(v.name)}</h3></div>
-            <p>${esc(v.text)}</p>
+              (m) => `<div class="more-card">
+            <h3>${esc(m.title)}</h3>
+            <p>${esc(m.text)}</p>
           </div>`,
             )
             .join('')}

@@ -119,6 +119,7 @@ img { display: block; max-width: 100%; height: auto; }
 .sec { padding: 56px 0; }
 .sec-head { margin-bottom: 28px; max-width: 64ch; }
 .sec-head h2 { margin: 0; font: 700 clamp(28px, 3.6vw, 40px)/1.12 var(--serif); color: var(--ink); }
+.sec-lead { margin: 10px 0 0; font-size: 16px; color: var(--ink-soft); }
 
 /* Feature cards */
 .feat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -139,19 +140,47 @@ img { display: block; max-width: 100%; height: auto; }
 .card p { margin: 0; font-size: 14.5px; color: var(--ink-soft); }
 
 /* Venues */
-.venue-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.venue-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .venue {
-  padding: 22px; border-radius: 20px;
+  display: flex; flex-direction: column; overflow: hidden; border-radius: 20px;
   background: linear-gradient(180deg, var(--panel-top), var(--panel));
   border: 1px solid var(--line);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .38);
 }
-.venue-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.vdot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+.venue-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); }
+.venue-body { padding: 18px 20px 20px; }
+.venue-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.vdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .vdot.club { background: #f0c27a; box-shadow: 0 0 10px rgba(240, 194, 122, .75); }
 .vdot.miami { background: linear-gradient(135deg, #4ae8ff, #ff4fa8); box-shadow: 0 0 10px rgba(74, 232, 255, .8); }
 .vdot.dive { background: #eb9344; box-shadow: 0 0 10px rgba(235, 147, 68, .75); }
 .venue h3 { margin: 0; font: 700 19px/1.2 var(--serif); color: var(--ink); }
-.venue p { margin: 0; font-size: 14.5px; color: var(--ink-soft); }
+.venue-tag {
+  margin-left: auto; padding: 3px 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, .05); border: 1px solid var(--line);
+  font: 650 10.5px/1.2 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-mute);
+}
+.venue p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+
+/* Devices & inputs */
+.dev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.dev-card {
+  padding: 22px 24px; border-radius: 20px;
+  background: linear-gradient(180deg, var(--panel-top), var(--panel));
+  border: 1px solid var(--line);
+}
+.dev-card h3 { margin: 0 0 8px; font: 700 19px/1.2 var(--serif); color: var(--ink); }
+.dev-card p { margin: 0; font-size: 14.5px; color: var(--ink-soft); }
+
+/* Extra feature tiles */
+.more-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.more-card {
+  padding: 18px 20px; border-radius: 18px;
+  background: linear-gradient(180deg, var(--panel-top), var(--panel));
+  border: 1px solid var(--line);
+}
+.more-card h3 { margin: 0 0 6px; font: 700 15.5px/1.25 var(--sans); color: var(--gold); }
+.more-card p { margin: 0; font-size: 13.5px; color: var(--ink-soft); }
 
 /* Android download panel */
 .android-box {
@@ -193,13 +222,13 @@ img { display: block; max-width: 100%; height: auto; }
 
 @media (max-width: 900px) {
   .hero-grid, .android-box { grid-template-columns: 1fr; }
-  .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .highlights, .more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .venue-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .nav { display: none; }
   .hero { padding: 34px 0 24px; }
   .sec { padding: 38px 0; }
-  .highlights, .feat-grid { grid-template-columns: 1fr; }
+  .highlights, .feat-grid, .dev-grid, .more-grid { grid-template-columns: 1fr; }
   .android-box { padding: 22px; }
 }

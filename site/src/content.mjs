@@ -1,6 +1,6 @@
 /**
  * Bilingual content for the Billard landing page (DE at `/`, EN at `/en/`).
- * Strictly describes public gameplay, physics, venues, modes, controller/touch UX, and Android app — no secrets.
+ * Strictly describes public gameplay, physics, venues, devices, modes, achievements, help clips, and Android app — no secrets.
  */
 export const CONTENT = {
   de: {
@@ -10,89 +10,145 @@ export const CONTENT = {
     altLabel: 'EN',
     title: 'Billard – 8-Ball & Snooker mit echter 3D-Physik',
     description:
-      '8-Ball (WPA & Kneipenregeln) und Snooker mit echter 3D-Physik im Browser oder als Android-App – lokal zu zweit, gegen den Computer oder im Online-Duell.',
+      '8-Ball (WPA & Kneipenregeln) und Snooker mit echter 3D-Physik in 3 Schauplätzen – auf Desktop, Tablet, Smartphone und mit Controller, im Browser oder als Android-App.',
     nav: {
-      features: 'Features',
       venues: 'Schauplätze',
+      devices: 'Alle Geräte',
+      features: 'Funktionen',
       android: 'Android-App',
       play: 'Jetzt spielen',
     },
     hero: {
-      eyebrow: '8-Ball · Snooker · 3D-Physik',
+      eyebrow: '8-Ball · Snooker · 3D-Physik · Web & Android',
       h1: 'Billard wie am echten Tisch.',
       lead:
-        'Echte Kugelphysik mit Effet, Rückläufer, Bogenstoß und Bandenabprall – sofort im Browser oder als native Android-App mit automatischen Updates. Kostenlos, werbefrei, ohne Anmeldung.',
+        'Echte Kugelphysik mit Effet, Rückläufer, Bogenstoß und Bandenabprall in drei stimmungsvollen 3D-Locations – sofort im Browser auf jedem Gerät oder als native Android-App. Kostenlos, werbefrei, ohne Anmeldung.',
       ctaPlay: 'Im Browser spielen',
       ctaAndroid: 'Android-App laden',
-      ctaMeta: 'Kostenlos · Kein Tracking · Web & Android',
-      heroAlt: 'Aufgebaute Billardkugeln auf grünem Tuch im Classic Club',
+      ctaMeta: 'Kostenlos · Kein Tracking · Desktop, Tablet, Handy & Controller',
+      heroAlt: 'Aufgebaute Billardkugeln auf grünem Tuch in der Grand Hall',
     },
     highlights: [
-      { k: '8-Ball & Snooker', v: 'Offizielle WPA-Regeln, Kneipenregeln und vollständiges Snooker mit 15 Roten und Farben.' },
-      { k: 'Echte Physik', v: 'Gleiten, Rollen, Effet, Nachläufer, Rückläufer, Queue-Neigung und realistische Taschen- & Bandenphysik.' },
-      { k: 'Online & Lokal', v: 'Zu zweit am Gerät, gegen 4 Computer-Stufen (Anfänger bis Profi), Training oder Online-Duell per Raumcode.' },
-      { k: 'Maus, Touch & Pad', v: 'Optimierte Touch-Steuerung mit Kraft-Leiste sowie automatische PlayStation- & Xbox-Controller-Erkennung.' },
+      { k: '8-Ball & Snooker', v: 'Offizielle WPA-Regeln, Kneipenregeln und vollständiges 12-Fuß-Snooker mit 15 Roten, Farben, Free Ball und Miss.' },
+      { k: 'Echte 3D-Physik', v: 'Gleiten, Rollen, Effet, Nachläufer, Rückläufer, Queue-Neigung, 7 Kameras, automatische Zeitlupe und Replay.' },
+      { k: 'Lokal, KI & Online', v: '2 Spieler am Gerät, 4 KI-Stufen (Leicht bis Profi), freies Training oder Online-Duell per Raumcode und Link.' },
+      { k: 'Alle Geräte & Eingaben', v: 'Maus, Tastatur-Only, Touch mit Fein-Modus & Power-Scrubbing sowie PlayStation- & Xbox-Controller.' },
     ],
+    venues: {
+      eyebrow: 'Atmosphäre',
+      title: 'Drei Locations mit eigenem Charakter',
+      lead: 'Wähle deinen Tisch – jede Location bringt eigene Beleuchtung, Materialien, Raumakustik und Tisch-Stimmung mit.',
+      items: [
+        {
+          dot: 'club',
+          tag: 'Turnier-Salon',
+          name: 'Grand Hall',
+          img: 'venue-club.jpg',
+          alt: 'Billardtisch in der Grand Hall mit Kirschholz und warmer Club-Beleuchtung',
+          text: 'Warmes Kirschholz, klassisches Turniertuch, poliertes Messing, ruhige Club-Beleuchtung und gedämpfte Salon-Akustik.',
+        },
+        {
+          dot: 'miami',
+          tag: 'VIP-Nightclub',
+          name: 'Vice Lounge',
+          img: 'venue-miami.jpg',
+          alt: 'Billardtisch in der Vice Lounge mit Cyan- und Magenta-Neonbeleuchtung',
+          text: 'Nero-Marquina-Marmor, elektrisches Cyan & Magenta, Art-Déco-Messing und stylische Late-Night-Club-Atmosphäre.',
+        },
+        {
+          dot: 'dive',
+          tag: 'Roadhouse-Bar',
+          name: 'Route 66',
+          img: 'venue-dive.jpg',
+          alt: 'Billardtisch in der Route 66 Bar mit warmem Neonlicht und Jukebox',
+          text: 'Raue Kneipen-Atmosphäre mit Jukebox, leichtem Dunst, warmem Neonlicht und charakteristisch bespieltem Tuch.',
+        },
+      ],
+    },
+    devices: {
+      eyebrow: 'Überall spielbar',
+      title: 'Auf jedem Gerät – mit deiner Lieblingssteuerung',
+      lead: 'Ob kurz am Handy, entspannt am Laptop, komplett per Tastatur oder mit Controller auf dem Sofa: Billard passt sich automatisch an.',
+      items: [
+        {
+          tag: 'Web & PWA',
+          title: 'Desktop & Laptop',
+          text: 'Sofort im Browser ohne Installation oder als App installierbar. Mit der Maus ziehen zum Zielen und Stoßen – oder kombiniert: mit der Maus zielen und mit der Leertaste stoßen.',
+        },
+        {
+          tag: 'Handy & Tablet',
+          title: 'Touch mit Fein-Modus',
+          text: 'Hoch- und Querformat mit eigener Power-Leiste links, Fadenkreuz-Button (0,1× Fein-Zielen), Power-Scrubbing nach rechts (0,25× / 0,1×), Zwei-Finger-Zoom und Spin-Scheibe.',
+        },
+        {
+          tag: 'Ohne Maus',
+          title: 'Vollständige Tastatur-Steuerung',
+          text: 'Komplett per Tastatur spielbar: Pfeiltasten zum Zielen, Umschalttaste für Feinjustierung, W A S D für Effet, Leertaste zum Stoßen, 1–6 für Ansagen und Menü-Navigation.',
+        },
+        {
+          tag: 'Plug & Play',
+          title: 'PlayStation & Xbox Controller',
+          text: 'Automatische Erkennung mit passenden Symbolen (✕ ○ □ △ / A B X Y). Linker Stick zielt, rechter Stick dosiert die Kraft, R1/RB setzt Effet, L1/LB zielt 10× feiner.',
+        },
+      ],
+    },
     features: {
-      eyebrow: 'Spielgefühl',
-      title: 'Gebaut für präzise Stöße',
+      eyebrow: 'Alle Funktionen',
+      title: 'Gebaut für präzise Stöße und lange Abende',
       items: [
         {
           tag: 'Physik',
           title: 'Deterministische 3D-Simulation',
-          text: 'Jeder Stoß wird physikalisch berechnet – inklusive Effet-Kurve, Reibung zwischen Gleiten und Rollen, Masse-Bogenstoß und Kugelrückgabe.',
+          text: 'Jeder Stoß wird physikalisch berechnet – inklusive Effet-Kurve, Reibung zwischen Gleiten und Rollen, Masse-Bogenstoß, Bandenabprall und Kugelrückgabe.',
           img: 'pool-kugelrueckgabe.jpg',
           alt: 'Kugelrückgabe am Pool-Tisch',
         },
         {
-          tag: 'Controller',
-          title: 'PlayStation & Xbox direkt bereit',
-          text: 'Linker Stick zielt, rechter Stick dosiert die Stoßkraft ab 3 %, R1/RB + rechter Stick setzt Effet, L1/LB schaltet 10× Feinjustierung zu.',
-          img: 'controller-kraft.jpg',
-          alt: 'Zielkamera mit Controller-Kraftanzeige',
-        },
-        {
           tag: 'Snooker',
           title: '12-Fuß-Tisch mit echtem Regelwerk',
-          text: 'Komplettes Snooker mit Free Ball, Miss, Farbansage, Break-Zähler, verbleibenden Punkten und echten Taschennetzen.',
+          text: 'Komplettes Snooker mit Free Ball, Miss, Farbansage, Break-Zähler, verbleibenden Punkten, wiederaufgesetzter Schwarzer und echten Taschennetzen.',
           img: 'snooker-film.png',
-          alt: 'Snooker-Tisch im Classic Club',
+          alt: 'Snooker-Tisch in der Grand Hall',
         },
         {
           tag: 'Online-Duell',
           title: 'Raum erstellen, Link teilen, losspielen',
-          text: 'Live-Übertragung mit niedriger Latenz, Schussuhr, automatischem Wiederverbinden und nahtlosem Fortsetzen nach dem Neuladen.',
+          text: 'Live-Übertragung mit niedriger Latenz, Schussuhr, automatischem Wiederverbinden, Rematch-Anfrage und nahtlosem Fortsetzen nach dem Neuladen.',
           img: 'pool-tv-spiel.jpg',
           alt: '8-Ball-Partie in der TV-Kamera',
         },
+        {
+          tag: 'Präzision',
+          title: 'Feine Dosierung & volle Kontrolle',
+          text: 'Einstellbare Ziellinie (Aus, Kurz, Lang), 10× Fein-Modus auf allen Eingabegeräten, Ball in Hand jederzeit umsetzbar und exakte Effet- & Neigungskontrolle.',
+          img: 'controller-kraft.jpg',
+          alt: 'Zielkamera mit Kraftanzeige',
+        },
       ],
-    },
-    venues: {
-      eyebrow: 'Atmosphäre',
-      title: 'Drei Schauplätze mit eigenem Charakter',
-      items: [
+      more: [
         {
-          dot: 'club',
-          name: 'Classic Club',
-          text: 'Warmes Kirschholz, klassisches Turniertuch, ruhige Club-Beleuchtung und gedämpfte Bar-Akustik.',
+          title: 'Erfolge & Medaillen',
+          text: 'Gestufte Bronze-, Silber-, Gold- und Platin-Medaillen mit animierten Freischaltungen im Spiel – lokal gespeichert oder optional per Google-Konto über Geräte synchronisiert.',
         },
         {
-          dot: 'miami',
-          name: 'Miami Vice',
-          text: 'Elektrisches Cyan & Magenta, leuchtende Akzente und moderne Nachtclub-Atmosphäre.',
+          title: '7 Kameras, Zeitlupe & Replay',
+          text: 'Zielen, Oben, TV und 4 Zuschauerperspektiven rund um den Tisch. Knappe Kugeln an der Tasche laufen automatisch in Zeitlupe; jeder Stoß lässt sich sofort wiederholen.',
         },
         {
-          dot: 'dive',
-          name: 'Rocker-Kneipe',
-          text: 'Raue Kneipen-Atmosphäre mit charakteristischem Tuch, leichtem Dunst und authentischem Bar-Feeling.',
+          title: 'Video-Anleitung „So spielst du“',
+          text: 'Kurze echte Gameplay-Clips für Maus, Touch, Tastatur und Controller zeigen Zielen, Stoßen, Effet, Kamera und Ball in Hand direkt im Spiel.',
+        },
+        {
+          title: '4 KI-Stufen & Training',
+          text: 'Spiele gegen die KI (Leicht, Mittel, Stark, Profi) oder übe frei im Training mit Zurück-Button, Kugeln frei verschieben und schnellem Neu-Aufstellen.',
         },
       ],
     },
     android: {
       eyebrow: 'Android-App',
-      title: 'Direkt als APK – inklusive Auto-Update',
+      title: 'Native Android-App – inklusive Auto-Update',
       lead:
-        'Spiele im randlosen Vollbild auf Android-Smartphones und Tablets mit voller Controller- & Touch-Unterstützung. Die App prüft selbstständig auf neue Versionen und verifiziert jedes Update per SHA-256 und Signatur-Zertifikat.',
+        'Spiele im randlosen Vollbild auf Android-Smartphones und Tablets mit eingebetteter Offline-3D-Engine, voller Controller- & Touch-Unterstützung und Material-3-Oberfläche. Die App prüft selbstständig auf neue Versionen und verifiziert jedes Update per SHA-256 und Signatur-Zertifikat.',
       downloadBtn: 'APK herunterladen',
       fallbackBtn: 'Download vorbereiten …',
       versionLabel: 'Version',
@@ -103,7 +159,7 @@ export const CONTENT = {
       steps: [
         'APK über den Button oben herunterladen.',
         'Datei antippen und „Aus dieser Quelle installieren“ einmalig erlauben.',
-        'Fertig – künftige Updates meldet die App automatisch im Spiel.',
+        'Fertig – künftige Updates meldet und prüft die App automatisch.',
       ],
     },
     footer: {
@@ -122,89 +178,145 @@ export const CONTENT = {
     altLabel: 'DE',
     title: 'Billard – 8-Ball & Snooker with Real 3D Physics',
     description:
-      '8-Ball (WPA & pub rules) and Snooker with real 3D physics in your browser or as an Android app – local 2-player, vs AI, training, or online duels.',
+      '8-Ball (WPA & pub rules) and Snooker with real 3D physics across 3 distinct 3D venues – play on desktop, tablet, phone, or with a controller in your browser or as an Android app.',
     nav: {
-      features: 'Features',
       venues: 'Venues',
+      devices: 'Devices',
+      features: 'Features',
       android: 'Android App',
       play: 'Play now',
     },
     hero: {
-      eyebrow: '8-Ball · Snooker · 3D Physics',
+      eyebrow: '8-Ball · Snooker · 3D Physics · Web & Android',
       h1: 'Pool that feels like real cloth.',
       lead:
-        'True ball physics with spin, draw, massé, and rail rebound – play instantly in your browser or install the native Android app with built-in signed self-updates. Free, ad-free, no sign-up required.',
+        'True ball physics with spin, draw, massé, and rail rebound across three atmospheric 3D venues – play instantly in your browser on any device or install the native Android app. Free, ad-free, no sign-up required.',
       ctaPlay: 'Play in Browser',
       ctaAndroid: 'Download Android APK',
-      ctaMeta: 'Free · No tracking · Web & Android',
-      heroAlt: 'Racked pool balls on green cloth in the Classic Club',
+      ctaMeta: 'Free · No tracking · Desktop, Tablet, Phone & Controller',
+      heroAlt: 'Racked pool balls on green cloth in the Grand Hall',
     },
     highlights: [
-      { k: '8-Ball & Snooker', v: 'Official WPA rules, pub rules, and full 15-red Snooker with colours, breaks, and fouls.' },
-      { k: 'Real Physics', v: 'Sliding, rolling, side spin, follow, draw, cue elevation, and realistic pocket & cushion rebound.' },
-      { k: 'Online & Local', v: 'Pass-and-play, 4 AI tiers (Beginner to Pro), free training, or instant online rooms via code/link.' },
-      { k: 'Mouse, Touch & Pad', v: 'Dedicated touch power rail and automatic PlayStation & Xbox controller detection with native glyphs.' },
+      { k: '8-Ball & Snooker', v: 'Official WPA rules, pub rules, and full 12-foot Snooker with 15 reds, colours, free ball, and miss.' },
+      { k: 'Real 3D Physics', v: 'Sliding, rolling, side spin, follow, draw, cue elevation, 7 cameras, automatic slow motion, and replay.' },
+      { k: 'Local, AI & Online', v: '2 players on one device, 4 AI levels (Easy to Pro), free practice, or instant online rooms via code/link.' },
+      { k: 'Every Device & Input', v: 'Mouse, keyboard-only, touch with fine mode & power scrubbing, plus PlayStation & Xbox controllers.' },
     ],
+    venues: {
+      eyebrow: 'Atmosphere',
+      title: 'Three Venues with Distinct Character',
+      lead: 'Pick your table – every venue brings its own lighting, materials, room acoustics, and table mood.',
+      items: [
+        {
+          dot: 'club',
+          tag: 'Classic Salon',
+          name: 'Grand Hall',
+          img: 'venue-club.jpg',
+          alt: 'Billiard table in the Grand Hall with cherry wood and warm club lighting',
+          text: 'Warm cherry wood, classic tournament cloth, polished brass lamps, calm lighting, and subtle lounge acoustics.',
+        },
+        {
+          dot: 'miami',
+          tag: 'VIP Nightclub',
+          name: 'Vice Lounge',
+          img: 'venue-miami.jpg',
+          alt: 'Billiard table in Vice Lounge with cyan and magenta neon lighting',
+          text: 'Nero Marquina marble, electric cyan & magenta neon, Art Deco brass, and crisp late-night lounge ambiance.',
+        },
+        {
+          dot: 'dive',
+          tag: 'Roadhouse Bar',
+          name: 'Route 66',
+          img: 'venue-dive.jpg',
+          alt: 'Billiard table in Route 66 bar with warm neon signs and jukebox',
+          text: 'Grungy tavern character with jukebox, atmospheric haze, warm neon glow, and worn-in roadhouse cloth feel.',
+        },
+      ],
+    },
+    devices: {
+      eyebrow: 'Play Anywhere',
+      title: 'On Every Device – With Your Favourite Controls',
+      lead: 'Quick frame on your phone, relaxed match on a laptop, keyboard-only, or controller on the couch: Billard adapts automatically.',
+      items: [
+        {
+          tag: 'Web & PWA',
+          title: 'Desktop & Laptop',
+          text: 'Play instantly in any browser or install as a PWA. Drag with the mouse to aim and strike – or combine both: aim with the mouse and strike with the Space bar.',
+        },
+        {
+          tag: 'Phone & Tablet',
+          title: 'Touch with Fine Precision',
+          text: 'Portrait and landscape with a dedicated left power rail, crosshair fine-aim button (0.1×), slide-right power scrubbing (0.25× / 0.1×), pinch zoom, and spin disc.',
+        },
+        {
+          tag: 'No Mouse Needed',
+          title: 'Full Keyboard-Only Play',
+          text: 'Playable end-to-end with just a keyboard: arrow keys to aim, Shift for fine precision, W A S D for spin, Space to strike, 1–6 to call pockets, and full menu navigation.',
+        },
+        {
+          tag: 'Plug & Play',
+          title: 'PlayStation & Xbox Controllers',
+          text: 'Automatic detection with native glyphs (✕ ○ □ △ / A B X Y). Left stick aims, right stick sets power, R1/RB adds spin, L1/LB enables 10× fine precision.',
+        },
+      ],
+    },
     features: {
-      eyebrow: 'Gameplay',
-      title: 'Built for clean, precise shots',
+      eyebrow: 'All Features',
+      title: 'Built for Clean Shots and Long Evenings',
       items: [
         {
           tag: 'Physics',
           title: 'Deterministic 3D Simulation',
-          text: 'Every shot is physically simulated – including spin swerve, sliding-to-rolling transition, cue elevation, and ball return.',
+          text: 'Every shot is physically simulated – including spin swerve, sliding-to-rolling friction, massé elevation, rail rebound, and ball return.',
           img: 'pool-kugelrueckgabe.jpg',
           alt: 'Pool table ball return tray',
         },
         {
-          tag: 'Controller',
-          title: 'PlayStation & Xbox Ready',
-          text: 'Left stick aims, right stick sets shot power from 3%, hold R1/RB + right stick for spin, and hold L1/LB for 10× fine precision.',
-          img: 'controller-kraft.jpg',
-          alt: 'Aim camera with controller power readout',
-        },
-        {
           tag: 'Snooker',
           title: 'Full 12-Foot Table & Rules',
-          text: 'Complete Snooker with free ball, miss, colour nomination, break counter, remaining points, and woven pocket nets.',
+          text: 'Complete Snooker with free ball, miss, colour nomination, break counter, remaining points, respotted black, and woven pocket nets.',
           img: 'snooker-film.png',
-          alt: 'Snooker table in the Classic Club',
+          alt: 'Snooker table in the Grand Hall',
         },
         {
           tag: 'Online Duel',
           title: 'Create Room, Share Link, Play',
-          text: 'Low-latency live pose streaming, shot clock, automatic reconnect, and seamless resume across page reloads.',
+          text: 'Low-latency live pose streaming, shot clock, automatic reconnect, rematch requests, and seamless resume across page reloads.',
           img: 'pool-tv-spiel.jpg',
           alt: '8-Ball match in TV camera view',
         },
+        {
+          tag: 'Precision',
+          title: 'Fine Control on Every Shot',
+          text: 'Configurable aiming guide (Off, Short, Full), 10× fine mode across all inputs, repeatable ball-in-hand placement, and exact spin & cue elevation.',
+          img: 'controller-kraft.jpg',
+          alt: 'Aim camera with power readout',
+        },
       ],
-    },
-    venues: {
-      eyebrow: 'Atmosphere',
-      title: 'Three Venues with Distinct Mood',
-      items: [
+      more: [
         {
-          dot: 'club',
-          name: 'Classic Club',
-          text: 'Warm cherry wood, tournament cloth, calm overhead lighting, and subtle lounge acoustics.',
+          title: 'Achievements & Medals',
+          text: 'Tiered bronze, silver, gold, and platinum SVG medals with animated in-game unlocks – saved locally or optionally synced across devices via Google sign-in.',
         },
         {
-          dot: 'miami',
-          name: 'Miami Vice',
-          text: 'Electric cyan & magenta accents, neon glow, and crisp late-night lounge ambiance.',
+          title: '7 Cameras, Slow-Mo & Replay',
+          text: 'Aim, Top, TV, and 4 spectator angles around the table. Close pocket rattles trigger automatic slow motion; replay any stroke with a single tap or key.',
         },
         {
-          dot: 'dive',
-          name: 'Rocker-Kneipe',
-          text: 'Grungy dive-bar character with worn cloth feel, atmospheric haze, and authentic tavern sound.',
+          title: 'Interactive Video Guide',
+          text: '“How to play” walks through aiming, striking, spin, camera, and ball in hand with short real gameplay clips for mouse, touch, keyboard, and controller.',
+        },
+        {
+          title: '4 AI Levels & Practice',
+          text: 'Challenge the AI (Easy, Medium, Hard, Pro) or practise freely with Undo, drag-to-move balls, and instant re-rack.',
         },
       ],
     },
     android: {
       eyebrow: 'Android App',
-      title: 'Direct APK Download – With Self-Updates',
+      title: 'Native Android App – With Self-Updates',
       lead:
-        'Play edge-to-edge fullscreen on Android phones and tablets with full controller and touch support. The app checks for new releases automatically and verifies every update via SHA-256 and signing certificate.',
+        'Play edge-to-edge fullscreen on Android phones and tablets with an offline-bundled 3D engine, full controller & touch support, and a native Material 3 UI. The app checks for new releases automatically and verifies every update via SHA-256 and signing certificate.',
       downloadBtn: 'Download APK',
       fallbackBtn: 'Preparing download …',
       versionLabel: 'Version',
@@ -215,7 +327,7 @@ export const CONTENT = {
       steps: [
         'Download the APK using the button above.',
         'Tap the file and allow “Install unknown apps” once for your browser.',
-        'Done – future updates are announced and verified right inside the app.',
+        'Done – future updates are announced and verified automatically in the app.',
       ],
     },
     footer: {
