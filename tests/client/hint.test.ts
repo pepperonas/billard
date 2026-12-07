@@ -63,7 +63,7 @@ describe('aiming hint', () => {
       for (const x of lines) expect(x.length, x).toBeLessThanOrEqual(64)
       const all = lines.join(' | ')
       // aim, fine aim, the pull-back stroke, the guides, ball in hand: long press, Alt-drag, key M, the button
-      for (const w of l === 'de' ? ['zielen', 'fein', 'Stoß', 'Zielhilfe', 'Lang drücken', 'Alt', 'M', 'Ball neu setzen'] : ['aim', 'fine', 'strike', 'guide', 'Hold', 'Alt', 'M', 'Move cue ball'])
+      for (const w of l === 'de' ? ['zielen', 'fein', 'Stoß', 'Ziellinie', 'Lang drücken', 'Alt', 'M', 'Ball neu setzen'] : ['aim', 'fine', 'strike', 'guide', 'Hold', 'Alt', 'M', 'Move cue ball'])
         expect(all, w).toContain(w)
     }
     setLang('de')
