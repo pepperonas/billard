@@ -2,6 +2,17 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.24.1] - 2026-12-07
+
+### Added
+- **Touch fine precision (Web & Android)**: crosshair toggle (`0.1×` single-finger fine aim, auto-resets after stroke) and smooth slide-right power scrubbing (`0.25×` / `0.1×`) on the left power rail, with updated guide texts and re-recorded `touch-aim` / `touch-strike` video clips.
+- **Verified Android App Links**: `/.well-known/assetlinks.json`, `android:autoVerify="true"`, and `onNewIntent()` handling so shared online lobby links open directly in the installed Android app (and fall back seamlessly to the browser when not installed).
+- **Redesigned bilingual landing page**: showcases all 3D venues (`Grand Hall`, `Vice Lounge`, `Route 66`) with live screenshots, multi-device controls, and all public features.
+
+### Fixed
+- **Native bridge state sync**: gated Game Over, decision dialogs, and Snooker colour nomination chips until ball playback completes; fixed off-by-one Snooker colour hexes and Android settings value alignment (`line`/`ghost`, `subtle`).
+- **Unified Web & Android labels** across menus, AI difficulty (`Easy`–`Pro`), locations (`Grand Hall`, `Vice Lounge`, `Route 66`), and guides.
+
 ## [1.24.0] - 2026-12-06
 
 ### Added
