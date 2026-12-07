@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private var pendingUpdate by mutableStateOf<UpdateManifest?>(null)
     private var updateStatus by mutableStateOf<String?>(null)
     private var updateBusy by mutableStateOf(false)
+    private var incomingRoomCode by mutableStateOf<String?>(null)
     private var lastUpdateCheckMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +90,8 @@ class MainActivity : ComponentActivity() {
             BillardApp(
                 engine = engine,
                 initialRoomCode = initialRoom,
+                incomingRoomCode = incomingRoomCode,
+                onConsumeIncomingRoom = { incomingRoomCode = null },
                 pendingUpdate = pendingUpdate,
                 updateStatus = updateStatus,
                 updateBusy = updateBusy,
@@ -99,6 +102,14 @@ class MainActivity : ComponentActivity() {
         }
 
         checkUpdates(force = true)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractRoomCode(intent)?.let { code ->
+            incomingRoomCode = code.uppercase()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -174,6 +185,8 @@ class MainActivity : ComponentActivity() {
 private fun BillardApp(
     engine: GameEngineController,
     initialRoomCode: String?,
+    incomingRoomCode: String?,
+    onConsumeIncomingRoom: () -> Unit,
     pendingUpdate: UpdateManifest?,
     updateStatus: String?,
     updateBusy: Boolean,
@@ -197,6 +210,26 @@ private fun BillardApp(
         tourResumes = false
         subDialog = SubDialog.NONE
     }
+    // Join a lobby link tapped while the app is already running (singleTask onNewIntent)
+    LaunchedEffect(state.ready, incomingRoomCode) {
+        val code = incomingRoomCode ?: return@LaunchedEffect
+        if (!state.ready) return@LaunchedEffect
+        subDialog = SubDialog.NONE
+        engine.setPaused(false)
+        engine.startGame(
+            kind = state.kind,
+            mode = "online",
+            name0 = state.settings.name0,
+            name1 = "",
+            level = state.settings.aiLevel,
+            eightRules = state.settings.eightRules,
+            location = state.settings.location,
+            onlineAction = "join",
+            onlineCode = code,
+        )
+        onConsumeIncomingRoom()
+    }
+
     // the first game (not online): the controls help opens once by itself
     LaunchedEffect(state.screen) {
         if (state.screen == "playing" && state.mode != "online" && !tourSeen(context)) {

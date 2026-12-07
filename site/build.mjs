@@ -46,6 +46,7 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
   const assetsOut = join(outDir, 'site')
   mkdirSync(assetsOut, { recursive: true })
   mkdirSync(join(outDir, 'en'), { recursive: true })
+  mkdirSync(join(outDir, '.well-known'), { recursive: true })
 
   // Hash & emit CSS
   const cssBuf = readFileSync(join(root, 'site', 'src', 'style.css'))
@@ -282,6 +283,25 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
 
   writeFileSync(join(outDir, 'index.html'), renderPage(CONTENT.de))
   writeFileSync(join(outDir, 'en', 'index.html'), renderPage(CONTENT.en))
+  writeFileSync(
+    join(outDir, '.well-known', 'assetlinks.json'),
+    JSON.stringify(
+      [
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: 'io.celox.billard',
+            sha256_cert_fingerprints: [
+              'B7:63:CC:69:91:8C:6C:BD:4E:AF:50:DE:80:48:C2:06:CA:E7:5D:9D:49:B6:DE:D4:73:F4:53:7A:49:1D:F0:74',
+            ],
+          },
+        },
+      ],
+      null,
+      2,
+    ) + '\n',
+  )
   writeFileSync(
     join(outDir, 'robots.txt'),
     'User-agent: *\nAllow: /\nSitemap: https://billard.celox.io/sitemap.xml\n',

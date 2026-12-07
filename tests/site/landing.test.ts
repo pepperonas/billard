@@ -43,6 +43,10 @@ describe('landing page build (site/build.mjs)', () => {
       expect(sitemap).toContain('https://billard.celox.io/en/')
       expect(sitemap).toContain('https://billard.celox.io/play/')
       expect(robots).toContain('Sitemap: https://billard.celox.io/sitemap.xml')
+
+      const assetlinks = JSON.parse(readFileSync(join(dir, '.well-known', 'assetlinks.json'), 'utf8'))
+      expect(assetlinks[0].target.package_name).toBe('io.celox.billard')
+      expect(assetlinks[0].target.sha256_cert_fingerprints[0]).toMatch(/^B7:63:CC:69:/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
