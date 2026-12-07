@@ -52,10 +52,21 @@ declare global {
   }
 }
 
-const BALL_HEX: Record<number, string> = {
+const POOL_HEX: Record<number, string> = {
   1: '#e8c426', 2: '#1f5bbf', 3: '#cc2929', 4: '#6e2c8f', 5: '#e06922', 6: '#1f7a3e', 7: '#7d1e24', 8: '#181818',
   9: '#e8c426', 10: '#1f5bbf', 11: '#cc2929', 12: '#6e2c8f', 13: '#e06922', 14: '#1f7a3e', 15: '#7d1e24',
-  16: '#c41e24', 17: '#e8c426', 18: '#1f7a3e', 19: '#7d4522', 20: '#1f5bbf', 21: '#d96c9e', 22: '#181818',
+}
+const SNOOKER_COLOUR_HEX: Record<number, string> = {
+  16: '#e8c426', // Yellow
+  17: '#1f7a3e', // Green
+  18: '#7d4522', // Brown
+  19: '#1f5bbf', // Blue
+  20: '#d96c9e', // Pink
+  21: '#181818', // Black
+}
+export function ballHexFor(kind: GameKind, id: number): string {
+  if (kind === 'snooker') return id >= 1 && id <= 15 ? '#c41e24' : (SNOOKER_COLOUR_HEX[id] ?? '#ffffff')
+  return POOL_HEX[id] ?? '#ffffff'
 }
 
 /**
@@ -97,18 +108,21 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     })
     const spin = s.read()
     const pull = s.pullState()
+    const busy = s.striking || s.playing()
     const canAim = !d.menuUp() && !d.paused() && s.canAim()
+    const winnerIdx = on?.over ? on.over.winner : rules.winner
+    const gameOver = !busy && (rules.phase === 'over' || !!on?.over) && winnerIdx !== null
     const screen = d.menuUp()
       ? 'menu'
-      : on && s.mode !== 'online'
+      : on && !on.started
         ? 'lobby'
-        : rules.phase === 'over' || on?.over
+        : gameOver
           ? 'over'
           : 'playing'
 
     // Decision options (e.g. foul / free ball / snooker miss)
     let decision: { prompt: string; options: { id: string; title: string; help: string }[] } | null = null
-    if (screen === 'playing' && phase === 'decide' && !s.aiOwns()) {
+    if (screen === 'playing' && !busy && phase === 'decide' && !s.aiOwns()) {
       const opts = (rules.options ?? []) as readonly (EightOption | SnookerOption)[]
       if (opts.length > 0) {
         decision = {
@@ -121,12 +135,12 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     // Snooker color nomination chips
     const sRules = s.rules()
     const nominate: { id: number; label: string; color: string; chosen: boolean }[] = []
-    if (screen === 'playing' && sRules?.nominateDue && !s.aiOwns()) {
+    if (screen === 'playing' && !busy && sRules?.nominateDue && !s.aiOwns()) {
       for (const id of sRules.nominatable) {
         nominate.push({
           id,
           label: t(`ball.${id}` as Parameters<typeof t>[0]),
-          color: BALL_HEX[id] ?? '#e8c426',
+          color: ballHexFor(d.kind(), id),
           chosen: sRules.nomination === id,
         })
       }
@@ -164,8 +178,8 @@ export function installNativeBridge(d: NativeBridgeDeps) {
           group: p.group === 'solids' ? t('hud.solids') : p.group === 'stripes' ? t('hud.stripes') : '',
           pots: (p.tray ?? []).map((b) => ({
             id: b.id,
-            color: BALL_HEX[b.id] ?? '#ffffff',
-            stripe: b.id >= 9 && b.id <= 15,
+            color: ballHexFor(d.kind(), b.id),
+            stripe: d.kind() === '8ball' && b.id >= 9 && b.id <= 15,
             dim: !b.on,
           })),
         }))
@@ -184,7 +198,6 @@ export function installNativeBridge(d: NativeBridgeDeps) {
             : ''
           : ''
 
-    const winnerIdx = on?.over ? on.over.winner : rules.winner
     const over =
       screen === 'over' && winnerIdx !== null
         ? {
