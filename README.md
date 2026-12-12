@@ -112,15 +112,14 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
   <br><sub>Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander: sie rollt mit ihrem Tempo über die Kante und fällt mit echter Schwerkraft, ausgeblendet wird nichts.</sub>
 </p>
 
-| | |
-|---|---|
 | Club | Miami Vice | Rocker-Kneipe |
 |---|---|---|
 | ![Billardtisch vor der warm beleuchteten Club-Bar](docs/screenshots/venue-club.jpg) | ![Türkiser Tisch mit Neonleuchten, Marmorbar und nächtlicher Skyline](docs/screenshots/venue-miami.jpg) | ![Billardtisch vor der Zapfanlage in der Rocker-Kneipe](docs/screenshots/venue-dive.jpg) |
 
 <img src="docs/screenshots/touch-stoss.jpg" alt="Touch-Anleitung im Hochformat mit Kraftregler, Halten und eingeblendeten Fingerpositionen" width="270">
 
-
+| | |
+|---|---|
 | ![Die Kugelrückgabe unter der Kopfbande, sechs versenkte Kugeln in der Reihenfolge, in der sie gefallen sind](docs/screenshots/pool-kugelrueckgabe.jpg) | ![Drei Rote im Netz einer Snooker-Ecktasche, übereinander gestapelt](docs/screenshots/snooker-netz.jpg) |
 | <sub>**Kugelrückgabe (Pool):** die versenkten Kugeln rollen unter der Kopfbande in den Holzkasten, in der Reihenfolge, in der sie gefallen sind.</sub> | <sub>**Netz (Snooker):** Kugeln in einer Tasche stapeln sich, ohne sich zu durchdringen, und bleiben über mehrere Stöße liegen.</sub> |
 | ![Zielkamera mit Controller: die Queue steht um die eingestellte Kraft zurückgezogen, darüber „Kraft 60 %“](docs/screenshots/controller-kraft.jpg) | ![Snooker im Club](docs/screenshots/snooker-film.png) |
