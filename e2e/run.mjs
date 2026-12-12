@@ -903,6 +903,30 @@ await check('switching the game without a reload keeps GPU memory flat', 'memory
   assert(seen[0].geometries !== m0.geometries || seen[0].textures !== m0.textures, `memory grew check measured nothing: snooker ${JSON.stringify(seen[0])}`)
 })
 
+if (!COUNTER) await check('room graphics: a live location change keeps the frame and GPU resources', 'room switch leaked', async (ctx) => {
+  const { page, errors } = await open(ctx, 'table=pool&cam=top&q=high')
+  const locations = { club: 'bar-footrail', miami: 'window-near-lights', dive: 'bar-crown-caps' }
+  const memory = () => page.evaluate(() => window.__quality.memory())
+  await page.waitForTimeout(700)
+  const initial = await memory()
+  const before = await state(page)
+  await page.evaluate(() => window.__billard.flow.settings())
+  for (const location of ['miami', 'dive', 'club', 'miami', 'dive', 'club']) {
+    await page.evaluate((loc) => document.querySelector(`input[value="${loc}"]`).click(), location)
+    await page.waitForFunction(([name, loc]) => {
+      const scene = window.__scene
+      return !!scene.getObjectByName(name) && (loc !== 'club' || !scene.getObjectByName('bar-crown-caps'))
+    }, [locations[location], location], { timeout: 30_000 })
+    await page.waitForTimeout(250)
+  }
+  const last = await memory()
+  const after = await state(page)
+  assert(JSON.stringify(before.balls) === JSON.stringify(after.balls) && before.shots === after.shots, 'the room switch changed the frame')
+  assert(last.geometries <= initial.geometries + 2 && last.textures <= initial.textures + 2,
+    `room switch leaked: ${JSON.stringify(initial)} → ${JSON.stringify(last)}`)
+  assert(errors.length === 0, errors.join(' | '))
+})
+
 await check('game over: "Play again" starts afresh — no balls, playback or result of the old game', 'restart left remnants', async (ctx) => {
   // broken: the restart button's click never arrives
   const { page } = await open(ctx, 'table=pool&cam=top', COUNTER ? () => document.addEventListener('click', (e) => e.target?.closest?.('#over-again') && e.stopImmediatePropagation(), true) : null)
@@ -1480,6 +1504,46 @@ async function touchDrag(page, from, to, hold = 0) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await page.waitForTimeout(250)
 }
+if (!COUNTER) await check('touch: releasing either finger cannot strike before a separate tap', 'touch release fired', async (ctx) => {
+  const { page } = await open(ctx, 'table=pool')
+  const cdp = await ctx.newCDPSession(page)
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const center = async (selector, id) => {
+    const { x, y, width, height } = await page.locator(selector).boundingBox()
+    return { x: x + width / 2, y: y + height / 2, id }
+  }
+  const hold = await center('.tp-hold', 0)
+  const slider = await center('.tp-track', 1)
+  const strike = page.locator('.tp-fire')
+  const charge = async () => {
+    await touch('touchStart', hold)
+    await touch('touchStart', hold, slider)
+    await touch('touchMove', hold, { ...slider, y: slider.y + 44 })
+    assert(await strike.isDisabled(), 'strike armed while the slider was held')
+  }
+  await charge()
+  await touch('touchEnd', hold)
+  await touch('touchEnd', slider)
+  assert((await state(page)).aim.pull === 0, 'lifting Hold failed to reset power')
+  await charge()
+  await touch('touchEnd', slider)
+  assert((await state(page)).phase === 'aim' && await strike.isEnabled(), 'touch release fired or discarded the set power')
+  const fire = await center('.tp-fire', 1)
+  await touch('touchStart', hold, fire)
+  await touch('touchEnd', hold)
+  await touch('touchEnd', fire)
+  assert((await state(page)).phase === 'aim', 'touch release fired after the holding finger was lifted')
+  await charge()
+  await touch('touchCancel')
+  assert((await state(page)).aim.pull === 0 && await strike.isDisabled(), 'pointer cancellation left the cue armed')
+  await charge()
+  await touch('touchEnd', slider)
+  await touch('touchStart', hold, fire)
+  await touch('touchEnd', fire)
+  await touch('touchEnd', hold)
+  await page.waitForFunction(() => window.__billard.state().shots === 1)
+}, PHONE_VP, ...PHONE_EXTRA)
+
 const cueNow = async (page) => (await state(page)).balls.find((b) => b.id === 0)
 /** The replace button's centre if it is shown, else null. */
 const replaceBtn = (page) => page.evaluate(() => {
@@ -3342,8 +3406,7 @@ await check('hint 390: the touch hint hides after two own strokes (also after a 
 // equals the same screenshot with the scoreboard hidden, while a point on the panel away from every pocket still differs.
 // Broken (--counter, debug &nosbmask=1): no mask, the panel covers the pocket.
 async function sbWindowCheck(ctx, label) {
-  const { page, errors } = await open(ctx, `table=pool&hud=1${COUNTER ? '&nosbmask=1' : ''}`)
-  let tested = 0
+  const { page, errors } = await open(ctx, `table=pool&hud=1&nosafe=1${COUNTER ? '&nosbmask=1' : ''}`)
   const measure = () => page.evaluate(() => {
     const b = document.getElementById('scoreboard').getBoundingClientRect()
     const s = window.__billard
@@ -3362,7 +3425,6 @@ async function sbWindowCheck(ctx, label) {
     return { k, p, x, y, d: Math.hypot(x - p.x, y - p.y) }
   }).filter((q) => q.d < q.p.r * 0.6)
   const verify = async (tag, info, hit) => {
-    tested++
     assert(info.holes.length > 0, `${tag}: no window in the scoreboard (the panel covers the pocket)`)
     assert(/radial-gradient/.test(info.mask), `${tag}: the scoreboard's mask is "${info.mask}", not a window (the panel covers the pocket)`)
     // every pocket under the panel has a window centred on it (within 4 px) and 1.6 × its screen radius (within 15 %)
@@ -3389,34 +3451,42 @@ async function sbWindowCheck(ctx, label) {
     await page.waitForFunction((c) => window.__billard.state().settledMode === c, cam, { timeout: 15_000 })
     await page.waitForTimeout(600)
   }
-  // the user's case: the aim camera, the aim turned (as while aiming) so that a far pocket lies under the scoreboard
-  let aimHit = false
-  for (const a of [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.0, -1.0, 1.3, -1.3]) {
-    await page.evaluate((a) => window.__billard.aim({ dir: { x: Math.cos(a), y: Math.sin(a) } }), a)
-    await settle('aim')
-    const info = await measure()
-    const hit = under(info)
-    if (!hit.length) continue
-    aimHit = true
-    await verify(`${label} aim dir ${a}`, info, hit)
-    break
-  }
-  console.log(`  ${label}: aim camera case ${aimHit ? 'found by turning the aim' : 'none: no aim direction puts a pocket under the scoreboard here'}`)
-  await page.evaluate(() => window.__billard.aim({ dir: { x: 1, y: -0.033 } }))
-  for (const [cam, z] of [['top', 0], ['top', 1], ['top', 2], ['tv', 0], ['tv', 1], ['tv', 2]]) {
+  // The HUD-aware rig often keeps every pocket free of the panel. Force one real overlap so the mask is exercised.
+  for (const cam of ['aim', 'top', 'tv']) {
     for (let i = 0; i < 8 && (await page.evaluate(() => window.__billard.mode())) !== cam; i++) {
       await page.keyboard.press('c')
       await page.waitForTimeout(300)
     }
-    if (z > 0) await page.evaluate(() => window.__billard.zoom(0.75))
-    await page.waitForTimeout(100)
     await settle(cam)
+    const visiblePocket = ({ box, pk, w, h }) => pk.filter((p) =>
+      p.x > 12 && p.y > 12 && p.x < w - 12 && p.y < h - 12 && p.r < (box.r - box.l) * .23
+    ).sort((a, b) => a.r - b.r)[0]
+    let infoBefore = await measure()
+    if (!visiblePocket(infoBefore)) {
+      // A tight portrait aim can crop all pockets. Reframe the same mode for this rendering test.
+      await page.evaluate(() => window.__billard.lookFrom({ x: -3.8, y: .1, z: 3.3 }, { x: 0, y: 0, z: 0 }, 47))
+      await settle(cam)
+      infoBefore = await measure()
+    }
+    const width = infoBefore.box.r - infoBefore.box.l
+    const height = infoBefore.box.b - infoBefore.box.t
+    const pocket = visiblePocket(infoBefore)
+    assert(pocket !== undefined, `${label} ${cam}: no visible pocket to cover`)
+    await page.evaluate(({ pocket, width, height }) => {
+      Object.assign(document.getElementById('scoreboard').style, {
+        position: 'fixed', inset: 'auto', transform: 'none',
+        width: `${width}px`, height: `${height}px`,
+        left: `${Math.min(innerWidth - width, Math.max(0, pocket.x - width / 2))}px`,
+        top: `${Math.min(innerHeight - height, Math.max(0, pocket.y - height / 2))}px`,
+      })
+    }, { pocket, width, height })
+    await page.waitForTimeout(300)
     const info = await measure()
     const hit = under(info)
-    console.log(`  ${label} ${cam}/${z}: ${hit.length} pocket(s) under the panel, windows ${info.holes.length}`)
-    if (hit.length) await verify(`${label} ${cam}/${z}`, info, hit)
+    assert(hit.length > 0, `${label} ${cam}: the fixture did not cover a pocket`)
+    await verify(`${label} ${cam}`, info, hit)
+    await page.evaluate(() => window.__billard.lookFrom(null))
   }
-  assert(tested > 0, `${label}: in no camera lies a pocket under the scoreboard (nothing was tested)`)
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 }
 await check('scoreboard window 1440: a pocket under the scoreboard shows through it', 'covers the pocket', (ctx) => sbWindowCheck(ctx, 'w1440'), { width: 1440, height: 900 })

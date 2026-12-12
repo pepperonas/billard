@@ -416,7 +416,6 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
   const counter = mergeGeometries([
     box(barLen, counterH - 0.05, 0.55, bx, fy + (counterH - 0.05) / 2, cz),
     box(barLen + 0.12, 0.05, 0.68, bx, fy + counterH - 0.025, cz + 0.03), // the top, overhanging towards the room
-    box(barLen, 0.04, 0.04, bx, fy + 0.22, cz + 0.33), // foot rail
   ])!
   add('bar-counter', counter, new THREE.MeshPhysicalMaterial({ name: 'bar-wood', color: 0x4a2c1c, map: wood.map, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.15 }))
   // a warm strip under the counter's top edge, and one along the foot
@@ -439,20 +438,22 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
   const shelves = mergeGeometries(SHELVES.map((h) => box(barLen - 0.1, 0.025, 0.24, bx, fy + h, wallZ + 0.14)))!
   add('bar-shelves', shelves, new THREE.MeshStandardMaterial({ name: 'shelf', color: 0x24160e, roughness: 0.5 }))
   const r = rand(11)
-  const perShelf = q === 'low' ? 10 : 16
-  // a bottle of unit height and radius: body, shoulder, neck, lip
-  const bottleGeo = new THREE.LatheGeometry(
-    [[0, 0], [1, 0], [1, 0.6], [0.8, 0.7], [0.32, 0.8], [0.3, 0.97], [0.36, 1], [0, 1]].map(([x, y]) => new THREE.Vector2(x, y)),
-    q === 'low' ? 6 : 10,
-  )
-  // dark glass: very smooth (the bar light and the HDRI draw lines on it), a faint warm glow of the light passing
-  // through from behind so the bottles do not go dead black against the panel
-  const bottles = new THREE.InstancedMesh(
-    bottleGeo,
-    new THREE.MeshPhysicalMaterial({ name: 'bottle', color: 0xffffff, roughness: 0.06, metalness: 0, clearcoat: 1, emissive: warm, emissiveIntensity: 0.05 }),
-    3 * perShelf,
-  )
-  bottles.name = 'bar-bottles'
+  const perShelf = q === 'low' ? 8 : q === 'medium' ? 12 : 16
+  const detailed = q === 'high' || q === 'ultra'
+  const profiles = [
+    [[0, 0], [1, 0], [1, 0.59], [0.8, 0.69], [0.32, 0.8], [0.3, 0.97], [0.36, 1], [0, 1]],
+    [[0, 0], [0.88, 0.01], [1, 0.11], [1, 0.52], [0.56, 0.72], [0.34, 0.82], [0.36, 1], [0, 1]],
+    [[0, 0], [1, 0], [1, 0.56], [0.95, 0.71], [0.35, 0.75], [0.32, 0.95], [0.36, 1], [0, 1]],
+  ]
+  const bottleMaterial = new THREE.MeshPhysicalMaterial({
+    name: 'bottle', color: 0xffffff, roughness: 0.13, clearcoat: 0.92, emissive: warm, emissiveIntensity: 0.075,
+  })
+  const bottles = (detailed ? profiles : profiles.slice(0, 1)).map((profile) => {
+    const geometry = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x!, y!)), detailed ? 10 : 7)
+    const batch = new THREE.InstancedMesh(geometry, bottleMaterial, detailed ? perShelf : 3 * perShelf)
+    batch.name = 'bar-bottles'
+    return batch
+  })
   const segs = q === 'low' ? 6 : 10
   const labelGeo = new THREE.CylinderGeometry(1.018, 1.018, 0.34, segs, 1, true, -Math.PI * 0.42, Math.PI * 0.84).translate(0, 0.34, 0)
   const foilGeo = new THREE.CylinderGeometry(0.32, 0.35, 0.18, segs).translate(0, 0.91, 0)
@@ -478,8 +479,10 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
       const tall = 0.24 + r() * 0.1
       const rad = 0.03 + r() * 0.012
       mtx.makeScale(rad, tall, rad).setPosition(x, fy + h + 0.0125, wallZ + 0.12 + r() * 0.06)
-      bottles.setMatrixAt(n, mtx)
-      bottles.setColorAt(n, new THREE.Color(glass[Math.floor(r() * glass.length)]!))
+      const body = bottles[detailed ? Math.floor(n / perShelf) : 0]!
+      const bi = detailed ? n % perShelf : n
+      body.setMatrixAt(bi, mtx)
+      body.setColorAt(bi, new THREE.Color(glass[Math.floor(r() * glass.length)]!))
       labels.setMatrixAt(n, mtx)
       labels.setColorAt(n, new THREE.Color(0xf2e8d4))
       foils.setMatrixAt(n, mtx)
@@ -487,12 +490,24 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
       n++
     }
   }
-  bottles.castShadow = false
   labels.castShadow = false
   foils.castShadow = false
-  g.add(bottles, labels, foils)
+  g.add(...bottles, labels, foils)
 
   const clubBrassMat = new THREE.MeshStandardMaterial({ name: 'club-brass', color: 0xb88e4a, metalness: 0.88, roughness: 0.28 })
+  const footRail = [
+    new THREE.CylinderGeometry(0.018, 0.018, barLen - 0.12, 12).rotateZ(Math.PI / 2).translate(bx, fy + 0.22, cz + 0.38),
+    ...[-0.4, 0, 0.4].map((u) => box(0.028, 0.032, 0.12, bx + u * barLen, fy + 0.22, cz + 0.33)),
+  ]
+  add('bar-footrail', mergeGeometries(footRail)!, clubBrassMat.clone())
+  if (detailed) {
+    const inlays = []
+    for (const z of [-hz + 0.026, hz - 0.026])
+      for (const y of [fy + 0.29, fy + 0.83])
+        inlays.push(box(2 * hx - 0.12, 0.005, 0.008, 0, y, z))
+    add('dado-brass', mergeGeometries(inlays)!, clubBrassMat.clone())
+  }
+
   // brass shelf guard rails + crystal whiskey tumblers with scotch & coasters on the mahogany bar
   add(
     'club-shelf-rails',
@@ -797,7 +812,7 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
   )
 
   let clubElapsed = 0
-  g.userData.update = (dt: number) => {
+  if (detailed) g.userData.update = (dt: number) => {
     clubElapsed += dt
     const flick = Math.sin(clubElapsed * 3.8) * 0.38 + Math.sin(clubElapsed * 8.9) * 0.22 + Math.sin(clubElapsed * 15.1) * 0.1
     emberMat.emissiveIntensity = 3.2 + flick

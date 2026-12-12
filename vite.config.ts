@@ -21,6 +21,7 @@ export default defineConfig(({ command }) => ({
     // Three.js is one large module that cannot be split further; the game itself stays small.
     chunkSizeWarningLimit: 600,
     rollupOptions: {
+      input: ['client/index.html', 'client/touch-practice.html'],
       // Three.js changes less often than the game: its own file stays cached across game updates.
       output: { manualChunks: (id) => (id.includes('node_modules/three') ? 'three' : undefined) },
     },

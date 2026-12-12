@@ -547,7 +547,7 @@ export function createFlow(d: FlowDeps) {
         coarse,
         callOrder: s.callOrder,
       }
-      const prompt = menu || (room && !room.started) ? null : ai ? (on ? (on.over ? null : tf('online.turn', { name: names[g.rules.turn] })) : s.aiThinking ? t('ai.thinking') : null) : promptFor(ask)
+      const prompt = menu || (room && !room.started) ? null : ai ? (on ? (on.over ? null : tf('online.turn', { name: names[g.rules.turn] })) : s.aiThinking ? t('ai.thinking') : t('ai.atTable')) : promptFor(ask)
       const nominate = rules?.nominateDue && !menu && !ai ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null
       promptShown = !!prompt || !!nominate
       // while calling, the prompt goes to the bottom: the hotspots of the far pockets sit where it would be

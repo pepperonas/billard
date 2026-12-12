@@ -1,4 +1,4 @@
-import { Group, HalfFloatType, type PerspectiveCamera, Scene, type Texture, type WebGLRenderer, WebGLRenderTarget } from 'three'
+import { FogExp2, Group, HalfFloatType, type PerspectiveCamera, Scene, type Texture, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { GameKind } from '../../../shared/game/index.ts'
 import { BallSet } from '../render/balls.ts'
@@ -44,7 +44,7 @@ export function buildStage(d: StageDeps, q: Quality): Stage {
  * background where the browser can, KHR_parallel_shader_compile) and its textures uploaded a few per frame, so the
  * swap does not stall on its first frame.
  */
-export function stageReady(d: StageDeps, s: Stage): boolean {
+export function stageReady(d: Pick<StageDeps, 'renderer' | 'scene' | 'camera' | 'location'>, s: Stage): boolean {
   const { renderer, scene, camera } = d
   if (s.compiled === 'pending' || s.balls.unpainted > 0) return false
   if (s.compiled === 'yes') {
@@ -58,6 +58,7 @@ export function stageReady(d: StageDeps, s: Stage): boolean {
   // compiled as it will be drawn: in a scene with the same environment and only its own lights (the old stage's
   // lights in the real scene would change the light counts, and with them the programs), with its level's shadow switch
   const target = new Scene()
+  target.fog = sceneFog(d.location)
   target.environment = scene.environment
   target.environmentIntensity = scene.environmentIntensity
   // and into the kind of target it will draw to: with a chain the scene goes into a linear half-float target and is
@@ -82,12 +83,19 @@ export function stageReady(d: StageDeps, s: Stage): boolean {
   return false
 }
 
-/** Frees a stage, keeping the textures the stage `keep` shares with it. */
-export function disposeStage(s: Stage, keep: Stage | null): void {
+/** Use the same fog during shader warm-up and when the stage is visible. */
+export function sceneFog(location?: Location): FogExp2 | null {
+  return location === 'dive' ? new FogExp2(0x16110d, 0.052) : null
+}
+
+/** Frees a stage while retaining the textures of stages still in use or being prepared. */
+export function disposeStage(s: Stage, keep: Stage | null, alsoKeep?: Stage | null): void {
   s.root.removeFromParent()
   s.balls.dispose()
   s.root.remove(s.balls.group)
-  disposeTree(s.root, keep ? texturesOf(keep.root) : new Set())
+  const textures = keep ? texturesOf(keep.root) : new Set<Texture>()
+  if (alsoKeep) for (const texture of texturesOf(alsoKeep.root)) textures.add(texture)
+  disposeTree(s.root, textures)
 }
 
 /** The level switcher over stages, starting at `start` (see `LevelSwap`). */

@@ -1,3 +1,4 @@
+import { onLang, t } from '../i18n.ts'
 import { haptic } from '../input/pointer.ts'
 
 export interface TouchPowerDeps {
@@ -14,8 +15,8 @@ export interface TouchPowerDeps {
 /**
  * Horizontal scrubbing precision scale for touch power adjustment (pure):
  * - Directly on the rail (`dx < 36 px`): normal 1× (or 0.25× if the fine-aim toggle is active).
- * - Thumb slid right `36..96 px`: fine 0.25× (4× finer).
- * - Thumb slid right `≥ 96 px`: ultra-fine 0.1× (10× finer).
+ * - Thumb slid toward the table center `36..96 px`: fine 0.25× (4× finer).
+ * - Thumb slid toward the table center `≥ 96 px`: ultra-fine 0.1× (10× finer).
  */
 export function powerScrubScale(dxPx: number, fineToggle = false): number {
   if (dxPx >= 96) return 0.1
@@ -27,17 +28,9 @@ const CROSSHAIR_SVG =
   '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">' +
   '<circle cx="10" cy="10" r="5.5"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3"/><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none"/></svg>'
 
-/**
- * Dedicated vertical touch power rail + fine-aim toggle (left edge, coarse pointers only):
- * - Top crosshair button toggles 0.1× fine aiming for single-finger turns (resets automatically after a stroke).
- * - Dragging down on the rail draws the cue back 0..100 %; sliding the thumb to the right while dragging switches
- *   smoothly into 0.25× / 0.1× fine power scrubbing without any jump.
- * - Dragging back up above the top of the rail (cancel zone) or tapping a second finger cancels the shot cleanly.
- * Uses visibility + GPU-only transform updates (zero layout cost per frame).
- */
 export function createTouchPowerUi(root: HTMLElement, d: TouchPowerDeps): { update(visible: boolean): void } {
   root.innerHTML = ''
-  root.classList.add('off')
+  root.classList.add('off', 'touch-power')
 
   const fineBtn = document.createElement('button')
   fineBtn.type = 'button'
@@ -73,137 +66,215 @@ export function createTouchPowerUi(root: HTMLElement, d: TouchPowerDeps): { upda
   const knob = document.createElement('div')
   knob.className = 'tp-knob'
   wrap.append(track, knob)
-  root.append(fineBtn, pct, scaleBadge, wrap)
+  const hold = document.createElement('button')
+  hold.type = 'button'
+  hold.className = 'tp-hold'
+  hold.id = 'touch-hold'
+  const fire = document.createElement('button')
+  fire.type = 'button'
+  fire.className = 'tp-fire'
+  const options = document.createElement('button')
+  options.type = 'button'
+  options.textContent = '⋯'
+  options.className = 'tp-options'
+  const panel = document.createElement('div')
+  panel.className = 'tp-options-panel'
+  panel.hidden = true
+  const side = document.createElement('button')
+  side.type = 'button'
+  const latch = document.createElement('button')
+  latch.type = 'button'
+  panel.append(side, latch)
+  const rail = document.createElement('div')
+  rail.className = 'tp-rail'
+  rail.id = 'touch-rail'
+  rail.append(fineBtn, pct, scaleBadge, wrap, options)
+  root.append(rail, hold, fire, panel)
 
+  const readPreference = (key: string) => {
+    try { return localStorage.getItem(key) === '1' } catch { return false }
+  }
+  const savePreference = (key: string, value: boolean) => {
+    try { localStorage.setItem(key, value ? '1' : '0') } catch { /* storage unavailable */ }
+  }
+  const sideKey = 'billard-touch-right'
+  const oneHandKey = 'billard-touch-one-hand'
+  let mirrored = readPreference(sideKey)
+  let oneHand = readPreference(oneHandKey)
+  let holding = false
+  let holdId: number | null = null
   let draggingId: number | null = null
+  let fireId: number | null = null
   let dragStartX = 0
   let lastY = 0
-  let trackTop = 0
   let trackH = 176
   let localRatio = 0
   let scrubScale = 1
-  let inCancelDrag = false
   let lastRatio = -1
-  let lastPulling = false
-  let lastCancel = false
   let lastFineOn = false
 
-  const syncScaleUi = (scale: number, pulling: boolean) => {
-    const fine = pulling && scale < 1
-    root.classList.toggle('fine', fine)
-    scaleBadge.textContent = fine ? (scale <= 0.12 ? '0.1×' : '0.25×') : ''
+  const ready = () => {
+    const s = d.read()
+    return holding && draggingId === null && d.canAim() && s.pulling && !s.cancel
+  }
+  const sync = () => {
+    root.classList.toggle('armed', holding)
+    root.classList.toggle('right', mirrored)
+    root.classList.toggle('fine', draggingId !== null && scrubScale < 1)
+    scaleBadge.textContent = draggingId === null || scrubScale === 1 ? '' : `${scrubScale}×`
+    hold.setAttribute('aria-pressed', String(holding))
+    fire.disabled = !ready()
+    hold.textContent = t(oneHand ? (holding ? 'touch.cancel' : 'touch.lock') : 'touch.hold')
+    fire.textContent = t('touch.fire')
+    options.setAttribute('aria-label', t('touch.options'))
+    options.setAttribute('aria-expanded', String(!panel.hidden))
+    side.textContent = t(mirrored ? 'touch.railLeft' : 'touch.railRight')
+    latch.textContent = t(oneHand ? 'touch.twoHands' : 'touch.oneHand')
+  }
+  const reset = (shoot = false) => {
+    const wasHolding = holding
+    holding = false
+    holdId = draggingId = fireId = null
+    localRatio = 0
+    scrubScale = 1
+    if (wasHolding) {
+      if (shoot) d.release()
+      else d.cancel()
+    }
+    sync()
+  }
+  const lock = () => {
+    if (!d.canAim() || !d.begin()) return false
+    holding = true
+    panel.hidden = true
+    sync()
+    haptic(6)
+    return true
   }
 
+  hold.addEventListener('pointerdown', (e) => {
+    if (oneHand || e.pointerType === 'mouse' || holding || !lock()) return
+    holdId = e.pointerId
+    hold.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  })
+  hold.addEventListener('click', () => {
+    if (!oneHand) return
+    if (holding) reset()
+    else lock()
+  })
+  options.addEventListener('click', () => {
+    if (holding) reset()
+    panel.hidden = !panel.hidden
+    sync()
+  })
+  side.addEventListener('click', () => {
+    mirrored = !mirrored
+    savePreference(sideKey, mirrored)
+    panel.hidden = true
+    sync()
+  })
+  latch.addEventListener('click', () => {
+    oneHand = !oneHand
+    savePreference(oneHandKey, oneHand)
+    panel.hidden = true
+    sync()
+  })
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !d.canAim()) return
-    // second finger on the rail cancels an active pull cleanly
-    if (draggingId !== null && e.pointerId !== draggingId) {
-      draggingId = null
-      scrubScale = 1
-      inCancelDrag = false
-      syncScaleUi(1, false)
-      d.cancel()
-      haptic(12)
-      return
-    }
-    if (!d.begin()) return
+    if (!holding || !d.canAim() || e.pointerId === holdId || draggingId !== null || fireId !== null) return
     draggingId = e.pointerId
-    const rect = track.getBoundingClientRect()
-    trackTop = rect.top
-    trackH = rect.height || 176
+    trackH = track.clientHeight || 176
     dragStartX = e.clientX
     lastY = e.clientY
-    localRatio = 0
-    inCancelDrag = false
-    scrubScale = powerScrubScale(0, d.fineAim?.() ?? false)
-    syncScaleUi(scrubScale, true)
-    wrap.setPointerCapture?.(e.pointerId)
+    wrap.setPointerCapture(e.pointerId)
     e.preventDefault()
-    e.stopPropagation()
-    haptic(6)
-    d.move(0)
+    sync()
   })
-
   wrap.addEventListener('pointermove', (e) => {
     if (draggingId !== e.pointerId) return
-    e.preventDefault()
+    if (!d.canAim()) return reset()
     const dy = e.clientY - lastY
     lastY = e.clientY
-    const nextScale = powerScrubScale(e.clientX - dragStartX, d.fineAim?.() ?? false)
-    if (nextScale !== scrubScale) {
-      scrubScale = nextScale
-      syncScaleUi(scrubScale, true)
-      haptic(5)
-    }
-    inCancelDrag = e.clientY < trackTop - 18
-    if (inCancelDrag) {
-      localRatio = 0
-      d.move(0)
-      return
-    }
-    localRatio = Math.min(1, Math.max(0, localRatio + (dy / Math.max(80, trackH)) * scrubScale))
+    const scale = powerScrubScale((e.clientX - dragStartX) * (mirrored ? -1 : 1), d.fineAim?.() ?? false)
+    const delta = dy / Math.max(80, trackH) * scale
+    // A longer initial travel makes short, low-power shots easier to set.
+    const position = localRatio + Math.min(localRatio, 0.1)
+    const next = Math.max(0, Math.min(1.1, position + delta * 1.1))
+    localRatio = next < 0.2 ? next / 2 : next - 0.1
+    if (scale !== scrubScale) haptic(5)
+    scrubScale = scale
     d.move(localRatio)
+    sync()
   })
-
-  const end = (e: PointerEvent, cancelled: boolean) => {
-    if (draggingId !== e.pointerId) return
-    const r = localRatio
-    const cancel = cancelled || inCancelDrag || !d.canAim()
-    draggingId = null
-    scrubScale = 1
-    inCancelDrag = false
-    syncScaleUi(1, false)
-    if (cancel) d.cancel()
-    else {
-      d.release()
-      if (r > 0.04) haptic(10)
+  fire.addEventListener('pointerdown', (e) => {
+    if (!ready() || fireId !== null || e.pointerId === holdId || e.button !== 0) return
+    fireId = e.pointerId
+    fire.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  })
+  fire.addEventListener('click', (e) => {
+    // Assistive technology and keyboard activation use the one-hand lock.
+    if (e.detail === 0 && oneHand && ready()) reset(true)
+  })
+  root.addEventListener('pointerup', (e) => {
+    if (e.pointerId === holdId) reset()
+    else if (e.pointerId === draggingId) {
+      draggingId = null
+      sync()
+    } else if (e.pointerId === fireId) {
+      fireId = null
+      const r = fire.getBoundingClientRect()
+      if (ready() && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        reset(true)
+        haptic(10)
+      }
     }
-  }
-  wrap.addEventListener('pointerup', (e) => end(e, false))
-  wrap.addEventListener('pointercancel', (e) => end(e, true))
-  window.addEventListener('blur', () => {
-    if (draggingId === null) return
-    draggingId = null
-    scrubScale = 1
-    inCancelDrag = false
-    syncScaleUi(1, false)
-    d.cancel()
   })
+  const cancelPointer = (e: PointerEvent) => {
+    if (e.pointerId === holdId || e.pointerId === draggingId || e.pointerId === fireId) reset()
+  }
+  root.addEventListener('lostpointercapture', cancelPointer)
+  root.addEventListener('pointercancel', cancelPointer)
+  window.addEventListener('blur', () => reset())
+  window.addEventListener('storage', (e) => {
+    if (e.key !== sideKey && e.key !== oneHandKey) return
+    mirrored = readPreference(sideKey)
+    oneHand = readPreference(oneHandKey)
+    reset()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) reset()
+  })
+  sync()
+  onLang(sync)
 
   return {
     update(visible: boolean): void {
       const off = !visible
       if (root.classList.contains('off') !== off) root.classList.toggle('off', off)
+      if (off || (holding && (!d.canAim() || !d.read().pulling))) {
+        if (!panel.hidden) {
+          panel.hidden = true
+          options.setAttribute('aria-expanded', 'false')
+        }
+        if (holding) reset()
+      }
       if (off) return
       const fineOn = d.fineAim?.() ?? false
       if (fineOn !== lastFineOn) {
         lastFineOn = fineOn
         fineBtn.classList.toggle('on', fineOn)
-        fineBtn.setAttribute('aria-pressed', fineOn ? 'true' : 'false')
+        fineBtn.setAttribute('aria-pressed', String(fineOn))
       }
       const s = d.read()
       const r = s.pulling ? s.ratio : 0
-      const p = Math.round(r * 100)
-      if (s.pulling !== lastPulling) {
-        lastPulling = s.pulling
-        root.classList.toggle('pulling', s.pulling)
-        if (!s.pulling) syncScaleUi(1, false)
-      }
-      const inCancel = s.pulling && (s.cancel || inCancelDrag)
-      if (inCancel !== lastCancel) {
-        lastCancel = inCancel
-        root.classList.toggle('cancel', inCancel)
-      }
-      if (Math.abs(r - lastRatio) > 0.002) {
+      root.classList.toggle('pulling', holding)
+      if (Math.abs(r - lastRatio) > 0.002 || r === 0 && lastRatio !== 0) {
         lastRatio = r
         fill.style.transform = `scaleY(${r.toFixed(4)})`
         const h = track.clientHeight || trackH
         knob.style.transform = `translateY(${(r * Math.max(0, h - 10)).toFixed(1)}px)`
-        pct.textContent = inCancel ? '×' : `${p}%`
-      } else if (inCancel && pct.textContent !== '×') {
-        pct.textContent = '×'
-      } else if (!inCancel && pct.textContent === '×') {
-        pct.textContent = `${p}%`
+        pct.textContent = `${Math.round(r * 100)}%`
       }
     },
   }

@@ -15,7 +15,7 @@ export class LevelSwap<S> {
     start: Quality,
     private readonly build: (q: Quality) => S,
     private readonly ready: (s: S) => boolean,
-    private readonly dispose: (old: S, keep: S | null) => void,
+    private readonly dispose: (old: S, keep: S | null, alsoKeep?: S | null) => void,
   ) {
     this.level = start
     this.current = build(start)
@@ -60,12 +60,12 @@ export class LevelSwap<S> {
    * Frees every stage (a pending one and the current one), keeping what `keep` (the next table's stage) shares with
    * them. The switcher is dead afterwards.
    */
-  disposeAll(keep: S | null): void {
+  disposeAll(keep: S | null, alsoKeep?: S | null): void {
     if (this.next) {
-      this.dispose(this.next.stage, keep)
+      this.dispose(this.next.stage, keep, alsoKeep)
       this.next = null
     }
-    this.dispose(this.current, keep)
+    this.dispose(this.current, keep, alsoKeep)
   }
 
   /** Swaps when the pending stage is ready; true when it did. */

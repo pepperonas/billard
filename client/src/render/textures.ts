@@ -115,6 +115,26 @@ function makeWear(kind: 'pool' | 'snooker', q: Quality): THREE.CanvasTexture {
   blob(g, 0.25 * w, 0.5 * h, 0.1 * w, 0.32 * h, 255, 0.35)
   for (const [px, py] of [[0.03, 0.06], [0.5, 0.03], [0.97, 0.06], [0.03, 0.94], [0.5, 0.97], [0.97, 0.94]])
     blob(g, px! * w, py! * h, 0.05 * w, 0.1 * h, 255, 0.4)
+  // Broader wear stays visible in the overview. The fine interlaced strokes disappear through mipmapping.
+  for (const [u, v] of [[fx, 0.5], [0.25, 0.5], [0.33, 0.09], [0.67, 0.91]] as const) {
+    for (let i = 0; i < 20; i++) {
+      const along = (r() - 0.5) * w * 0.072
+      const across = (r() - 0.5) * h * 0.065
+      blob(g, u * w + along, v * h + across, w * 0.013, h * 0.014, 248, 0.07)
+    }
+  }
+  if (q !== 'low') {
+    g.fillStyle = 'rgba(255,255,255,0.036)'
+    for (let y = 0; y < h; y += 3)
+      for (let x = (y % 2) * 4; x < w; x += 8) g.fillRect(x, y, 5, 0.65)
+  }
+  const edge = g.createLinearGradient(0, 0, 0, h)
+  edge.addColorStop(0, 'rgba(39,29,25,0.10)')
+  edge.addColorStop(0.1, 'rgba(39,29,25,0)')
+  edge.addColorStop(0.9, 'rgba(39,29,25,0)')
+  edge.addColorStop(1, 'rgba(39,29,25,0.10)')
+  g.fillStyle = edge
+  g.fillRect(0, 0, w, h)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.channel = 1

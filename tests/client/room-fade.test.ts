@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { occluderGroupKey, ROOM_FADE_MIN, updateRoomOccluders } from '../../client/src/render/room-fade.ts'
 
 describe('updateRoomOccluders', () => {
@@ -32,8 +32,13 @@ describe('updateRoomOccluders', () => {
     const cue = { x: 0, y: 0.03, z: 0 }
     const aimDir = { x: 0, y: 0, z: -1 }
 
-    // Several frames while blocked -> fades smoothly toward ROOM_FADE_MIN
-    for (let i = 0; i < 40; i++) updateRoomOccluders(room, cam, 0.05, cue, aimDir)
+    const casts = vi.spyOn(cap, 'raycast')
+    updateRoomOccluders(room, cam, 0.05, cue, aimDir)
+    const first = casts.mock.calls.length
+    expect(first).toBeGreaterThan(0)
+    // The fade progresses over stationary frames without querying geometry again.
+    for (let i = 0; i < 39; i++) updateRoomOccluders(room, cam, 0.05, cue, aimDir)
+    expect(casts).toHaveBeenCalledTimes(first)
     expect(capMat.opacity).toBeCloseTo(ROOM_FADE_MIN, 2)
     expect(capMat.transparent).toBe(true)
     expect(capMat.depthWrite).toBe(false)
@@ -46,6 +51,7 @@ describe('updateRoomOccluders', () => {
     cam.updateMatrixWorld(true)
     for (let i = 0; i < 50; i++) updateRoomOccluders(room, cam, 0.05, cue, aimDir)
     expect(capMat.opacity).toBeCloseTo(1, 2)
+    casts.mockRestore()
     expect(capMat.transparent).toBe(false)
     expect(capMat.depthWrite).toBe(true)
     expect(bulbMat.emissiveIntensity).toBeCloseTo(6, 1)

@@ -1,3 +1,4 @@
+import { lampAtmosphere } from './atmosphere.ts'
 import * as THREE from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js'
@@ -147,7 +148,7 @@ const look = new THREE.Vector3()
  * and the point it looks at on the cloth), through the same smoothing. Every lamp material is transparent from the
  * start (no recompile).
  */
-export function updateLamp(lamp: THREE.Object3D, t: Table, camera: THREE.Camera, dt: number): void {
+export function updateLamp(lamp: THREE.Object3D, t: Table, camera: THREE.Camera, dt: number, animate = true): void {
   const f = (lamp.userData.fade ??= new LampFade()) as LampFade
   const blocked = lampBlocks(camera.position, cameraTarget(camera, look), t)
   f.update(Math.min(lampTarget(t, camera.position.y), blocked ? 0 : 1), dt)
@@ -155,6 +156,7 @@ export function updateLamp(lamp: THREE.Object3D, t: Table, camera: THREE.Camera,
   // fading: out of the passes that redraw the scene with an override material (they ignore opacity, see post.ts)
   lamp.userData[SKIP_OVERRIDE] = f.opacity < 0.999
   lamp.traverse((o) => {
+    if (o.name === 'lamp-atmosphere') o.userData.update(f.opacity, animate ? dt : 0)
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
     if (!m) return
     m.opacity = (m.userData.base ?? 1) * f.opacity
@@ -216,7 +218,7 @@ export function buildLighting(t: Table, q: Quality, location: Location = 'club')
       RectAreaLightUniformsLib.init()
       areaLib = true
     }
-    const area = new THREE.RectAreaLight(warm, 2.2, l.length * 0.94, l.width * 0.86)
+    const area = new THREE.RectAreaLight(warm, 2.35, l.length * 0.95, l.width * 0.83)
     area.name = 'lamp-area'
     area.position.set(0, l.bottom + 0.03, 0)
     area.lookAt(0, 0, 0)
@@ -224,6 +226,7 @@ export function buildLighting(t: Table, q: Quality, location: Location = 'club')
   }
 
   const lamp = buildLamp(t, location)
+  if (s.areaLight) lamp.add(lampAtmosphere(t.length, t.width, l.bottom, warm, location === 'dive'))
   group.add(lamp)
   return { group, shadowLight: spot, lamp }
 }

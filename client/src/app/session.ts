@@ -244,6 +244,8 @@ export function createSession(d: SessionDeps) {
     rollPrev = now
   }
   let gesture: PullGesture | null = null
+  let touchLocked = false
+  let opponentStroke = false
   let keyPulling = false
   let fineAim = false
   /** The cue ball in hand was picked up again by a pointer drag that is still on (the camera stays as it was). */
@@ -423,6 +425,13 @@ export function createSession(d: SessionDeps) {
   /** Strikes `input` (the person's aim, or the computer's move as it chose it); the cue is drawn from `shownPull`. */
   function launch(input: PlayInput, shownPull: number, byAi = false): void {
     const shot = input.shot
+    opponentStroke = byAi
+    if (byAi) {
+      aim.setDir(shot.dir)
+      aim.setSpin(shot.a, shot.b)
+      aim.setElev(shot.elev)
+      aimChanged()
+    }
     strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power }
     fineAim = false
     lastPower = shot.power
@@ -508,6 +517,7 @@ export function createSession(d: SessionDeps) {
     },
     cancel(): void {
       gesture = null
+      touchLocked = false
       keyPulling = false
       aim.setPull(0)
     },
@@ -524,7 +534,6 @@ export function createSession(d: SessionDeps) {
     atRest(playT)
     suggest()
     newAim()
-    d.setCam(d.chosenCam())
     const r = pendingResult
     pendingResult = null
     const k = pendingStroke
@@ -915,7 +924,7 @@ export function createSession(d: SessionDeps) {
     pointer = bindPointer(
       {
         canvas,
-        canAim,
+        canAim: () => canAim() && !touchLocked,
         keysBusy: () => keyPulling,
         fineAim: () => fineAim,
         beginPull: (pxPerM) => pull.begin(tapGuard(pxPerM)),
@@ -1033,8 +1042,8 @@ export function createSession(d: SessionDeps) {
     const resetNow = it.reset && !resetHeld
     resetHeld = it.reset
     // + / − and the D-pad zoom the camera on now, in every phase (one doubling per 0.8 s held)
-    if (it.zoom && !d.blocked() && !d.lost()) rig.zoomBy(Math.pow(2, (it.zoom * dt) / ZOOM_DOUBLING))
-    if (!canAim() || pointer?.active()) {
+    if (it.zoom && !touchLocked && !rig.opponentOverview && !d.blocked() && !d.lost()) rig.zoomBy(Math.pow(2, (it.zoom * dt) / ZOOM_DOUBLING))
+    if (!canAim() || touchLocked || pointer?.active()) {
       if (it.pull) needFresh = true
       if (keyPulling) pull.cancel()
       keyPulling = false
@@ -1217,7 +1226,9 @@ export function createSession(d: SessionDeps) {
      * A drag that picked the placed cue ball up again is on: the camera and its framing stay as they are until it is let
      * go (the place view would move the table under the finger).
      */
-    holdView: () => dragRepick,
+    holdView: () => dragRepick || touchLocked,
+    touchLocked: () => touchLocked,
+    watchingOpponent: () => !d.oldCam && !replay && (aiOn() || (opponentStroke && (strike !== null || shots.playback !== null))),
     /** The computer is on turn (the person's input on the table is locked; the flow opens no dialog for it). */
     aiOwns: aiOn,
     /** The computer waits for its search („Computer denkt …“ on the prompt line). */
@@ -1232,10 +1243,13 @@ export function createSession(d: SessionDeps) {
     online,
     /** Debug: the computer player, its level and whether it thinks now; null without one (and online: the opponent is no computer). */
     aiState: () => (aiTurn && !aiTurn.remote ? { thinking: aiTurn.thinking, thinkT: aiTurn.thinkTime, level: aiTurn.level, player: aiTurn.player, active: aiOn(), raise: aiRaise } : null),
-    guide: (): GuideData | null => (canAim() ? guide : remoteGuide),
+    guide: (): GuideData | null => {
+      if (canAim()) return guide
+      if (strike) return opponentStroke ? guide : null
+      if (online) return remoteGuide
+      return aiOn() && cueUp() && aim.state.pull > 0 ? guide : null
+    },
     trajectory,
-    /** Online: opponent is currently placing the cue ball or calling a pocket (aim camera follows into top view). */
-    remoteTop: (): boolean => !!(online && aiOn() && !strike && !replay && phase() !== 'running' && (online.opponentLive?.phase === 'place' || online.opponentLive?.phase === 'call')),
     /** Current cue ball position on the cloth (for room-occluder sightline checks even while spectating). */
     cueBallPos(): Vec2 | null {
       const b = shown().balls.find((x) => x.id === 0)
@@ -1335,11 +1349,13 @@ export function createSession(d: SessionDeps) {
     /** Direct pull control from the touch power rail (ratio in 0..1). */
     touchPull: {
       begin: () => {
-        if (!canAim() || keyPulling) return false
+        if (!canAim() || gesture !== null || keyPulling || pointer?.active()) return false
+        touchLocked = true
         pull.begin(CANCEL_PULL)
         return true
       },
       move: (ratio: number) => {
+        if (!touchLocked) return
         if (!canAim()) {
           pull.cancel()
           return
@@ -1347,10 +1363,12 @@ export function createSession(d: SessionDeps) {
         pull.move(Math.min(1, Math.max(0, ratio)) * PULL_MAX)
       },
       release: () => {
+        if (!touchLocked) return
+        touchLocked = false
         if (!canAim()) pull.cancel()
         else pull.release()
       },
-      cancel: () => pull.cancel(),
+      cancel: () => { if (touchLocked) pull.cancel() },
     },
     get fineAim(): boolean {
       return fineAim
@@ -1368,12 +1386,12 @@ export function createSession(d: SessionDeps) {
     /** The camera holds after a stroke (the place / call view waits for it). */
     camHeld: (): boolean => rig.holding,
     setSpin(a: number, b: number): void {
-      if (!interactive || locked()) return
+      if (!interactive || locked() || touchLocked) return
       aim.setSpin(a, b)
       aimChanged()
     },
     setElev(e: number): void {
-      if (!interactive || locked()) return
+      if (!interactive || locked() || touchLocked) return
       aim.setElev(e)
       aimChanged()
     },
@@ -1382,7 +1400,7 @@ export function createSession(d: SessionDeps) {
      * key 0 and the gamepad: only while aiming (`canAim`) — the panel and its button are hidden (`off`) otherwise.
      */
     resetSpin(): void {
-      if (!interactive || !canAim()) return
+      if (!interactive || !canAim() || touchLocked) return
       aim.reset()
       aimChanged()
     },

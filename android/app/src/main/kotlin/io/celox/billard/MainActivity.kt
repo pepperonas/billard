@@ -60,7 +60,7 @@ private enum class SubDialog { NONE, SETTINGS, STEALTH, GUIDE, ABOUT, TOUR }
 
 /**
  * Native Jetpack Compose Android host for Billard (`io.celox.billard`).
- * All menus, HUD, power rail, spin control, dialogs, and self-updater are 100 % Jetpack Compose;
+ * All menus, HUD, spin control, dialogs, and self-updater are 100 % Jetpack Compose;
  * the bundled offline 3D physics & rendering engine runs fullscreen underneath via `WebViewAssetLoader`.
  */
 class MainActivity : ComponentActivity() {
@@ -314,16 +314,18 @@ private fun BillardApp(
                         onCycleCam = { engine.cycleCamera() },
                         onToggleStealthLens = { engine.toggleStealthLens() },
                         onToggleReplay = { engine.toggleReplay() },
-                        onToggleFineAim = { engine.toggleFineAim() },
-                        onBeginPower = { engine.beginPowerPull() },
-                        onMovePower = { engine.setPowerPull(it) },
-                        onReleasePower = { engine.releasePowerPull(it) },
+                        onFineAim = { engine.toggleFineAim() },
+                        onTouchLock = { engine.touchLock() },
+                        onTouchPower = { engine.touchPower(it) },
+                        onTouchFire = { engine.touchFire() },
+                        onTouchCancel = { engine.touchCancel() },
                         onSetSpin = { x, y -> engine.setSpin(x, y) },
                         onSetElev = { engine.setElevation(it) },
                         onResetSpin = { engine.resetSpin() },
                         onAction = { engine.action(it) },
                         onNominate = { engine.nominate(it) },
                         onHelp = { openTour(true) },
+                        onHudTop = { engine.setHudTop(it) },
                     )
                 }
 

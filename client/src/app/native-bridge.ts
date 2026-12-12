@@ -107,7 +107,6 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       potsComplete: s.shots instanceof ShotController ? s.shots.pots.complete : true,
     })
     const spin = s.read()
-    const pull = s.pullState()
     const busy = s.striking || s.playing()
     const canAim = !d.menuUp() && !d.paused() && s.canAim()
     const winnerIdx = on?.over ? on.over.winner : rules.winner
@@ -157,7 +156,7 @@ export function installNativeBridge(d: NativeBridgeDeps) {
               : tf('online.turn', { name: names[rules.turn] })
             : s.aiThinking
               ? t('ai.thinking')
-              : ''
+              : t('ai.atTable')
           : (promptFor({
               phase,
               zone: isTraining ? 'anywhere' : (sRules?.zone ?? null),
@@ -238,8 +237,8 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       replaying: s.replaying,
       canAim,
       fineAim: s.fineAim,
-      pulling: pull.pulling,
-      power: pull.ratio,
+      touchLocked: s.touchLocked(),
+      touchReady: s.touchLocked() && !s.pullState().cancel,
       spin: {
         x: spin.a,
         y: spin.b,
@@ -352,6 +351,7 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       pushNow()
     },
     setPaused(on: boolean) {
+      if (on) d.session().touchPull.cancel()
       d.setPaused(on)
       pushNow()
     },
@@ -371,6 +371,24 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       d.session().toggleFineAim()
       pushNow()
     },
+    touchLock() {
+      d.session().touchPull.begin()
+      pushNow()
+    },
+    touchPower(ratio: number) {
+      d.session().touchPull.move(ratio)
+    },
+    touchFire() {
+      d.session().touchPull.release()
+      pushNow()
+    },
+    touchCancel() {
+      d.session().touchPull.cancel()
+      pushNow()
+    },
+    setHudTop(fraction: number) {
+      document.documentElement.style.setProperty('--native-hud-top', String(fraction))
+    },
     setSpin(sx: number, sy: number) {
       d.session().setSpin(sx, sy)
       pushNow()
@@ -381,18 +399,6 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     },
     resetSpin() {
       d.session().resetSpin()
-      pushNow()
-    },
-    beginPowerPull() {
-      d.session().touchPull.begin()
-      pushNow()
-    },
-    setPowerPull(frac: number) {
-      d.session().touchPull.move(frac)
-    },
-    releasePowerPull(cancel: boolean) {
-      if (cancel) d.session().touchPull.cancel()
-      else d.session().touchPull.release()
       pushNow()
     },
     action(name: 'undo' | 'rerack' | 'replace' | 'recall') {

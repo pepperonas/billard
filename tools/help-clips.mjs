@@ -14,6 +14,7 @@ import { extname, join, normalize } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
+const LOCALE = arg('locale', 'en-US')
 const ONLY = arg('only', '').split(',').filter(Boolean)
 const ROOT = process.cwd()
 const DIST = join(ROOT, 'dist')
@@ -168,7 +169,7 @@ async function smooth(page, from, to, ms, steps = Math.max(8, Math.round(ms / 16
   }
 }
 async function touch(cdp, type, points) {
-  await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ x: Math.round(p.x), y: Math.round(p.y), id: i, radiusX: 8, radiusY: 8, force: 1 })) })
+  await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ x: Math.round(p.x), y: Math.round(p.y), id: p.id ?? i, radiusX: 8, radiusY: 8, force: 1 })) })
 }
 async function touchMovePath(cdp, from, to, ms) {
   const steps = Math.max(8, Math.round(ms / 16))
@@ -273,18 +274,41 @@ const CLIPS = [
   } },
   { id: 'touch-strike', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const r = await rectOf(page, '#touch-power .tp-track')
-    const p0 = { x: r.cx, y: r.y + 6 }
-    const p1 = { x: r.cx, y: r.y + r.h * 0.55 }
-    const p2 = { x: r.cx + 68, y: r.y + r.h * 0.55 }
-    const p3 = { x: r.cx + 68, y: r.y + r.h * 0.9 }
-    await sleep(300)
-    await touch(cdp, 'touchStart', [p0]); await sleep(180)
-    // Coarse pull down, then slide thumb right for fine power scrubbing, then fine-tune & release
-    await touchMovePath(cdp, p0, p1, 750); await sleep(160)
-    await touchMovePath(cdp, p1, p2, 420); await sleep(180)
-    await touchMovePath(cdp, p2, p3, 620); await sleep(220)
-    await touch(cdp, 'touchEnd', [])
-    await sleep(2400)
+    const lock = await rectOf(page, '#touch-power .tp-hold')
+    const held = { x: lock.cx, y: lock.cy, id: 0 }
+    const start = { x: r.cx, y: r.y + 8, id: 1 }
+    const drag = async (keep) => {
+      await touch(cdp, 'touchStart', [held])
+      await sleep(350)
+      await touch(cdp, 'touchStart', [held, start])
+      for (let i = 1; i <= 25; i++) {
+        const fine = Math.max(0, i - 16) / 9
+        await touch(cdp, 'touchMove', [held, {
+          ...start, x: start.x + fine * 58, y: start.y + r.h * i / 37,
+        }])
+        await sleep(25)
+      }
+      await touch(cdp, 'touchEnd', [start])
+      await sleep(450)
+      if (!keep) {
+        await touch(cdp, 'touchEnd', [held])
+        await sleep(600)
+      }
+    }
+    const strike = page.locator('#touch-power .tp-fire')
+    await sleep(350)
+    await drag(false)
+    if (!(await strike.isDisabled()) || (await state(page)).phase !== 'aim') throw new Error('Lifting both fingers must cancel')
+    await drag(true)
+    if (!(await strike.isEnabled()) || (await state(page)).phase !== 'aim') throw new Error('Slider release must only retain power')
+    const f = await rectOf(page, '#touch-power .tp-fire')
+    const tap = { x: f.cx, y: f.cy, id: 1 }
+    await touch(cdp, 'touchStart', [held, tap])
+    await sleep(160)
+    await touch(cdp, 'touchEnd', [tap])
+    await touch(cdp, 'touchEnd', [held])
+    await page.waitForFunction(() => window.__billard.state().phase === 'running')
+    await sleep(1800)
   } },
   { id: 'touch-spin', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const d = await rectOf(page, '#spin-disc')
@@ -430,6 +454,7 @@ for (const clip of POOL) {
   const dir = join(RAW, clip.id)
   mkdirSync(dir, { recursive: true })
   const ctx = await browser.newContext({
+    locale: LOCALE,
     viewport: clip.vp,
     deviceScaleFactor: 1,
     ...(clip.touch ? { hasTouch: true, isMobile: true } : {}),
@@ -468,10 +493,11 @@ for (const clip of POOL) {
   const raw = readdirSync(dir).find((f) => f.endsWith('.webm'))
   const start = Math.max(0, (t0 - opened) / 1000 - 0.15)
   const dur = (t1 - t0) / 1000 + 0.2
-  const out = join(OUT, `${clip.id}.mp4`)
+  const name = clip.id === 'touch-strike' && LOCALE.startsWith('de') ? `${clip.id}-de` : clip.id
+  const out = join(OUT, `${name}.mp4`)
   const scale = clip.touch ? 'scale=360:-2' : 'scale=640:-2'
   ffmpeg(['-ss', start.toFixed(2), '-i', join(dir, raw), '-t', dur.toFixed(2), '-vf', `${scale},fps=30`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', out])
-  ffmpeg(['-ss', (dur * 0.55).toFixed(2), '-i', out, '-frames:v', '1', '-q:v', '5', join(OUT, `${clip.id}.jpg`)])
+  ffmpeg(['-ss', (dur * 0.55).toFixed(2), '-i', out, '-frames:v', '1', '-q:v', '5', join(OUT, `${name}.jpg`)])
   const kb = Math.round(statSync(out).size / 1024)
   results.push(`${clip.id}: ${dur.toFixed(1)} s, ${kb} KB${errors.length ? ` (page errors: ${errors.join('; ')})` : ''}`)
   console.log(results[results.length - 1])

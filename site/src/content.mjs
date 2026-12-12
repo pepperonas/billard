@@ -32,7 +32,7 @@ export const CONTENT = {
       { k: '8-Ball & Snooker', v: 'Offizielle WPA-Regeln, Kneipenregeln und vollständiges 12-Fuß-Snooker mit 15 Roten, Farben, Free Ball und Miss.' },
       { k: 'Echte 3D-Physik', v: 'Gleiten, Rollen, Effet, Nachläufer, Rückläufer, Queue-Neigung, 7 Kameras, automatische Zeitlupe und Replay.' },
       { k: 'Lokal, KI & Online', v: '2 Spieler am Gerät, 4 KI-Stufen (Leicht bis Profi), freies Training oder Online-Duell per Raumcode und Link.' },
-      { k: 'Alle Geräte & Eingaben', v: 'Maus, Tastatur-Only, Touch mit Fein-Modus & Power-Scrubbing sowie PlayStation- & Xbox-Controller.' },
+      { k: 'Alle Geräte & Eingaben', v: 'Maus, Tastatur, Touch mit separater Stoßtaste sowie PlayStation- und Xbox-Controller.' },
     ],
     venues: {
       eyebrow: 'Atmosphäre',
@@ -45,7 +45,7 @@ export const CONTENT = {
           name: 'Grand Hall',
           img: 'venue-club.jpg',
           alt: 'Billardtisch in der Grand Hall mit Kirschholz und warmer Club-Beleuchtung',
-          text: 'Warmes Kirschholz, klassisches Turniertuch, poliertes Messing, ruhige Club-Beleuchtung und gedämpfte Salon-Akustik.',
+          text: 'Warmes Kirschholz und Messing, ein hinterleuchtetes Flaschenregal und feine Intarsien an den Banden.',
         },
         {
           dot: 'miami',
@@ -53,15 +53,15 @@ export const CONTENT = {
           name: 'Vice Lounge',
           img: 'venue-miami.jpg',
           alt: 'Billardtisch in der Vice Lounge mit Cyan- und Magenta-Neonbeleuchtung',
-          text: 'Nero-Marquina-Marmor, elektrisches Cyan & Magenta, Art-Déco-Messing und stylische Late-Night-Club-Atmosphäre.',
+          text: 'Art-Déco-Messing, Cyan- und Magenta-Neon, eine beleuchtete Skyline und Diskokugelreflexe über der Marmorbar.',
         },
         {
           dot: 'dive',
           tag: 'Roadhouse-Bar',
           name: 'Route 66',
           img: 'venue-dive.jpg',
-          alt: 'Billardtisch in der Route 66 Bar mit warmem Neonlicht und Jukebox',
-          text: 'Raue Kneipen-Atmosphäre mit Jukebox, leichtem Dunst, warmem Neonlicht und charakteristisch bespieltem Tuch.',
+          alt: 'Billardtisch vor der Zapfanlage und dem Flaschenregal der Route 66 Bar',
+          text: 'Backstein, warmes Neonlicht, eine Zapfanlage und ein bespieltes Tuch mit Kreidespuren.',
         },
       ],
     },
@@ -78,7 +78,7 @@ export const CONTENT = {
         {
           tag: 'Handy & Tablet',
           title: 'Touch mit Fein-Modus',
-          text: 'Hoch- und Querformat mit eigener Power-Leiste links, Fadenkreuz-Button (0,1× Fein-Zielen), Power-Scrubbing nach rechts (0,25× / 0,1×), Zwei-Finger-Zoom und Spin-Scheibe.',
+          text: 'Im Hoch- und Querformat mit einem Finger die Richtung halten, mit dem zweiten die Kraft dosieren und bewusst auf „Stoßen“ tippen. Dazu gibt es einen Einhand-Modus, Fein-Zielen, Zwei-Finger-Zoom und Effet.',
         },
         {
           tag: 'Ohne Maus',
@@ -132,7 +132,7 @@ export const CONTENT = {
         },
         {
           title: '7 Kameras, Zeitlupe & Replay',
-          text: 'Zielen, Oben, TV und 4 Zuschauerperspektiven rund um den Tisch. Knappe Kugeln an der Tasche laufen automatisch in Zeitlupe; jeder Stoß lässt sich sofort wiederholen.',
+          text: 'Zielkamera, Draufsicht, TV und vier Zuschauerperspektiven. Beim Gegnerzug zeigt die Kamera den ganzen Tisch und die Ziellinie, sobald die Richtung vorliegt. Knappe Situationen laufen in Zeitlupe und jeder Stoß lässt sich wiederholen.',
         },
         {
           title: 'Video-Anleitung „So spielst du“',
@@ -200,7 +200,7 @@ export const CONTENT = {
       { k: '8-Ball & Snooker', v: 'Official WPA rules, pub rules, and full 12-foot Snooker with 15 reds, colours, free ball, and miss.' },
       { k: 'Real 3D Physics', v: 'Sliding, rolling, side spin, follow, draw, cue elevation, 7 cameras, automatic slow motion, and replay.' },
       { k: 'Local, AI & Online', v: '2 players on one device, 4 AI levels (Easy to Pro), free practice, or instant online rooms via code/link.' },
-      { k: 'Every Device & Input', v: 'Mouse, keyboard-only, touch with fine mode & power scrubbing, plus PlayStation & Xbox controllers.' },
+      { k: 'Every Device & Input', v: 'Mouse, keyboard, touch with a separate strike button, and PlayStation and Xbox controllers.' },
     ],
     venues: {
       eyebrow: 'Atmosphere',
@@ -213,7 +213,7 @@ export const CONTENT = {
           name: 'Grand Hall',
           img: 'venue-club.jpg',
           alt: 'Billiard table in the Grand Hall with cherry wood and warm club lighting',
-          text: 'Warm cherry wood, classic tournament cloth, polished brass lamps, calm lighting, and subtle lounge acoustics.',
+          text: 'Warm cherry wood and brass, a backlit bottle display, and fine inlays along the rails.',
         },
         {
           dot: 'miami',
@@ -221,15 +221,15 @@ export const CONTENT = {
           name: 'Vice Lounge',
           img: 'venue-miami.jpg',
           alt: 'Billiard table in Vice Lounge with cyan and magenta neon lighting',
-          text: 'Nero Marquina marble, electric cyan & magenta neon, Art Deco brass, and crisp late-night lounge ambiance.',
+          text: 'Art Deco brass, cyan and magenta neon, a layered night skyline, and disco reflections above the marble bar.',
         },
         {
           dot: 'dive',
           tag: 'Roadhouse Bar',
           name: 'Route 66',
           img: 'venue-dive.jpg',
-          alt: 'Billiard table in Route 66 bar with warm neon signs and jukebox',
-          text: 'Grungy tavern character with jukebox, atmospheric haze, warm neon glow, and worn-in roadhouse cloth feel.',
+          alt: 'Billiard table in front of the beer taps and bottle shelf at Route 66',
+          text: 'Weathered brick, warm neon, a working-style draught tower, and worn cloth with chalk marks.',
         },
       ],
     },
@@ -246,7 +246,7 @@ export const CONTENT = {
         {
           tag: 'Phone & Tablet',
           title: 'Touch with Fine Precision',
-          text: 'Portrait and landscape with a dedicated left power rail, crosshair fine-aim button (0.1×), slide-right power scrubbing (0.25× / 0.1×), pinch zoom, and spin disc.',
+          text: 'In portrait or landscape, hold the aim with one finger, adjust the power with a second, then tap Strike. Includes a one-hand mode, fine aiming, pinch zoom, and spin.',
         },
         {
           tag: 'No Mouse Needed',
@@ -300,7 +300,7 @@ export const CONTENT = {
         },
         {
           title: '7 Cameras, Slow-Mo & Replay',
-          text: 'Aim, Top, TV, and 4 spectator angles around the table. Close pocket rattles trigger automatic slow motion; replay any stroke with a single tap or key.',
+          text: 'Aim, overhead, TV, and four spectator views. During an opponent’s turn, the camera shows the whole table and draws the aim line when available. Close calls trigger slow motion, and any shot can be replayed.',
         },
         {
           title: 'Interactive Video Guide',

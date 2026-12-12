@@ -86,8 +86,8 @@ data class GameState(
     val replaying: Boolean = false,
     val canAim: Boolean = false,
     val fineAim: Boolean = false,
-    val pulling: Boolean = false,
-    val power: Float = 0f,
+    val touchLocked: Boolean = false,
+    val touchReady: Boolean = false,
     val spin: SpinState = SpinState(),
     val actions: ActionsState = ActionsState(),
     val prompt: String = "",
@@ -180,16 +180,18 @@ class GameEngineController {
     fun restart() = eval("window.__billardNative&&window.__billardNative.restart()")
     fun mainMenu() = eval("window.__billardNative&&window.__billardNative.mainMenu()")
     fun setPaused(paused: Boolean) = eval("window.__billardNative&&window.__billardNative.setPaused($paused)")
+    fun setHudTop(fraction: Float) = eval("window.__billardNative&&window.__billardNative.setHudTop($fraction)")
     fun cycleCamera() = eval("window.__billardNative&&window.__billardNative.cycleCamera()")
+    fun toggleFineAim() = eval("window.__billardNative&&window.__billardNative.toggleFineAim()")
+    fun touchLock() = eval("window.__billardNative&&window.__billardNative.touchLock()")
+    fun touchPower(ratio: Float) = eval("window.__billardNative&&window.__billardNative.touchPower($ratio)")
+    fun touchFire() = eval("window.__billardNative&&window.__billardNative.touchFire()")
+    fun touchCancel() = eval("window.__billardNative&&window.__billardNative.touchCancel()")
     fun toggleReplay() = eval("window.__billardNative&&window.__billardNative.toggleReplay()")
     fun toggleStealthLens() = eval("window.__billardNative&&window.__billardNative.toggleStealthLens()")
-    fun toggleFineAim() = eval("window.__billardNative&&window.__billardNative.toggleFineAim()")
     fun setSpin(x: Float, y: Float) = eval("window.__billardNative&&window.__billardNative.setSpin($x,$y)")
     fun setElevation(deg: Float) = eval("window.__billardNative&&window.__billardNative.setElevation($deg)")
     fun resetSpin() = eval("window.__billardNative&&window.__billardNative.resetSpin()")
-    fun beginPowerPull() = eval("window.__billardNative&&window.__billardNative.beginPowerPull()")
-    fun setPowerPull(frac: Float) = eval("window.__billardNative&&window.__billardNative.setPowerPull($frac)")
-    fun releasePowerPull(cancel: Boolean) = eval("window.__billardNative&&window.__billardNative.releasePowerPull($cancel)")
     fun action(name: String) = eval("window.__billardNative&&window.__billardNative.action(${JSONObject.quote(name)})")
     fun nominate(id: Int) = eval("window.__billardNative&&window.__billardNative.nominate($id)")
     fun chooseOption(opt: String) = eval("window.__billardNative&&window.__billardNative.chooseOption(${JSONObject.quote(opt)})")
@@ -317,8 +319,8 @@ internal fun parseGameState(json: String): GameState {
         replaying = o.optBoolean("replaying", false),
         canAim = o.optBoolean("canAim", false),
         fineAim = o.optBoolean("fineAim", false),
-        pulling = o.optBoolean("pulling", false),
-        power = o.optDouble("power", 0.0).toFloat(),
+        touchLocked = o.optBoolean("touchLocked", false),
+        touchReady = o.optBoolean("touchReady", false),
         spin = if (spinObj != null) SpinState(
             x = spinObj.optDouble("x", 0.0).toFloat(),
             y = spinObj.optDouble("y", 0.0).toFloat(),

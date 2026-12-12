@@ -1,3 +1,5 @@
+import { detailBatch } from './room-detail.ts'
+import { SKIP_OVERRIDE } from './post.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
@@ -696,8 +698,63 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   discoBall.name = 'disco-ball'
   discoBall.position.set(-hx * 0.52, fy + ROOM_H - 0.48, -hz * 0.2)
   g.add(discoBall)
-  g.userData.update = (dt: number) => {
-    discoBall.rotation.y += dt * 0.35
+  const detailed = q === 'high' || q === 'ultra'
+  if (detailed) {
+    const geometry = new THREE.PlaneGeometry(0.12, 0.08)
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { time: { value: 0 } },
+      vertexShader: `
+        varying vec2 vUV;
+        varying float phase;
+        void main() {
+          vUV = uv;
+          phase = instanceMatrix[3].x * 4. + instanceMatrix[3].z * 6.;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        uniform float time;
+        varying vec2 vUV;
+        varying float phase;
+        void main() {
+          float falloff = 1. - smoothstep(.08, .5, length(vUV - .5));
+          float glint = pow(.5 + .5 * sin(time * 1.15 + phase), 3.);
+          gl_FragColor = vec4(mix(vec3(.32,.68,1.), vec3(1.,.34,.66), .5+.5*sin(phase)), falloff * glint * .34);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    })
+    const glints = new THREE.InstancedMesh(geometry, material, 28)
+    glints.name = 'wash-disco-reflections'
+    glints.userData[SKIP_OVERRIDE] = true
+    glints.frustumCulled = false
+    const pose = new THREE.Object3D()
+    const update = (time: number) => {
+      for (let i = 0; i < glints.count; i++) {
+        const angle = i * 2.399963 + time * .16
+        const reach = 0.28 + (i % 7) * .14
+        if (i < 16) {
+          pose.position.set(-hx * .48 + Math.cos(angle) * reach * 1.5, fy + ROOM_H - .025, -hz * .2 + Math.sin(angle) * reach * 2)
+          pose.rotation.set(Math.PI / 2, 0, 0)
+        } else {
+          pose.position.set(Math.cos(angle) * reach * 2.4, fy + 2.1 + Math.sin(angle) * reach * .64, hz - .035)
+          pose.rotation.set(0, Math.PI, 0)
+        }
+        pose.updateMatrix()
+        glints.setMatrixAt(i, pose.matrix)
+      }
+      glints.instanceMatrix.needsUpdate = true
+    }
+    glints.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    update(0)
+    g.add(glints)
+    let elapsed = 0
+    g.userData.update = (dt: number) => {
+      elapsed += dt
+      discoBall.rotation.y = elapsed * .35
+      material.uniforms.time!.value = elapsed
+      update(elapsed)
+    }
   }
   add(
     'disco-rod',
@@ -726,6 +783,23 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     }),
     { cast: false, receive: false },
   )
+  if (detailed) {
+    // Near rooftops stand just in front of the distant skyline for subtle parallax.
+    const buildings = [0.17, 0.31, 0.52, 0.69, 0.83].map((u, i) => ({
+      x: hx - 0.087,
+      y: winY - winH * .36 + (i % 3) * .045,
+      z: (u - .5) * winW,
+      scale: [1, .7 + (i % 3) * .23, .86 + (i % 2) * .4] as const,
+    }))
+    detailBatch(g, 'window-near-buildings', new THREE.BoxGeometry(.035, .47, .28),
+      new THREE.MeshBasicMaterial({ color: 0x121328 }), buildings)
+    const windows = buildings.flatMap((b, n) => Array.from({ length: 10 }, (_, i) => ({
+      x: b.x - .02, y: b.y - .13 + Math.floor(i / 2) * .06, z: b.z + (i % 2 - .5) * .105,
+      color: (i + n) % 4 === 0 ? 0x586899 : (i + n) % 3 === 0 ? 0x64475f : 0xa57a49,
+    })))
+    detailBatch(g, 'window-near-lights', new THREE.BoxGeometry(.002, .018, .035),
+      new THREE.MeshBasicMaterial(), windows)
+  }
   const mullionGeos: THREE.BufferGeometry[] = [
     box(0.055, 0.055, winW + 0.09, hx - 0.05, winY + winH / 2, 0),
     box(0.055, 0.055, winW + 0.09, hx - 0.05, winY - winH / 2, 0),
@@ -830,6 +904,23 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
 
   // polished veined Nero Marquina marble countertop slab
   add('bar-counter', box(barLen + 0.18, 0.048, 0.72, bx, fy + counterH - 0.024, cz + 0.035), marbleMat)
+  if (q !== 'low') {
+    const x = bx + barLen * .32
+    const y = fy + counterH
+    const z = cz + .05
+    const bucket = new THREE.LatheGeometry([[0, .003], [.077, .003], [.104, .136], [.107, .145], [.097, .145], [.069, .02], [0, .02]]
+      .map(([u, v]) => new THREE.Vector2(u!, v!)), detailed ? 22 : 12).translate(x, y, z)
+    add('bar-ice-bucket', bucket, new THREE.MeshStandardMaterial({ color: 0xb9c6d9, metalness: .88, roughness: .21 }))
+    if (detailed) {
+      detailBatch(g, 'bar-ice', new THREE.BoxGeometry(.039, .035, .042),
+        new THREE.MeshPhysicalMaterial({ color: 0xaed1e0, roughness: .17, clearcoat: .95 }),
+        Array.from({ length: 11 }, (_, i) => ({
+          x: x + Math.cos(i * 2.4) * .06, y: y + .112 + (i % 4) * .011,
+          z: z + Math.sin(i * 2.4) * .056, turn: i * .8,
+        })))
+    }
+  }
+
 
   // padded dark leather bullnose armrest along the guest edge of the bar
   add(

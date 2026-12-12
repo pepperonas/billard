@@ -3,9 +3,9 @@ import { segmentDistance } from '../render/picking.ts'
 import { FINE, PULL_MAX } from './aim.ts'
 
 /**
- * Mouse and touch on the table. A press on the cue ball (within twice its radius on screen, at least a 44 px target)
+ * Mouse and touch on the table. A mouse press on the cue ball (within twice its radius on screen, at least a 44 px target)
  * or on the cue starts a pull-back: the movement along the cue's backward axis (on screen) pulls the cue, the
- * release strikes (input/aim.ts `PullGesture`). A press anywhere else turns the aim: in the aim camera by the
+ * release strikes (input/aim.ts `PullGesture`). Every touch and other mouse drags turn the aim: in the aim camera by the
  * sideways drag, in the overview cameras round the cue ball on the cloth. Shift (or a two-finger drag) turns finely
  * (1/10). Two fingers that move apart or together are a pinch: reserved for zoom, not consumed here.
  * With ball in hand (`placing`) a press/drag/release on the cloth places the cue ball instead. In training a ball can
@@ -16,8 +16,6 @@ import { FINE, PULL_MAX } from './aim.ts'
 
 /** Half the smallest touch target (CSS px). */
 export const MIN_TARGET_PX = 22
-/** Slightly wider cue-shaft grab radius on touch screens (CSS px). */
-export const TOUCH_CUE_PAD_PX = 28
 /** Aim-camera turn per pixel of sideways drag (rad). */
 export const TURN_PER_PX = 0.0025
 /** Two fingers whose distance changes by more than this fraction (or 24 px) are a pinch. */
@@ -80,7 +78,7 @@ export interface PointerDeps {
   cueSim(): Vec2
   /** The keyboard / gamepad is drawing the cue: presses are ignored. */
   keysBusy(): boolean
-  /** Touch fine-aim toggle active (1-finger turns and direct touch pulls use FINE precision). */
+  /** Touch fine-aim toggle active for one-finger turns. */
   fineAim?(): boolean
   turn(angle: number, fine: boolean): void
   /** A pull starts; `pxPerM` sets its tap guard (10 px on screen). */
@@ -118,7 +116,7 @@ export const LONG_PRESS_SLOP = 8
 type Drag =
   | { kind: 'place'; id: number }
   | { kind: 'move'; id: number; ball: number }
-  | { kind: 'pull'; id: number; last: Px; pull: number; back: Px; pxPerM: number; touch: boolean }
+  | { kind: 'pull'; id: number; last: Px; pull: number; back: Px; pxPerM: number }
   | { kind: 'turn'; id: number; last: Px; lastT: number; lastCloth: Vec2 | null; touch: boolean }
   | { kind: 'two'; ids: [number, number]; d0: number; mid: Px; lastCloth: Vec2 | null; pinch: boolean }
 
@@ -167,6 +165,13 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     return c ?? lastCloth
   }
 
+  const grabsCue = (p: Px): boolean => {
+    const ball = d.cueBall()
+    if (grabsBall(Math.hypot(p.x - ball.x, p.y - ball.y), ball.r)) return true
+    const cue = d.cueOnScreen()
+    return cue !== null && segmentDistance(p, cue.a, cue.b) <= Math.max(MIN_TARGET_PX, cue.r)
+  }
+
   on(canvas, 'pointerdown', (e) => {
     const p = { x: e.clientX, y: e.clientY }
     if (e.pointerType === 'mouse' && e.button !== 0) return
@@ -206,14 +211,6 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     // only accepted pointers are tracked: not while aiming is off, the keys draw the cue, or a non-primary button
     if (!d.canAim() || d.keysBusy()) return
     const isTouch = e.pointerType !== 'mouse'
-    // a second finger tapping while pulling cleanly cancels the pull (easy abort on touch screens)
-    if (drag?.kind === 'pull' && isTouch && e.pointerId !== drag.id) {
-      clearPress()
-      drag = null
-      d.cancel()
-      haptic(12)
-      return
-    }
     if (drag && !(drag.kind === 'turn' && pts.size === 1)) return // a third finger, or a finger during a pull
     pts.set(e.pointerId, p)
     canvas.setPointerCapture?.(e.pointerId)
@@ -226,15 +223,10 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       drag = { kind: 'two', ids, d0: Math.hypot(a.x - b.x, a.y - b.y), mid, lastCloth: d.cloth({ clientX: mid.x, clientY: mid.y }), pinch: false }
       return
     }
-    const c = d.cueBall()
-    const cue = d.cueOnScreen()
-    const cuePad = isTouch ? TOUCH_CUE_PAD_PX : MIN_TARGET_PX
-    const onCue = cue && segmentDistance(p, cue.a, cue.b) <= Math.max(cuePad, cue.r)
-    if (grabsBall(Math.hypot(p.x - c.x, p.y - c.y), c.r) || onCue) {
+    if (!isTouch && grabsCue(p)) {
       const ax = d.pullAxis()
-      drag = { kind: 'pull', id: e.pointerId, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM, touch: isTouch }
+      drag = { kind: 'pull', id: e.pointerId, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM }
       d.beginPull(ax.pxPerM)
-      if (isTouch) haptic(6)
     } else drag = { kind: 'turn', id: e.pointerId, last: p, lastT: e.timeStamp || performance.now(), lastCloth: d.cloth(e), touch: isTouch }
     if (ball !== null) {
       // training: a long press without moving picks the ball up (the drag it started is dropped); ball in hand: the
@@ -289,7 +281,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     if (drag.kind === 'pull' && e.pointerId === drag.id) {
       const step = ((p.x - drag.last.x) * drag.back.x + (p.y - drag.last.y) * drag.back.y) / drag.pxPerM
       drag.last = p
-      const fine = e.shiftKey || (drag.touch && (d.fineAim?.() ?? false))
+      const fine = e.shiftKey
       drag.pull = Math.max(0, Math.min(PULL_MAX, drag.pull + step * (fine ? FINE : 1)))
       const m = drag.pull
       // a pull, however slow and small, is a stroke being drawn: the pending pick-up of the cue ball is off (from
@@ -326,14 +318,9 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       drag = null
       d.moveBall?.(b, d.cloth(e), cancelled ? 'cancel' : 'up')
     } else if (drag.kind === 'pull' && e.pointerId === drag.id) {
-      const wasTouch = drag.touch
-      const pulled = drag.pull
       drag = null
       if (cancelled || !d.canAim()) d.cancel()
-      else {
-        d.release()
-        if (wasTouch && pulled > 0.02) haptic(10)
-      }
+      else d.release()
     } else if (drag.kind === 'turn' && e.pointerId === drag.id) drag = null
     else if (drag.kind === 'two' && drag.ids.includes(e.pointerId)) drag = null
   }

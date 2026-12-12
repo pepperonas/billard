@@ -1,0 +1,53 @@
+html:has(.touch-practice), body.touch-practice {
+  height: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--panel);
+}
+.touch-practice {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.touch-practice main {
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 30%, #16858d, #09535a);
+  border: 5px solid #392821;
+}
+.touch-practice .touch-power {
+  display: flex;
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  right: 8px;
+}
+.touch-practice .tp-track { height: clamp(62px, 32dvh, 105px); }
+.practice-lane {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.practice-ball, .practice-cue { position: absolute; left: 50%; translate: -50% 0; }
+.practice-ball {
+  top: 52%;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #fff, #efead6 52%, #8a887a);
+  box-shadow: 1px 3px 4px #071e20;
+}
+.practice-cue {
+  top: calc(52% + 28px + var(--cue-back, 0px));
+  height: 160px;
+  width: 7px;
+  border-radius: 5px;
+  background: linear-gradient(#e9dbc0 0 7px, #c89758 7px 62%, #563929 62%);
+  box-shadow: 2px 2px 4px #09282a;
+}
+.practice-status {
+  min-height: 4.5em;
+  margin: 0;
+  padding: 8px 12px;
+  font: 500 13px/1.35 system-ui, sans-serif;
+}

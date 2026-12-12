@@ -501,6 +501,7 @@ export class CameraRig {
   private readonly upVec = new THREE.Vector3()
   private readonly placePose: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), fov: 40 }
   private fastest = 0
+  opponentOverview = false
   /** True when the camera is at rest at its target pose (as of the last `update`). */
   settled = false
   /**
@@ -680,7 +681,7 @@ export class CameraRig {
         if (!target && this.leanAt.lengthSq() < 1e-12) this.leanAt = null
       }
     }
-    const ctx = { ...this.ctx, zoom: this.zoom, follow: this.leanAt ?? undefined }
+    const ctx = { ...this.ctx, zoom: this.opponentOverview ? 1 : this.zoom, follow: this.leanAt ?? undefined }
     const pose = poseFor(this.mode, this.table, this.aspect, ctx)
     this.goal = this.poseHook ? this.poseHook(this.mode, pose) : pose
     const held = this.held

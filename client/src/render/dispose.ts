@@ -16,7 +16,7 @@ export function disposeTree(root: THREE.Object3D, keep: Set<THREE.Texture> = new
     if ((o as THREE.InstancedMesh).isInstancedMesh) instanced.add(o as THREE.InstancedMesh)
     if ((o as THREE.Light).isLight) lights.add(o as THREE.Light)
     const m = o as THREE.Mesh
-    if (!m.isMesh) return
+    if (!m.isMesh && !(o as THREE.Points).isPoints) return
     geoms.add(m.geometry)
     for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x)
   })

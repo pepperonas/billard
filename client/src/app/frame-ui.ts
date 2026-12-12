@@ -19,6 +19,7 @@ export interface FrameUiDeps {
   cheat?: () => boolean
   trajOverlay?: TrajOverlay
   menuUp: () => boolean
+  opponentOverview: (on: boolean) => void
   chosenCam: () => CamMode
   setCam: (m: CamMode) => void
   hud: ReturnType<typeof createHud>
@@ -49,7 +50,7 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   ts.marker.setZone(mk?.zone ?? null)
   ts.marker.showPocket(d.fixedView || busy ? null : s.calledPocket())
   ts.marker.update(time, d.reduced())
-  d.spin.update(!d.hudHidden && s.canAim())
+  d.spin.update(!d.hudHidden && s.canAim() && !s.touchLocked())
   d.touchPower?.update(!d.hudHidden && s.canAim() && !d.menuUp())
   if (!d.hudHidden) d.badges.frame({ slow: s.slow, replaying: s.replaying })
   d.flow.frame(busy)
@@ -69,7 +70,15 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   // the place / call top view waits for the camera's hold after a stroke
   // (a drag that picked the placed cue ball up again holds the camera and its framing until it is let go)
   const hold = s.holdView()
-  if (!d.fixedView && !busy && !hold && !s.camHeld() && d.chosenCam() === 'aim') d.setCam(s.placing() || s.calling() || s.remoteTop() ? 'top' : 'aim')
+  const opponent = !d.fixedView && !menu && s.watchingOpponent()
+  if (!s.camHeld()) {
+    d.opponentOverview(opponent)
+    if (opponent) d.setCam('top')
+    else if (!d.fixedView && !busy && !hold) {
+      const chosen = d.chosenCam()
+      d.setCam(chosen === 'aim' && (s.placing() || s.calling()) ? 'top' : chosen)
+    }
+  }
   if (!busy && !hold) {
     d.measureSafe()
     d.pocketMask()

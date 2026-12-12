@@ -17,16 +17,16 @@
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
 [![Unit-Tests: 1366](https://img.shields.io/badge/Unit--Tests-1366-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 34,7k](https://img.shields.io/badge/Codezeilen-34%2C7k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 24,4k](https://img.shields.io/badge/Testcode-24%2C4k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 105](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-105-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Codezeilen: 35,4k](https://img.shields.io/badge/Codezeilen-35%2C4k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 24,5k](https://img.shields.io/badge/Testcode-24%2C5k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 107](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-107-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.24.1" src="https://img.shields.io/badge/Version-1.24.1-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.25.0" src="https://img.shields.io/badge/Version-1.25.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -101,10 +101,10 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 ## Bilder
 
 <p align="center">
-  <img src="docs/screenshots/pool-tv-spiel.jpg" alt="Pool aus der TV-Kamera: Queue am Spielball, Zielhilfe zum Dreieck, links die hölzerne Kugelrückgabe unter der Kopfbande, rechts unten Effet-Scheibe und Erhöhung" width="100%">
+  <img src="docs/screenshots/pool-tv-spiel.jpg" alt="Pool im Club in der TV-Ansicht nach dem Anstoß" width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/snooker-tv-spiel.jpg" alt="Snooker aus der TV-Kamera: Spielball im D, Zielhilfe auf Braun, die Roten im Dreieck" width="100%">
+  <img src="docs/screenshots/snooker-tv-spiel.jpg" alt="Snooker aus der TV-Kamera beim Setzen des Spielballs im D" width="100%">
 </p>
 
 <p align="center">
@@ -114,6 +114,13 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 | | |
 |---|---|
+| Club | Miami Vice | Rocker-Kneipe |
+|---|---|---|
+| ![Billardtisch vor der warm beleuchteten Club-Bar](docs/screenshots/venue-club.jpg) | ![Türkiser Tisch mit Neonleuchten, Marmorbar und nächtlicher Skyline](docs/screenshots/venue-miami.jpg) | ![Billardtisch vor der Zapfanlage in der Rocker-Kneipe](docs/screenshots/venue-dive.jpg) |
+
+<img src="docs/screenshots/touch-stoss.jpg" alt="Touch-Anleitung im Hochformat mit Kraftregler, Halten und eingeblendeten Fingerpositionen" width="270">
+
+
 | ![Die Kugelrückgabe unter der Kopfbande, sechs versenkte Kugeln in der Reihenfolge, in der sie gefallen sind](docs/screenshots/pool-kugelrueckgabe.jpg) | ![Drei Rote im Netz einer Snooker-Ecktasche, übereinander gestapelt](docs/screenshots/snooker-netz.jpg) |
 | <sub>**Kugelrückgabe (Pool):** die versenkten Kugeln rollen unter der Kopfbande in den Holzkasten, in der Reihenfolge, in der sie gefallen sind.</sub> | <sub>**Netz (Snooker):** Kugeln in einer Tasche stapeln sich, ohne sich zu durchdringen, und bleiben über mehrere Stöße liegen.</sub> |
 | ![Zielkamera mit Controller: die Queue steht um die eingestellte Kraft zurückgezogen, darüber „Kraft 60 %“](docs/screenshots/controller-kraft.jpg) | ![Snooker im Club](docs/screenshots/snooker-film.png) |
@@ -220,7 +227,7 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 ### Zielen und Stoßen
 
 - **Zielen:** übers Tuch ziehen (Maus) oder wischen (Touch — geschwindigkeitsabhängig: langsam für Mikro-Präzision, zügig für schnelle Drehungen). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
-- **Stoßkraft (Touch):** direkt an der weißen Kugel / Queue zurückziehen oder über die vertikale Kraft-Leiste am linken Bildschirmrand (0–100 %, ohne Verdecken der Kugel). Tippen mit einem zweiten Finger beim Ausholen bricht den Stoß sauber ab.
+- **Stoßkraft (Touch):** einen Finger auf „Halten“ lassen, mit dem zweiten den Kraftregler nach unten ziehen und abheben. Ein neuer Tipp auf „Stoßen“ löst aus. Den Haltefinger zuerst abheben bricht ab. Unter „⋯“ lassen sich die Reglerseite und der Einhand-Modus wählen. Die Touch-Hilfe enthält eine interaktive Stoßübung.
 - **Stoßen:** auf dem Spielball (oder der Queue) drücken, zurückziehen und loslassen. Die Kraft folgt allein der Länge des Auszugs; zurückschieben unter die Mindestlänge bricht ab.
 - **Effet und Erhöhung:** Scheibe und Schieber unten rechts (Erhöhung bis 71°). Liegt eine Kugel oder die Bande im Weg, hebt das Spiel die Queue selbst so weit an, dass sie darüber passt. Die Anzeige am Schieber zeigt immer die Erhöhung, mit der gestoßen wird; den eigenen Wunschwert gibt das Spiel zurück, sobald die Queue wieder frei liegt, und `↑`/`↓` verändern diesen Wunschwert.
 - **Zurücksetzen:** der ↺-Knopf an Scheibe und Schieber, die Taste `0` oder am Controller R3 setzt Effet auf die Mitte und die Erhöhung auf 5°. Das geht nur beim Zielen.
@@ -324,6 +331,8 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche, die Kugelrückgabe (Mikrofon im Tisch). Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (CC0) passend zur gewählten Location – im **Club** ruhiges Bar-Gemurmel, in **Miami Vice** gedämpfter Nachtclub-Synthwave & Club-Atmosphäre, in der **Rocker-Kneipe** Kneipen-Gemurmel & ferne Blues-Rock-Jukebox samt Gläserklirren –, zufällig gemischt und weich überblendet (auch beim Live-Wechsel zwischen den Räumen); sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
 - **Einstellungen** (Pausenmenü): Location (**Club** / **Miami Vice** / **Rocker-Kneipe**), Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
+Bei KI- und Online-Gegnern zeigt die Kamera den Tisch in der Übersicht und blendet die gegnerische Ziellinie ein, sobald die Richtung vorliegt. Danach kehrt sie zur gewählten Ansicht zurück.
+
 ## Grafik und Geräte
 
 Vier Qualitätsstufen: `low`, `medium`, `high`, `ultra`. Automatisch beginnt das Spiel bei einer Stufe nach Grafikchip und regelt nach der Bildrate nach.
@@ -334,7 +343,18 @@ Vier Qualitätsstufen: `low`, `medium`, `high`, `ultra`. Automatisch beginnt das
 | Tablet | `high` | auch ein iPad, das sich ab iPadOS 13 als Mac ausgibt (Mac-Plattform mit mehreren Berührungspunkten) |
 | Handy | `medium` | ohne Umgebungsverdeckung und Tiefenschärfe |
 
-Ein Stufenwechsel baut die neue Szene neben der alten auf und tauscht erst dann, das Bild flackert nicht. Geht der WebGL-Kontext verloren, zeichnet das Spiel nach der Rückkehr weiter. Hochformat auf dem Handy, Notch und Home-Leiste sind berücksichtigt.
+Ein Stufen- oder Raumwechsel bereitet die nächste Szene vor, während die aktuelle sichtbar bleibt. Beim Raumwechsel läuft dieselbe Partie weiter. Das Tuch zeigt feine Fasern und Kreideabrieb, die Kugeln spiegeln den Lampendiffusor. Lichtschein und Staub im Lampenkegel erscheinen ab `high`. Club, Miami Vice und Rocker-Kneipe haben eigene prozedurale Details wie Flaschenregale, Skyline und Zapfanlage. Wiederholte Requisiten teilen sich Geometrie und Material.
+
+Die visuellen Prüfläufe lassen sich pro Raum starten. Für `--location` stehen `club`, `miami` und `dive` zur Wahl.
+
+```sh
+npm run perf -- --levels=high,medium --location=miami
+npm run perf -- --mobile --location=dive
+npm run shots -- --only=wide --location=miami
+npm run e2e:determinism
+```
+
+Geht der WebGL-Kontext verloren, zeichnet das Spiel nach der Rückkehr weiter. Hochformat auf dem Handy, Notch und Home-Leiste sind berücksichtigt.
 
 ## Als App und offline
 

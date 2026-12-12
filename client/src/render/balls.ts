@@ -581,7 +581,7 @@ export function flyPose(p: FlightPath, t: number): Pose {
  * a shadow map the key light's own shadow lies under the ball too and the quad only adds the occlusion at the contact.
  */
 export function contactStrength(q: Quality): number {
-  return q === 'low' ? 0.85 : 0.5
+  return q === 'low' ? 0.85 : 0.55
 }
 
 /** Strength of the contact shadow for a ball whose bottom is `z` above the cloth: 1 on it, fading as it rises. */
@@ -751,11 +751,12 @@ export class BallSet {
         map: numbered ? this.placeholder : null,
         transparent: true,
         opacity: 1,
-        roughness: 0.08,
+        roughness: 0.12,
         metalness: 0,
         clearcoat: 1,
-        clearcoatRoughness: 0.03,
+        clearcoatRoughness: 0.043,
         ior: 1.55,
+        envMapIntensity: 0.8,
         specularIntensity: 1,
       })
       const mesh = new THREE.Mesh(this.geometry, mat)

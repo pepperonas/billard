@@ -71,7 +71,7 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       aiThinking: false,
       read: () => ({ a: 0, b: 0, elev: 5, min: 5 }),
       spinMax: 0.7,
-      pullState: () => ({ ratio: 0, pulling: false, cancel: false }),
+      touchLocked: () => false,
       canAim: () => !playing && !striking && (opts.phase ?? 'aim') === 'aim',
       canReplay: () => false,
       replaying: false,

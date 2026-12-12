@@ -303,6 +303,11 @@ const host = createGameHost({
     aimShare: params.get('debug') === '1' && params.get('aimshare') === '1',
     elevFromShown: params.get('debug') === '1' && params.get('elevfromshown') === '1',
   }),
+  locationChanged() {
+    debug.swapped()
+    warmer.again()
+    resize()
+  },
   started(changed) {
     if (changed) debug.swapped()
     stealthCheat.reset()
@@ -341,7 +346,7 @@ function cycleCam(): void {
   if (view !== null) return
   vw.chosen = CAM_MODES[(CAM_MODES.indexOf(vw.chosen) + 1) % CAM_MODES.length]!
   // the choice holds during a stroke too (the aim camera rises behind it); a replay keeps its tv camera
-  if (!host.session.replaying) setCam(vw.chosen)
+  if (!host.session.replaying && !host.session.watchingOpponent() && !host.session.touchLocked()) setCam(vw.chosen)
   hud.update()
   flow.cameraUsed(vw.chosen)
 }
@@ -540,7 +545,7 @@ const pad = createPadUi({
 })
 padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
-if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked })
+if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.touchLocked() || host.session.watchingOpponent() })
 let frames = 0
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,
@@ -588,7 +593,8 @@ const sbMask = createPocketMask({
 const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
   trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!, document.getElementById('traj-verdict')),
-  menuUp: () => menuUp, chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi, touchPower: touchPowerUi,
+  menuUp: () => menuUp, opponentOverview: (on: boolean) => { rig.opponentOverview = on },
+  chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi, touchPower: isNativeApp ? undefined : touchPowerUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt
   pocketMask: () => {
@@ -601,6 +607,7 @@ function frame(now: number): void {
   const dt = advance(clock, now)
   time += dt
   pad.frame(now)
+  host.tickLocation(context.lost)
   const session = host.session
   const { step, played } = session.advance(dt)
   audio.tick()
@@ -653,7 +660,7 @@ function frame(now: number): void {
     const a = host.session.action()
     if (!host.session.playing()) rig.follow(null)
     else if (a) rig.follow(a, host.session.fastest)
-    rig.update(dt)
+    if (!session.touchLocked()) rig.update(dt)
     // the stroke's result arrived: its pose is fixed, so the scoreboard's windows are written once now, before the glide
     const goal = rig.strokeGoal
     if (goal && !strokeGoalSeen && !hudHidden) sbMask.preview(goal)
@@ -663,7 +670,8 @@ function frame(now: number): void {
   if (!context.lost) {
     context.tick(raw)
     if (frames > 0 && !noWarm) warmer.tick()
-    updateLamp(stage().lamp, host.ts.table, camera, dt)
+    const reduced = vw.reducedMotion.matches
+    updateLamp(stage().lamp, host.ts.table, camera, dt, !reduced)
     const occBall = cv ? cv.ball : session.cueBallPos()
     updateRoomOccluders(
       stage().room,
@@ -672,7 +680,6 @@ function frame(now: number): void {
       occBall ? { x: occBall.x, y: host.ts.table.R, z: -occBall.y } : undefined,
       cv ? { x: cv.dir.x, y: 0, z: -cv.dir.y } : undefined,
     )
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     if (!reduced) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)
     const curStrikes = host.session.strikes
     const sloshImpulse = curStrikes > lastStrikes ? 0.5 + Math.min(0.85, host.session.lastStroke()?.power ?? 0.6) : 0

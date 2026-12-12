@@ -1,4 +1,4 @@
-import { safeFrom } from './safe-area.ts'
+import { safeFrom, SAFE_MAX } from './safe-area.ts'
 import { Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { View } from '../params.ts'
 import { CAM_MODES, CameraRig, isSpectator, type CamMode } from '../render/camera.ts'
@@ -63,11 +63,17 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
         return r.width > 0 && r.height > 0 ? r : null
       }
       const rects: DOMRect[] = []
-      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'shot-clock', 'prompt', 'hint', 'repick-hint', 'spin-ui', 'spin-reset', 'pad-power', 'actions', 'online-line', 'update-toast']) {
+      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'shot-clock', 'prompt', 'hint', 'repick-hint', 'spin-ui', 'spin-reset', 'touch-rail', 'touch-hold', 'pad-power', 'actions', 'online-line', 'update-toast']) {
         const r = shown(id)
         if (r) rects.push(r)
       }
+      // Compose draws its score, controls and status above the WebView.
+      const native = document.documentElement.classList.contains('native-app')
       const s = safeFrom(rects, w, h)
+      if (native) {
+        const top = Number.parseFloat(document.documentElement.style.getPropertyValue('--native-hud-top'))
+        s.top = Math.max(s.top, Number.isFinite(top) ? Math.min(SAFE_MAX.top, top) : w < h ? 0.23 : 0.22)
+      }
       const key = `${s.top},${s.bottom},${s.left},${s.right}`
       if (key !== lastSafe) {
         lastSafe = key

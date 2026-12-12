@@ -39,8 +39,8 @@ const de: GuideSection[] = [
       { p: 'Finger (Handy, Tablet)' },
       {
         ul: [
-          'Wischen: zielen. Das Fadenkreuz links (oder zwei Finger) schaltet auf feines Zielen um.',
-          'Power-Regler links nach unten ziehen, loslassen: Stoß. Beim Ziehen nach rechts wischen stellt die Stärke ganz fein ein; nach oben herausziehen bricht ab.',
+          'Wischen: zielen. Das Fadenkreuz (oder zwei Finger) schaltet auf feines Zielen um.',
+          'Einen Finger auf „Halten“ lassen. Mit dem zweiten den Kraftregler nach unten ziehen und abheben. Dann mit diesem Finger auf „Stoßen“ tippen. Den Haltefinger abheben bricht ab. Beim Ziehen zur Tischmitte wischen, um die Kraft fein zu dosieren. Unter ⋯ findest du den Einhand-Modus und die Reglerseite.',
           'Zwei Finger spreizen: zoomen (kurzer Zwei-Finger-Tipp setzt den Zoom zurück).',
         ],
       },
@@ -189,7 +189,7 @@ const en: GuideSection[] = [
       {
         ul: [
           'Swipe: aim. The crosshair on the left (or two fingers) switches to fine aiming.',
-          'Pull the left power rail down, let go: strike. Slide your thumb to the right while pulling for fine power control; drag above the top to cancel.',
+          'Keep one finger on Hold. Pull the power slider down with a second finger and lift it. Then tap Strike with that finger. Lift the holding finger to cancel. Slide toward the center of the table for fine power control. Open ⋯ to switch sides or use one-hand mode.',
           'Spread two fingers: zoom (two-finger tap resets zoom).',
         ],
       },

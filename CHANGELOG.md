@@ -2,6 +2,17 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.25.0] - 2026-12-12
+
+### Added
+- Interactive touch stroke practice and updated German and English controls videos in the browser and Android app.
+- Procedural venue details, including the Club bar fittings, Miami skyline layers and disco reflections, and Rocker-Kneipe barware and amplifier cable.
+
+### Changed
+- Touch strokes use a dedicated aim hold, a separate power adjustment, and a fresh tap to strike. The controls support mirrored placement and a one-hand mode.
+- The camera shows the table in overview during AI and online opponent turns and returns to the selected view afterwards.
+- Refined cloth, ball highlights and lamp atmosphere. Smoke and room effects scale with graphics quality, and the next venue is prepared before a live room swap.
+
 ## [1.24.1] - 2026-12-07
 
 ### Added

@@ -51,7 +51,7 @@ export function occluderGroupKey(name: string): string | null {
   if (name.startsWith('vip-') || name.startsWith('dive-booth') || name.startsWith('dive-table') || name.startsWith('club-sofa') || name.startsWith('club-side-table') || name.startsWith('club-lamp')) {
     return 'lounge'
   }
-  if (name.startsWith('dj-') || name.startsWith('jukebox') || name === 'guitar-amp' || name === 'amp-grille') return 'dj'
+  if (name.startsWith('dj-') || name.startsWith('jukebox') || name === 'guitar-amp' || name.startsWith('amp-')) return 'dj'
   if (name === 'ceiling-beams' || name === 'beams' || name === 'hvac-duct' || name === 'architecture') return 'ceiling'
   return name
 }
@@ -73,14 +73,17 @@ type FadeGroup = {
 
 type RoomCache = {
   groups: FadeGroup[]
-  meshToGroup: Map<THREE.Object3D, FadeGroup>
-  rayTargets: THREE.Object3D[]
+  rayTargets: { mesh: THREE.Mesh; bounds: THREE.Box3; group: FadeGroup }[]
+  blocked: Set<FadeGroup>
+  camera: THREE.Vector3
+  targets: THREE.Vector3[]
+  count: number
 }
 
 function buildCache(room: THREE.Object3D): RoomCache {
   const byKey = new Map<string, FadeGroup>()
-  const meshToGroup = new Map<THREE.Object3D, FadeGroup>()
-  const rayTargets: THREE.Object3D[] = []
+  const rayTargets: RoomCache['rayTargets'] = []
+  room.updateWorldMatrix(true, true)
 
   room.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return
@@ -92,8 +95,10 @@ function buildCache(room: THREE.Object3D): RoomCache {
       byKey.set(key, grp)
     }
     grp.meshes.push(obj)
-    meshToGroup.set(obj, grp)
-    rayTargets.push(obj)
+    const local = (obj as THREE.InstancedMesh).isInstancedMesh ? (obj as THREE.InstancedMesh) : obj.geometry
+    local.computeBoundingBox()
+    const bounds = local.boundingBox!.clone().applyMatrix4(obj.matrixWorld).expandByScalar(.045)
+    rayTargets.push({ mesh: obj, bounds, group: grp })
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
     for (const m of mats) {
@@ -109,11 +114,17 @@ function buildCache(room: THREE.Object3D): RoomCache {
     }
   })
 
-  return { groups: [...byKey.values()], meshToGroup, rayTargets }
+  return {
+    groups: [...byKey.values()], rayTargets, blocked: new Set(), camera: new THREE.Vector3(),
+    targets: Array.from({ length: 10 }, () => new THREE.Vector3()), count: -1,
+  }
 }
 
 const raycaster = new THREE.Raycaster()
 const dirTmp = new THREE.Vector3()
+const boxHit = new THREE.Vector3()
+const occluderHits: THREE.Intersection[] = []
+const RAY_EPSILON_SQ = 0.0005 ** 2
 const rightTmp = new THREE.Vector3()
 const upVec = new THREE.Vector3(0, 1, 0)
 const targetsTmp = Array.from({ length: 10 }, () => new THREE.Vector3())
@@ -162,26 +173,42 @@ export function updateRoomOccluders(
   targetsTmp[count++]!.set(0, 0.03, -0.45)
   targetsTmp[count++]!.set(0, 0.03, 0.45)
 
-  const blocked = new Set<FadeGroup>()
+  const blocked = cache.blocked
   const hideOverhead = camPos.y > 1.35
-  // High / top / TV cameras look down from near or above the ceiling rafters: fade overhead ceiling structures out
-  // completely, just like the overhead billiard lamp fades in lighting.ts.
-  if (hideOverhead) {
-    for (const grp of cache.groups) if (OVERHEAD_GROUPS.has(grp.key)) blocked.add(grp)
+  let moved = cache.count !== count || camPos.distanceToSquared(cache.camera) > RAY_EPSILON_SQ
+    || hideOverhead !== (cache.camera.y > 1.35)
+  for (let i = 0; i < count && !moved; i++) {
+    moved = targetsTmp[i]!.distanceToSquared(cache.targets[i]!) > RAY_EPSILON_SQ
   }
-  for (let i = 0; i < count; i++) {
-    const tgt = targetsTmp[i]!
-    dirTmp.subVectors(tgt, camPos)
-    const dist = dirTmp.length()
-    if (dist < 0.15) continue
-    dirTmp.divideScalar(dist)
-    raycaster.set(camPos, dirTmp)
-    raycaster.near = 0.05
-    raycaster.far = dist - 0.06
-    const hits = raycaster.intersectObjects(cache.rayTargets, false)
-    for (const h of hits) {
-      const grp = cache.meshToGroup.get(h.object)
-      if (grp) blocked.add(grp)
+  if (moved) {
+    cache.camera.copy(camPos)
+    cache.count = count
+    blocked.clear()
+    if (hideOverhead) {
+      for (const grp of cache.groups) if (OVERHEAD_GROUPS.has(grp.key)) blocked.add(grp)
+    }
+    for (let i = 0; i < count; i++) {
+      const tgt = targetsTmp[i]!
+      cache.targets[i]!.copy(tgt)
+      dirTmp.subVectors(tgt, camPos)
+      const dist = dirTmp.length()
+      if (dist < 0.15) continue
+      dirTmp.divideScalar(dist)
+      raycaster.set(camPos, dirTmp)
+      raycaster.near = 0.05
+      raycaster.far = dist - 0.06
+      for (const { mesh, bounds, group } of cache.rayTargets) {
+        if (blocked.has(group)) continue
+        if (!bounds.containsPoint(camPos) && (
+          !raycaster.ray.intersectBox(bounds, boxHit) || boxHit.distanceToSquared(camPos) > raycaster.far ** 2
+        )) continue
+        // Every hit in front of the target counts; sorting hits and retesting the same group do no work for the fade.
+        mesh.raycast(raycaster, occluderHits)
+        if (occluderHits.length) {
+          blocked.add(group)
+          occluderHits.length = 0
+        }
+      }
     }
   }
 

@@ -13,7 +13,7 @@ export const CLOTH_SHEEN = { pool: 0.5, snooker: 0.4 } as const
  * Strength of the fibre normal map: the bed, and the cushion faces, which are seen at steep angles under the lamp
  * where the full strength reads as speckle.
  */
-export const CLOTH_NORMAL = { bed: 1.5, cushion: 0.7 } as const
+export const CLOTH_NORMAL = { bed: 1.65, cushion: 0.82 } as const
 
 /**
  * The cloth: a dense worsted with a short nap. Sheen gives the velvety rim light along the fibres, the normal map
@@ -344,7 +344,7 @@ export function clothMaterial(
     envMapIntensity: worn ? 0.42 : 0.5,
     sheen: worn ? 0.34 : miami ? 0.62 : CLOTH_SHEEN[kind],
     sheenColor: sheen,
-    sheenRoughness: worn ? 0.68 : miami ? 0.48 : 0.55,
+    sheenRoughness: worn ? 0.68 : miami ? 0.45 : 0.51,
     map: worn ? diveWearTexture(table) : clothWearTexture(kind, q),
     vertexColors: true,
   })

@@ -1,6 +1,7 @@
+import { stageReady } from './stage.ts'
 import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { createSession, type Mode, type Session, type SessionDeps } from './session.ts'
-import { buildTableScene, disposeTableScene, type SceneDeps, type TableScene } from './table-scene.ts'
+import { attachTableScene, buildTableScene, disposeTableScene, type SceneDeps, type TableScene } from './table-scene.ts'
 import type { Quality } from '../render/quality.ts'
 import type { Location } from '../render/room.ts'
 
@@ -17,9 +18,15 @@ export function createGameHost(o: {
   session: (ts: TableScene, mode: Mode, seed: number, eightRules: EightRules) => Omit<SessionDeps, never>
   /** After a new session went live (balls reset, camera and sizes). */
   started: (tableChanged: boolean) => void
+  locationChanged: () => void
 }) {
   let loc: Location = o.location ?? 'club'
   let ts = buildTableScene(o.scene, o.kind, o.level, loc)
+  let pending: TableScene | null = null
+  const discardPending = () => {
+    if (pending) disposeTableScene(pending, ts)
+    pending = null
+  }
   let seed = 1
   /** The 8-ball rules of the games set up here; kept until a game names others ("again" plays the same rules). */
   let rules: EightRules = 'wpa'
@@ -37,10 +44,11 @@ export function createGameHost(o: {
     },
     setGame(kind: GameKind, mode: Mode, eightRules: EightRules = rules): void {
       rules = eightRules
-      const changed = kind !== ts.kind
+      discardPending()
+      const changed = kind !== ts.kind || loc !== ts.location
       if (changed) {
         const old = ts
-        ts = buildTableScene(o.scene, kind, ts.levels.level, loc)
+        ts = buildTableScene(o.scene, kind, ts.levels.preparing?.q ?? ts.levels.level, loc)
         disposeTableScene(old, ts)
       }
       session.dispose()
@@ -51,19 +59,34 @@ export function createGameHost(o: {
       ts.levels.current.balls.update(session.snap, 0)
       o.started(changed)
     },
-    /** Switches the room location live without resetting the current frame. */
     setLocation(next: Location): void {
       if (next === loc) return
       loc = next
-      const old = ts
-      ts = buildTableScene(o.scene, ts.kind, ts.levels.level, loc)
-      disposeTableScene(old, ts)
-      // Sync live worn-table physics in offline/training games (online is server-authoritative)
+      discardPending()
+      // Preserve the existing instant rules update for offline play.
       if (session.mode !== 'online') session.setWorn(loc === 'dive')
-      ts.levels.current.balls.setReturn(session.returnList())
-      ts.levels.current.balls.reset()
-      ts.levels.current.balls.update(session.snap, 0)
-      o.started(true)
+    },
+    /** Keep the active room visible while the next room uploads and compiles. */
+    tickLocation(lost: boolean): void {
+      if (lost || ts.levels.pending) {
+        discardPending()
+        return
+      }
+      if (ts.location === loc) return
+      if (!pending) {
+        pending = buildTableScene(o.scene, ts.kind, ts.levels.level, loc, false)
+        pending.levels.current.balls.carry(ts.levels.current.balls)
+      }
+      const next = pending
+      const stage = next.levels.current
+      if (!stageReady({ ...o.scene, location: loc }, stage)) return
+      const previous = ts
+      stage.balls.carry(previous.levels.current.balls)
+      ts = next
+      pending = null
+      attachTableScene(o.scene.scene, ts)
+      disposeTableScene(previous, ts)
+      o.locationChanged()
     },
   }
 }

@@ -1,15 +1,16 @@
 // Screenshots of the scene for visual review: builds the client, serves dist/ and renders pool and snooker tables
-// from a few views into temp/shots/*.png. Usage: npm run shots [-- --only=pool-top] [-- --q=low]
+// from a few views into temp/shots/*.png. Usage: npm run shots -- --only=pool-top --q=low --location=miami
 import { spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
-import { extname, join, normalize } from 'node:path'
+import { extname, join, normalize, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const ROOT = process.cwd()
-const DIST = join(ROOT, 'dist')
-const OUT = join(ROOT, 'temp/shots')
+const DIST = resolve(process.argv.find((arg) => arg.startsWith('--dist='))?.slice(7) ?? 'dist')
+const LOCATION = process.argv.find((arg) => arg.startsWith('--location='))?.slice(11) ?? 'club'
+const OUT = LOCATION === 'club' ? join(ROOT, 'temp/shots') : join(ROOT, 'temp/shots', LOCATION)
 const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
 const Q = process.argv.find((a) => a.startsWith('--q='))?.slice(4) ?? 'high'
 
@@ -37,6 +38,8 @@ mkdirSync(OUT, { recursive: true })
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/plain' }
 const server = createServer((req, res) => {
+  const account = { '/api/google': { enabled: false }, '/api/me': { signedIn: false } }[new URL(req.url, 'http://x').pathname]
+  if (account) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(account))
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '')
   let file = join(DIST, path)
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
@@ -147,8 +150,13 @@ try {
       const page = await browser.newPage({ viewport: size ?? { width: 1600, height: 1000 }, deviceScaleFactor: dpr ?? (size && !setup ? 2 : 1), ...(touch ? { hasTouch: true, isMobile: true } : {}) })
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
+      page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`) })
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
       if (init) await page.addInitScript(init)
+      await page.addInitScript((location) => {
+        const saved = JSON.parse(localStorage.getItem('billard-settings') ?? '{}')
+        localStorage.setItem('billard-settings', JSON.stringify({ ...saved, location }))
+      }, LOCATION)
       await page.goto(`http://127.0.0.1:${port}/?debug=1${table ? `&table=${table}` : ''}${view ? `&view=${view}` : ''}&q=${Q}${extra}`)
       await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30000 })
       // ball textures are painted lazily, one per idle period

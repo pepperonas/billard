@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,11 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +50,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,19 +82,23 @@ fun GameHudOverlay(
     onCycleCam: () -> Unit,
     onToggleStealthLens: () -> Unit,
     onToggleReplay: () -> Unit,
-    onToggleFineAim: () -> Unit,
-    onBeginPower: () -> Unit,
-    onMovePower: (Float) -> Unit,
-    onReleasePower: (Boolean) -> Unit,
+    onFineAim: () -> Unit,
+    onTouchLock: () -> Unit,
+    onTouchPower: (Float) -> Unit,
+    onTouchFire: () -> Unit,
+    onTouchCancel: () -> Unit,
     onSetSpin: (Float, Float) -> Unit,
     onSetElev: (Float) -> Unit,
     onResetSpin: () -> Unit,
     onAction: (String) -> Unit,
     onNominate: (Int) -> Unit,
     onHelp: () -> Unit = {},
+    onHudTop: (Float) -> Unit,
 ) {
     val p = LocalBillardPalette.current
     val de = state.settings.lang != "en"
+    val view = LocalView.current
+    var hudTop by remember { mutableStateOf(-1f) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Box(
@@ -107,7 +111,17 @@ fun GameHudOverlay(
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .onGloballyPositioned { coordinates ->
+                    val viewportHeight = view.rootView.height
+                    if (viewportHeight > 0) {
+                        val fraction = (coordinates.boundsInWindow().bottom / viewportHeight * 200).roundToInt() / 200f
+                        if (fraction != hudTop) {
+                            hudTop = fraction
+                            onHudTop(fraction)
+                        }
+                    }
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -174,7 +188,7 @@ fun GameHudOverlay(
                 }
                 ScoreboardCard(
                     state = state,
-                    compact = false,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -257,18 +271,17 @@ fun GameHudOverlay(
             }
         }
 
-        // --- LEFT EDGE: Native Touch Power Rail + Fine-Aim Toggle ---
         if (state.canAim) {
-            NativePowerRail(
-                power = state.power,
-                pulling = state.pulling,
-                fineAim = state.fineAim,
+            TouchStrokeControls(
+                de = de,
                 compact = isLandscape,
-                onToggleFineAim = onToggleFineAim,
-                onBegin = onBeginPower,
-                onMove = onMovePower,
-                onRelease = onReleasePower,
-                modifier = Modifier.align(Alignment.CenterStart),
+                fineAim = state.fineAim,
+                canStrike = state.touchReady,
+                onFineAim = onFineAim,
+                onLock = onTouchLock,
+                onPower = onTouchPower,
+                onFire = onTouchFire,
+                onCancel = onTouchCancel,
             )
         }
 
@@ -287,7 +300,7 @@ fun GameHudOverlay(
         }
 
         // --- BOTTOM RIGHT: Native Spin Disc & Elevation Slider ---
-        if (state.canAim) {
+        if (state.canAim && !state.touchLocked) {
             NativeSpinControl(
                 spin = state.spin,
                 compact = isLandscape,
@@ -524,196 +537,6 @@ private fun MiniBallDot(b: PotBall) {
             .background(c)
             .border(if (b.stripe) 2.dp else 0.7.dp, if (b.stripe) Color(0xFFF4EFE4) else Color(0x55000000), CircleShape),
     )
-}
-
-@Composable
-private fun NativePowerRail(
-    power: Float,
-    pulling: Boolean,
-    fineAim: Boolean,
-    compact: Boolean,
-    onToggleFineAim: () -> Unit,
-    onBegin: () -> Unit,
-    onMove: (Float) -> Unit,
-    onRelease: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalBillardPalette.current
-    val haptic = LocalHapticFeedback.current
-    var localPower by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    var cancelZone by remember { mutableStateOf(false) }
-    var scrubScale by remember { mutableFloatStateOf(1f) }
-    var lastHapticBucket by remember { mutableStateOf(0) }
-    val latestFineAim = rememberUpdatedState(fineAim)
-
-    val shownPower = if (dragging) localPower else power
-    val trackHeight = if (compact) 118.dp else 172.dp
-    val fineScrub = dragging && scrubScale < 1f
-
-    Surface(
-        modifier = modifier.width(44.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = if (dragging || pulling) Color(0xDC100D0B) else Color(0xA6100D0B),
-        border = BorderStroke(
-            width = 1.dp,
-            color = when {
-                cancelZone -> p.foul
-                fineScrub -> p.accent
-                dragging || pulling -> p.lineAccent
-                else -> p.line
-            },
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            // Fine-aim (0.1x) toggle button for single-finger precision aiming
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(if (fineAim) p.accent.copy(alpha = 0.22f) else Color(0x14FFFFFF))
-                    .border(1.dp, if (fineAim) p.accent else p.line, CircleShape)
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleFineAim()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                val iconColor = if (fineAim) p.accent else p.inkMute
-                Canvas(modifier = Modifier.size(16.dp)) {
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    val r = size.minDimension * 0.28f
-                    val sw = 1.6.dp.toPx()
-                    drawCircle(color = iconColor, radius = r, center = c, style = Stroke(width = sw))
-                    drawCircle(color = iconColor, radius = 1.2.dp.toPx(), center = c)
-                    drawLine(iconColor, Offset(c.x, 1.dp.toPx()), Offset(c.x, c.y - r - 1.dp.toPx()), strokeWidth = sw)
-                    drawLine(iconColor, Offset(c.x, c.y + r + 1.dp.toPx()), Offset(c.x, size.height - 1.dp.toPx()), strokeWidth = sw)
-                    drawLine(iconColor, Offset(1.dp.toPx(), c.y), Offset(c.x - r - 1.dp.toPx(), c.y), strokeWidth = sw)
-                    drawLine(iconColor, Offset(c.x + r + 1.dp.toPx(), c.y), Offset(size.width - 1.dp.toPx(), c.y), strokeWidth = sw)
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        val fineDxPx = 36.dp.toPx()
-                        val ultraDxPx = 96.dp.toPx()
-                        var dragStartX = 0f
-                        detectDragGestures(
-                            onDragStart = { start ->
-                                dragging = true
-                                cancelZone = false
-                                localPower = 0f
-                                dragStartX = start.x
-                                scrubScale = if (latestFineAim.value) 0.25f else 1f
-                                lastHapticBucket = 0
-                                onBegin()
-                            },
-                            onDragEnd = {
-                                val cancel = cancelZone || localPower < 0.03f
-                                dragging = false
-                                cancelZone = false
-                                localPower = 0f
-                                scrubScale = 1f
-                                if (!cancel) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onRelease(cancel)
-                            },
-                            onDragCancel = {
-                                dragging = false
-                                cancelZone = false
-                                localPower = 0f
-                                scrubScale = 1f
-                                onRelease(true)
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val h = size.height.toFloat().coerceAtLeast(1f)
-                                val y = change.position.y
-                                val dx = change.position.x - dragStartX
-                                val nextScale = when {
-                                    dx >= ultraDxPx -> 0.1f
-                                    dx >= fineDxPx || latestFineAim.value -> 0.25f
-                                    else -> 1f
-                                }
-                                if (nextScale != scrubScale) {
-                                    scrubScale = nextScale
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                cancelZone = y < -18f
-                                if (cancelZone) {
-                                    localPower = 0f
-                                    onMove(0f)
-                                    return@detectDragGestures
-                                }
-                                val frac = (localPower + (dragAmount.y / h) * nextScale).coerceIn(0f, 1f)
-                                localPower = frac
-                                val bucket = (frac * 10f).toInt()
-                                if (bucket != lastHapticBucket && bucket > 0) {
-                                    lastHapticBucket = bucket
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                onMove(frac)
-                            },
-                        )
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = if (cancelZone) "✕" else "${(shownPower * 100f).roundToInt()}%",
-                    color = when {
-                        cancelZone -> p.foul
-                        dragging || pulling -> p.accent
-                        else -> p.inkMute
-                    },
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                if (fineScrub) {
-                    Text(
-                        text = if (scrubScale <= 0.12f) "0.1×" else "0.25×",
-                        color = p.accent,
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(16.dp)
-                        .height(trackHeight)
-                        .clip(CircleShape)
-                        .background(Color(0x18FFFFFF)),
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val fillH = size.height * shownPower.coerceIn(0f, 1f)
-                        if (fillH > 0f) {
-                            drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color(0xFF62F5B8), Color(0xFFF0C27A), Color(0xFFFF8B3D), Color(0xFFFF4F4F)),
-                                ),
-                                size = Size(size.width, fillH),
-                                cornerRadius = CornerRadius(size.width / 2f),
-                            )
-                        }
-                        val knobY = (fillH).coerceIn(5.dp.toPx(), size.height - 5.dp.toPx())
-                        drawRoundRect(
-                            color = p.accent,
-                            topLeft = Offset(0f, knobY - 4.dp.toPx()),
-                            size = Size(size.width, 8.dp.toPx()),
-                            cornerRadius = CornerRadius(4.dp.toPx()),
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

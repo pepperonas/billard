@@ -1,8 +1,11 @@
+import { detailBatch } from './room-detail.ts'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { D_RADIUS, baulkX, poolSpots, snookerSpots } from '../../../shared/game/index.ts'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
 import { CLOTH_NORMAL, clothMaterial } from './cloth.ts'
 import { simFrame } from './coords.ts'
+import { SKIP_OVERRIDE } from './post.ts'
 import type { Quality } from './quality.ts'
 import {
   type P3,
@@ -871,9 +874,41 @@ export function buildTable(t: Table, q: Quality, location: Location = 'club'): T
       group.add(m)
     }
   }
+  if ((location === 'club' || location === 'dive') && q !== 'low') {
+    const side = location === 'club' ? -1 : 1
+    const rim = t.width / 2 + d.rail * .67
+    const chalkY = side * rim
+    detailBatch(group, 'rail-chalk', new THREE.BoxGeometry(.024, .023, .017),
+      new THREE.MeshStandardMaterial({ roughness: .91 }),
+      [-.54, .45].map((x, i) => ({ x: x * t.length / 2, y: chalkY, z: t.railH + .0085,
+        turn: i * .38, scale: [1, 1, i ? .72 : 1] as const,
+        color: location === 'dive' ? 0x9a8b61 : 0x587a91 })))
+    if (location === 'club' && (q === 'high' || q === 'ultra')) {
+      const strip = new THREE.BoxGeometry(t.length * .32, .003, .0006)
+      const inlay = new THREE.MeshStandardMaterial({ color: 0x95764a, metalness: .45, roughness: .46 })
+      detailBatch(group, 'rail-inlay', strip, inlay,
+        [-1, 1].flatMap((direction) => [-.27, .27].map((u) => ({
+          x: t.length * u, y: direction * (t.width / 2 + d.rail * .8), z: t.railH + .0004,
+        }))))
+      const bridge = new THREE.Group()
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.006, .01, .52, 8).rotateZ(Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x8e613b, roughness: .55 }))
+      shaft.position.x = -.21
+      bridge.add(shaft)
+      const head = new THREE.Mesh(mergeGeometries([
+        new THREE.BoxGeometry(.016, .043, .009),
+        new THREE.BoxGeometry(.012, .042, .009).rotateX(.54),
+      ])!, inlay)
+      head.position.x = .055
+      bridge.add(head)
+      bridge.name = 'rail-bridge'
+      bridge.position.set(t.length * .26, -rim, t.railH + .009)
+      group.add(bridge)
+    }
+  }
   if (location === 'dive') addDiveTableDetails(group, t, d)
   const out = simFrame(group) as THREE.Group
-  if (location === 'dive') addDiveRailProps(out, t, d)
+  if (location === 'dive') addDiveRailProps(out, t, d, q)
   return out
 }
 
@@ -1014,7 +1049,7 @@ function railSmokeTexture(): THREE.CanvasTexture | null {
  * 1. Battered metal ashtray with crushed stubs & a lit cigarette that physically burns down + rising smoke tendrils.
  * 2. Grungy, foam-laced tavern pint glass on a stained cardboard coaster with stroke-triggered liquid slosh physics.
  */
-function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeof tableDims>): void {
+function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeof tableDims>, q: Quality): void {
   // Cancel simFrame's -PI/2 X rotation so propsRoot uses standard Three.js Y-up coordinates
   const props = new THREE.Group()
   props.name = 'dive-rail-props'
@@ -1066,30 +1101,27 @@ function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeo
   const ashTip = new THREE.Mesh(ashTipGeo, ashTipMat)
   cigRoot.add(cigFilter, cigPaper, emberMesh, ashTip)
 
-  // Rising curl-noise smoke tendrils from the rail cigarette
-  const smokeTex = railSmokeTexture()
-  const smokePlane = new THREE.PlaneGeometry(1, 1)
+  // The wisps sit near the sightline. Keep their coverage small and leave them out of depth/normal overrides.
+  const smokeCount = q === 'low' ? 0 : q === 'medium' ? 2 : q === 'high' ? 5 : 7
   const smokeWisps: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; speed: number; dx: number; dz: number }[] = []
-  for (let i = 0; i < 9; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      name: 'rail-cig-smoke',
-      color: 0xc2d0e0,
-      map: smokeTex,
-      transparent: true,
-      opacity: 0.16,
-      depthWrite: false,
-    })
-    const mesh = new THREE.Mesh(smokePlane, mat)
-    mesh.renderOrder = 3
-    props.add(mesh)
-    smokeWisps.push({
-      mesh,
-      mat,
-      phase: i / 9,
-      speed: 0.2 + (i % 3) * 0.035,
-      dx: ((i * 37) % 11 - 5) * 0.008,
-      dz: ((i * 53) % 11 - 5) * 0.008,
-    })
+  if (smokeCount > 0) {
+    const smokeTex = railSmokeTexture()
+    const smokePlane = new THREE.PlaneGeometry(1, 1)
+    for (let i = 0; i < smokeCount; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        name: 'rail-cig-smoke', color: 0xc2d0e0, map: smokeTex,
+        transparent: true, opacity: 0.16, depthWrite: false,
+      })
+      const mesh = new THREE.Mesh(smokePlane, mat)
+      mesh.userData[SKIP_OVERRIDE] = true
+      mesh.renderOrder = 3
+      props.add(mesh)
+      smokeWisps.push({
+        mesh, mat, phase: i / smokeCount, speed: 0.2 + (i % 3) * 0.035,
+        dx: ((i * 37) % 11 - 5) * 0.008,
+        dz: ((i * 53) % 11 - 5) * 0.008,
+      })
+    }
   }
 
   // --- 2. Grungy, foam-laced pint glass on stained coaster with sloshing beer (x = -0.50) -------------------
@@ -1190,6 +1222,7 @@ function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeo
     emberMat.emissiveIntensity = 2.9 + Math.sin(elapsed * 2.4) * 0.75 + Math.sin(elapsed * 6.3) * 0.35
 
     // 4. Rising curl-noise smoke tendrils from the moving ember tip
+    if (smokeWisps.length === 0) return
     emberMesh.updateMatrixWorld(true)
     props.updateMatrixWorld(true)
     emberMesh.getWorldPosition(emberWorld)
@@ -1412,6 +1445,8 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
       name: 'wood',
       color: dive ? 0x5c3c24 : miami ? 0x181422 : t.kind === 'pool' ? 0xc4826a : 0xb07454,
       map: miami ? null : wood.map,
+      normalMap: miami ? null : wood.normalMap,
+      normalScale: new THREE.Vector2(.29, .29),
       roughness: dive ? 0.52 : miami ? 0.14 : 0.45,
       metalness: miami ? 0.16 : 0,
       clearcoat: dive ? 0.36 : 1,

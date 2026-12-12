@@ -3,7 +3,7 @@
 // median frame time over ~5 s. Usage: npm run perf [-- --no-build] [-- --angle=metal|default|swiftshader] [-- --dpr=2]
 // Headless Chromium paces requestAnimationFrame at the display rate (60 Hz here), so 60 fps is the ceiling it can show;
 // the p90 frame time says how close a level runs to that ceiling. --uncapped lifts the cap to show the headroom.
-// Also: --levels=high,low  --table=snooker  --extra='&msaa=0'  --seconds=5
+// Also: --levels=high,low  --table=snooker  --location=miami  --extra='&msaa=0'  --seconds=5
 // --pad (with --interactive): a scripted standard pad stays connected and idle (the controller's per-frame cost).
 // --interactive: the played game instead of the demo (step-5 criterion: cue, guides and UI cost ≤ 1 ms per frame on
 // `high`). `?table=…&q=high&cam=aim&guides=ghost`, HUD on, sound unlocked by one key press, then (a) idle aiming frames
@@ -36,8 +36,10 @@ const contextOptions = () => (MOBILE || NET
   ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true, userAgent: PHONE_UA }
   : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR })
 const TABLE = arg('table', 'pool')
+const LOCATION = arg('location', 'club')
+const pickLocation = (location) => localStorage.setItem('billard-settings', JSON.stringify({ location }))
 const SECONDS = Number(arg('seconds', '5'))
-const DIST = join(process.cwd(), 'dist')
+const DIST = resolve(arg('dist', 'dist'))
 // --uncapped: no vsync, no frame-rate limit, so the frame time shows the headroom above 60 fps
 const UNCAPPED = process.argv.includes('--uncapped')
 // --extra='&msaa=0': appended to the page query (debug parameters for measurements)
@@ -227,7 +229,7 @@ if (INTERACTIVE) {
     await browser.close()
     for (const s of servers) s.close()
   }
-  console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, ${MOBILE ? '390×844 phone, 4× CPU, automatic quality' : '1440×900, q=high'}, ${TABLE}, interactive, ${SECONDS} s idle aiming + 4 s break, load ${loadavg().map((x) => x.toFixed(2)).join(' ')}`)
+  console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, ${MOBILE ? '390×844 phone, 4× CPU, automatic quality' : '1440×900, q=high'}, ${TABLE}, ${LOCATION}, interactive, ${SECONDS} s idle aiming + 4 s break, load ${loadavg().map((x) => x.toFixed(2)).join(' ')}`)
   console.table(rows)
   // medians over the rounds, per build
   const med = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
@@ -260,6 +262,7 @@ if (INTERACTIVE) {
 async function interactiveRun(p) {
   const ctx = await browser.newContext(contextOptions())
   const page = await ctx.newPage()
+  await page.addInitScript(pickLocation, LOCATION)
   // the phone: throttled from the first byte, so automatic quality judges the level on the slow device
   if (MOBILE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
   // main-thread cost per frame: every rAF callback timed, summed per frame (the page's own frame work, not the GPU)
@@ -395,6 +398,7 @@ try {
   for (const r of runs.filter((x) => !ONLY || ONLY.split(',').includes(x.level))) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR })
     const page = await ctx.newPage()
+    await page.addInitScript(pickLocation, LOCATION)
     const cdp = await ctx.newCDPSession(page)
     await page.goto(`http://127.0.0.1:${port}/?debug=1&table=${TABLE}&view=angle&demo=break&q=${r.level}${EXTRA}`)
     await page.waitForFunction(() => window.__table?.ready && window.__balls?.unpainted() === 0, null, { timeout: 60000 })
@@ -438,5 +442,5 @@ try {
   await browser.close()
   for (const s of servers) s.close()
 }
-console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, 1440×900, ${TABLE}, demo break, ${SECONDS} s per level`)
+console.log(`GPU: ${gpu} (angle ${ANGLE}${UNCAPPED ? ', uncapped' : ''}${EXTRA ? `, ${EXTRA}` : ''}), DPR ${DPR}, 1440×900, ${TABLE}, ${LOCATION}, demo break, ${SECONDS} s per level`)
 console.table(results)

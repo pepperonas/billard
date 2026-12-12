@@ -1,9 +1,10 @@
+import { detailBatch } from './room-detail.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Quality } from './quality.ts'
 import { metreUV, ROOM_GAP, type RoomDeps } from './room.ts'
-import { lampSize } from './lighting.ts'
+import { SKIP_OVERRIDE } from './post.ts'
 import { tableDims } from './table-geom.ts'
 
 /**
@@ -172,6 +173,26 @@ function diveFloorBumpTexture(): THREE.CanvasTexture {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(3.5, 3.5)
   return tex
+}
+
+/** Green carries rough oxidation. Blue carries the exposed metal beneath it. */
+function ironWeathering(): THREE.CanvasTexture {
+  const size = 128
+  const [canvas, context] = makeCanvas(size, size)
+  const pixels = context.createImageData(size, size)
+  const noise = makeNoise2D(59)
+  const grain = rand(81)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const oxide = Math.min(1, Math.max(0, (noise(x / 8, y / 8) - .29) * 2.4 + grain() * .16))
+      const i = (y * size + x) * 4
+      pixels.data.set([0, 94 + oxide * 145, 231 - oxide * 198, 255], i)
+    }
+  }
+  context.putImageData(pixels, 0, 0)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  return texture
 }
 
 /** High-res weathered, soot-stained rocker-bar brick wall (albedo). */
@@ -695,84 +716,12 @@ function smokePlumeTexture(): THREE.CanvasTexture {
 }
 
 /** Soft circular bokeh dot texture for golden dust motes floating in the pool-lamp beam. */
-function dustMoteTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(64, 64)
-  const gr = g.createRadialGradient(32, 32, 1, 32, 32, 30)
-  gr.addColorStop(0, 'rgba(255, 240, 200, 1)')
-  gr.addColorStop(0.35, 'rgba(255, 218, 152, 0.55)')
-  gr.addColorStop(1, 'rgba(255, 195, 120, 0)')
-  g.fillStyle = gr
-  g.fillRect(0, 0, 64, 64)
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
 /** Half-empty pint glass of amber beer with white foam head. */
 function pintGlassParts(x: number, y: number, z: number): { glass: THREE.BufferGeometry; beer: THREE.BufferGeometry; foam: THREE.BufferGeometry } {
   const glass = new THREE.CylinderGeometry(0.038, 0.028, 0.145, 14, 1, true).translate(x, y + 0.073, z)
   const beer = new THREE.CylinderGeometry(0.035, 0.027, 0.095, 12).translate(x, y + 0.05, z)
   const foam = new THREE.CylinderGeometry(0.036, 0.035, 0.018, 12).translate(x, y + 0.106, z)
   return { glass, beer, foam }
-}
-
-/** Soft Fresnel-faded volumetric pool-lamp light cone shader (zero hard edges, never blocks view). */
-function buildLampLightCone(t: Table): THREE.Mesh {
-  const l = lampSize(t)
-  const topR = Math.max(l.length, l.width) * 0.34
-  const botR = Math.max(t.length, t.width) * 0.62
-  const h = l.bottom - 0.08
-  const geo = new THREE.CylinderGeometry(topR, botR, h, 36, 1, true)
-  // stretch along table length so the cone matches the rectangular billiard lamp
-  geo.scale(1.25, 1, 0.72)
-  geo.translate(0, 0.08 + h / 2, 0)
-
-  const mat = new THREE.ShaderMaterial({
-    name: 'wash-lamp-cone',
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uColor: { value: new THREE.Color(0xf0b872) },
-      uTime: { value: 0 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      varying vec3 vNormalW;
-      varying vec3 vViewDir;
-      void main() {
-        vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vNormalW = normalize(mat3(modelMatrix) * normal);
-        vViewDir = normalize(cameraPosition - wp.xyz);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColor;
-      uniform float uTime;
-      varying vec2 vUv;
-      varying vec3 vNormalW;
-      varying vec3 vViewDir;
-      void main() {
-        // soft grazing-angle Fresnel fade so cone edges dissolve invisibly
-        float ndv = abs(dot(normalize(vNormalW), normalize(vViewDir)));
-        float edge = pow(ndv, 1.85);
-        // fade smoothly at top rim and bottom near cloth
-        float vert = smoothstep(0.0, 0.38, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
-        // gentle smoky shimmer bands drifting slowly through the beam
-        float shimmer = 0.86 + 0.14 * sin(vUv.x * 18.8495 + uTime * 0.35 + vUv.y * 4.5);
-        float alpha = edge * vert * shimmer * 0.055;
-        gl_FragColor = vec4(uColor, alpha);
-      }
-    `,
-  })
-
-  const mesh = new THREE.Mesh(geo, mat)
-  mesh.name = 'wash-lamp-cone'
-  mesh.renderOrder = 1
-  return mesh
 }
 
 export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group {
@@ -800,7 +749,12 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
 
   const oldWoodMat = new THREE.MeshStandardMaterial({ name: 'dive-wood', color: 0x382418, map: wood.map, roughness: 0.72 })
   const scarredWoodMat = new THREE.MeshPhysicalMaterial({ name: 'dive-counter', color: 0x482f1e, map: wood.map, roughness: 0.44, clearcoat: 0.32, clearcoatRoughness: 0.42 })
-  const rustIronMat = new THREE.MeshStandardMaterial({ name: 'dive-iron', color: 0x2c2622, metalness: 0.78, roughness: 0.56 })
+  const detailed = q === 'high' || q === 'ultra'
+  const corrosion = detailed ? ironWeathering() : null
+  const rustIronMat = new THREE.MeshStandardMaterial({
+    name: 'dive-iron', color: 0x3c2b21, metalness: corrosion ? 1 : .47, roughness: corrosion ? 1 : .76,
+    roughnessMap: corrosion, metalnessMap: corrosion,
+  })
   const agedBrassMat = new THREE.MeshPhysicalMaterial({ name: 'dive-brass', color: 0x9c783c, metalness: 0.9, roughness: 0.34, clearcoat: 0.25 })
   const oldChromeMat = new THREE.MeshPhysicalMaterial({ name: 'dive-chrome', color: 0x98948e, metalness: 0.9, roughness: 0.26 })
   const crackedVinylMat = new THREE.MeshPhysicalMaterial({ name: 'dive-vinyl', color: 0x381515, roughness: 0.44, clearcoat: 0.3, clearcoatRoughness: 0.46 })
@@ -963,6 +917,38 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     ])!,
     oldChromeMat,
   )
+  if (q !== 'low') {
+    const top = fy + counterH
+    const coasters = Array.from({ length: detailed ? 9 : 5 }, (_, i) => ({
+      x: bx + .48 + i * .115, y: top + .003, z: cz + .22 + Math.sin(i * 2.4) * .075,
+      turn: i * .7, color: [0x864434, 0x494945, 0xc3a783][i % 3]!,
+    }))
+    detailBatch(g, 'bar-coasters', new THREE.CylinderGeometry(.047, .047, .004, 10),
+      new THREE.MeshStandardMaterial({ roughness: .88 }), coasters)
+    const bowlX = bx + .91
+    const bowlZ = cz + .075
+    add('bar-peanut-bowl', new THREE.LatheGeometry([[0, .003], [.054, .003], [.076, .031], [.078, .041], [.069, .042], [.045, .012], [0, .012]]
+      .map(([u, v]) => new THREE.Vector2(u!, v!)), 12).translate(bowlX, top, bowlZ),
+    new THREE.MeshStandardMaterial({ color: 0x653323, roughness: .52 }))
+    detailBatch(g, 'bar-peanuts', new THREE.SphereGeometry(.012, 6, 4), new THREE.MeshStandardMaterial({ roughness: .88 }),
+      Array.from({ length: detailed ? 24 : 12 }, (_, i) => {
+        const radius = Math.sqrt((i + .5) / (detailed ? 24 : 12)) * .055
+        return { x: bowlX + Math.cos(i * 2.4) * radius, y: top + .029 + (i % 3) * .003,
+          z: bowlZ + Math.sin(i * 2.4) * radius, turn: i, scale: [1, .53, 1.55] as const,
+          color: i % 3 === 0 ? 0x9f682c : 0xbc8e50 }
+      }))
+    if (detailed) {
+      detailBatch(g, 'bar-crown-caps', new THREE.CylinderGeometry(.012, .015, .006, 12),
+        new THREE.MeshStandardMaterial({ metalness: .52, roughness: .41 }),
+        Array.from({ length: 10 }, (_, i) => ({
+          x: bx - .93 + Math.sin(i * 2.4) * .19, y: top + .004, z: cz + .22 + Math.cos(i * 2.4) * .08,
+          color: [0xb89154, 0x762d23, 0x475840][i % 3]!,
+        })))
+      detailBatch(g, 'bar-drip-grate', new THREE.BoxGeometry(.012, .003, .127),
+        new THREE.MeshStandardMaterial({ color: 0x777976, metalness: .82, roughness: .38 }),
+        Array.from({ length: 11 }, (_, i) => ({ x: tapX + (i - 5) * .026, y: top + .013, z: tapZ + .09 })))
+    }
+  }
   // 3 distinct wooden tap pull handles (amber, crimson, dark oak)
   add(
     'bar-tap-handles',
@@ -1225,6 +1211,20 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     new THREE.MeshStandardMaterial({ name: 'tolex', color: 0x141312, roughness: 0.84 }),
   )
   add('amp-grille', box(0.02, 0.7, 0.66, -hx + 0.495, fy + 0.39, 0.65), new THREE.MeshStandardMaterial({ name: 'grille', color: 0x28231b, roughness: 0.94 }))
+  if (q === 'high' || q === 'ultra') {
+    const cable = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-hx + .505, fy + .62, .83),
+      new THREE.Vector3(-hx + .54, fy + .28, 1.0),
+      new THREE.Vector3(-hx + .68, fy + .019, 1.08),
+      new THREE.Vector3(-hx + .94, fy + .011, .96),
+      new THREE.Vector3(-hx + .82, fy + .011, .71),
+      new THREE.Vector3(-hx + .63, fy + .012, .78),
+      new THREE.Vector3(-hx + .77, fy + .013, 1.06),
+    ])
+    add('amp-cable', new THREE.TubeGeometry(cable, 28, .008, 5, false),
+      new THREE.MeshStandardMaterial({ color: 0x0d0c0b, roughness: .91 }))
+  }
+
   // brushed gold head control plate + 6 knobs + red glowing power indicator
   const ampGold: THREE.BufferGeometry[] = [
     box(0.012, 0.095, 0.6, -hx + 0.424, fy + 0.855, 0.65),
@@ -1421,12 +1421,10 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     g.add(windowBleed)
   }
 
-  // --- 8. Triple-A Volumetric Cigarette Smoke, Pool-Lamp God-Ray Cone & Floating Golden Dust Motes -----------
-  const lampCone = buildLampLightCone(t)
-  g.add(lampCone)
-
+  // Local cigarette smoke. The shared table light owns the beam and suspended dust.
+  if (q === 'low') return g
   const tendrilTex = smokeTendrilTexture()
-  const plumeTex = smokePlumeTexture()
+  const plumeTex = detailed ? smokePlumeTexture() : null
   const smokePlane = new THREE.PlaneGeometry(1, 1)
 
   type Wisp = {
@@ -1449,13 +1447,14 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   const wisps: Wisp[] = []
   const smokeGroup = new THREE.Group()
   smokeGroup.name = 'dive-smoke'
+  smokeGroup.userData[SKIP_OVERRIDE] = true
 
   const ribbonCol = new THREE.Color(0xb8c8dc) // realistic cool bluish-silver laminar cigarette tip smoke
   const warmCol = new THREE.Color(0xdccab2)   // warm amber-tinted upper smoke catching tavern light
 
   // Layer A + B: Dual-stage rising cigarette smoke from both lit cigarettes
-  const ribbonPerCig = q === 'low' ? 6 : 12
-  const plumePerCig = q === 'low' ? 5 : 10
+  const ribbonPerCig = detailed ? 5 : 2
+  const plumePerCig = detailed ? 4 : 0
   for (const [ax, ay, az] of [ash1, ash2]) {
     // Stage 1: slender laminar twisting tendrils directly off the ember
     for (let i = 0; i < ribbonPerCig; i++) {
@@ -1522,9 +1521,9 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   }
 
   // Layer C: Slow-rolling smoky tavern haze layers inside the warm overhead pool-lamp cone + room-wide Dunst
-  const hazeCount = q === 'low' ? 8 : 18
+  const hazeCount = detailed ? 4 : 0
   for (let i = 0; i < hazeCount; i++) {
-    const roomWide = i >= (q === 'low' ? 4 : 10)
+    const roomWide = i >= 3
     const mat = new THREE.MeshBasicMaterial({
       name: roomWide ? 'room-dunst' : 'lamp-haze',
       color: roomWide ? 0xcab69b : 0xe2c79f,
@@ -1557,46 +1556,12 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   }
   g.add(smokeGroup)
 
-  // Floating golden dust motes drifting inside the warm pool-lamp cone
-  const moteCount = q === 'low' ? 28 : 68
-  const motePos = new Float32Array(moteCount * 3)
-  const moteBase: { x: number; y: number; z: number; ph: number; sp: number }[] = []
-  for (let i = 0; i < moteCount; i++) {
-    const x = (r() - 0.5) * t.length * 0.92
-    const y = 0.16 + r() * 1.05
-    const z = (r() - 0.5) * t.width * 0.92
-    motePos[i * 3] = x
-    motePos[i * 3 + 1] = y
-    motePos[i * 3 + 2] = z
-    moteBase.push({ x, y, z, ph: r() * Math.PI * 2, sp: 0.25 + r() * 0.35 })
-  }
-  const moteGeo = new THREE.BufferGeometry()
-  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3))
-  const motePoints = new THREE.Points(
-    moteGeo,
-    new THREE.PointsMaterial({
-      name: 'wash-dust-motes',
-      color: 0xffdca0,
-      map: dustMoteTexture(),
-      size: 0.022,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  )
-  motePoints.name = 'wash-dust-motes'
-  motePoints.renderOrder = 2
-  g.add(motePoints)
-
   const rollQ = new THREE.Quaternion()
   const zAxis = new THREE.Vector3(0, 0, 1)
-  const coneUniforms = (lampCone.material as THREE.ShaderMaterial).uniforms
 
   let elapsed = 0
   const updateSmoke = (dt: number, cam?: THREE.Camera) => {
     elapsed += dt
-    coneUniforms.uTime!.value = elapsed
     // organic ember breath glow
     emberMat.emissiveIntensity = 3.0 + Math.sin(elapsed * 2.1) * 0.75 + Math.sin(elapsed * 5.9) * 0.4
 
@@ -1643,19 +1608,6 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
       }
     }
 
-    // drift golden dust motes gently through the warm lamp beam
-    const posAttr = moteGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < moteCount; i++) {
-      const m = moteBase[i]!
-      const tt = elapsed * m.sp + m.ph
-      posAttr.setXYZ(
-        i,
-        m.x + Math.sin(tt * 0.9) * 0.055,
-        m.y + Math.sin(tt * 0.6 + 1.1) * 0.038,
-        m.z + Math.cos(tt * 0.75) * 0.055,
-      )
-    }
-    posAttr.needsUpdate = true
   }
   updateSmoke(0.016)
   g.userData.update = updateSmoke
