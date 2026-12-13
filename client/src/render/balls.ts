@@ -311,7 +311,8 @@ export function dropPose(p: DropPath, t: number): Pose {
     s = r.s0 + r.v0 * u + 0.5 * r.a * u * u
     // A small, damped hop off the return lining, below the leather throat.
     const impact = p.land?.speed ?? 0
-    const rebound = Math.min(impact * 0.14, 0.28)
+    const visibleDuration = rollTime(r, r.out) - r.t0
+    const rebound = Math.min(impact * 0.14, 0.28, 0.5 * G * visibleDuration)
     z = p.rest + Math.max(0, rebound * u - 0.5 * G * u * u)
     const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
     return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: holeSight(p.rest, p.R) * chuteLight(r, s, p.R) }
