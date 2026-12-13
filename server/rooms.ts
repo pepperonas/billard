@@ -124,7 +124,8 @@ export class Room {
   clockMsg(now: number): Clock {
     const c = this.clock
     if (!c) return null
-    return { seat: c.seat, kind: c.kind, leftMs: Math.max(0, c.left - (now - c.since)) }
+    const elapsed = Math.max(0, now - c.since)
+    return { seat: c.seat, kind: c.kind, leftMs: Math.max(0, c.left - elapsed) }
   }
 
   names(): [string, string] {
