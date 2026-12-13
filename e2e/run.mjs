@@ -1,7 +1,7 @@
 // Browser checks (scene, cameras, the cue's pull-back stroke, robustness): builds the client, serves dist/ and drives
 // real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>].
 // `--base=<url>` runs the checks against a live site instead (no build, no local server; e.g.
-// `node e2e/run.mjs --base=https://billard.celox.io --only=online`): a check that needs a debug flag of the game server
+// `node e2e/run.mjs --base=https://billard.celox.io/play/ --only=online`; the root is the landing page): a check that needs a debug flag of the game server
 // (`--desync`, `--clock-ms`) or a local build is skipped with a note, an assertion that only the debug server can make
 // is left out with a note.
 // `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
