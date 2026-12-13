@@ -23,7 +23,7 @@ const MEDIA = /^(assets\/(tex|env|amb)|help)\//
 /** The bundles Vite names by content hash (the same rule as the server's immutable header). */
 const HASHED = /^assets\/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|wasm)$/
 /** Files for other sites, never loaded by the game: the link preview image, the crawler files. */
-const NOT_GAME = /^(og\.(png|jpg)|robots\.txt|sitemap\.xml)$/
+const NOT_GAME = /^(og(?:-(?:8ball|snooker)-(?:club|miami|dive))?\.(png|jpg)|robots\.txt|sitemap\.xml)$/
 /** What the low and medium levels load, read from the level table (render/media.ts); high/ultra media are stored on first use. */
 const INSTALLED_MEDIA = new Set([...levelMedia('low'), ...levelMedia('medium')])
 

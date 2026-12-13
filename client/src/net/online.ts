@@ -43,7 +43,7 @@ export const SERVER_WAIT_TRIES = 3
 /** How long the server waits for a dropped player (server/rooms.ts AWAY_MS): the away countdown never shows more. */
 export const AWAY_MAX_MS = 60_000
 /** A fresh shot / decision clock when only a resumed state tells its rest (server/rooms.ts SHOT_MS, DECIDE_MS). */
-const CLOCK_FULL = { shot: 60_000, decide: 30_000 } as const
+const CLOCK_FULL = { shot: 300_000, decide: 300_000 } as const
 /** Errors about the room, not about a move: no `sync` for them. */
 const ROOM_ERRORS: ReadonlySet<string> = new Set(['noRoom', 'roomFull', 'badToken', 'tooMany', 'badMessage', 'version'])
 /**
@@ -652,6 +652,7 @@ export class OnlineGame implements ShotRunner {
           this.awayLeftMs = Math.min(AWAY_MAX_MS, Math.max(0, m.until - this.wallNow()))
           this.awayAt = this.now()
           this.opponentAway = { until: m.until }
+          this.opponentLive = null
         }
         this.emit({ t: 'away' })
         return

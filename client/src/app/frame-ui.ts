@@ -36,7 +36,7 @@ export interface FrameUiDeps {
 /**
  * Everything on the table and round it that follows the session once per frame: the cue guides, the place marker and
  * the called pocket, the spin panel, the flow (scoreboard, prompt, dialogs) and the HUD buttons. The camera shows the
- * top view while the cue ball is placed or the 8 is called from the aim camera (the player's camera again after).
+ * whole table while placing the cue ball or calling the 8, then restores the selected camera.
  * While a stroke starts and runs (`busy`) the page's DOM stays as it is (flow and HUD hold their state).
  */
 export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number): void {
@@ -72,12 +72,10 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   const hold = s.holdView()
   const opponent = !d.fixedView && !menu && s.watchingOpponent()
   if (!s.camHeld()) {
-    d.opponentOverview(opponent)
-    if (opponent) d.setCam('top')
-    else if (!d.fixedView && !busy && !hold) {
-      const chosen = d.chosenCam()
-      d.setCam(chosen === 'aim' && (s.placing() || s.calling()) ? 'top' : chosen)
-    }
+    const tableTask = !d.fixedView && !menu && !busy && !hold && (s.placing() || s.calling())
+    d.opponentOverview(opponent || tableTask)
+    if (opponent || tableTask) d.setCam('top')
+    else if (!d.fixedView && !busy && !hold) d.setCam(d.chosenCam())
   }
   if (!busy && !hold) {
     d.measureSafe()

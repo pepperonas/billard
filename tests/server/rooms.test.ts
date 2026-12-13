@@ -199,7 +199,7 @@ describe('rooms: strokes', () => {
 })
 
 describe('rooms: clocks', () => {
-  it('the shot clock runs out after 60 s: one auto shot that play accepts', () => {
+  it('the shot clock runs out after five minutes: one auto shot that play accepts', () => {
     const { r, a, b, room } = pair()
     advance(r, SHOT_MS - 250)
     expect(a.of('shot')).toEqual([])
@@ -440,11 +440,11 @@ describe('rooms: lifetimes and limits', () => {
     expect(r.room(code)).toBeUndefined()
   })
 
-  it('an idle room (both connected, no message for 10 min) is gone', () => {
+  it('sync does not keep an idle room alive', () => {
     const { r, a, b, code } = pair(rooms({ clockMs: { shot: 60 * 60_000, decide: 60 * 60_000 } }))
     advance(r, 5 * 60_000)
     r.message(b, { t: 'sync' })
-    advance(r, IDLE_MS - 250)
+    advance(r, IDLE_MS - 5 * 60_000 - 250)
     expect(r.room(code)).toBeDefined()
     advance(r, 250)
     expect(r.room(code)).toBeUndefined()

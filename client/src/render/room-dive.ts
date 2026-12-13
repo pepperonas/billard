@@ -1399,6 +1399,7 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     { cast: false, receive: false },
   )
 
+  let signLight: THREE.PointLight | undefined
   if (q !== 'low') {
     const barLamp = new THREE.PointLight(AMBER, 2.3, 7.2, 2)
     barLamp.name = 'dive-light-bar'
@@ -1408,6 +1409,7 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     const neonRed = new THREE.PointLight(NEON_RED, 1.5, 5.8, 2)
     neonRed.name = 'dive-light-neon'
     neonRed.position.set(0, fy + 2.45, wallZ + 0.48)
+    signLight = neonRed
     g.add(neonRed)
 
     const jukeLight = new THREE.PointLight(AMBER, 1.5, 5.8, 2)
@@ -1562,6 +1564,7 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   let elapsed = 0
   const updateSmoke = (dt: number, cam?: THREE.Camera) => {
     elapsed += dt
+    if (signLight) signLight.intensity = 1.5 + 0.23 * Math.sin(elapsed * 1.7) + 0.09 * Math.sin(elapsed * 4.1)
     // organic ember breath glow
     emberMat.emissiveIntensity = 3.0 + Math.sin(elapsed * 2.1) * 0.75 + Math.sin(elapsed * 5.9) * 0.4
 

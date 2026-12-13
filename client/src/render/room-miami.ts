@@ -1,3 +1,4 @@
+import { flowingNeon } from './room-light.ts'
 import { detailBatch } from './room-detail.ts'
 import { SKIP_OVERRIDE } from './post.ts'
 import * as THREE from 'three'
@@ -682,13 +683,21 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     box(0.012, 0.012, 2 * hz - 0.5, -hx + 0.24, cy, 0),
     box(0.012, 0.012, 2 * hz - 0.5, hx - 0.24, cy, 0),
   ])!
-  add('neon-cove-pink', pinkCove, pinkLedMat, { cast: false, receive: false })
+  const neonTime = { value: 0 }
+  const covePink = pinkLedMat.clone()
+  const coveCyan = cyanLedMat.clone()
+  if (q !== 'low') {
+    flowingNeon(covePink, neonTime, true)
+    flowingNeon(coveCyan, neonTime, false)
+  }
+  g.userData.update = (dt: number) => { neonTime.value += dt }
+  add('neon-cove-pink', pinkCove, covePink, { cast: false, receive: false })
 
   const cyanCove = mergeGeometries([
     box(2 * hx - 1.5, 0.01, 0.01, 0, fy + ROOM_H - 0.095, -hz * 0.45),
     box(2 * hx - 1.5, 0.01, 0.01, 0, fy + ROOM_H - 0.095, hz * 0.45),
   ])!
-  add('neon-trim-cyan', cyanCove, cyanLedMat, { cast: false, receive: false })
+  add('neon-trim-cyan', cyanCove, coveCyan, { cast: false, receive: false })
 
   // Mirror Disco Ball with dark ceiling canopy near DJ side (rotates gently per frame)
   const discoBall = new THREE.Mesh(
@@ -751,6 +760,7 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     let elapsed = 0
     g.userData.update = (dt: number) => {
       elapsed += dt
+      neonTime.value = elapsed
       discoBall.rotation.y = elapsed * .35
       material.uniforms.time!.value = elapsed
       update(elapsed)

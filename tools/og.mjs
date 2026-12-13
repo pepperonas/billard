@@ -2,6 +2,7 @@
 // the pool rack on the high level, real GPU, with the title below the rack. WhatsApp and others crop it to the centre
 // square (x 285–915) for chat thumbnails, so the rack and „Billard“ sit inside that square; the tagline and the
 // address sit outside it, bottom left and right. Runs after every `npm run build` (postbuild), never in `npm test`.
+// The same build also renders six unbranded room previews for both table types in every venue.
 // Usage: node tools/og.mjs [--out <file.jpg>] [--square <file.jpg>] (the second writes the centre square as a preview)
 import { createReadStream, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -49,7 +50,7 @@ const browser = await chromium.launch({ executablePath: browserPath(), args: ['-
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 })
   // no sound, no update toast: a clean picture
-  await page.addInitScript(() => localStorage.setItem('billard-settings', JSON.stringify({ sound: false, lang: 'de' })))
+  await page.addInitScript(() => localStorage.setItem('billard-settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('billard-settings') ?? '{}'), sound: false, lang: 'de' })))
   await page.goto(`http://127.0.0.1:${server.address().port}/?debug=1&table=pool&view=og&hud=0&q=high`)
   await page.waitForFunction(() => window.__table?.ready, null, { timeout: 30_000 })
   await page.waitForFunction(() => window.__balls?.unpainted() === 0, null, { timeout: 30_000 })
@@ -90,6 +91,22 @@ try {
   if (SQUARE) {
     await page.screenshot({ path: SQUARE, type: 'jpeg', quality: 90, clip: { x: 285, y: 0, width: 630, height: 630 } })
     console.log('og: centre square', SQUARE)
+  }
+  if (!arg('--out')) {
+    for (const [kind, table] of [['8ball', 'pool'], ['snooker', 'snooker']]) {
+      for (const venue of ['club', 'miami', 'dive']) {
+        await page.evaluate((location) => {
+          const settings = JSON.parse(localStorage.getItem('billard-settings') ?? '{}')
+          localStorage.setItem('billard-settings', JSON.stringify({ ...settings, location }))
+        }, venue)
+        await page.goto(`http://127.0.0.1:${server.address().port}/?debug=1&table=${table}&view=wide&hud=0&q=high`)
+        await page.waitForFunction(() => window.__table?.ready && window.__balls?.unpainted() === 0, null, { timeout: 30_000 })
+        await page.waitForTimeout(600)
+        const jpg = await page.screenshot({ type: 'jpeg', quality: 87 })
+        if (jpg.length > MAX_BYTES) throw new Error(`Room preview too large: ${kind}-${venue}`)
+        writeFileSync(join(DIST, `og-${kind}-${venue}.jpg`), jpg)
+      }
+    }
   }
 } finally {
   await browser.close()

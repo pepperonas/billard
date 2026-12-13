@@ -18,7 +18,7 @@ const de: GuideSection[] = [
     id: 'about',
     title: 'Worum es geht',
     blocks: [
-      { p: 'Billard am echten Tisch, nur im Browser: Du stößt mit dem weißen Spielball die anderen Kugeln in die sechs Taschen.' },
+      { p: 'Mit dem Queue triffst du immer die weiße Kugel. Mit ihr spielst du die farbigen Kugeln in eine der sechs Taschen. Im Training kannst du jeden Stoß in Ruhe ausprobieren.' },
       { p: 'Es gibt zwei Spiele: 8-Ball (die bekannte Kneipenvariante mit Vollen und Halben) und Snooker (Rot und Farben, Punkte zählen). Spielen kannst du mit 2 Spielern an einem Gerät, gegen die KI, online gegen jemand anderen oder allein im Training.' },
       { p: 'Die Kugeln rollen nach echter Physik: Tempo, Effet und Banden wirken wie am Tisch.' },
     ],
@@ -40,7 +40,7 @@ const de: GuideSection[] = [
       {
         ul: [
           'Wischen: zielen. Das Fadenkreuz (oder zwei Finger) schaltet auf feines Zielen um.',
-          'Einen Finger auf „Halten“ lassen. Mit dem zweiten den Kraftregler nach unten ziehen und abheben. Dann mit diesem Finger auf „Stoßen“ tippen. Den Haltefinger abheben bricht ab. Beim Ziehen zur Tischmitte wischen, um die Kraft fein zu dosieren. Unter ⋯ findest du den Einhand-Modus und die Reglerseite.',
+          'Lege einen Finger auf „Halten“ und lass ihn dort. Zieh mit dem zweiten Finger den Kraftregler nach unten. Je weiter du ziehst, desto kräftiger wird der Stoß. Heb den zweiten Finger ab und tippe damit auf „Stoßen“. Hebst du stattdessen den ersten Finger von „Halten“, brichst du ab.',
           'Zwei Finger spreizen: zoomen (kurzer Zwei-Finger-Tipp setzt den Zoom zurück).',
         ],
       },
@@ -138,7 +138,7 @@ const de: GuideSection[] = [
         ul: [
           '2 Spieler: Ihr spielt abwechselnd am selben Gerät. Jeder behält sein eigenes Effet.',
           'Gegen KI: Im ersten Spiel stößt du an. Die Stärke reicht von Leicht über Mittel und Stark bis Profi. Auf Leicht verfehlt die KI oft, der Profi trifft fast alles und denkt einen Stoß voraus.',
-          'Online: „Raum erstellen“ gibt dir einen Code aus sechs Zeichen und einen Link. Schick den Link, oder dein Gegner wählt „Beitreten“ und tippt den Code ein. Wer den Raum erstellt, stößt an. Für jeden Stoß gibt es 60 Sekunden.',
+          'Online: „Raum erstellen“ gibt dir einen Code aus sechs Zeichen und einen Link. Schick den Link, oder dein Gegner wählt „Beitreten“ und tippt den Code ein. Wer den Raum erstellt, stößt an. Pro Stoß oder Regelentscheidung hast du fünf Minuten (300 Sekunden). Bei einem Verbindungsabbruch bleibt dein Platz eine Minute frei. Ein Raum ohne Spielaktionen wird nach sechs Minuten geschlossen.',
           'Training: freie Stöße ohne Regeln. „Zurück“ nimmt einen Stoß zurück, „Aufstellen“ baut neu auf, Kugeln verschiebst du mit langem Drücken oder Alt-Ziehen.',
         ],
       },
@@ -287,7 +287,7 @@ const en: GuideSection[] = [
         ul: [
           '2 Players: you take turns on the same device. Each keeps their own spin.',
           'Vs AI: you break in the first frame. The level goes from Easy through Medium and Hard to Pro. Easy misses often, Pro hits almost everything and thinks a stroke ahead.',
-          'Online: “Create room” gives you a code of six characters and a link. Send the link, or your opponent chooses “Join” and types the code. Whoever creates the room breaks. Each stroke has 60 seconds.',
+          'Online: “Create room” gives you a code of six characters and a link. Send the link, or your opponent chooses “Join” and types the code. Whoever creates the room breaks. You have five minutes (300 seconds) per shot or rule decision. If you lose your connection, you have a minute to return. A room with no play activity closes after six minutes.',
           'Practice: free strokes without rules. “Undo” takes a stroke back, “Re-rack” sets up again, and you move balls with a long press or Alt-drag.',
         ],
       },

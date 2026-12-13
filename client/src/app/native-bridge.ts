@@ -9,6 +9,7 @@ import { loadSettings, saveSettings, type Location, type Settings } from '../ui/
 import { loadStealthConfig, saveStealthConfig, type StealthMode, type StealthStrength } from '../input/stealth-cheat.ts'
 import type { OnlineGame } from '../net/online.ts'
 import type { Session } from './session.ts'
+import { roomLink, liveTurnText } from '../ui/online.ts'
 import { promptFor } from '../ui/table-ui.ts'
 
 export interface NativeStartPayload {
@@ -147,13 +148,13 @@ export function installNativeBridge(d: NativeBridgeDeps) {
 
     // Prompt text (ball in hand / call pocket / nominate / AI thinking)
     const prompt =
-      screen !== 'playing'
+      screen !== 'playing' || busy
         ? ''
         : s.aiOwns()
           ? on
             ? on.over
               ? ''
-              : tf('online.turn', { name: names[rules.turn] })
+              : liveTurnText(on.opponentLive?.phase, names[rules.turn])
             : s.aiThinking
               ? t('ai.thinking')
               : t('ai.atTable')
@@ -209,14 +210,14 @@ export function installNativeBridge(d: NativeBridgeDeps) {
           }
         : null
 
-    const lobby = screen === 'lobby' && on?.code ? { code: on.code, status: on.status } : null
+    const lobby = screen === 'lobby' && on?.code ? { code: on.code, status: on.status, shareUrl: roomLink('https://billard.celox.io/play/', on.code, `${on.kind ?? d.kind()}-${on.location ?? d.location()}`) } : null
 
-    const clock = on?.clock
+    const clock = !busy && on?.clock
       ? {
-          remaining: Math.max(0, Math.ceil(on.clock.leftMs / 1000)),
-          total: on.clock.kind === 'decide' ? 30 : 60,
+          remaining: Math.max(0, Math.ceil((on.clockLeft?.() ?? on.clock.leftMs) / 1000)),
+          total: Math.ceil((on.clockFull || 300_000) / 1000),
           seat: on.clock.seat,
-          warn: on.clock.leftMs < 10_000,
+          warn: (on.clockLeft?.() ?? on.clock.leftMs) <= 10_000,
         }
       : null
 

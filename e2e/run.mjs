@@ -2572,7 +2572,7 @@ await check('online: a room from the menu, B joins by the link; A breaks, B sees
     await a.waitForSelector('#lobby-link', { timeout: 10_000 })
     const link = await a.inputValue('#lobby-link')
     const code = (await online(a)).code
-    assert(link.endsWith(`?room=${code}`) && (await a.textContent('#lobby-text')).includes(code), `the lobby does not show the code and its link: ${link}`)
+    assert(new URL(link).searchParams.get('room') === code && new URL(link).searchParams.get('preview')?.startsWith('8ball-') && (await a.textContent('#lobby-text')).includes(code), `the lobby does not show the code and its link: ${link}`)
     const { page: b, errors: eb } = await open(ctxB, `room=${code}${COUNTER ? '&nohash=1' : ''}`, wsTap, false, base)
     const g0 = await game(b)
     assert(g0.menu && (await b.inputValue('#room-code')) === code && (await b.isVisible('#room-code')), `the link did not open „Beitreten“ with the code: ${JSON.stringify(g0)}`)
@@ -2586,8 +2586,14 @@ await check('online: a room from the menu, B joins by the link; A breaks, B sees
     assert((await game(b)).hud.players.map((p) => p.name).join() === 'Ada,Bo', `B's scoreboard does not name both: ${JSON.stringify((await game(b)).hud)}`)
     // B watches for the opponent's stroke playing
     await b.evaluate(() => { window.__sawPlay = false; setInterval(() => { if (window.__billard.state().playing) window.__sawPlay = true }, 30) })
-    await a.evaluate(() => window.__billard.aim({ place: 'auto' }))
+    const place = { x: -0.83, y: 0.21 }
+    await a.evaluate((place) => window.__billard.aim({ place, dir: { x: 1, y: -0.09 } }), place)
     await a.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
+    await b.waitForFunction((place) => {
+      const cue = window.__billard.meshSim(0)
+      return cue?.visible && Math.hypot(cue.x - place.x, cue.y - place.y) < 0.002
+        && /zielt|is aiming/.test(document.querySelector('#prompt').textContent)
+    }, place, { timeout: 10_000 })
     await pullStroke(a, 0.35)
     await bothAtRest(a, b, 1)
     assert(await b.evaluate(() => window.__sawPlay), 'B never saw the stroke play')

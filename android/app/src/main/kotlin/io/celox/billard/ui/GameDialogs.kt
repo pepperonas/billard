@@ -483,7 +483,7 @@ fun LobbyDialog(
     val p = LocalBillardPalette.current
     val ctx = LocalContext.current
     var copied by remember { mutableStateOf(false) }
-    val shareUrl = "https://billard.celox.io/?room=${lobby.code}"
+    val shareUrl = lobby.shareUrl.ifBlank { "https://billard.celox.io/play/?room=${lobby.code}" }
 
     GlassModalShell(title = "Online") {
         Text(

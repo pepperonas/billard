@@ -17,7 +17,7 @@
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
 [![Unit-Tests: 1366](https://img.shields.io/badge/Unit--Tests-1366-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 35,4k](https://img.shields.io/badge/Codezeilen-35%2C4k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Codezeilen: 35,5k](https://img.shields.io/badge/Codezeilen-35%2C5k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
 [![Testcode: 24,5k](https://img.shields.io/badge/Testcode-24%2C5k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 107](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-107-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.25.0" src="https://img.shields.io/badge/Version-1.25.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.26.0" src="https://img.shields.io/badge/Version-1.26.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -109,12 +109,16 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 <p align="center">
   <img src="docs/sicht/drop/strip-pool-corner-tv-1440.jpg" alt="Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander" width="100%">
-  <br><sub>Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander: sie rollt mit ihrem Tempo über die Kante und fällt mit echter Schwerkraft, ausgeblendet wird nichts.</sub>
+  <br><sub>Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander: sie folgt ihrem Einlaufwinkel bis zur Lippenkante, fällt mit Schwerkraft und federt unten kurz auf der Auskleidung ab.</sub>
 </p>
 
 | Club | Miami Vice | Rocker-Kneipe |
 |---|---|---|
 | ![Billardtisch vor der warm beleuchteten Club-Bar](docs/screenshots/venue-club.jpg) | ![Türkiser Tisch mit Neonleuchten, Marmorbar und nächtlicher Skyline](docs/screenshots/venue-miami.jpg) | ![Billardtisch vor der Zapfanlage in der Rocker-Kneipe](docs/screenshots/venue-dive.jpg) |
+
+Im Club bewegt sich das Feuer, in Miami wandern sanfte Lichtwellen durch die Neonröhren und in der Rocker-Kneipe glimmt das Neon hinter der Bar. Die Animationen bleiben am Rand des Raums und respektieren die Systemeinstellung für reduzierte Bewegung. Beim Setzen der Weißen und bei der Taschenwahl zeigt die Kamera den ganzen Tisch.
+
+![Achtball-Taschenwahl in Miami mit sechs nummerierten Taschen und kompaktem HUD](docs/screenshots/pool-taschenwahl.jpg)
 
 <img src="docs/screenshots/touch-stoss.jpg" alt="Touch-Anleitung im Hochformat mit Kraftregler, Halten und eingeblendeten Fingerpositionen" width="270">
 
@@ -195,7 +199,8 @@ Während der Computer am Stoß ist, steht „Computer denkt …“ über dem Tis
 
 - Startmenü → Modus „Online“ → „Raum erstellen“ (Spiel und Regeln vorher wählen). Es erscheinen ein Raumcode aus sechs Zeichen und ein Link; „Link kopieren“ legt ihn in die Zwischenablage. Der Link öffnet beim Gegner das Menü auf „Beitreten“ mit dem Code; man kann den Code auch selbst eintippen.
 - Sobald beide im Raum sind, beginnt das Spiel; wer den Raum erstellt hat, stößt an. Ist der Gegner am Stoß, steht „<Name> ist am Zug“ über dem Tisch.
-- **Stoßuhr:** 60 Sekunden je Stoß, 30 je Entscheidung, sichtbar unter der Anzeigetafel, ab 10 Sekunden als „Noch 10 s“. Läuft sie ab, stößt der Server einen einfachen Stoß für den Spieler; nach dreimal in Folge hat dieser aufgegeben.
+- **Einladungen und Live-Ansicht:** Der Raumlink zeigt eine Vorschau des gewählten Tisches und seiner Location. Beim Gegner siehst du die Position der Weißen, die Zielrichtung und die gewählte Tasche, sobald die Eingaben übertragen sind.
+- **Stoßuhr:** fünf Minuten pro Stoß oder Regelentscheidung. Ab zehn Sekunden warnt die Uhr unter der Anzeigetafel. Bei Ablauf spielt der Server einen Ersatzstoß oder entscheidet. Nach drei verpassten Zügen in Folge verliert der inaktive Spieler. Sind beide Spieler sechs Minuten ohne Spielaktion, wird der Raum geschlossen.
 - **Verbindung weg:** der Raum wartet 60 Sekunden („<Name> ist weg – wartet noch 45 s“). Neu laden im selben Tab bringt einen auf den eigenen Platz zurück, mit vollständiger Ablage der versenkten Kugeln. Nach 60 Sekunden hat der Weggebliebene aufgegeben.
 - **Gleiche Version:** Browser und Server müssen dieselbe Version haben. Ist das Spiel neuer geworden, erscheint „Neue Version – bitte neu laden“, statt mit anderen Regeln oder anderer Physik weiterzuspielen. Während eines Updates kann kurz „Server wird gerade aktualisiert – gleich nochmal versuchen“ stehen; der Browser versucht es nach 3, 6 und 12 Sekunden von selbst.
 - **Am Ende:** „Nochmal“ fragt den Gegner nach einem weiteren Spiel (es beginnt, wenn beide wollen, mit gewechseltem Anstoß); „Menü“ verlässt den Raum. Während eines laufenden Spiels heißt Verlassen Aufgeben.

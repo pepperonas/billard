@@ -45,7 +45,7 @@ export const CONTENT = {
           name: 'Grand Hall',
           img: 'venue-club.jpg',
           alt: 'Billardtisch in der Grand Hall mit Kirschholz und warmer Club-Beleuchtung',
-          text: 'Warmes Kirschholz und Messing, ein hinterleuchtetes Flaschenregal und feine Intarsien an den Banden.',
+          text: 'Warmes Kirschholz und Messing, ein hinterleuchtetes Flaschenregal und ein flackerndes Kaminfeuer.',
         },
         {
           dot: 'miami',
@@ -53,7 +53,7 @@ export const CONTENT = {
           name: 'Vice Lounge',
           img: 'venue-miami.jpg',
           alt: 'Billardtisch in der Vice Lounge mit Cyan- und Magenta-Neonbeleuchtung',
-          text: 'Art-Déco-Messing, Cyan- und Magenta-Neon, eine beleuchtete Skyline und Diskokugelreflexe über der Marmorbar.',
+          text: 'Cyan und Magenta fließen durch die Neonröhren. Über der Marmorbar wandern die Reflexe der Diskokugel, dahinter leuchtet die Skyline.',
         },
         {
           dot: 'dive',
@@ -61,7 +61,7 @@ export const CONTENT = {
           name: 'Route 66',
           img: 'venue-dive.jpg',
           alt: 'Billardtisch vor der Zapfanlage und dem Flaschenregal der Route 66 Bar',
-          text: 'Backstein, warmes Neonlicht, eine Zapfanlage und ein bespieltes Tuch mit Kreidespuren.',
+          text: 'Backstein, sanft pulsierendes Barneon, eine Zapfanlage und ein bespieltes Tuch mit Kreidespuren.',
         },
       ],
     },
@@ -113,9 +113,9 @@ export const CONTENT = {
         {
           tag: 'Online-Duell',
           title: 'Raum erstellen, Link teilen, losspielen',
-          text: 'Live-Übertragung mit niedriger Latenz, Schussuhr, automatischem Wiederverbinden, Rematch-Anfrage und nahtlosem Fortsetzen nach dem Neuladen.',
-          img: 'pool-tv-spiel.jpg',
-          alt: '8-Ball-Partie in der TV-Kamera',
+          text: 'Einladungen zeigen den gewählten Tisch. Du siehst live, wo dein Gegenüber die Weiße setzt und wohin es zielt. Pro Zug habt ihr fünf Minuten.',
+          img: 'pool-taschenwahl.jpg',
+          alt: 'Taschenwahl im 8-Ball mit sechs nummerierten Taschen',
         },
         {
           tag: 'Präzision',
@@ -213,7 +213,7 @@ export const CONTENT = {
           name: 'Grand Hall',
           img: 'venue-club.jpg',
           alt: 'Billiard table in the Grand Hall with cherry wood and warm club lighting',
-          text: 'Warm cherry wood and brass, a backlit bottle display, and fine inlays along the rails.',
+          text: 'Warm cherry wood and brass, a backlit bottle display, and a flickering fireplace.',
         },
         {
           dot: 'miami',
@@ -221,7 +221,7 @@ export const CONTENT = {
           name: 'Vice Lounge',
           img: 'venue-miami.jpg',
           alt: 'Billiard table in Vice Lounge with cyan and magenta neon lighting',
-          text: 'Art Deco brass, cyan and magenta neon, a layered night skyline, and disco reflections above the marble bar.',
+          text: 'Cyan and magenta flow through the neon tubes. Disco reflections drift above the marble bar against a lit skyline.',
         },
         {
           dot: 'dive',
@@ -229,7 +229,7 @@ export const CONTENT = {
           name: 'Route 66',
           img: 'venue-dive.jpg',
           alt: 'Billiard table in front of the beer taps and bottle shelf at Route 66',
-          text: 'Weathered brick, warm neon, a working-style draught tower, and worn cloth with chalk marks.',
+          text: 'Weathered brick, softly pulsing bar neon, a draught tower, and worn cloth with chalk marks.',
         },
       ],
     },
@@ -281,9 +281,9 @@ export const CONTENT = {
         {
           tag: 'Online Duel',
           title: 'Create Room, Share Link, Play',
-          text: 'Low-latency live pose streaming, shot clock, automatic reconnect, rematch requests, and seamless resume across page reloads.',
-          img: 'pool-tv-spiel.jpg',
-          alt: '8-Ball match in TV camera view',
+          text: 'Your invite shows the selected table. See where your opponent places the cue ball and aims in real time. You have five minutes per turn.',
+          img: 'pool-taschenwahl.jpg',
+          alt: '8-ball pocket selection with six numbered pockets',
         },
         {
           tag: 'Precision',

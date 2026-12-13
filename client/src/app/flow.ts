@@ -16,7 +16,7 @@ import { createTableUi, promptFor } from '../ui/table-ui.ts'
 import type { Session } from './session.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import type { OnlineGame } from '../net/online.ts'
-import { roomLink, versionNotice } from '../ui/online.ts'
+import { liveTurnText, roomLink, versionNotice } from '../ui/online.ts'
 import { createOnlineHud } from './online-hud.ts'
 import { guideDialog } from '../ui/guide.ts'
 import { aboutDialog } from '../ui/about.ts'
@@ -295,7 +295,7 @@ export function createFlow(d: FlowDeps) {
     } else if (room.code && room.seat === 0 && !room.started && !room.refused && !room.gone && dialogFor === null && !modalOpen()) {
       dialogFor = 'lobby'
       const lr = room.eightRules
-      dialog = lobbyDialog(room.code, roomLink(location.href, room.code), () => {
+      dialog = lobbyDialog(room.code, roomLink(location.href, room.code, `${room.kind}-${room.location ?? 'club'}`), () => {
         dialog = null
         dialogFor = null
         room.leave()
@@ -412,7 +412,13 @@ export function createFlow(d: FlowDeps) {
       const room = d.room()
       const names = shownNames()
       onlineHud.frame(room, room ? [displayName(room.names[0], 0), displayName(room.names[1], 1)] : names, busy)
-      if (busy) return
+      if (busy) {
+        if (room && promptShown) {
+          promptShown = false
+          tableUi.render(null)
+        }
+        return
+      }
       if (!d.menuOpen()) roomDialogs(room)
       const g = s.shots.game
       const menu = d.menuOpen()
@@ -547,7 +553,7 @@ export function createFlow(d: FlowDeps) {
         coarse,
         callOrder: s.callOrder,
       }
-      const prompt = menu || (room && !room.started) ? null : ai ? (on ? (on.over ? null : tf('online.turn', { name: names[g.rules.turn] })) : s.aiThinking ? t('ai.thinking') : t('ai.atTable')) : promptFor(ask)
+      const prompt = menu || (room && !room.started) ? null : ai ? (on ? (on.over ? null : liveTurnText(on.opponentLive?.phase, names[g.rules.turn])) : s.aiThinking ? t('ai.thinking') : t('ai.atTable')) : promptFor(ask)
       const nominate = rules?.nominateDue && !menu && !ai ? { ids: rules.nominatable, chosen: rules.nomination, free: rules.freeBall } : null
       promptShown = !!prompt || !!nominate
       // while calling, the prompt goes to the bottom: the hotspots of the far pockets sit where it would be

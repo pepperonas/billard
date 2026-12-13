@@ -15,10 +15,12 @@ export function clockView(leftMs: number | null, fullMs: number): { secs: number
 /** „Bo ist weg – wartet noch 45 s“: the seconds the room still waits for the dropped player, rounded up. */
 export const awayText = (name: string, leftMs: number): string => tf('online.away', { name, n: Math.ceil(Math.max(0, leftMs) / 1000) })
 
-/** The address to send to the other player: this page (origin and path) with `?room=CODE` and nothing else. */
-export function roomLink(page: string, code: string): string {
+/** The address to send to the other player: this page (origin and path) with the room code and optional public preview choice. */
+export function roomLink(page: string, code: string, preview?: string): string {
   const u = new URL(page)
-  return `${u.origin}${u.pathname}?room=${code}`
+  u.search = new URLSearchParams({ room: code, ...(preview ? { preview } : {}) }).toString()
+  u.hash = ''
+  return u.href
 }
 
 /** What the room's line under the clock is about now ('' = no line). */
@@ -45,4 +47,10 @@ export function versionNotice(state: 'updating' | 'reload' | null): { text: stri
   if (state === 'reload') return { text: t('online.newVersion'), button: t('online.reload'), action: 'reload' }
   if (state === 'updating') return { text: t('online.updating'), button: t('online.toMenu'), action: 'menu' }
   return null
+}
+
+/** The opponent's latest visible action, or the turn alone if no pose has arrived. */
+export function liveTurnText(phase: 'place' | 'call' | 'aim' | undefined, name: string): string {
+  const key = phase === 'place' ? 'online.placing' : phase === 'call' ? 'online.calling' : phase === 'aim' ? 'online.aiming' : 'online.turn'
+  return tf(key, { name })
 }

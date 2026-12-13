@@ -108,6 +108,8 @@ export type DropPath = {
   rBack: number
   funnel: number
   dark: boolean
+  /** Signed sideways speed at capture, used while the ball still has cloth under it. */
+  entrySide: number
   s: Float64Array
   wallHit?: { t: number; speed: number }
   land?: { t: number; speed: number }
@@ -203,12 +205,13 @@ function hold(p: Walls, s: number, z: number): number {
  * `opts.leather`: the height where the leather lining ends in its throat (`pocketBag(kind).bottom`; default: no slope);
  * `opts.wait`: seconds it stays on the edge before it tips in (another ball is still falling in the hole below it).
  */
-export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number, opts: { dark?: boolean; leather?: number; wait?: number; net?: NetFall } = {}): DropPath {
+export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec2[], R: number, radius: (z: number) => number, rest: number, opts: { dark?: boolean; leather?: number; wait?: number; net?: NetFall; incoming?: Vec2 } = {}): DropPath {
   const dx = c.x - p0.x
   const dy = c.y - p0.y
   const dist = Math.hypot(dx, dy)
   const dir = dist > 0 ? { x: dx / dist, y: dy / dist } : { x: 0, y: 0 }
   const v = Math.max(speed, MIN_POT_SPEED)
+  const entrySide = opts.incoming ? dir.x * opts.incoming.y - dir.y * opts.incoming.x : 0
   let edge = dist
   const step = 0.0005
   for (let d = 0; d < dist; d += step)
@@ -254,7 +257,7 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
   // pool: it does not stay: from the landing it rolls out along the chute, under the rail, out of sight
   let roll: DropPath['roll']
   if (opts.dark && !opts.net) {
-    const iLand = Math.min(n - 1, Math.round(fall / DROP.dt))
+    const iLand = Math.min(n - 1, Math.ceil(fall / DROP.dt))
     const s0 = s[iLand]!
     // forward speed at landing (a rebound off the back is turned back outward by the chute's slope)
     let vl = 0
@@ -262,7 +265,7 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
     roll = { t0: iLand * DROP.dt, s0, v0: Math.max(CHUTE.vMin, CHUTE.keep * Math.abs(vl)), a: CHUTE.a, out: geo.rTop + R + 0.004 }
   }
   return {
-    p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, s,
+    p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, entrySide, s,
     ...(wallHit ? { wallHit } : {}),
     ...(fall > 0 ? { land: { t: tEdge + fall, speed: G * fall } } : {}),
     ...(opts.net ? { net: opts.net } : {}),
@@ -306,7 +309,10 @@ export function dropPose(p: DropPath, t: number): Pose {
     const r = p.roll
     const u = tau - r.t0
     s = r.s0 + r.v0 * u + 0.5 * r.a * u * u
-    z = p.rest
+    // A small, damped hop off the return lining, below the leather throat.
+    const impact = p.land?.speed ?? 0
+    const rebound = Math.min(impact * 0.14, 0.28)
+    z = p.rest + Math.max(0, rebound * u - 0.5 * G * u * u)
     const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
     return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: holeSight(z, p.R) * chuteLight(r, s, p.R) }
   }
@@ -322,8 +328,12 @@ export function dropPose(p: DropPath, t: number): Pose {
     if (i < last) s = hold(p, s, z)
   }
   const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
-  if (p.net) return netPose(p, p.net, c, s, z, tau)
-  return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: p.dark ? holeSight(z, p.R) : 1 }
+  // Follow the incoming tangent at capture, then converge on the opening before tipping over its edge.
+  const approach = p.edge / p.speed
+  const u = approach > 0 ? Math.min(1, Math.max(0, t / approach)) : 1
+  const side = THREE.MathUtils.clamp(p.entrySide * approach, -p.R, p.R) * u * (1 - u) ** 2
+  if (p.net && tau > 0) return netPose(p, p.net, c, s, z, tau)
+  return { x: c.x + p.dir.x * s - p.dir.y * side, y: c.y + p.dir.y * s + p.dir.x * side, z, opacity: 1, visible: true, shade: p.dark ? holeSight(z, p.R) : 1 }
 }
 
 /**
@@ -1292,7 +1302,7 @@ export class BallSet {
    * already: no wait.)
    */
   private dropFor(st: State, b: Pick<BallSnap, 'x' | 'y' | 'z'>, k: number, c: Vec2, radius: (z: number) => number, rest: number, dark: boolean, net?: NetFall): DropPath {
-    const opts = { dark, leather: pocketBag(this.table.kind).bottom, ...(net ? { net } : {}) }
+    const opts = { dark, incoming: st.vel, leather: pocketBag(this.table.kind).bottom, ...(net ? { net } : {}) }
     const v = Math.hypot(st.vel.x, st.vel.y)
     const z0 = Math.max(0, b.z)
     const free = dropPath({ x: b.x, y: b.y }, z0, v, c, this.hole(k), this.R, radius, rest, opts)

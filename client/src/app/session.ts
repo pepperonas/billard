@@ -228,7 +228,7 @@ export function createSession(d: SessionDeps) {
     return retNow
   }
   /** `hit`: the cue tip reached the ball (its sound was told), `power` of the stroke (sound and the debug render). */
-  let strike: { t: number; from: number; ready: boolean; hit: boolean; power: number } | null = null
+  let strike: { t: number; from: number; ready: boolean; hit: boolean; power: number; place?: Vec2 } | null = null
   /** The power of the last stroke struck (debug: the break render). */
   let lastPower = 0
   /** Hands each playback event to the sound once per pass; the snapshot before, for the rolling speed. */
@@ -432,10 +432,10 @@ export function createSession(d: SessionDeps) {
       aim.setElev(shot.elev)
       aimChanged()
     }
-    strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power }
+    strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power, place: byAi && online ? input.place : undefined }
     fineAim = false
     lastPower = shot.power
-    strokeAim = { from: cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
+    strokeAim = { from: strike.place ?? cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
     // the return as it is before the stroke (a SyncRunner moves the game on in place): its playback starts from it
     const before = returnNow()
@@ -812,35 +812,38 @@ export function createSession(d: SessionDeps) {
     if (!online || !interactive) return
     const atRestPhase = !strike && !replay && phase() !== 'running'
     // 1. Broadcast our own live aim/place/call pose (max ~30 Hz, deduplicated, immediate on phase/call switch, never sends cheat trajectory)
-    if (!locked() && atRestPhase) {
+    if (online.status === 'open' && !locked() && atRestPhase) {
       remoteView = null
       remoteGuide = null
       remoteGuideKey = ''
       const ph = phase()
       if (ph === 'aim' || ph === 'nominate' || ph === 'place' || ph === 'call') {
         const s = aim.state
+        const { x, y } = cuePos()
+        const place = { x, y }
+        const placeKey = `${x.toFixed(3)},${y.toFixed(3)}`
         const callVal = shots instanceof ShotController ? shots.call : null
         let pose: LivePose
         let key: string
         if (ph === 'place') {
-          const p = preview?.p ?? cuePos()
-          pose = { phase: 'place', place: { x: p.x, y: p.y } }
-          key = `p|${p.x.toFixed(3)},${p.y.toFixed(3)}`
+          pose = { phase: 'place', place }
+          key = `p|${placeKey}`
         } else if (ph === 'call') {
-          pose = { phase: 'call', call: callVal }
-          key = `c|${callVal ?? ''}`
+          pose = { phase: 'call', call: callVal, place }
+          key = `c|${callVal ?? ''}|${placeKey}`
         } else {
           const bk = cueBack()
           pose = {
             phase: 'aim',
             dir: { x: s.dir.x, y: s.dir.y },
             back: bk,
+            place,
             a: s.a,
             b: s.b,
             elev: s.elev,
             call: callVal,
           }
-          key = `a|${s.dir.x.toFixed(4)},${s.dir.y.toFixed(4)}|${bk.toFixed(3)}|${s.a.toFixed(2)},${s.b.toFixed(2)}|${s.elev.toFixed(3)}|${callVal ?? ''}`
+          key = `a|${s.dir.x.toFixed(4)},${s.dir.y.toFixed(4)}|${bk.toFixed(3)}|${s.a.toFixed(2)},${s.b.toFixed(2)}|${s.elev.toFixed(3)}|${callVal ?? ''}|${placeKey}`
         }
         const phaseSwitched = ph !== liveLastPhase
         if (key !== liveLastKey && (phaseSwitched || liveSentAt < 0 || clock - liveSentAt >= 0.033)) {
@@ -856,7 +859,7 @@ export function createSession(d: SessionDeps) {
     liveLastPhase = ''
 
     // 2. Smoothly render the opponent's live pose on their turn
-    const rl = aiOn() && atRestPhase ? online.opponentLive : null
+    const rl = online.status === 'open' && aiOn() && atRestPhase ? online.opponentLive : null
     if (!rl || rl.phase !== 'aim' || !rl.dir) {
       remoteView = null
       remoteGuide = null
@@ -884,7 +887,7 @@ export function createSession(d: SessionDeps) {
       remoteView.b += (tB - remoteView.b) * k
       remoteView.elev += (tElev - remoteView.elev) * k
     }
-    const p = cuePos()
+    const p = rl.place ?? cuePos()
     const gKey = `${shots.game.shotNo}|${p.x.toFixed(4)},${p.y.toFixed(4)}|${remoteView.dir.x.toFixed(4)},${remoteView.dir.y.toFixed(4)}|${remoteView.elev.toFixed(3)}`
     if (gKey !== remoteGuideKey) {
       remoteGuideKey = gKey
@@ -900,10 +903,11 @@ export function createSession(d: SessionDeps) {
     if (!interactive) return null
     if (strike) {
       const k = Math.min(1, strike.t / STRIKE_TIME)
-      return view((REST_GAP + strike.from) * (1 - k * k))
+      const cue = view((REST_GAP + strike.from) * (1 - k * k))
+      return strike.place ? { ...cue, ball: strike.place } : cue
     }
     if (online && aiOn() && !replay && phase() !== 'running' && remoteView) {
-      return { ball: cuePos(), z: 0, dir: remoteView.dir, elev: remoteView.elev, a: remoteView.a, b: remoteView.b, back: REST_GAP + remoteView.back }
+      return { ball: online.opponentLive?.place ?? cuePos(), z: 0, dir: remoteView.dir, elev: remoteView.elev, a: remoteView.a, b: remoteView.b, back: REST_GAP + remoteView.back }
     }
     return cueUp() ? view(REST_GAP + cueBack()) : null
   }
@@ -1149,15 +1153,17 @@ export function createSession(d: SessionDeps) {
 
   /** The picture now: the playback or the rest, with a ball being put by hand shown where it would go. */
   function shown(): Snapshot {
-    // online opponent live ball-in-hand placement
-    if (online && aiOn() && !strike && !replay && phase() !== 'running' && online.opponentLive?.phase === 'place' && online.opponentLive.place) {
-      const p = online.opponentLive.place
+    const remotePlace = online?.status === 'open' && aiOn() && !replay && phase() !== 'running'
+      ? online.opponentLive?.place
+      : undefined
+    const p = strike ? strike.place : remotePlace
+    if (p) {
       return { t: snap.t, balls: snap.balls.map((b) => (b.id === 0 ? { ...b, x: p.x, y: p.y, z: 0, potted: false, out: false } : b)) }
     }
     // a replay shows the stroke as it was: a ball-in-hand suggestion would freeze the cue ball over its scratch
     if (!preview?.ok || (replay && !d.replayPreview)) return snap
-    const p = preview
-    return { t: snap.t, balls: snap.balls.map((b) => (b.id === p.id ? { ...b, x: p.p.x, y: p.p.y, z: 0, potted: false, out: false } : b)) }
+    const { id, p: at } = preview
+    return { t: snap.t, balls: snap.balls.map((b) => (b.id === id ? { ...b, x: at.x, y: at.y, z: 0, potted: false, out: false } : b)) }
   }
 
   return {

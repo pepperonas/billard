@@ -198,13 +198,13 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     const room = { started: false, code: 'ABC234', status: 'Warte …', over: null, names: ['Ada', 'Bo'] as [string, string], clock: { leftMs: 8500, kind: 'shot' as const, seat: 0 as const } }
     const h = harness({ mode: 'online', menuUp: false, room })
     expect(h.last().screen).toBe('lobby')
-    expect(h.last().lobby).toEqual({ code: 'ABC234', status: 'Warte …' })
+    expect(h.last().lobby).toEqual({ code: 'ABC234', status: 'Warte …', shareUrl: 'https://billard.celox.io/play/?room=ABC234&preview=8ball-club' })
 
     room.started = true
     h.bridge.pushNow()
     expect(h.last().screen).toBe('playing')
     expect(h.last().lobby).toBeNull()
-    expect(h.last().shotClock).toEqual({ remaining: 9, total: 60, seat: 0, warn: true })
+    expect(h.last().shotClock).toEqual({ remaining: 9, total: 300, seat: 0, warn: true })
   })
 
   it('exposes fineAim toggle, banners, actions, and stealth/settings commands over window.__billardNative', () => {

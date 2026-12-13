@@ -44,7 +44,7 @@ data class DecisionState(val prompt: String, val options: List<DecisionOption>)
 data class OverRow(val name: String, val score: String, val win: Boolean)
 data class OverState(val winner: String, val rows: List<OverRow>)
 
-data class LobbyState(val code: String, val status: String)
+data class LobbyState(val code: String, val status: String, val shareUrl: String = "")
 data class ShotClockState(val remaining: Int, val total: Int, val seat: Int, val warn: Boolean)
 data class BannerState(val text: String, val kind: String, val seq: Int)
 
@@ -272,7 +272,7 @@ internal fun parseGameState(json: String): GameState {
     }
 
     val lobbyObj = o.optJSONObject("lobby")
-    val lobby = lobbyObj?.let { LobbyState(it.optString("code"), it.optString("status")) }
+    val lobby = lobbyObj?.let { LobbyState(it.optString("code"), it.optString("status"), it.optString("shareUrl")) }
 
     val clkObj = o.optJSONObject("shotClock")
     val clock = clkObj?.let { ShotClockState(it.optInt("remaining"), it.optInt("total", 60), it.optInt("seat"), it.optBoolean("warn")) }

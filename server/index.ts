@@ -1,9 +1,9 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { MAX_MESSAGE, parseClient, versionRefused } from '../shared/net/index.ts'
+import { CODE_ALPHABET, CODE_LENGTH, MAX_MESSAGE, parseClient, versionRefused } from '../shared/net/index.ts'
 import { addressKey, clientAddress } from './address.ts'
 import { CSP } from './csp.ts'
 import { Rooms, type Conn } from './rooms.ts'
@@ -144,6 +144,39 @@ export function start(o: StartOptions): Promise<Running> {
     }
     if (mtimeMs < 0) return void res.writeHead(404).end()
     const rel = file.slice(root.length + 1).split(sep).join('/')
+    if (rel === 'index.html') {
+      const query = new URLSearchParams(req.url?.split('?')[1])
+      const code = query.get('room') ?? ''
+      if (code.length === CODE_LENGTH && [...code].every((ch) => CODE_ALPHABET.includes(ch))) {
+        const room = rooms.room(code)
+        const hint = query.get('preview')?.match(/^(8ball|snooker)-(club|miami|dive)$/)
+        const kind = room?.kind ?? hint?.[1] ?? '8ball'
+        const venue = room?.location ?? hint?.[2] ?? 'club'
+        const title = kind === 'snooker' ? 'Snooker' : '8-Ball'
+        const base = 'https://billard.celox.io/play/'
+        const image = `${base}og-${kind}-${venue}.jpg`
+        const values: Record<string, string> = {
+          'og:title': `${title} spielen · Raum ${code}`,
+          'og:url': `${base}?room=${code}&amp;preview=${kind}-${venue}`,
+          'og:description': 'Öffne die Einladung und spiel online mit.',
+          'og:image': image, 'og:image:secure_url': image, 'twitter:image': image,
+          'og:image:alt': `${title}-Tisch`, 'twitter:image:alt': `${title}-Tisch`,
+          'twitter:title': `${title} spielen · Raum ${code}`,
+          'twitter:description': 'Öffne die Einladung und spiel online mit.',
+        }
+        let html: string
+        try {
+          html = readFileSync(file, 'utf8').replace(/(<meta (?:name|property)="([^"]+)" content=")[^"]*/g,
+            (tag, start: string, key: string) => values[key] === undefined ? tag : start + values[key])
+        } catch {
+          return void res.writeHead(404).end()
+        }
+        return void res.writeHead(200, {
+          'content-type': TYPES['.html'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+          ...(o.csp ? { 'content-security-policy': CSP } : {}),
+        }).end(req.method === 'HEAD' ? undefined : html)
+      }
+    }
     // HTTP dates have whole seconds: the file counts as unchanged when its mtime, cut to the second, is not after the date
     const modified = Math.floor(mtimeMs / 1000) * 1000
     const since = Date.parse(String(req.headers['if-modified-since'] ?? ''))

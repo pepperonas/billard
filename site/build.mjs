@@ -70,7 +70,7 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
     'pool-kugelrueckgabe.jpg',
     'controller-kraft.jpg',
     'snooker-film.png',
-    'pool-tv-spiel.jpg',
+    'pool-taschenwahl.jpg',
     'venue-club.jpg',
     'venue-miami.jpg',
     'venue-dive.jpg',

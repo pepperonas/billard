@@ -2,6 +2,22 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.26.0] - 2026-12-13
+
+### Added
+- Flowing neon in Miami, a moving hearth flame in the Club, and a slow neon glow in the Rocker-Kneipe.
+- Room invite thumbnails for both tables in each of the three venues.
+
+### Changed
+- Refined HUD and menus with location accents and clearer player highlighting.
+- Expanded the beginner instructions for aiming, adjusting power and confirming a touch stroke.
+- Online turns allow five minutes for a shot or rule decision. Rooms close after six minutes without play activity.
+- Pocketed balls follow their incoming angle into the mouth and rebound gently off the pool chute lining.
+
+### Fixed
+- Placement and pocket calling fit the full table and the online pocket hint stays below it.
+- Opponent aim and guide lines follow the actual cue ball position, including after ball-in-hand and reconnects.
+
 ## [1.25.0] - 2026-12-12
 
 ### Added

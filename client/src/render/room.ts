@@ -1,3 +1,5 @@
+import { hearthFlame } from './room-light.ts'
+import { SKIP_OVERRIDE } from './post.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
@@ -811,9 +813,15 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
     { cast: false, receive: false },
   )
 
-  let clubElapsed = 0
-  if (detailed) g.userData.update = (dt: number) => {
-    clubElapsed += dt
+  const hearthTime = { value: 0 }
+  if (q !== 'low') {
+    const flame = add('wash-hearth-flame',
+      new THREE.PlaneGeometry(0.61, 0.48).rotateY(-Math.PI / 2).translate(fpX - 0.224, fy + 0.36, fpZ),
+      hearthFlame(hearthTime), { cast: false, receive: false })
+    flame.userData[SKIP_OVERRIDE] = true
+  }
+  if (q !== 'low') g.userData.update = (dt: number) => {
+    const clubElapsed = hearthTime.value += dt
     const flick = Math.sin(clubElapsed * 3.8) * 0.38 + Math.sin(clubElapsed * 8.9) * 0.22 + Math.sin(clubElapsed * 15.1) * 0.1
     emberMat.emissiveIntensity = 3.2 + flick
     hearthWashMat.opacity = 0.85 + flick * 0.2

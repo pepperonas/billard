@@ -5,17 +5,17 @@ import { roomKey } from './address.ts'
 import { BUILD } from './version.ts'
 
 /** Time for one stroke. */
-export const SHOT_MS = 60_000
+export const SHOT_MS = 300_000
 /** Time for one decision (foul options, re-rack). */
-export const DECIDE_MS = 30_000
+export const DECIDE_MS = 300_000
 /** How long a seat waits for a dropped player before the player forfeits. */
 export const AWAY_MS = 60_000
 /** A room nobody ever joined: time enough to send the link to a friend, short enough that a script's empty rooms go soon. */
 export const WAIT_MS = 5 * 60_000
 /** A finished frame stays readable (and open for a rematch) for a while, then goes. */
 export const OVER_MS = 5 * 60_000
-/** Both players connected and nobody sends anything for this long: the room closes. */
-export const IDLE_MS = 10 * 60_000
+/** Both players connected and no play activity for this long: the room closes. */
+export const IDLE_MS = 6 * 60_000
 /** Expired clocks in a row by one seat after which that seat forfeits. */
 export const MAX_MISSED = 3
 /** Rooms on one server. A waiting room is a few hundred bytes. */
@@ -89,7 +89,8 @@ export class Room {
   pots: PotEntry[] = []
   /** When the room last accepted a stroke a player sent (MIN_SHOT_GAP_MS); null before the first. */
   lastShotAt: number | null = null
-  /** Last message from a seated player (or start/resume). */
+  live: { seat: Player; pose: LivePose; key: string } | null = null
+  /** Most recent player move or changed aiming pose, including start and resume. */
   lastActive: number
   readonly created: number
 
@@ -187,7 +188,6 @@ export class Rooms {
 
   message(conn: Conn, m: ClientMsg): void {
     const at = this.where.get(conn)
-    if (at) at.room.lastActive = this.now()
     // another build: its protocol or simulation may differ (a silent divergence); it is told to reload, nothing changes
     if ((m.t === 'create' || m.t === 'join' || m.t === 'resume') && m.v !== (this.opts.version ?? BUILD)) return conn.send({ t: 'error', reason: 'version' })
     switch (m.t) {
@@ -218,7 +218,12 @@ export class Rooms {
 
   /** Relays the active player's live aiming/placement pose to the opponent only (silent no-op if not their turn). */
   private live(room: Room, seat: Player, pose: LivePose): void {
-    if (!room.game || room.over || room.game.rules.turn !== seat) return
+    if (!room.game || room.over || room.game.rules.phase === 'decision' || room.game.rules.turn !== seat || this.clockOut(room, seat)) return
+    const key = JSON.stringify(pose)
+    if (room.live?.key === key) return
+    // The first pose arrives automatically on an idle turn. Only changes indicate input.
+    if (room.live) room.lastActive = this.now()
+    room.live = { seat, pose, key }
     room.seats[1 - seat]?.conn?.send({ t: 'live', seat, pose })
   }
 
@@ -284,6 +289,7 @@ export class Rooms {
     room.votes = [false, false]
     for (const s of room.seats) if (s) s.missed = 0
     room.lastActive = now
+    room.live = null
     this.restartClock(room)
     const names = room.names()
     for (const seat of [0, 1] as const) {
@@ -332,6 +338,9 @@ export class Rooms {
     else this.sendRoom(room, seat)
     const o = room.seats[other(seat)]
     o?.conn?.send({ t: 'back', seat })
+    if (!room.over && o?.conn && room.live?.seat === seat) {
+      o.conn.send({ t: 'live', seat, pose: room.live.pose })
+    }
     if (o && !o.conn && o.awaySince !== null) conn.send({ t: 'away', seat: other(seat), until: o.awaySince + AWAY_MS })
     if (room.game && room.over && o) {
       // after the frame: the other player's pending rematch request, or that player gone for good
@@ -345,6 +354,8 @@ export class Rooms {
     if (!conn) return
     if (!room.game) return this.sendRoom(room, seat)
     conn.send({ t: 'state', game: room.game, names: room.names(), seat, clock: room.clockMsg(this.now()), pots: room.pots, location: room.location })
+    const live = room.live
+    if (!room.over && live && live.seat !== seat && room.seats[live.seat]?.conn) conn.send({ t: 'live', seat: live.seat, pose: live.pose })
     // a finished frame: its end follows the state (a forfeit leaves the rules running, the state alone would not say it)
     if (room.over) conn.send({ t: 'over', ...this.result(room) })
   }
@@ -443,6 +454,8 @@ export class Rooms {
     room: Room,
     m: { t: 'shot'; shotNo: number; seat: Player; input: PlayInput; auto: boolean } | { t: 'decided'; shotNo: number; seat: Player; option: Option; auto: boolean },
   ): void {
+    room.live = null
+    if (!m.auto) room.lastActive = this.now()
     const g = room.game!
     const ended = g.rules.phase === 'over'
     if (ended) {
