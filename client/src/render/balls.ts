@@ -314,7 +314,7 @@ export function dropPose(p: DropPath, t: number): Pose {
     const rebound = Math.min(impact * 0.14, 0.28)
     z = p.rest + Math.max(0, rebound * u - 0.5 * G * u * u)
     const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
-    return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: holeSight(z, p.R) * chuteLight(r, s, p.R) }
+    return { x: c.x + p.dir.x * s, y: c.y + p.dir.y * s, z, opacity: 1, visible: true, shade: holeSight(p.rest, p.R) * chuteLight(r, s, p.R) }
   }
   if (tau <= 0) {
     s = Math.min(p.speed * Math.max(0, t), p.edge) - p.dist
