@@ -57,6 +57,26 @@ describe('updateRoomOccluders', () => {
     expect(bulbMat.emissiveIntensity).toBeCloseTo(6, 1)
   })
 
+  it('clears a close occluder and leaves another surface with the same finish intact', () => {
+    const room = new THREE.Group()
+    const finish = new THREE.MeshStandardMaterial({ emissive: 0x00ccff, emissiveIntensity: 3 })
+    const near = new THREE.Mesh(new THREE.BoxGeometry(.4, .4, .4), finish)
+    near.name = 'bar-stool-seat'
+    near.position.set(0, .1, 1.85)
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(.4, .4, .4), finish)
+    wall.name = 'walls'
+    room.add(near, wall)
+    const camera = new THREE.PerspectiveCamera()
+    camera.position.set(0, .2, 2.2)
+    camera.lookAt(0, .03, 0)
+    updateRoomOccluders(room, camera, 1, { x: 0, y: .03, z: 0 })
+    expect(near.visible).toBe(false)
+    expect(near.material.emissiveIntensity).toBeLessThan(.01)
+    expect(wall.material).toBe(finish)
+    expect(finish.opacity).toBe(1)
+    expect(finish.emissiveIntensity).toBe(3)
+  })
+
   it('groups multi-part room props logically and excludes structural shells', () => {
     expect(occluderGroupKey('floor')).toBeNull()
     expect(occluderGroupKey('walls')).toBeNull()
@@ -85,5 +105,28 @@ describe('updateRoomOccluders', () => {
     for (let i = 0; i < 60; i++) updateRoomOccluders(room, cam, 0.05, { x: -0.6, y: 0.03, z: 0 })
     expect(beamMat.opacity).toBeCloseTo(0, 2)
     expect(beam.visible).toBe(false)
+  })
+
+  it('fades peripheral room props cleanly when flying above the roof (cam.y > 3.15) while keeping floor and walls solid', () => {
+    const room = new THREE.Group()
+    const signMat = new THREE.MeshStandardMaterial({ emissive: 0xff2266, emissiveIntensity: 2 })
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(1, 0.8, 0.1), signMat)
+    sign.name = 'dj-eq-wall'
+    sign.position.set(-3.8, 1.2, 0)
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x111111 })
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 8), floorMat)
+    floor.name = 'floor'
+    room.add(sign, floor)
+    room.updateMatrixWorld(true)
+
+    const cam = new THREE.PerspectiveCamera(40, 9 / 19.5, 0.1, 50)
+    cam.position.set(0, 6.5, 0.01)
+    cam.lookAt(0, 0, 0)
+    cam.updateMatrixWorld(true)
+
+    for (let i = 0; i < 60; i++) updateRoomOccluders(room, cam, 0.05)
+    expect(sign.visible).toBe(false)
+    expect(signMat.emissiveIntensity).toBeLessThan(0.01)
+    expect(floorMat.opacity).toBe(1)
   })
 })

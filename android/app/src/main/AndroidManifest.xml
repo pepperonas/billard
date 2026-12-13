@@ -32,6 +32,10 @@
                     android:host="billard.celox.io"
                     android:pathPrefix="/play"
                     android:scheme="https" />
+                <data
+                    android:host="pool.celox.io"
+                    android:pathPrefix="/play"
+                    android:scheme="https" />
             </intent-filter>
         </activity>
 

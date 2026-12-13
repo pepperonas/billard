@@ -2,10 +2,52 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
 import { troughBounds, troughFor } from '../../client/src/render/ball-return.ts'
-import { AIM_PITCH, CameraRig, MAX_FOV, poseFor, projectPose, tableCorners, type Pose } from '../../client/src/render/camera.ts'
+import { AIM_PITCH, CameraRig, MAX_FOV, TOP_ZOOM_MAX, frameInsideRoom, poseFor, projectPose, tableCorners, type Pose } from '../../client/src/render/camera.ts'
 
 const tables = [makeTable('pool'), makeTable('snooker')]
 const ASPECTS: [string, number][] = [['16:9', 16 / 9], ['4:3', 4 / 3], ['9:19.5', 9 / 19.5]]
+
+describe('room clearance at extreme zoom', () => {
+  for (const table of tables) {
+    it(`${table.kind}: a shallow view backs away without leaving the room or blowing out the lens`, () => {
+      const room = frameInsideRoom({
+        pos: new THREE.Vector3(-15, 2, 0), look: new THREE.Vector3(.2, 0, 0),
+        fov: 40, up: new THREE.Vector3(0, 1, 0),
+      }, table)
+      expect(room.pos.x).toBeCloseTo(-(table.length / 2 + 2.8 - .72))
+      expect(room.pos.y).toBeGreaterThan(0)
+      expect(room.fov).toBeGreaterThan(40)
+      expect(room.fov).toBeLessThanOrEqual(78)
+    })
+    it(`${table.kind}: steep views keep the full table in view at the zoom-out limit`, () => {
+      const aspect = 9 / 19.5
+      const pose = frameInsideRoom(poseFor('side', table, aspect, { zoom: 3.2 }), table, aspect)
+      expect(pose.pos.y).toBeGreaterThan(2.5)
+      expect(projectPose(pose, aspect, tableCorners(table)).every(({ x, y }) => Math.abs(x) < 1 && Math.abs(y) < 1)).toBe(true)
+    })
+    it(`${table.kind}: at the default zoom the room limit never pushes a rail corner out of an overview`, () => {
+      // e2e found it: the snooker tv view at 1280×800 lost its near corner when the ceiling stopped the camera.
+      const safe = { top: .12, bottom: .1, left: 0, right: .2 }
+      for (const aspect of [1.6, 16 / 9, 4 / 3])
+        for (const s of [undefined, safe])
+          for (const mode of ['tv', 'side', 'far', 'corner', 'end'] as const) {
+            const pose = frameInsideRoom(poseFor(mode, table, aspect, { safe: s }), table, aspect)
+            for (const { x, y } of projectPose(pose, aspect, tableCorners(table))) {
+              expect(Math.abs(x)).toBeLessThanOrEqual(.97)
+              expect(Math.abs(y)).toBeLessThanOrEqual(.97)
+            }
+          }
+    })
+    it(`${table.kind}: landscape views cap wide-angle horizontal stretch while keeping the full table inside`, () => {
+      const aspect = 16 / 9
+      for (const mode of ['tv', 'side', 'far', 'corner', 'end'] as const) {
+        const pose = frameInsideRoom(poseFor(mode, table, aspect, { zoom: 3.2 }), table, aspect)
+        expect(pose.fov).toBeLessThanOrEqual(64)
+        expect(projectPose(pose, aspect, tableCorners(table)).every(({ x, y }) => Math.abs(x) < 1 && Math.abs(y) < 1)).toBe(true)
+      }
+    })
+  }
+})
 
 describe('camera fit: the pool ball return', () => {
   const t = makeTable('pool')
@@ -312,7 +354,7 @@ describe('zoom', () => {
     rig.mode = 'top'
     expect(rig.zoom).toBe(1.5)
     for (let i = 0; i < 10; i++) rig.zoomBy(3)
-    expect(rig.zoom).toBe(ZOOM_MAX)
+    expect(rig.zoom).toBe(TOP_ZOOM_MAX)
     rig.resetZoom()
     expect(rig.zoom).toBe(1)
   })

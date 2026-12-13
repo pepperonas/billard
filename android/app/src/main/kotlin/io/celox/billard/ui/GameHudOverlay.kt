@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -321,10 +322,10 @@ private fun HudIconButton(
     val p = LocalBillardPalette.current
     Surface(
         onClick = onClick,
-        shape = CircleShape,
+        shape = RoundedCornerShape(13.dp),
         color = p.panel,
         border = BorderStroke(1.dp, p.line),
-        modifier = Modifier.size(42.dp),
+        modifier = Modifier.size(44.dp),
     ) {
         Box(contentAlignment = Alignment.Center) { content() }
     }
@@ -342,11 +343,11 @@ private fun CameraPillButton(
     val haptic = LocalHapticFeedback.current
 
     Surface(
-        shape = CircleShape,
+        shape = RoundedCornerShape(13.dp),
         color = p.panel,
         border = BorderStroke(1.dp, p.line),
         modifier = Modifier
-            .height(42.dp)
+            .height(44.dp)
             .pointerInput(onTap, onHold3s) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -409,7 +410,7 @@ private fun ScoreboardCard(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
         color = p.panel,
-        border = BorderStroke(1.dp, p.lineAccent),
+        border = BorderStroke(1.dp, p.line),
     ) {
         if (state.training || state.players.size < 2) {
             Box(
@@ -459,7 +460,10 @@ private fun PlayerSlot(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalBillardPalette.current
-    val bg = if (player.active) p.accent.copy(alpha = 0.14f) else Color.Transparent
+    val bg = Brush.verticalGradient(
+        if (player.active) listOf(p.accent.copy(alpha = .21f), p.accent.copy(alpha = .04f))
+        else listOf(Color.Transparent, Color.Transparent),
+    )
     val border = if (player.active) p.accent.copy(alpha = 0.55f) else Color.Transparent
     Column(
         modifier = modifier
@@ -529,12 +533,13 @@ private fun ActiveDot(active: Boolean) {
 @Composable
 private fun MiniBallDot(b: PotBall) {
     val c = parseHex(b.colorHex)
+    val gloss = remember(c) { Brush.radialGradient(listOf(lerp(c, Color.White, .38f), c)) }
     Box(
         modifier = Modifier
             .size(9.dp)
-            .alpha(if (b.dim) 0.28f else 1f)
+            .alpha(if (b.dim) 0.38f else 1f)
             .clip(CircleShape)
-            .background(c)
+            .background(gloss)
             .border(if (b.stripe) 2.dp else 0.7.dp, if (b.stripe) Color(0xFFF4EFE4) else Color(0x55000000), CircleShape),
     )
 }

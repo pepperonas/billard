@@ -108,36 +108,26 @@ fun StartMenuOverlay(
                 .widthIn(max = 460.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            color = p.panel,
-            border = BorderStroke(1.dp, p.lineAccent),
+            color = p.panelElevated,
+            border = BorderStroke(1.dp, p.line),
             shadowElevation = 18.dp,
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
+                    .background(Brush.verticalGradient(listOf(p.accent.copy(alpha = 0.13f), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.toPx() }))
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Header
-                Column(
+                Text(
+                    text = if (de) "Billard" else "Billiards",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 34.sp,
+                    color = p.ink,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = if (de) "Billard" else "Billiards",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 30.sp,
-                        color = p.accent,
-                    )
-                    Text(
-                        text = if (de) "EIN ABEND IM CLUB" else "A NIGHT AT THE CLUB",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.2.sp,
-                        color = p.inkMute,
-                    )
-                }
+                )
 
                 // Game selector (hidden when joining an online room)
                 if (!joining) {
@@ -381,22 +371,21 @@ internal fun SegmentedRow(
 ) {
     val p = LocalBillardPalette.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(Color(0x66000000))
-            .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(13.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         for ((key, label) in options) {
             val active = key == selected
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (active) p.accent else Color.Transparent)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Brush.verticalGradient(
+                        if (active) listOf(p.accent.copy(alpha = 0.22f), p.accent.copy(alpha = 0.08f))
+                        else listOf(Color(0x12FFFFFF), Color(0x06FFFFFF)),
+                    ))
+                    .border(1.dp, if (active) p.lineAccent else p.line, RoundedCornerShape(11.dp))
                     .clickable { onSelect(key) }
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -414,7 +403,7 @@ internal fun SegmentedRow(
                 }
                 Text(
                     text = label,
-                    color = if (active) p.onAccent else p.inkSoft,
+                    color = if (active) p.accent else p.inkSoft,
                     fontSize = 13.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,

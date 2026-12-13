@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -135,12 +136,13 @@ private fun GlassModalShell(
                 .clickable(enabled = false) {},
             shape = RoundedCornerShape(24.dp),
             color = p.panelElevated,
-            border = BorderStroke(1.dp, p.lineAccent),
+            border = BorderStroke(1.dp, p.line),
             shadowElevation = 20.dp,
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
+                    .background(Brush.verticalGradient(listOf(p.accent.copy(alpha = .11f), Color.Transparent, Color.Transparent)))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -148,7 +150,7 @@ private fun GlassModalShell(
                     text = title,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
+                    fontSize = 27.sp,
                     color = p.ink,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),

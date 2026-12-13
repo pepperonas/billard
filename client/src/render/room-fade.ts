@@ -43,6 +43,7 @@ export function occluderGroupKey(name: string): string | null {
     return 'bar-overhead'
   }
   if (name.startsWith('disco-')) return 'disco'
+  if (name.startsWith('neon-cove-') || name.startsWith('neon-trim-')) return 'ceiling'
   if (name.startsWith('palm-')) return 'palms'
   if (name.startsWith('bar-stool') || name.startsWith('stool-')) return 'stools'
   if (name.startsWith('bar-') || name === 'beer-taps' || name === 'tip-jar' || name === 'ashtrays' || name.startsWith('cig-') || name === 'shelf-rails' || name === 'club-shelf-rails') {
@@ -74,7 +75,7 @@ type FadeGroup = {
 type RoomCache = {
   groups: FadeGroup[]
   rayTargets: { mesh: THREE.Mesh; bounds: THREE.Box3; group: FadeGroup }[]
-  blocked: Set<FadeGroup>
+  blocked: Map<FadeGroup, number>
   camera: THREE.Vector3
   targets: THREE.Vector3[]
   count: number
@@ -84,6 +85,30 @@ function buildCache(room: THREE.Object3D): RoomCache {
   const byKey = new Map<string, FadeGroup>()
   const rayTargets: RoomCache['rayTargets'] = []
   room.updateWorldMatrix(true, true)
+
+  // Paint and brass are shared by several fixtures. A fade must never change a wall or a nearby
+  // fixture that uses the same finish. Keep one material per fade group, reusing the GPU program.
+  const ownership = new Map<THREE.Material, Map<string | null, THREE.Material>>()
+  room.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || occluderGroupKey(obj.name)) return
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+    for (const mat of mats) ownership.set(mat, new Map([[null, mat]]))
+  })
+  const withinGroup = (mat: THREE.Material, key: string): THREE.Material => {
+    let uses = ownership.get(mat)
+    if (!uses) {
+      uses = new Map([[key, mat]])
+      ownership.set(mat, uses)
+      return mat
+    }
+    const previous = uses.get(key)
+    if (previous) return previous
+    const scoped = mat.clone()
+    scoped.onBeforeCompile = mat.onBeforeCompile
+    scoped.customProgramCacheKey = mat.customProgramCacheKey
+    uses.set(key, scoped)
+    return scoped
+  }
 
   room.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return
@@ -100,6 +125,9 @@ function buildCache(room: THREE.Object3D): RoomCache {
     const bounds = local.boundingBox!.clone().applyMatrix4(obj.matrixWorld).expandByScalar(.045)
     rayTargets.push({ mesh: obj, bounds, group: grp })
 
+    obj.material = Array.isArray(obj.material)
+      ? obj.material.map((m) => withinGroup(m, key))
+      : withinGroup(obj.material, key)
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
     for (const m of mats) {
       if (!m || grp.mats.some((s) => s.mat === m)) continue
@@ -115,9 +143,19 @@ function buildCache(room: THREE.Object3D): RoomCache {
   })
 
   return {
-    groups: [...byKey.values()], rayTargets, blocked: new Set(), camera: new THREE.Vector3(),
-    targets: Array.from({ length: 10 }, () => new THREE.Vector3()), count: -1,
+    groups: [...byKey.values()], rayTargets, blocked: new Map(), camera: new THREE.Vector3(),
+    targets: Array.from({ length: 14 }, () => new THREE.Vector3()), count: -1,
   }
+}
+
+/**
+ * The materials a fade can turn transparent (opaque now, in a fade group). A transparent material is another shader
+ * program (three.js drops `#define OPAQUE`), so the warm-up compiles these once more with `transparent` set: the
+ * first fade at a camera switch would otherwise compile them in the frame (measured: the Club bar in top / tv).
+ */
+export function roomFadeMaterials(room: THREE.Object3D): THREE.Material[] {
+  const cache = (room.userData._occluders ??= buildCache(room)) as RoomCache
+  return cache.groups.flatMap((g) => g.mats.filter((s) => !s.baseTransparent).map((s) => s.mat))
 }
 
 const raycaster = new THREE.Raycaster()
@@ -127,7 +165,7 @@ const occluderHits: THREE.Intersection[] = []
 const RAY_EPSILON_SQ = 0.0005 ** 2
 const rightTmp = new THREE.Vector3()
 const upVec = new THREE.Vector3(0, 1, 0)
-const targetsTmp = Array.from({ length: 10 }, () => new THREE.Vector3())
+const targetsTmp = Array.from({ length: 14 }, () => new THREE.Vector3())
 
 /** Overhead groups that sit near the ceiling and must always fade out in high / top / TV views. */
 const OVERHEAD_GROUPS = new Set(['ceiling', 'bar-overhead', 'disco'])
@@ -165,16 +203,21 @@ export function updateRoomOccluders(
       }
     }
   }
-  // Always include a 5-point cross across the table bed so ceiling beams, pendants or props blocking any part
-  // of the table (near or far half, in singleplayer or multiplayer) never slip between rays.
+  // Always include a 9-point grid across the table bed and outer rails so ceiling beams, pendants or props blocking
+  // any part of the table (near, far, or corners, in singleplayer or multiplayer) never slip between rays.
   targetsTmp[count++]!.set(0, 0.03, 0)
   targetsTmp[count++]!.set(-0.6, 0.03, 0)
   targetsTmp[count++]!.set(0.6, 0.03, 0)
   targetsTmp[count++]!.set(0, 0.03, -0.45)
   targetsTmp[count++]!.set(0, 0.03, 0.45)
+  targetsTmp[count++]!.set(-1.25, 0.05, -0.68)
+  targetsTmp[count++]!.set(-1.25, 0.05, 0.68)
+  targetsTmp[count++]!.set(1.25, 0.05, -0.68)
+  targetsTmp[count++]!.set(1.25, 0.05, 0.68)
 
   const blocked = cache.blocked
   const hideOverhead = camPos.y > 1.35
+  const roofFade = 1 - THREE.MathUtils.smoothstep(camPos.y, 2.45, 3.15)
   let moved = cache.count !== count || camPos.distanceToSquared(cache.camera) > RAY_EPSILON_SQ
     || hideOverhead !== (cache.camera.y > 1.35)
   for (let i = 0; i < count && !moved; i++) {
@@ -185,7 +228,7 @@ export function updateRoomOccluders(
     cache.count = count
     blocked.clear()
     if (hideOverhead) {
-      for (const grp of cache.groups) if (OVERHEAD_GROUPS.has(grp.key)) blocked.add(grp)
+      for (const grp of cache.groups) if (OVERHEAD_GROUPS.has(grp.key)) blocked.set(grp, 0)
     }
     for (let i = 0; i < count; i++) {
       const tgt = targetsTmp[i]!
@@ -205,7 +248,10 @@ export function updateRoomOccluders(
         // Every hit in front of the target counts; sorting hits and retesting the same group do no work for the fade.
         mesh.raycast(raycaster, occluderHits)
         if (occluderHits.length) {
-          blocked.add(group)
+          let nearest = Infinity
+          for (const hit of occluderHits) nearest = Math.min(nearest, hit.distance)
+          // Close geometry reads as a luminous slice even at 10% opacity.
+          blocked.set(group, ROOM_FADE_MIN * THREE.MathUtils.smoothstep(nearest, .20, .58))
           occluderHits.length = 0
         }
       }
@@ -214,8 +260,7 @@ export function updateRoomOccluders(
 
   const alpha = 1 - Math.exp(-Math.max(0, dt) / FADE_TAU)
   for (const grp of cache.groups) {
-    const overheadHidden = hideOverhead && OVERHEAD_GROUPS.has(grp.key)
-    const goal = overheadHidden ? 0 : blocked.has(grp) ? ROOM_FADE_MIN : 1
+    const goal = Math.min(blocked.get(grp) ?? 1, roofFade)
     if (Math.abs(grp.fade - goal) < 0.002) grp.fade = goal
     else grp.fade += (goal - grp.fade) * alpha
 

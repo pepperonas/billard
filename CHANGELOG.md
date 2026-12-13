@@ -2,6 +2,24 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.27.0] - 2026-12-13
+
+### Added
+- Miami light show: the neon tubes on the DJ wall are thicker, change colour and pump on the beat, with a flash on every drop. The coloured club lights, wall washes and mirror-ball glints follow the same colours and beat.
+- Four moving-head beams sweep the Miami walls and floor through the haze (high and ultra), never across the table.
+- The game is also reachable at pool.celox.io (invite links and the Android app accept both addresses).
+
+### Changed
+- The Rocker-Kneipe is dimmer and smokier: lower practical lights, a flickering old bar bulb, more cigarette smoke, and haze from knee height up to a blanket under the ceiling, now on medium quality too.
+- Zooming out widens the lens when the camera reaches the room's edge, and the overhead view keeps the table large enough to play.
+- Room fittings that block the view of the table fade out softly and independently of each other.
+- Redrawn tab icons, a reshaped Club fireplace, and a lighter start menu without the tagline.
+- The coloured light effects calm down while a stroke runs and stay still with reduced motion.
+
+### Fixed
+- When the room's edge stops the camera, the overview views keep the whole table in the picture (the snooker tv view lost its near corner).
+- Room fittings that fade out no longer compile a shader at the first switch to the top or tv camera.
+
 ## [1.26.0] - 2026-12-13
 
 ### Added

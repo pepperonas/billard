@@ -1,11 +1,12 @@
-import { flowingNeon } from './room-light.ts'
+import { ROOM_GAP } from './room-space.ts'
+import { discoColor, discoDrop, discoPulse, flowingNeon, NEON_BLADE_U, type RoomMotion } from './room-light.ts'
 import { detailBatch } from './room-detail.ts'
 import { SKIP_OVERRIDE } from './post.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Quality } from './quality.ts'
-import { metreUV, ROOM_GAP, type RoomDeps } from './room.ts'
+import { metreUV, type RoomDeps } from './room.ts'
 import { tableDims } from './table-geom.ts'
 
 /**
@@ -400,7 +401,9 @@ export function miamiSkylineTexture(): THREE.CanvasTexture {
 
 /** Modern architectural slatted acoustic & vertical LED light-blade wall behind the DJ booth. */
 export function miamiEqTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(512, 256)
+  // Drawn in a 512 × 256 space at twice the resolution, so the thick tubes stay crisp up close.
+  const [c, g] = makeCanvas(1024, 512)
+  g.scale(2, 2)
   g.fillStyle = '#09080f'
   g.fillRect(0, 0, 512, 256)
 
@@ -412,25 +415,51 @@ export function miamiEqTexture(): THREE.CanvasTexture {
 
   // recessed vertical architectural LED light blades with soft halos
   const blades = [
-    { x: 56, h: 170, col: '0, 216, 232' },
-    { x: 116, h: 210, col: '232, 40, 124' },
-    { x: 184, h: 150, col: '255, 184, 108' },
-    { x: 256, h: 224, col: '232, 40, 124' },
-    { x: 328, h: 150, col: '255, 184, 108' },
-    { x: 396, h: 210, col: '0, 216, 232' },
-    { x: 456, h: 170, col: '232, 40, 124' },
+    { h: 170, col: '0, 216, 232' },
+    { h: 210, col: '232, 40, 124' },
+    { h: 150, col: '255, 184, 108' },
+    { h: 224, col: '232, 40, 124' },
+    { h: 150, col: '255, 184, 108' },
+    { h: 210, col: '0, 216, 232' },
+    { h: 170, col: '232, 40, 124' },
   ]
-  for (const b of blades) {
+  for (const [lane, b] of blades.entries()) {
+    const x = (NEON_BLADE_U.first + lane * NEON_BLADE_U.spacing) * 512
     const top = (256 - b.h) / 2
-    const halo = g.createLinearGradient(b.x - 24, 0, b.x + 24, 0)
+    // Wide soft bloom of light the tube throws onto the slats
+    const halo = g.createLinearGradient(x - 46, 0, x + 46, 0)
     halo.addColorStop(0, `rgba(${b.col}, 0)`)
-    halo.addColorStop(0.5, `rgba(${b.col}, 0.28)`)
+    halo.addColorStop(0.35, `rgba(${b.col}, 0.1)`)
+    halo.addColorStop(0.5, `rgba(${b.col}, 0.26)`)
+    halo.addColorStop(0.65, `rgba(${b.col}, 0.1)`)
     halo.addColorStop(1, `rgba(${b.col}, 0)`)
     g.fillStyle = halo
-    g.fillRect(b.x - 24, top, 48, b.h)
+    g.beginPath()
+    g.roundRect(x - 46, top - 14, 92, b.h + 28, 40)
+    g.fill()
 
-    g.fillStyle = `rgba(${b.col}, 0.92)`
-    g.fillRect(b.x - 2, top, 4, b.h)
+    // Dark recessed aluminium channel behind the glass tube, with end caps
+    g.fillStyle = 'rgba(5, 4, 10, 0.9)'
+    g.beginPath()
+    g.roundRect(x - 16, top - 5, 32, b.h + 10, 14)
+    g.fill()
+    g.fillStyle = 'rgba(70, 66, 80, 0.85)'
+    g.fillRect(x - 13, top - 5, 26, 4)
+    g.fillRect(x - 13, top + b.h + 1, 26, 4)
+
+    // Thick frosted glass tube: dim rim, bright body, hot core line
+    const tube = g.createLinearGradient(x - 12, 0, x + 12, 0)
+    tube.addColorStop(0, `rgba(${b.col}, 0.3)`)
+    tube.addColorStop(0.2, `rgba(${b.col}, 0.78)`)
+    tube.addColorStop(0.42, `rgba(${b.col}, 0.97)`)
+    tube.addColorStop(0.5, 'rgba(255, 246, 250, 1)')
+    tube.addColorStop(0.58, `rgba(${b.col}, 0.97)`)
+    tube.addColorStop(0.8, `rgba(${b.col}, 0.74)`)
+    tube.addColorStop(1, `rgba(${b.col}, 0.28)`)
+    g.fillStyle = tube
+    g.beginPath()
+    g.roundRect(x - 12, top, 24, b.h, 12)
+    g.fill()
   }
 
   const tex = new THREE.CanvasTexture(c)
@@ -677,27 +706,48 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
 
   // --- 3. Recessed indirect ceiling coves & mirror disco ball -------------------------------------------------
   const cy = fy + ROOM_H - 0.145
-  const pinkCove = mergeGeometries([
-    box(2 * hx - 0.5, 0.012, 0.012, 0, cy, -hz + 0.24),
-    box(2 * hx - 0.5, 0.012, 0.012, 0, cy, hz - 0.24),
-    box(0.012, 0.012, 2 * hz - 0.5, -hx + 0.24, cy, 0),
-    box(0.012, 0.012, 2 * hz - 0.5, hx - 0.24, cy, 0),
-  ])!
-  const neonTime = { value: 0 }
+  const motion: RoomMotion = { time: 0, strength: 1 }
   const covePink = pinkLedMat.clone()
   const coveCyan = cyanLedMat.clone()
-  if (q !== 'low') {
-    flowingNeon(covePink, neonTime, true)
-    flowingNeon(coveCyan, neonTime, false)
+  /** Per-frame light-show steps registered further down (lights, washes, beams); run with the neon clock. */
+  const discoHooks: ((time: number, strength: number) => void)[] = []
+  const advanceNeon = (dt: number, _camera: THREE.Camera, strength: number) => {
+    motion.time += dt
+    motion.strength = strength
+    for (const hook of discoHooks) hook(motion.time, strength)
   }
-  g.userData.update = (dt: number) => { neonTime.value += dt }
-  add('neon-cove-pink', pinkCove, covePink, { cast: false, receive: false })
+  if (q !== 'low') {
+    flowingNeon(covePink, motion, 'perimeter')
+    flowingNeon(coveCyan, motion, 'x')
+    g.userData.update = advanceNeon
+  }
+  const coveX = hx - .24
+  const coveZ = hz - .24
+  const perimeter = 4 * (coveX + coveZ)
+  const tube = (span: number, radius: number, alongX: boolean, x: number, y: number, z: number) => {
+    const geo = new THREE.CylinderGeometry(radius, radius, span, q === 'low' ? 5 : 8, 1, true)
+    if (alongX) geo.rotateZ(-Math.PI / 2)
+    else geo.rotateX(Math.PI / 2)
+    return geo.translate(x, y, z)
+  }
+  // The flow follows the perimeter through all four corners, including the wrap back to the start.
+  const pinkCove = [
+    { geo: tube(2 * coveX, .011, true, 0, cy, -coveZ), start: 0, axis: 0, direction: 1, half: coveX },
+    { geo: tube(2 * coveZ, .011, false, coveX, cy, 0), start: 2 * coveX, axis: 2, direction: 1, half: coveZ },
+    { geo: tube(2 * coveX, .011, true, 0, cy, coveZ), start: 2 * (coveX + coveZ), axis: 0, direction: -1, half: coveX },
+    { geo: tube(2 * coveZ, .011, false, -coveX, cy, 0), start: 4 * coveX + 2 * coveZ, axis: 2, direction: -1, half: coveZ },
+  ]
+  for (const { geo, start, axis, direction, half } of pinkCove) {
+    const position = geo.getAttribute('position')
+    const path = new Float32Array(position.count)
+    for (let i = 0; i < path.length; i++) path[i] = 5 * (start + half + direction * position.getComponent(i, axis)) / perimeter
+    geo.setAttribute('tubePath', new THREE.BufferAttribute(path, 1))
+  }
+  add('neon-cove-pink', mergeGeometries(pinkCove.map(({ geo }) => geo))!, covePink, { cast: false, receive: false })
 
-  const cyanCove = mergeGeometries([
-    box(2 * hx - 1.5, 0.01, 0.01, 0, fy + ROOM_H - 0.095, -hz * 0.45),
-    box(2 * hx - 1.5, 0.01, 0.01, 0, fy + ROOM_H - 0.095, hz * 0.45),
-  ])!
-  add('neon-trim-cyan', cyanCove, coveCyan, { cast: false, receive: false })
+  const cyanCove = [-1, 1].map((side) =>
+    tube(2 * hx - 1.5, .009, true, 0, fy + ROOM_H - .095, side * hz * .45))
+  add('neon-trim-cyan', mergeGeometries(cyanCove)!, coveCyan, { cast: false, receive: false })
 
   // Mirror Disco Ball with dark ceiling canopy near DJ side (rotates gently per frame)
   const discoBall = new THREE.Mesh(
@@ -712,7 +762,7 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     const geometry = new THREE.PlaneGeometry(0.12, 0.08)
     const material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { time: { value: 0 } },
+      uniforms: { time: { value: 0 }, strength: { value: 1 }, tintA: { value: new THREE.Color() }, tintB: { value: new THREE.Color() } },
       vertexShader: `
         varying vec2 vUV;
         varying float phase;
@@ -722,27 +772,29 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
           gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
         }`,
       fragmentShader: `
-        uniform float time;
+        uniform float time, strength;
+        uniform vec3 tintA, tintB;
         varying vec2 vUV;
         varying float phase;
         void main() {
           float falloff = 1. - smoothstep(.08, .5, length(vUV - .5));
-          float glint = pow(.5 + .5 * sin(time * 1.15 + phase), 3.);
-          gl_FragColor = vec4(mix(vec3(.32,.68,1.), vec3(1.,.34,.66), .5+.5*sin(phase)), falloff * glint * .34);
+          float glint = pow(.5 + .5 * sin(time * 1.6 + phase), 3.);
+          vec3 tint = mix(tintA, tintB, .5 + .5 * sin(phase * 1.7));
+          gl_FragColor = vec4(mix(vec3(1.), tint, .7), falloff * glint * .46 * strength);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     })
-    const glints = new THREE.InstancedMesh(geometry, material, 28)
+    const glints = new THREE.InstancedMesh(geometry, material, 44)
     glints.name = 'wash-disco-reflections'
     glints.userData[SKIP_OVERRIDE] = true
     glints.frustumCulled = false
     const pose = new THREE.Object3D()
     const update = (time: number) => {
       for (let i = 0; i < glints.count; i++) {
-        const angle = i * 2.399963 + time * .16
+        const angle = i * 2.399963 + time * .26
         const reach = 0.28 + (i % 7) * .14
-        if (i < 16) {
+        if (i < 20) {
           pose.position.set(-hx * .48 + Math.cos(angle) * reach * 1.5, fy + ROOM_H - .025, -hz * .2 + Math.sin(angle) * reach * 2)
           pose.rotation.set(Math.PI / 2, 0, 0)
         } else {
@@ -757,13 +809,14 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     glints.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     update(0)
     g.add(glints)
-    let elapsed = 0
-    g.userData.update = (dt: number) => {
-      elapsed += dt
-      neonTime.value = elapsed
-      discoBall.rotation.y = elapsed * .35
-      material.uniforms.time!.value = elapsed
-      update(elapsed)
+    g.userData.update = (dt: number, camera: THREE.Camera, strength: number) => {
+      advanceNeon(dt, camera, strength)
+      discoBall.rotation.y = motion.time * .35
+      material.uniforms.time!.value = motion.time
+      material.uniforms.strength!.value = strength
+      discoColor(motion.time, 0, material.uniforms.tintA!.value as THREE.Color)
+      discoColor(motion.time, 3.5, material.uniforms.tintB!.value as THREE.Color)
+      update(motion.time)
     }
   }
   add(
@@ -826,7 +879,9 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   const djX = -hx + 0.56
   const djW = 2.0
   const djBody = mergeGeometries([
-    box(0.66, 1.04, djW, djX, fy + 0.52, 0),
+    // Upper cabinet overhangs a recessed plinth toe-kick so the under-glow never floats naked in overhead views.
+    box(0.66, 0.955, djW, djX, fy + 0.5625, 0),
+    box(0.56, 0.085, djW - 0.06, djX - 0.05, fy + 0.0425, 0),
     // twin matte-black PA speaker cabinets
     box(0.46, 1.44, 0.52, -hx + 0.3, fy + 0.72, -djW / 2 - 0.46),
     box(0.46, 1.44, 0.52, -hx + 0.3, fy + 0.72, djW / 2 + 0.46),
@@ -855,42 +910,43 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   }
   add('dj-chrome', mergeGeometries(djHardware)!, darkBronzeMat)
 
-  // recessed LED accent strips on DJ console
+  // recessed LED accent strips on DJ console (both strips tucked under cabinet/plinth overhangs)
+  const djPinkMat = pinkLedMat.clone()
+  const djCyanMat = cyanLedMat.clone()
+  if (q !== 'low') {
+    flowingNeon(djPinkMat, motion, 'z')
+    flowingNeon(djCyanMat, motion, 'z')
+  }
   add(
     'dj-neon-pink',
     mergeGeometries([
       new THREE.TorusGeometry(0.156, 0.005, 6, 22).rotateX(Math.PI / 2).translate(djX + 0.04, fy + 1.095, -0.45),
       box(0.01, 0.01, djW - 0.04, djX + 0.34, fy + 1.03, 0),
     ])!,
-    pinkLedMat,
+    djPinkMat,
     { cast: false, receive: false },
   )
   add(
     'dj-neon-cyan',
     mergeGeometries([
       new THREE.TorusGeometry(0.156, 0.005, 6, 22).rotateX(Math.PI / 2).translate(djX + 0.04, fy + 1.095, 0.45),
-      box(0.01, 0.01, djW - 0.12, djX + 0.335, fy + 0.04, 0),
+      box(0.01, 0.01, djW - 0.14, djX + 0.24, fy + 0.075, 0),
     ])!,
-    cyanLedMat,
+    djCyanMat,
     { cast: false, receive: false },
   )
 
   const eqW = 2.6
   const eqH = 1.45
   const eqY = fy + 1.26 + eqH / 2
-  add(
-    'dj-eq-wall',
+  const eqMaterial = new THREE.MeshStandardMaterial({
+    name: 'miami-eq', color: 0x000000, emissive: 0xffffff,
+    emissiveMap: miamiEqTexture(), emissiveIntensity: 1.55, roughness: 0.35,
+  })
+  if (q !== 'low') flowingNeon(eqMaterial, motion, 'blades')
+  add('dj-eq-wall',
     new THREE.PlaneGeometry(eqW, eqH).rotateY(Math.PI / 2).translate(-hx + 0.042, eqY, 0),
-    new THREE.MeshStandardMaterial({
-      name: 'miami-eq',
-      color: 0x000000,
-      emissive: 0xffffff,
-      emissiveMap: miamiEqTexture(),
-      emissiveIntensity: 1.25,
-      roughness: 0.35,
-    }),
-    { cast: false, receive: false },
-  )
+    eqMaterial, { cast: false, receive: false })
   add(
     'dj-eq-frame',
     mergeGeometries([
@@ -956,9 +1012,15 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
   }
   add('bar-brass', mergeGeometries(barBrass)!, brassMat)
 
-  // subtle recessed under-counter warm-magenta LED strip (tucked under overhang, not glued to front!)
-  add('bar-glow-pink', box(barLen + 0.02, 0.008, 0.008, bx, fy + counterH - 0.056, cz + 0.31), pinkLedMat, { cast: false, receive: false })
-  add('bar-glow-cyan', box(barLen - 0.08, 0.008, 0.008, bx, fy + 0.032, cz + 0.288), warmLedMat, { cast: false, receive: false })
+  // subtle recessed under-counter warm-magenta & amber LED strips (tucked under overhang, with flowing droplets)
+  const barPinkMat = pinkLedMat.clone()
+  const barWarmMat = warmLedMat.clone()
+  if (q !== 'low') {
+    flowingNeon(barPinkMat, motion, 'x')
+    flowingNeon(barWarmMat, motion, 'x')
+  }
+  add('bar-glow-pink', box(barLen + 0.02, 0.008, 0.008, bx, fy + counterH - 0.056, cz + 0.31), barPinkMat, { cast: false, receive: false })
+  add('bar-glow-cyan', box(barLen - 0.08, 0.008, 0.008, bx, fy + 0.032, cz + 0.288), barWarmMat, { cast: false, receive: false })
 
   // Realistic crystal cocktail glasses (martini + rocks) with colored liquid & coasters on the bar
   const glassGeos: THREE.BufferGeometry[] = []
@@ -1297,7 +1359,9 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     ])!,
     brassMat,
   )
-  add('vip-arch-glow', new THREE.TorusGeometry(0.65, 0.008, 8, 36, Math.PI).translate(0, sunY, sunZ + 0.01), pinkLedMat, { cast: false, receive: false })
+  const vipArchMat = pinkLedMat.clone()
+  if (q !== 'low') flowingNeon(vipArchMat, motion, 'arch')
+  add('vip-arch-glow', new THREE.TorusGeometry(0.65, 0.008, 8, 36, Math.PI).translate(0, sunY, sunZ + 0.01), vipArchMat, { cast: false, receive: false })
 
   // --- 7b. High-End Off-Table VIP Details: Velvet-Rope Stanchions, Emerald Ottomans, Art Deco Floor Lamps & Champagne Towers ---
   const stanchionBrass: THREE.BufferGeometry[] = []
@@ -1389,13 +1453,15 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
 
   // Soft atmospheric additive wall washes
   const washTex = deps.wash()
+  const washPink = new THREE.MeshBasicMaterial({ name: 'wash-pink', color: PINK.clone().multiplyScalar(0.22), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+  const washCyan = new THREE.MeshBasicMaterial({ name: 'wash-cyan', color: CYAN.clone().multiplyScalar(0.18), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
   add(
     'wash-pink',
     mergeGeometries([
       new THREE.PlaneGeometry(2.6, 2.0).rotateY(Math.PI).translate(0, sunY + 0.15, hz - 0.02),
       new THREE.PlaneGeometry(2.4, 1.9).rotateY(Math.PI / 2).translate(-hx + 0.02, fy + 1.8, -hz * 0.4),
     ])!,
-    new THREE.MeshBasicMaterial({ name: 'wash-pink', color: PINK.clone().multiplyScalar(0.22), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    washPink,
     { cast: false, receive: false },
   )
   add(
@@ -1404,9 +1470,20 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
       new THREE.PlaneGeometry(2.4, 1.9).rotateY(Math.PI / 2).translate(-hx + 0.02, fy + 1.8, hz * 0.4),
       new THREE.PlaneGeometry(2.8, 2.0).rotateY(-Math.PI / 2).translate(hx - 0.02, fy + 1.9, 0),
     ])!,
-    new THREE.MeshBasicMaterial({ name: 'wash-cyan', color: CYAN.clone().multiplyScalar(0.18), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    washCyan,
     { cast: false, receive: false },
   )
+  // The washes take the colour of the light show: the walls glow in the tubes' hues and pump on the beat.
+  if (q !== 'low') {
+    const hue = new THREE.Color()
+    discoHooks.push((time, strength) => {
+      for (const [mat, base, lane, level] of [[washPink, PINK, 1, .3], [washCyan, CYAN, 5, .26]] as const) {
+        discoColor(time, lane, hue)
+        const pump = .75 + .55 * discoPulse(time, lane) + .6 * discoDrop(time)
+        mat.color.copy(base).lerp(hue, strength).multiplyScalar(level * (1 + (pump - 1) * strength))
+      }
+    })
+  }
 
   // --- 8. Lush Indoor Palm Planters in honed stone & brass (4 corners) ----------------------------------------
   const allPots: THREE.BufferGeometry[] = []
@@ -1444,15 +1521,103 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     cyanLight.position.set(hx - 0.7, fy + 2.25, 0.2)
     g.add(cyanLight)
 
-    const djAccent = new THREE.PointLight(AMBER, 1.5, 7.5, 2)
+    const djAccent = new THREE.PointLight(AMBER, 1.15, 7.5, 2)
     djAccent.name = 'miami-light-sunset'
-    djAccent.position.set(-hx + 0.85, fy + 2.15, 0)
+    djAccent.position.set(-hx + 0.85, fy + 2.35, 0)
     g.add(djAccent)
 
     const vipWarm = new THREE.PointLight(WARM, 1.4, 7.0, 2)
     vipWarm.name = 'miami-light-vip'
     vipWarm.position.set(0, fy + 2.05, hz - 1.05)
     g.add(vipWarm)
+
+    // The coloured club lights follow the light show: each takes a tube's hue, pumps on the beat and
+    // drifts slowly round its spot, so colour moves across walls, floor and furniture. The warm bar
+    // and VIP lights stay warm (they are the room's practicals).
+    const show = [
+      { light: pinkLight, base: PINK, lane: 1, level: 3.2, home: pinkLight.position.clone(), sweep: [.9, .25, .6] },
+      { light: cyanLight, base: CYAN, lane: 5, level: 3.2, home: cyanLight.position.clone(), sweep: [.35, .2, 1.1] },
+      { light: djAccent, base: AMBER, lane: 3, level: 2.4, home: djAccent.position.clone(), sweep: [.25, .15, .9] },
+    ] as const
+    const hue = new THREE.Color()
+    discoHooks.push((time, strength) => {
+      const drop = discoDrop(time)
+      for (const [i, s] of show.entries()) {
+        discoColor(time, s.lane, hue)
+        s.light.color.copy(s.base).lerp(hue, strength)
+        const pump = .55 + .85 * discoPulse(time, s.lane) + .9 * drop
+        s.light.intensity = s.level * (1 + (pump - 1) * strength)
+        const a = time * (.21 + i * .05) + i * 2.1
+        s.light.position.set(
+          s.home.x + Math.sin(a) * s.sweep[0] * strength,
+          s.home.y + Math.sin(a * 1.3) * s.sweep[1] * strength,
+          s.home.z + Math.cos(a * .8) * s.sweep[2] * strength,
+        )
+      }
+    })
+  }
+
+  // --- 10. Moving-head beams through the haze (high and ultra) ------------------------------------------------
+  if (detailed) {
+    const beamGeo = new THREE.ConeGeometry(.34, 3.4, 24, 1, true).translate(0, -1.7, 0).rotateX(-Math.PI / 2)
+    const heads = [
+      { x: -hx + .5, z: -hz + .5, lane: 0 },
+      { x: -hx + .5, z: hz - .5, lane: 2 },
+      { x: hx - .5, z: -hz + .5, lane: 4 },
+      { x: hx - .5, z: hz - .5, lane: 6 },
+    ]
+    const beams = heads.map(({ x, z, lane }) => {
+      const material = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: { tint: { value: new THREE.Color() }, level: { value: 0 } },
+        vertexShader: `
+          varying float along;
+          varying vec3 vNormalV, vViewV;
+          void main() {
+            along = position.z / 3.4;
+            vec4 mv = modelViewMatrix * vec4(position, 1.);
+            vNormalV = normalize(normalMatrix * normal);
+            vViewV = normalize(-mv.xyz);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform vec3 tint;
+          uniform float level;
+          varying float along;
+          varying vec3 vNormalV, vViewV;
+          void main() {
+            // Soft edges: a beam is brightest where you look through most of its haze.
+            float edge = pow(abs(dot(normalize(vNormalV), normalize(vViewV))), 1.6);
+            float fall = (1. - smoothstep(.0, 1., along)) * smoothstep(.0, .06, along);
+            gl_FragColor = vec4(tint * level * edge * fall, 1.);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      })
+      const beam = new THREE.Mesh(beamGeo, material)
+      beam.name = 'wash-disco-beam'
+      beam.userData[SKIP_OVERRIDE] = true
+      beam.renderOrder = 4
+      beam.position.set(x, fy + ROOM_H - .2, z)
+      g.add(beam)
+      return { beam, material, lane, x, z }
+    })
+    add('disco-heads', mergeGeometries(heads.map(({ x, z }) =>
+      box(.16, .14, .16, x, fy + ROOM_H - .14, z)))!, darkBronzeMat, { cast: false, receive: false })
+    const aim = new THREE.Vector3()
+    discoHooks.push((time, strength) => {
+      for (const [i, b] of beams.entries()) {
+        // Sweep along the walls and the floor round the table, never across the playing surface.
+        const a = time * (.33 + i * .04) + i * 1.57
+        const ax = Math.sign(b.x) * (hx - .3 - .9 * (.5 + .5 * Math.sin(a * .7)))
+        const az = -b.z * .6 + Math.sin(a) * hz * .4
+        aim.set(ax, fy + .2 + 1.2 * (.5 + .5 * Math.sin(a * 1.3 + 1)), az)
+        b.beam.lookAt(aim)
+        discoColor(time, b.lane, b.material.uniforms.tint!.value as THREE.Color)
+        const pump = .35 + .65 * discoPulse(time, b.lane) + .8 * discoDrop(time)
+        b.material.uniforms.level!.value = .17 * pump * strength
+      }
+    })
   }
 
   return g

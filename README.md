@@ -16,9 +16,9 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1366](https://img.shields.io/badge/Unit--Tests-1366-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 35,5k](https://img.shields.io/badge/Codezeilen-35%2C5k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 24,5k](https://img.shields.io/badge/Testcode-24%2C5k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1372](https://img.shields.io/badge/Unit--Tests-1372-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 36,1k](https://img.shields.io/badge/Codezeilen-36%2C1k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 24,6k](https://img.shields.io/badge/Testcode-24%2C6k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 107](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-107-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.26.0" src="https://img.shields.io/badge/Version-1.26.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.27.0" src="https://img.shields.io/badge/Version-1.27.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -116,7 +116,7 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 |---|---|---|
 | ![Billardtisch vor der warm beleuchteten Club-Bar](docs/screenshots/venue-club.jpg) | ![Türkiser Tisch mit Neonleuchten, Marmorbar und nächtlicher Skyline](docs/screenshots/venue-miami.jpg) | ![Billardtisch vor der Zapfanlage in der Rocker-Kneipe](docs/screenshots/venue-dive.jpg) |
 
-Im Club bewegt sich das Feuer, in Miami wandern sanfte Lichtwellen durch die Neonröhren und in der Rocker-Kneipe glimmt das Neon hinter der Bar. Die Animationen bleiben am Rand des Raums und respektieren die Systemeinstellung für reduzierte Bewegung. Beim Setzen der Weißen und bei der Taschenwahl zeigt die Kamera den ganzen Tisch.
+Im Club bewegen sich Flammen und Glut im Kamin. In Miami läuft eine Lightshow: Die dicken Neonröhren an der DJ-Wand wechseln die Farbe und pumpen im Takt, farbige Clublichter, Wandflächen und Spiegelkugel-Reflexe ziehen mit, und Moving-Head-Strahlen schwenken durch den Dunst. Die Rocker-Kneipe ist schummrig und verraucht: Zigarettenrauch steigt auf, Dunst hängt im Raum und unter der Decke, die alte Glühbirne über der Bar flackert, Schilder und Jukebox glimmen in unterschiedlichen Rhythmen. Während eines Stoßes werden die neuen Lichteffekte gedämpft. Die Animationen respektieren die Systemeinstellung für reduzierte Bewegung. Beim Setzen der Weißen und bei der Taschenwahl zeigt die Kamera den ganzen Tisch. Beim Herauszoomen vergrößert sich der Bildwinkel, wenn die Kamerafahrt an die Raumgrenze kommt. Lampen und nahe Einbauten blenden weich aus, sobald sie den Blick auf den Tisch versperren.
 
 ![Achtball-Taschenwahl in Miami mit sechs nummerierten Taschen und kompaktem HUD](docs/screenshots/pool-taschenwahl.jpg)
 

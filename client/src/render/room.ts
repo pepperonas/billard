@@ -1,4 +1,5 @@
-import { hearthFlame } from './room-light.ts'
+import { ROOM_GAP, ROOM_MIN_CEILING } from './room-space.ts'
+import { hearthFlame, type RoomMotion } from './room-light.ts'
 import { SKIP_OVERRIDE } from './post.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -32,8 +33,7 @@ export interface RoomDeps {
 }
 
 /** Room size round the table: free space on each side (m). */
-export const ROOM_GAP = { x: 2.8, z: 3.4 } as const
-const ROOM_H = 3.1
+const ROOM_H = ROOM_MIN_CEILING
 /** The floor texture (Poly Haven wood_floor) covers 1.7 m. */
 const FLOOR_TILE = 1.7
 /** Shelf heights above the floor; the back panel spans from the lowest to the highest. */
@@ -768,24 +768,34 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
   add(
     'club-fireplace',
     mergeGeometries([
-      box(0.42, 1.18, 1.42, fpX, fy + 0.59, fpZ),
+      box(0.42, 0.76, 0.29, fpX, fy + 0.38, fpZ - 0.565),
+      box(0.42, 0.76, 0.29, fpX, fy + 0.38, fpZ + 0.565),
+      box(0.42, 0.42, 1.42, fpX, fy + 0.97, fpZ),
       box(0.5, 0.09, 1.56, fpX - 0.03, fy + 1.21, fpZ), // carved mantelpiece
       box(0.54, 0.05, 1.62, fpX - 0.05, fy + 0.025, fpZ), // hearth stone
     ])!,
     darkOakMat,
   )
-  add('club-firebox', box(0.24, 0.72, 0.82, fpX - 0.1, fy + 0.4, fpZ), new THREE.MeshStandardMaterial({ name: 'firebox', color: 0x0b0807, roughness: 0.95 }))
-  const emberMat = new THREE.MeshStandardMaterial({ name: 'hearth-embers', color: 0x3b0c04, emissive: new THREE.Color(0xff5a14), emissiveIntensity: 3.4 })
-  add(
-    'club-hearth-embers',
-    mergeGeometries([
-      new THREE.CylinderGeometry(0.042, 0.045, 0.44, 8).rotateX(Math.PI / 2 + 0.18).translate(fpX - 0.12, fy + 0.14, fpZ),
-      new THREE.CylinderGeometry(0.038, 0.042, 0.4, 8).rotateX(Math.PI / 2 - 0.22).translate(fpX - 0.13, fy + 0.19, fpZ + 0.04),
-      new THREE.SphereGeometry(0.085, 8, 6).scale(0.5, 0.45, 1.6).translate(fpX - 0.11, fy + 0.12, fpZ),
-    ])!,
-    emberMat,
-    { cast: false, receive: false },
-  )
+  add('club-firebox', mergeGeometries([
+    box(0.06, 0.76, 0.84, fpX + 0.13, fy + 0.38, fpZ),
+    box(0.36, 0.055, 0.84, fpX - 0.015, fy + 0.06, fpZ),
+  ])!, new THREE.MeshStandardMaterial({ name: 'firebox', color: 0x0b0807, roughness: 0.95 }))
+  const charredWood = new THREE.MeshStandardMaterial({
+    name: 'charred-wood', color: 0x30180c, ...deps.surface('wood', q, 1.5),
+    emissive: new THREE.Color(0x44160c), emissiveIntensity: .34, roughness: .95,
+  })
+  add('club-hearth-logs', mergeGeometries([
+    new THREE.CylinderGeometry(.036, .044, .48, 9).rotateX(Math.PI / 2 + .12).translate(fpX - .12, fy + .14, fpZ - .025),
+    new THREE.CylinderGeometry(.032, .040, .41, 9).rotateX(Math.PI / 2 - .23).translate(fpX - .145, fy + .18, fpZ + .035),
+  ])!, charredWood, { cast: false, receive: false })
+  const emberMat = new THREE.MeshStandardMaterial({
+    name: 'hearth-embers', color: 0x2c1107, emissive: new THREE.Color(0xc03c10), emissiveIntensity: 1.2, roughness: .93,
+  })
+  add('club-hearth-embers', mergeGeometries(Array.from({ length: 10 }, (_, i) =>
+    new THREE.IcosahedronGeometry(.021 + (i % 3) * .006, 0)
+      .scale(.92, .57, 1.16).rotateY(i * 2.4)
+      .translate(fpX - .16 + (i % 3) * .036, fy + .092 + (i % 2) * .011, fpZ + (i - 4.5) * .045),
+  ))!, emberMat, { cast: false, receive: false })
 
   // Brass picture lights above both oil paintings
   add(
@@ -813,18 +823,19 @@ export function buildRoom(t: Table, q: Quality, deps: RoomDeps = DEFAULT_DEPS, l
     { cast: false, receive: false },
   )
 
-  const hearthTime = { value: 0 }
+  const hearthMotion: RoomMotion = { time: 0, strength: 1 }
   if (q !== 'low') {
     const flame = add('wash-hearth-flame',
-      new THREE.PlaneGeometry(0.61, 0.48).rotateY(-Math.PI / 2).translate(fpX - 0.224, fy + 0.36, fpZ),
-      hearthFlame(hearthTime), { cast: false, receive: false })
+      new THREE.PlaneGeometry(0.69, 0.65).rotateY(-Math.PI / 2).translate(fpX - 0.055, fy + 0.45, fpZ),
+      hearthFlame(hearthMotion, detailed), { cast: false, receive: false })
     flame.userData[SKIP_OVERRIDE] = true
   }
-  if (q !== 'low') g.userData.update = (dt: number) => {
-    const clubElapsed = hearthTime.value += dt
-    const flick = Math.sin(clubElapsed * 3.8) * 0.38 + Math.sin(clubElapsed * 8.9) * 0.22 + Math.sin(clubElapsed * 15.1) * 0.1
-    emberMat.emissiveIntensity = 3.2 + flick
-    hearthWashMat.opacity = 0.85 + flick * 0.2
+  if (q !== 'low') g.userData.update = (dt: number, _camera: THREE.Camera, strength: number) => {
+    const elapsed = hearthMotion.time += dt
+    hearthMotion.strength = strength
+    const flick = strength * (Math.sin(elapsed * 2.9) * 0.42 + Math.sin(elapsed * 6.2) * 0.18)
+    emberMat.emissiveIntensity = 1.2 + flick
+    hearthWashMat.opacity = 0.80 + flick * 0.24
   }
 
   // wall sconces: two on the side wall (+x), one on the left wall, each with a faint wash of light on the plaster

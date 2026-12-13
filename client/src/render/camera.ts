@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { troughBounds, troughFor } from './ball-return.ts'
 import type { Table, Vec2 } from '../../../shared/sim/index.ts'
+import { ROOM_CAMERA_INSET, ROOM_GAP, ROOM_MIN_CEILING } from './room-space.ts'
 import { tableDims } from './table-geom.ts'
 
 /**
@@ -80,6 +81,7 @@ const LEAN = 0.3
 /** Zoom: a factor on each pose's base distance from its look point (smaller = closer), per mode. */
 export const ZOOM_MIN = 0.35
 export const ZOOM_MAX = 3.2
+export const TOP_ZOOM_MAX = 1.55
 export function clampZoom(z: number): number {
   return Number.isFinite(z) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1
 }
@@ -247,6 +249,53 @@ function fitSafe(look: THREE.Vector3, toCam: THREE.Vector3, up: THREE.Vector3, f
 }
 
 const deg = Math.PI / 180
+
+/**
+ * Stop the dolly before it reaches furniture or a wall. Widen the lens at the limit to keep zoom-out
+ * continuous, with an aspect-aware ceiling on the angle so wide screens never stretch into a fisheye view.
+ */
+export function frameInsideRoom(pose: Pose, table: Table, aspect = 1): Pose {
+  const offset = pose.pos.clone().sub(pose.look)
+  const x = table.length / 2 + ROOM_GAP.x - ROOM_CAMERA_INSET
+  const z = table.width / 2 + ROOM_GAP.z - ROOM_CAMERA_INSET
+  const roof = tableDims(table).floor + ROOM_MIN_CEILING
+  // Steep views can look down through the open ceiling. Shallow views stay below the fittings.
+  const incline = offset.y / Math.max(1e-6, offset.length())
+  const overhead = THREE.MathUtils.smoothstep(incline, .66, .90)
+  const ceiling = roof + THREE.MathUtils.lerp(-.42, .52 * table.length + .15, overhead)
+  const limit = Math.min(1,
+    offset.x === 0 ? 1 : (x - Math.sign(offset.x) * pose.look.x) / Math.abs(offset.x),
+    offset.z === 0 ? 1 : (z - Math.sign(offset.z) * pose.look.z) / Math.abs(offset.z),
+    offset.y <= 0 ? 1 : (ceiling - pose.look.y) / offset.y,
+  )
+  if (limit >= 1) return pose
+  const maxVfov = Math.min(78, Math.max(pose.fov + 4, 2 * Math.atan(Math.tan(47 * deg) / Math.max(.2, aspect)) / deg))
+  const at = (scale: number): Pose => ({
+    ...pose,
+    pos: offset.clone().multiplyScalar(scale).add(pose.look),
+    fov: Math.min(maxVfov, 2 * Math.atan(Math.tan(pose.fov * deg / 2) / scale) / deg),
+  })
+  const closest = at(Math.max(.01, limit))
+  // Moving in and widening the lens keeps the look plane framed, but perspective pushes the near rail out of the
+  // picture. A pose that showed the whole table keeps showing it: it comes in only as far as the table still fits.
+  const corners = tableCorners(table)
+  const extent = (p: Pose) => Math.max(...projectPose(p, aspect, corners).map(({ x, y, z }) => z < 1 ? Math.max(Math.abs(x), Math.abs(y)) : Infinity))
+  const start = extent(pose)
+  if (start > 1) return closest
+  // The same free margin as the mode framed with (overview poses keep 3.5 %).
+  const bound = Math.max(start, .965)
+  const fits = (p: Pose) => extent(p) <= bound
+  if (fits(closest)) return closest
+  let lo = Math.max(.01, limit)
+  let hi = 1
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2
+    if (fits(at(mid))) hi = mid
+    else lo = mid
+  }
+  return at(hi)
+}
+
 
 /** The target pose of a mode for a table and an aspect ratio (pure). */
 export function poseFor(mode: CamMode, t: Table, aspect: number, ctx: PoseCtx): Pose {
@@ -565,10 +614,11 @@ export class CameraRig {
     return this.zooms[this.current]
   }
 
-  /** Zooms the camera on now by `factor` (< 1: closer), clamped to [ZOOM_MIN, ZOOM_MAX]. */
+  /** Zooms the camera on now by `factor` (< 1: closer). The overhead view keeps the table large enough to play. */
   zoomBy(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return
-    this.zooms[this.current] = clampZoom(this.zooms[this.current] * factor)
+    const cap = this.current === 'top' ? TOP_ZOOM_MAX : ZOOM_MAX
+    this.zooms[this.current] = Math.min(cap, clampZoom(this.zooms[this.current] * factor))
     this.zoomBoost = 0.25
   }
 
@@ -681,9 +731,10 @@ export class CameraRig {
         if (!target && this.leanAt.lengthSq() < 1e-12) this.leanAt = null
       }
     }
-    const ctx = { ...this.ctx, zoom: this.opponentOverview ? 1 : this.zoom, follow: this.leanAt ?? undefined }
+    const zoom = this.opponentOverview ? 1 : this.zoom
+    const ctx = { ...this.ctx, zoom, follow: this.leanAt ?? undefined }
     const pose = poseFor(this.mode, this.table, this.aspect, ctx)
-    this.goal = this.poseHook ? this.poseHook(this.mode, pose) : pose
+    this.goal = this.poseHook ? this.poseHook(this.mode, pose) : this.mode === 'top' ? pose : frameInsideRoom(pose, this.table, this.aspect)
     const held = this.held
     const g = held ? held.g : flat(this.goal)
     const boxPose = this.mode === 'aim' && this.ctx.stroke !== undefined && 'box' in this.ctx.stroke && !held

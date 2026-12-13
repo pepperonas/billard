@@ -4,6 +4,7 @@ import { makeTable } from '../../shared/sim/index.ts'
 import {
   CAM_HOLD,
   CameraRig,
+  frameInsideRoom,
   LEAN_LOOK_MAX,
   LEAN_SLOW,
   OVERVIEW_SHARE,
@@ -316,7 +317,12 @@ describe('into the stroke pose: fast, but never a whip', () => {
     rig.aim(cue, d)
     rig.update(0)
     rig.strokeBox(b, d)
-    const goal = strokeBoxPose(t, aspect, b, d, 0, safe).pos
+    const framed = frameInsideRoom(strokeBoxPose(t, aspect, b, d, 0, safe), t, aspect)
+    for (const point of projectPose(framed, aspect, corners(t, b))) {
+      expect(Math.abs(point.x)).toBeLessThan(1)
+      expect(Math.abs(point.y)).toBeLessThan(1)
+    }
+    const goal = framed.pos
     const d0 = cam.position.distanceTo(goal)
     let prev = cam.position.clone()
     let v = 0

@@ -111,8 +111,6 @@ export function startMenu(o: {
   const room = c.online!
   const body = document.createElement('div')
   body.className = 'menu-body'
-  const tag = txt(document.createElement('p'), () => t('menu.tagline'))
-  tag.className = 'menu-tagline'
   const names = document.createElement('fieldset')
   names.className = 'names'
   const namesLegend = txt(document.createElement('legend'), () => t(c.mode === 'match' ? 'menu.players' : 'menu.yourName'))
@@ -305,7 +303,6 @@ export function startMenu(o: {
       )
     : null
   body.append(
-    tag,
     gameSeg,
     ...(locSeg ? [locSeg] : []),
     modeSeg,

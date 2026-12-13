@@ -59,9 +59,9 @@ describe('deploy: systemd unit', () => {
 })
 
 describe('deploy: nginx vHost', () => {
-  it('port 80 redirects to https; 443 is "listen 443 ssl http2;" (nginx 1.24, no "http2 on;") with the wildcard certificate', () => {
-    expect(conf).toMatch(/server_name billard\.celox\.io;/)
-    expect(conf).toMatch(/listen 80;[\s\S]*return 301 https:\/\/billard\.celox\.io\$request_uri;/)
+  it('port 80 redirects to https; 443 is "listen 443 ssl http2;" (nginx 1.24, no "http2 on;") with the wildcard certificate for billard.celox.io and pool.celox.io', () => {
+    expect(conf).toMatch(/server_name billard\.celox\.io pool\.celox\.io;/)
+    expect(conf).toMatch(/listen 80;[\s\S]*return 301 https:\/\/\$host\$request_uri;/)
     expect(conf).toMatch(/^\s*listen 443 ssl http2;$/m)
     expect(conf).not.toMatch(/http2 on;/)
     expect(conf).toMatch(/ssl_certificate\s+\/etc\/nginx\/ssl\/celox-wildcard\/fullchain\.pem;/)
@@ -95,7 +95,7 @@ describe('deploy: nginx vHost', () => {
     expect(CSP).not.toMatch(/unsafe-inline|unsafe-eval/)
     expect(CSP).toMatch(/worker-src 'self'/)
     expect(CSP).toMatch(/manifest-src 'self'/)
-    expect(CSP).toMatch(/connect-src 'self' wss:\/\/billard\.celox\.io(;|$)/)
+    expect(CSP).toMatch(/connect-src 'self' wss:\/\/billard\.celox\.io wss:\/\/pool\.celox\.io(;|$)/)
     expect(CSP).toMatch(/frame-ancestors 'none'/)
   })
 

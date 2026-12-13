@@ -1241,8 +1241,9 @@ for (const [vp, extra, tag] of [[{ width: 1440, height: 900 }, [], '1440'], [PHO
 
 await check('zoom: the mouse wheel zooms the camera on now (clamped), the pull and the stroke still work', 'zoom broken', async (ctx) => {
   // broken: wheel events never reach the table
-  const { page } = await open(ctx, 'table=pool', COUNTER ? () => window.addEventListener('wheel', (e) => e.stopImmediatePropagation(), true) : null)
-  await page.waitForFunction(() => window.__billard.state().settled)
+  const { page } = await open(ctx, 'table=pool&cam=aim', COUNTER ? () => window.addEventListener('wheel', (e) => e.stopImmediatePropagation(), true) : null)
+  await page.evaluate(() => window.__billard.aim({ place: 'auto', dir: { x: 1, y: 0 } }))
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim')
   const d0 = await page.evaluate(() => window.__billard.cameraDistance())
   await page.mouse.move(640, 300)
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100)
@@ -1251,7 +1252,11 @@ await check('zoom: the mouse wheel zooms the camera on now (clamped), the pull a
   const d1 = await page.evaluate(() => window.__billard.cameraDistance())
   assert(z < 0.9 && d1 < 0.9 * d0, `zoom broken: zoom ${z}, distance ${d0.toFixed(2)} → ${d1.toFixed(2)}`)
   for (let i = 0; i < 40; i++) await page.mouse.wheel(0, 400)
-  assert((await state(page)).zoom === 2, `zoom broken: not clamped at 2 (${(await state(page)).zoom})`)
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 10_000 })
+  const maxZoom = (await state(page)).zoom
+  const maxDistance = await page.evaluate(() => window.__billard.cameraDistance())
+  assert(maxZoom === 3.2, `zoom broken: not clamped at 3.2 (${maxZoom})`)
+  assert(maxDistance > d0 && maxDistance < d0 * maxZoom, `zoom broken: the camera passed the room limit (${maxDistance} m)`)
   for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -100)
   await page.waitForFunction(() => window.__billard.state().settled, null, { timeout: 10_000 })
   const before = await state(page)

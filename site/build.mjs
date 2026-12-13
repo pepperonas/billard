@@ -65,6 +65,8 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
   }
 
   addAsset('icon', join(root, 'client', 'public', 'icon-192.png'))
+  addAsset('favicon-svg', join(root, 'client', 'public', 'favicon.svg'))
+  addAsset('favicon-32', join(root, 'client', 'public', 'favicon-32.png'))
   for (const shot of [
     'pool-film-ultra.png',
     'pool-kugelrueckgabe.jpg',
@@ -113,7 +115,8 @@ export function buildSite(outDir = join(SITE_DIR, 'dist'), root = ROOT) {
   <meta property="og:url" content="${canonical}" />
   <meta property="og:image" content="https://billard.celox.io/play/og.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <link rel="icon" href="${assetMap.get('icon')}" type="image/png" />
+  <link rel="icon" href="${assetMap.get('favicon-svg')}" type="image/svg+xml" />
+  <link rel="icon" href="${assetMap.get('favicon-32')}" type="image/png" sizes="32x32" />
   <link rel="stylesheet" href="/site/${cssFile}" />
 </head>
 <body>

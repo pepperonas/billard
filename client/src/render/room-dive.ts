@@ -1,9 +1,11 @@
+import { ROOM_GAP } from './room-space.ts'
+import { flowingNeon, type RoomMotion } from './room-light.ts'
 import { detailBatch } from './room-detail.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Quality } from './quality.ts'
-import { metreUV, ROOM_GAP, type RoomDeps } from './room.ts'
+import { metreUV, type RoomDeps } from './room.ts'
 import { SKIP_OVERRIDE } from './post.ts'
 import { tableDims } from './table-geom.ts'
 
@@ -1028,8 +1030,9 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   )
 
   // glowing red/amber "COLD BEER" multi-tube neon sign above the backbar + hanging chains
+  const motion: RoomMotion = { time: 0, strength: 1 }
   const signTex = diveSignTexture('COLD BEER', '#ff3b2e', '#e88228')
-  add(
+  const barSign = add(
     'dive-neon-sign',
     new THREE.PlaneGeometry(1.44, 0.46).translate(bx, fy + 2.48, wallZ + 0.06),
     new THREE.MeshStandardMaterial({ name: 'dive-sign', color: 0x100808, map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 1.55, roughness: 0.3 }),
@@ -1158,7 +1161,7 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
 
   // second vintage neon sign ("ROCK & ROLL") over the gig posters on the +x wall
   const rockSignTex = diveSignTexture('ROCK & ROLL', '#ff8c28', '#d9281e')
-  add(
+  const rockSign = add(
     'dive-neon-rock',
     new THREE.PlaneGeometry(1.18, 0.36).rotateY(-Math.PI / 2).translate(hx - 0.04, fy + 2.38, -0.82),
     new THREE.MeshStandardMaterial({ name: 'dive-rock-sign', color: 0x100808, map: rockSignTex, emissive: 0xffffff, emissiveMap: rockSignTex, emissiveIntensity: 1.25, roughness: 0.3 }),
@@ -1194,7 +1197,7 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     oldChromeMat,
   )
   const jukeTex = jukeboxFrontTexture()
-  add(
+  const jukebox = add(
     'jukebox-front',
     new THREE.PlaneGeometry(0.78, 1.4).rotateY(Math.PI / 2).translate(jx + 0.315, fy + 0.75, -0.55),
     new THREE.MeshStandardMaterial({ name: 'jukebox', color: 0x261a12, map: jukeTex, emissive: 0xffffff, emissiveMap: jukeTex, emissiveIntensity: 1.05, roughness: 0.32 }),
@@ -1383,50 +1386,55 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   add(
     'wash-red',
     new THREE.PlaneGeometry(2.4, 1.5).translate(bx, fy + 2.38, wallZ + 0.025),
-    new THREE.MeshBasicMaterial({ name: 'wash-red', color: NEON_RED.clone().multiplyScalar(0.28), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.MeshBasicMaterial({ name: 'wash-red', color: NEON_RED.clone().multiplyScalar(0.22), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     { cast: false, receive: false },
   )
   add(
     'wash-juke',
     new THREE.PlaneGeometry(1.9, 1.9).rotateY(Math.PI / 2).translate(-hx + 0.025, fy + 1.15, -0.55),
-    new THREE.MeshBasicMaterial({ name: 'wash-juke', color: AMBER.clone().multiplyScalar(0.24), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.MeshBasicMaterial({ name: 'wash-juke', color: AMBER.clone().multiplyScalar(0.17), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     { cast: false, receive: false },
   )
   add(
     'wash-rock',
     new THREE.PlaneGeometry(1.9, 1.3).rotateY(-Math.PI / 2).translate(hx - 0.022, fy + 2.32, -0.82),
-    new THREE.MeshBasicMaterial({ name: 'wash-rock', color: AMBER.clone().multiplyScalar(0.22), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.MeshBasicMaterial({ name: 'wash-rock', color: AMBER.clone().multiplyScalar(0.15), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     { cast: false, receive: false },
   )
 
   let signLight: THREE.PointLight | undefined
+  let barBulb: THREE.PointLight | undefined
   if (q !== 'low') {
-    const barLamp = new THREE.PointLight(AMBER, 2.3, 7.2, 2)
+    const barLamp = new THREE.PointLight(AMBER, 1.55, 6.4, 2)
     barLamp.name = 'dive-light-bar'
     barLamp.position.set(0, fy + 2.05, wallZ + 1.2)
+    barBulb = barLamp
     g.add(barLamp)
 
-    const neonRed = new THREE.PointLight(NEON_RED, 1.5, 5.8, 2)
+    const neonRed = new THREE.PointLight(NEON_RED, 1.15, 5.2, 2)
     neonRed.name = 'dive-light-neon'
     neonRed.position.set(0, fy + 2.45, wallZ + 0.48)
     signLight = neonRed
     g.add(neonRed)
 
-    const jukeLight = new THREE.PointLight(AMBER, 1.5, 5.8, 2)
+    const jukeLight = new THREE.PointLight(AMBER, 1.0, 5.0, 2)
     jukeLight.name = 'dive-light-juke'
     jukeLight.position.set(-hx + 0.95, fy + 1.25, -0.55)
     g.add(jukeLight)
 
-    const windowBleed = new THREE.PointLight(SODIUM, 1.1, 5.4, 2)
+    const windowBleed = new THREE.PointLight(SODIUM, .75, 5.0, 2)
     windowBleed.name = 'dive-light-window'
     windowBleed.position.set(hx - 0.5, fy + 2.35, 0.4)
     g.add(windowBleed)
   }
 
+  if (q !== 'low') {
+    flowingNeon(jukebox.material as THREE.MeshStandardMaterial, motion, 'y')
+  }
   // Local cigarette smoke. The shared table light owns the beam and suspended dust.
   if (q === 'low') return g
   const tendrilTex = smokeTendrilTexture()
-  const plumeTex = detailed ? smokePlumeTexture() : null
+  const plumeTex = smokePlumeTexture()
   const smokePlane = new THREE.PlaneGeometry(1, 1)
 
   type Wisp = {
@@ -1455,8 +1463,8 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   const warmCol = new THREE.Color(0xdccab2)   // warm amber-tinted upper smoke catching tavern light
 
   // Layer A + B: Dual-stage rising cigarette smoke from both lit cigarettes
-  const ribbonPerCig = detailed ? 5 : 2
-  const plumePerCig = detailed ? 4 : 0
+  const ribbonPerCig = detailed ? 6 : 3
+  const plumePerCig = detailed ? 6 : 2
   for (const [ax, ay, az] of [ash1, ash2]) {
     // Stage 1: slender laminar twisting tendrils directly off the ember
     for (let i = 0; i < ribbonPerCig; i++) {
@@ -1522,16 +1530,19 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
     }
   }
 
-  // Layer C: Slow-rolling smoky tavern haze layers inside the warm overhead pool-lamp cone + room-wide Dunst
-  const hazeCount = detailed ? 4 : 0
+  // Layer C: Slow-rolling smoky tavern haze layers inside the warm overhead pool-lamp cone + room-wide Dunst,
+  // stacked from knee height up to a thick blanket of stale smoke under the ceiling.
+  const lampHaze = detailed ? 4 : 2
+  const hazeCount = lampHaze + (detailed ? 9 : 3)
   for (let i = 0; i < hazeCount; i++) {
-    const roomWide = i >= 3
+    const roomWide = i >= lampHaze
+    const ceiling = roomWide && (i - lampHaze) % 3 === 2
     const mat = new THREE.MeshBasicMaterial({
       name: roomWide ? 'room-dunst' : 'lamp-haze',
-      color: roomWide ? 0xcab69b : 0xe2c79f,
+      color: ceiling ? 0xa89a86 : roomWide ? 0xc0ae94 : 0xe2c79f,
       map: plumeTex,
       transparent: true,
-      opacity: roomWide ? 0.055 : 0.045,
+      opacity: roomWide ? 0.075 : 0.06,
       depthWrite: false,
       blending: THREE.NormalBlending,
     })
@@ -1542,14 +1553,15 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
       mesh,
       mat,
       kind: 'haze',
-      ox: roomWide ? (r() - 0.5) * (hx * 1.55) : (r() - 0.5) * (t.length * 0.78),
-      oy: roomWide ? 0.55 + r() * 1.35 : 0.38 + r() * 0.78,
-      oz: roomWide ? (r() - 0.5) * (hz * 1.55) : (r() - 0.5) * (t.width * 0.78),
+      // The ceiling blanket hangs round the room's edges, so the overhead cameras still see the cloth clearly.
+      ox: ceiling ? Math.cos(i * 2.4) * (hx - 0.9) : roomWide ? (r() - 0.5) * (hx * 1.55) : (r() - 0.5) * (t.length * 0.78),
+      oy: ceiling ? fy + ROOM_H - 0.8 + r() * 0.3 : roomWide ? 0.45 + r() * 1.6 : 0.38 + r() * 0.78,
+      oz: ceiling ? Math.sin(i * 2.4) * (hz - 0.9) : roomWide ? (r() - 0.5) * (hz * 1.55) : (r() - 0.5) * (t.width * 0.78),
       phase: r() * Math.PI * 2,
       speed: roomWide ? 0.07 + r() * 0.06 : 0.11 + r() * 0.08,
       life: 1,
-      baseScale: roomWide ? 1.35 + r() * 0.95 : 0.72 + r() * 0.58,
-      maxOpacity: roomWide ? 0.052 + r() * 0.03 : 0.044 + r() * 0.026,
+      baseScale: ceiling ? 2.6 + r() * 1.2 : roomWide ? 1.5 + r() * 1.1 : 0.8 + r() * 0.6,
+      maxOpacity: ceiling ? 0.1 + r() * 0.04 : roomWide ? 0.075 + r() * 0.035 : 0.06 + r() * 0.03,
       driftX: roomWide ? 0.32 + r() * 0.25 : 0.18 + r() * 0.18,
       driftZ: roomWide ? 0.22 + r() * 0.2 : 0.12 + r() * 0.14,
       spin: r() * Math.PI * 2,
@@ -1561,12 +1573,21 @@ export function buildDiveRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group
   const rollQ = new THREE.Quaternion()
   const zAxis = new THREE.Vector3(0, 0, 1)
 
-  let elapsed = 0
-  const updateSmoke = (dt: number, cam?: THREE.Camera) => {
-    elapsed += dt
-    if (signLight) signLight.intensity = 1.5 + 0.23 * Math.sin(elapsed * 1.7) + 0.09 * Math.sin(elapsed * 4.1)
-    // organic ember breath glow
-    emberMat.emissiveIntensity = 3.0 + Math.sin(elapsed * 2.1) * 0.75 + Math.sin(elapsed * 5.9) * 0.4
+  const tapSign = barSign.material as THREE.MeshStandardMaterial
+  const gigSign = rockSign.material as THREE.MeshStandardMaterial
+  const updateSmoke = (dt: number, cam?: THREE.Camera, strength = 1) => {
+    const elapsed = motion.time += dt
+    motion.strength = strength
+    const barGlow = strength * (.18 * Math.sin(elapsed * .82) + .08 * Math.sin(elapsed * 2.1))
+    tapSign.emissiveIntensity = 1.55 + barGlow
+    gigSign.emissiveIntensity = 1.25 + .16 * strength * Math.sin(elapsed * .67 + 2.2)
+    if (signLight) signLight.intensity = 1.15 + barGlow * .45
+    // A tired old bulb on a loose fitting: a slow sag with the occasional brief dip.
+    if (barBulb) {
+      const dip = Math.max(0, Math.sin(elapsed * .37) * Math.sin(elapsed * 2.9 + 1.3) - .82) * 4.5
+      barBulb.intensity = 1.55 * (1 + strength * (.06 * Math.sin(elapsed * 1.7) - .4 * dip))
+    }
+    emberMat.emissiveIntensity = 3.0 + strength * (Math.sin(elapsed * 2.1) * .75 + Math.sin(elapsed * 5.9) * .4)
 
     for (const w of wisps) {
       let localRoll = 0

@@ -4,7 +4,7 @@ import { setLang, t } from './i18n.ts'
 import { CAM_MODES, isSpectator } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
-import { updateRoomOccluders } from './render/room-fade.ts'
+import { roomFadeMaterials, updateRoomOccluders } from './render/room-fade.ts'
 import { useOldPockets } from './render/table-geom.ts'
 import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { createStageLife } from './app/stage-life.ts'
@@ -328,7 +328,7 @@ const host = createGameHost({
   },
 })
 // every shader program and texture that can appear in play, made ready before it is first seen (app/warm.ts)
-const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio })
+const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio, fadeable: () => roomFadeMaterials(stage().room) })
 /** Debug `&hudnow=1`: HUD texts are rewritten at once, even mid-stroke (the browser check's broken variant). */
 const hudDefer = !(params.get('debug') === '1' && params.get('hudnow') === '1')
 /** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */
@@ -585,6 +585,7 @@ const clock: Clock = { last: null }
 let lastNow: number | null = null
 let strokeGoalSeen = false
 let lastStrikes = 0
+let roomMotionStrength = 1
 let time = 0
 const sbMask = createPocketMask({
   el: document.getElementById('scoreboard')!, canvas, camera, table: () => host.ts.table,
@@ -680,7 +681,12 @@ function frame(now: number): void {
       occBall ? { x: occBall.x, y: host.ts.table.R, z: -occBall.y } : undefined,
       cv ? { x: cv.dir.x, y: 0, z: -cv.dir.y } : undefined,
     )
-    if (!reduced) (stage().room.userData.update as ((d: number, c: typeof camera) => void) | undefined)?.(dt, camera)
+    if (!reduced) {
+      const strength = session.striking || session.playing() ? .30 : 1
+      roomMotionStrength += (strength - roomMotionStrength) * (1 - Math.exp(-dt * 4))
+      const animateRoom = stage().room.userData.update as ((dt: number, viewCamera: typeof camera, strength: number) => void) | undefined
+      animateRoom?.(dt, camera, roomMotionStrength)
+    }
     const curStrikes = host.session.strikes
     const sloshImpulse = curStrikes > lastStrikes ? 0.5 + Math.min(0.85, host.session.lastStroke()?.power ?? 0.6) : 0
     lastStrikes = curStrikes

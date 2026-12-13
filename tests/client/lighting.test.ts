@@ -65,7 +65,7 @@ describe('lamp', () => {
 })
 
 describe('lamp fade', () => {
-  it('target: 1 below the shade top + start, 0 above the band, smooth and monotonic between', () => {
+  it('target: 1 below the start near the rim, 0 above the band, smooth and monotonic between', () => {
     for (const t of tables) {
       const top = lampSize(t).bottom + lampSize(t).depth
       expect(lampTarget(t, 0.3)).toBe(1)
@@ -74,7 +74,7 @@ describe('lamp fade', () => {
       expect(lampTarget(t, 4)).toBe(0)
       expect(lampTarget(t, top + LAMP_FADE.start + LAMP_FADE.band / 2)).toBeCloseTo(0.5, 6)
       let prev = 1
-      for (let y = top; y < top + 0.5; y += 0.01) {
+      for (let y = top + LAMP_FADE.start; y <= top + 0.5; y += 0.01) {
         const v = lampTarget(t, y)
         expect(v).toBeLessThanOrEqual(prev + 1e-12)
         // no jump bigger than a smoothstep over the band allows (no pop)
@@ -423,7 +423,7 @@ describe('the lamp hangs higher and fades when it blocks the view', () => {
     const { lamp, group } = buildLighting(t, 'medium')
     // below the height fade, but the lamp between the camera and the far end
     const blocked = camAt(new THREE.Vector3(-l.length / 2 - 0.4, l.bottom + l.depth + 0.04, 0), new THREE.Vector3(t.length / 2, 0, 0))
-    expect(lampTarget(t, blocked.position.y)).toBe(1)
+    expect(lampTarget(t, blocked.position.y)).toBeGreaterThan(0)
     const f = () => lamp.userData.fade as LampFade
     updateLamp(lamp, t, blocked, 1 / 60)
     expect(f().opacity).toBe(0)
@@ -437,6 +437,10 @@ describe('the lamp hangs higher and fades when it blocks the view', () => {
     // blocked again: ≤ 0.05 within 0.3 s at 60 fps
     for (let i = 0; i < 18; i++) updateLamp(lamp, t, blocked, 1 / 60)
     expect(f().opacity).toBeLessThanOrEqual(0.05)
+    // zoomed-back elevated aim view looking across the table: fades all the way out instead of resting semi-transparent over the back wall
+    const zoomedAim = camAt(new THREE.Vector3(-t.length / 2 - 1.6, l.bottom + 0.12, 0), new THREE.Vector3(-0.2, 0, 0))
+    for (let i = 0; i < 60; i++) updateLamp(lamp, t, zoomedAim, 1 / 60)
+    expect(f().opacity).toBeLessThan(0.01)
     disposeTree(group)
   })
 })

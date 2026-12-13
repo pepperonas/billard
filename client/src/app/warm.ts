@@ -1,4 +1,4 @@
-import { HalfFloatType, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer, WebGLRenderTarget } from 'three'
+import { HalfFloatType, type Material, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import { placeCamera, type Pose } from '../render/camera.ts'
 import { texturesOf } from '../render/dispose.ts'
 import { passesFor, type Post } from '../render/post.ts'
@@ -26,7 +26,11 @@ const ENV_WAIT = 600
  * Programs already compiled are cached by the renderer, so a second run costs little. A compile still pending when
  * `again()` comes is ignored when it resolves (its texture list may hold a freed stage's textures).
  */
-export function createWarmer(o: { renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; post: Post; level: () => Quality; poses: () => Pose[]; aspect: () => number }) {
+export function createWarmer(o: {
+  renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; post: Post; level: () => Quality; poses: () => Pose[]; aspect: () => number
+  /** Materials that can turn transparent in play (the room fade): their transparent programs are compiled too. */
+  fadeable?: () => Material[]
+}) {
   const { renderer, scene, camera, post } = o
   let state: 'wait' | 'compiling' | 'views' | 'upload' | 'done' = 'wait'
   let upload: Texture[] = []
@@ -88,14 +92,27 @@ export function createWarmer(o: { renderer: WebGLRenderer; scene: Scene; camera:
         views = o.poses()
         state = 'views'
       }
+      // The fadeable materials once more as transparent (another program), then back as they were.
+      const fade = (o.fadeable?.() ?? []).filter((m) => !m.transparent)
+      const transparentToo = async () => {
+        await renderer.compileAsync(scene, camera)
+        if (mine !== generation || !fade.length) return
+        for (const m of fade) { m.transparent = true; m.needsUpdate = true }
+        try {
+          renderer.setRenderTarget(into)
+          await renderer.compileAsync(scene, camera)
+        } finally {
+          renderer.setRenderTarget(before)
+          for (const m of fade) { m.transparent = false; m.needsUpdate = true }
+        }
+      }
       try {
         renderer.setRenderTarget(into)
-        renderer.compileAsync(scene, camera).then(go, go)
+        transparentToo().then(go, go).finally(() => into?.dispose())
       } catch {
         go()
       } finally {
         renderer.setRenderTarget(before)
-        into?.dispose()
       }
     },
   }

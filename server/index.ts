@@ -153,7 +153,8 @@ export function start(o: StartOptions): Promise<Running> {
         const kind = room?.kind ?? hint?.[1] ?? '8ball'
         const venue = room?.location ?? hint?.[2] ?? 'club'
         const title = kind === 'snooker' ? 'Snooker' : '8-Ball'
-        const base = 'https://billard.celox.io/play/'
+        const host = req.headers.host === 'pool.celox.io' ? 'pool.celox.io' : 'billard.celox.io'
+        const base = `https://${host}/play/`
         const image = `${base}og-${kind}-${venue}.jpg`
         const values: Record<string, string> = {
           'og:title': `${title} spielen · Raum ${code}`,
