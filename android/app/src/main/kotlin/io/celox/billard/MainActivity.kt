@@ -198,6 +198,8 @@ private fun BillardApp(
     var subDialog by remember { mutableStateOf(SubDialog.NONE) }
     val de = state.settings.lang != "en"
     val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("billard", android.content.Context.MODE_PRIVATE) }
+    var cueBarLeft by remember { mutableStateOf(prefs.getBoolean("cue_bar_left", false)) }
     // the help opened during play pauses the table; closing it resumes (unless it came from the pause menu)
     var tourResumes by remember { mutableStateOf(false) }
     val openTour = { fromPlay: Boolean ->
@@ -314,10 +316,11 @@ private fun BillardApp(
                         onCycleCam = { engine.cycleCamera() },
                         onToggleStealthLens = { engine.toggleStealthLens() },
                         onToggleReplay = { engine.toggleReplay() },
-                        onFineAim = { engine.toggleFineAim() },
+                        onAimTurn = { engine.aimTurn(it) },
                         onTouchLock = { engine.touchLock() },
                         onTouchPower = { engine.touchPower(it) },
-                        onTouchFire = { engine.touchFire(1f) },
+                        onTouchFire = { engine.touchFire(it) },
+                        cueBarLeft = cueBarLeft,
                         onTouchCancel = { engine.touchCancel() },
                         onSetSpin = { x, y -> engine.setSpin(x, y) },
                         onSetElev = { engine.setElevation(it) },
