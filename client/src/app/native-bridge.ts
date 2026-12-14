@@ -379,8 +379,13 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     touchPower(ratio: number) {
       d.session().touchPull.move(ratio)
     },
-    touchFire() {
-      d.session().touchPull.release()
+    touchFire(ratio?: number) {
+      d.session().touchPull.release(typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : undefined)
+      pushNow()
+    },
+    aimTurn(angle: number) {
+      if (typeof angle !== 'number' || !Number.isFinite(angle)) return
+      d.session().turnBy(angle)
       pushNow()
     },
     touchCancel() {

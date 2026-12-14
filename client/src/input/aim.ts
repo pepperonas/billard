@@ -112,6 +112,10 @@ export class PullGesture {
   release(): number | null {
     return this.now < this.min || this.max < this.min ? null : this.max
   }
+  /** The pull the finger is on now, or null under `min` (the Android cue bar: what it shows is what strikes). */
+  releaseNow(): number | null {
+    return this.now < this.min ? null : this.now
+  }
 }
 
 /** Screen movement a pointer pull must exceed to count (px): a tap drifts a few pixels. */

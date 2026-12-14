@@ -107,6 +107,17 @@ describe('pull-back gesture', () => {
     tap.move(0.004)
     expect(tap.release()).toBeNull()
   })
+  it('releaseNow strikes with the current pull (the Android cue bar), null under the minimum', () => {
+    const g = new PullGesture()
+    g.move(0.3)
+    g.move(0.12)
+    expect(g.releaseNow()).toBe(0.12)
+    expect(g.release()).toBe(0.3)
+    const c = new PullGesture()
+    c.move(0.3)
+    c.move(0.005)
+    expect(c.releaseNow()).toBeNull()
+  })
 })
 
 describe('fine aim', () => {

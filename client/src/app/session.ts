@@ -500,10 +500,11 @@ export function createSession(d: SessionDeps) {
       gesture.move(m)
       aim.setPull(gesture.now)
     },
-    release(): void {
+    /** `atNow`: strike with the current pull, not the deepest (the Android cue bar). */
+    release(atNow = false): void {
       const g = gesture
       gesture = null
-      const p = g ? (d.cheat?.() ? (g.now < g.min ? null : g.now) : g.release()) : null
+      const p = g ? (atNow || d.cheat?.() ? g.releaseNow() : g.release()) : null
       if (p === null || !canAim()) {
         aim.setPull(0)
         return
@@ -1368,11 +1369,20 @@ export function createSession(d: SessionDeps) {
         }
         pull.move(Math.min(1, Math.max(0, ratio)) * PULL_MAX)
       },
-      release: () => {
+      /** With a ratio (the Android cue bar): strike with that pull, as the bar shows it; without: the deepest pull. */
+      release: (ratio?: number) => {
         if (!touchLocked) return
         touchLocked = false
-        if (!canAim()) pull.cancel()
-        else pull.release()
+        if (!canAim()) {
+          pull.cancel()
+          return
+        }
+        if (ratio === undefined) {
+          pull.release()
+          return
+        }
+        pull.move(Math.min(1, Math.max(0, ratio)) * PULL_MAX)
+        pull.release(true)
       },
       cancel: () => { if (touchLocked) pull.cancel() },
     },
@@ -1391,6 +1401,12 @@ export function createSession(d: SessionDeps) {
     },
     /** The camera holds after a stroke (the place / call view waits for it). */
     camHeld: (): boolean => rig.holding,
+    /** Turns the aim by `angle` (rad, the Android fine wheel); only while the person on turn may aim. */
+    turnBy(angle: number): void {
+      if (!interactive || !canAim() || touchLocked) return
+      turnAim(angle, false)
+      aimChanged()
+    },
     setSpin(a: number, b: number): void {
       if (!interactive || locked() || touchLocked) return
       aim.setSpin(a, b)

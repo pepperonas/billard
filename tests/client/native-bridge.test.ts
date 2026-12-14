@@ -94,7 +94,7 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       touchPull: {
         begin: () => { calls.push('begin'); return true },
         move: (r: number) => calls.push(`move:${r.toFixed(2)}`),
-        release: () => calls.push('release'),
+        release: (r?: number) => calls.push(r === undefined ? 'release' : `release:${r.toFixed(2)}`),
         cancel: () => calls.push('cancel'),
       },
       undo: () => calls.push('undo'),
@@ -106,6 +106,7 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       setSpin: (a: number, b: number) => calls.push(`spin:${a},${b}`),
       setElev: (e: number) => calls.push(`elev:${e}`),
       resetSpin: () => calls.push('resetSpin'),
+      turnBy: (a: number) => calls.push(`turn:${a.toFixed(4)}`),
       toggleReplay: () => calls.push('toggleReplay'),
     } as unknown as Session
 
@@ -224,5 +225,15 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     expect(h.calls).toContain('undo')
     expect(h.calls).toContain('rerack')
     expect(h.last().stealth).toEqual({ mode: 'lens', strength: 'subtle' })
+  })
+
+  it('touchFire passes the current ratio, aimTurn turns by the angle, non-finite numbers are dropped', () => {
+    const h = harness({ mode: 'training' })
+    win.__billardNative!.touchFire!(0.4)
+    win.__billardNative!.touchFire!()
+    win.__billardNative!.aimTurn!(-0.0025)
+    win.__billardNative!.aimTurn!(Number.NaN)
+    win.__billardNative!.touchFire!(Number.POSITIVE_INFINITY)
+    expect(h.calls.filter((c) => c.startsWith('release') || c.startsWith('turn'))).toEqual(['release:0.40', 'release', 'turn:-0.0025', 'release'])
   })
 })
