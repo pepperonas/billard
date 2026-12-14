@@ -85,9 +85,6 @@ data class GameState(
     val canReplay: Boolean = false,
     val replaying: Boolean = false,
     val canAim: Boolean = false,
-    val fineAim: Boolean = false,
-    val touchLocked: Boolean = false,
-    val touchReady: Boolean = false,
     val spin: SpinState = SpinState(),
     val actions: ActionsState = ActionsState(),
     val prompt: String = "",
@@ -182,14 +179,6 @@ class GameEngineController {
     fun setPaused(paused: Boolean) = eval("window.__billardNative&&window.__billardNative.setPaused($paused)")
     fun setHudTop(fraction: Float) = eval("window.__billardNative&&window.__billardNative.setHudTop($fraction)")
     fun cycleCamera() = eval("window.__billardNative&&window.__billardNative.cycleCamera()")
-    fun toggleFineAim() = eval("window.__billardNative&&window.__billardNative.toggleFineAim()")
-    fun touchLock() = eval("window.__billardNative&&window.__billardNative.touchLock()")
-    fun touchPower(ratio: Float) = eval("window.__billardNative&&window.__billardNative.touchPower($ratio)")
-    /** Strikes with the pull the finger is on now (0..1, the cue bar), not the deepest one. */
-    fun touchFire(ratio: Float) = eval("window.__billardNative&&window.__billardNative.touchFire($ratio)")
-    /** Turns the aim by [angle] rad (the fine wheel). */
-    fun aimTurn(angle: Float) = eval("window.__billardNative&&window.__billardNative.aimTurn($angle)")
-    fun touchCancel() = eval("window.__billardNative&&window.__billardNative.touchCancel()")
     fun toggleReplay() = eval("window.__billardNative&&window.__billardNative.toggleReplay()")
     fun toggleStealthLens() = eval("window.__billardNative&&window.__billardNative.toggleStealthLens()")
     fun setSpin(x: Float, y: Float) = eval("window.__billardNative&&window.__billardNative.setSpin($x,$y)")
@@ -321,9 +310,6 @@ internal fun parseGameState(json: String): GameState {
         canReplay = o.optBoolean("canReplay", false),
         replaying = o.optBoolean("replaying", false),
         canAim = o.optBoolean("canAim", false),
-        fineAim = o.optBoolean("fineAim", false),
-        touchLocked = o.optBoolean("touchLocked", false),
-        touchReady = o.optBoolean("touchReady", false),
         spin = if (spinObj != null) SpinState(
             x = spinObj.optDouble("x", 0.0).toFloat(),
             y = spinObj.optDouble("y", 0.0).toFloat(),

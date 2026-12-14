@@ -85,10 +85,10 @@ private fun words(de: Boolean, device: String, step: String): StepWords = when (
         else StepWords("Place the ball", "After a foul, move the white ball with the left stick and put it down with A (✕). Choose pockets with the D-pad and A (✕).")
     }
     else -> when (step) {
-        "aim" -> if (de) StepWords("Zielen", "Mit dem Finger über den Tisch wischen. Die weiße Linie zeigt, wohin die Kugel rollt. Für ganz feines Zielen über das Feinrad unten wischen.")
-        else StepWords("Aim", "Swipe across the table with one finger. The white line shows where the ball will go. Swipe the fine wheel at the bottom for very fine aiming.")
-        "strike" -> if (de) StepWords("Stoßen", "Den Queue am Rand oben anfassen und nach unten ziehen: je weiter, desto fester. Loslassen stößt. Zum Abbrechen wieder nach oben in das markierte Feld schieben und dort loslassen.")
-        else StepWords("Strike", "Grab the cue at the top of the bar and pull it down: the further, the harder. Let go to strike. To cancel, slide back up into the marked area and let go there.")
+        "aim" -> if (de) StepWords("Zielen", "Mit einem Finger über den Tisch wischen. Die weiße Linie zeigt, wohin die Kugel rollt. Leg einen zweiten Finger irgendwo hin, dann dreht der erste ganz fein.")
+        else StepWords("Aim", "Swipe across the table with one finger. The white line shows where the ball will go. Rest a second finger anywhere and the first one turns finely.")
+        "strike" -> if (de) StepWords("Stoßen", "Finger auf die weiße Kugel legen, nach hinten ziehen und loslassen. Je weiter, desto kräftiger. Ein zweiter Finger dazu macht das Ziehen fein. Zurück zur Kugel schieben und loslassen bricht ab.")
+        else StepWords("Strike", "Put a finger on the cue ball, pull back and let go. The further, the harder. A second finger makes the pull fine. Push back to the ball and let go to cancel.")
         "spin" -> if (de) StepWords("Effet und Neigung", "Unten rechts die kleine weiße Kugel antippen und den roten Punkt verschieben. Der Schieber daneben hebt den Queue an. Musst du am Anfang nicht benutzen.")
         else StepWords("Spin and cue angle", "Tap the small white ball at the bottom right and move the red dot. The slider next to it raises the cue. You don’t need this at first.")
         "camera" -> if (de) StepWords("Kamera und Zoom", "Oben rechts die Kamera antippen, um die Ansicht zu wechseln. Zwei Finger auseinanderziehen zum Vergrößern, zusammenschieben zum Verkleinern.")
@@ -123,18 +123,11 @@ fun ControlsTourDialog(
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(device, step, de) {
-        // The touch strike clip shows the old two-finger controls: that step is the practice instead.
-        if (device == "touch" && STEPS[step] == "strike") {
-            player.stop()
-            return@LaunchedEffect
-        }
         player.setMediaItem(MediaItem.fromUri(Uri.parse("asset:///game/help/$device-${STEPS[step]}.mp4")))
         player.prepare()
         player.play()
     }
     val w = words(de, device, STEPS[step])
-    val canPractice = device == "touch" && STEPS[step] == "strike"
-    val practicing = canPractice
 
     Box(
         modifier = Modifier
@@ -185,16 +178,12 @@ fun ControlsTourDialog(
                         .border(1.dp, p.lineAccent, RoundedCornerShape(16.dp))
                         .then(
                             when {
-                                practicing -> Modifier.height(300.dp)
                                 device == "touch" -> Modifier.heightIn(max = 340.dp).aspectRatio(360f / 702f)
                                 else -> Modifier.aspectRatio(16f / 10f)
                             },
                         ),
                 ) {
-                    if (practicing) {
-                        NativeTouchPractice(de = de, instructions = w.text, modifier = Modifier.fillMaxSize())
-                    } else {
-                        AndroidView(
+                    AndroidView(
                             factory = { ctx ->
                                 PlayerView(ctx).apply {
                                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -206,7 +195,6 @@ fun ControlsTourDialog(
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
-                    }
                 }
                 Text(
                     text = if (de) "SCHRITT ${step + 1} VON ${STEPS.size}" else "STEP ${step + 1} OF ${STEPS.size}",
@@ -216,7 +204,7 @@ fun ControlsTourDialog(
                     letterSpacing = 1.6.sp,
                 )
                 Text(w.title, color = p.accent, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp)
-                if (!practicing) Text(w.text, color = p.ink, fontSize = 15.5.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+                Text(w.text, color = p.ink, fontSize = 15.5.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     STEPS.forEachIndexed { i, _ ->
                         Box(

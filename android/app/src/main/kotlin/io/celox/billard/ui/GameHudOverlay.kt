@@ -77,8 +77,6 @@ import kotlin.math.roundToInt
  * 100 % native Jetpack Compose smartphone HUD floating over the 3D table.
  * Auto-adapts to portrait & landscape and respects display cutouts (`safeDrawingPadding`).
  */
-/** Room the cue bar leaves at the bottom: the fine wheel above the action pills, and the spin panel. */
-private val CUE_BAR_BOTTOM = 104.dp
 
 @Composable
 fun GameHudOverlay(
@@ -87,12 +85,6 @@ fun GameHudOverlay(
     onCycleCam: () -> Unit,
     onToggleStealthLens: () -> Unit,
     onToggleReplay: () -> Unit,
-    onAimTurn: (Float) -> Unit,
-    onTouchLock: () -> Unit,
-    onTouchPower: (Float) -> Unit,
-    onTouchFire: (Float) -> Unit,
-    onTouchCancel: () -> Unit,
-    cueBarLeft: Boolean = false,
     onSetSpin: (Float, Float) -> Unit,
     onSetElev: (Float) -> Unit,
     onResetSpin: () -> Unit,
@@ -105,8 +97,6 @@ fun GameHudOverlay(
     val de = state.settings.lang != "en"
     val view = LocalView.current
     var hudTop by remember { mutableStateOf(-1f) }
-    var topHudPx by remember { mutableStateOf(0) }
-    val density = LocalDensity.current
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Box(
@@ -121,7 +111,6 @@ fun GameHudOverlay(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .onGloballyPositioned { coordinates ->
-                    topHudPx = coordinates.size.height
                     val viewportHeight = view.rootView.height
                     if (viewportHeight > 0) {
                         val fraction = (coordinates.boundsInWindow().bottom / viewportHeight * 200).roundToInt() / 200f
@@ -280,35 +269,6 @@ fun GameHudOverlay(
             }
         }
 
-        if (state.canAim) {
-            // Cue bar: one side, from below the top HUD to above the bottom row (spin panel / action pills).
-            val topDp = with(density) { topHudPx.toDp() } + 10.dp
-            CueBar(
-                de = de,
-                left = cueBarLeft,
-                onLock = onTouchLock,
-                onPower = onTouchPower,
-                onFire = onTouchFire,
-                onCancel = onTouchCancel,
-                modifier = Modifier
-                    .align(if (cueBarLeft) Alignment.TopStart else Alignment.TopEnd)
-                    .padding(top = topDp, bottom = CUE_BAR_BOTTOM)
-                    .fillMaxHeight()
-                    .fillMaxWidth(.6f),
-            )
-            // Fine wheel: bottom row, above the action pills, clear of the spin panel.
-            if (!state.touchLocked) {
-                FineWheel(
-                    de = de,
-                    onTurn = onAimTurn,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(bottom = 48.dp, end = if (isLandscape) 170.dp else 156.dp)
-                        .fillMaxWidth(if (isLandscape) .45f else 1f),
-                )
-            }
-        }
-
         // --- BOTTOM LEFT: Contextual Actions (Undo / Re-rack / Move Cue Ball / Call Again) ---
         val acts = state.actions
         if (acts.undo || acts.rerack || acts.replace || acts.recall) {
@@ -324,7 +284,7 @@ fun GameHudOverlay(
         }
 
         // --- BOTTOM RIGHT: Native Spin Disc & Elevation Slider ---
-        if (state.canAim && !state.touchLocked) {
+        if (state.canAim) {
             NativeSpinControl(
                 spin = state.spin,
                 compact = isLandscape,
