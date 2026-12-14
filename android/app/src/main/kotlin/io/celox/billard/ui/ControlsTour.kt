@@ -85,10 +85,10 @@ private fun words(de: Boolean, device: String, step: String): StepWords = when (
         else StepWords("Place the ball", "After a foul, move the white ball with the left stick and put it down with A (✕). Choose pockets with the D-pad and A (✕).")
     }
     else -> when (step) {
-        "aim" -> if (de) StepWords("Zielen", "Mit dem Finger über den Tisch wischen. Die weiße Linie zeigt, wohin die Kugel rollt. Mit dem Fadenkreuz (oder zwei Fingern) zielst du ganz fein.")
-        else StepWords("Aim", "Swipe across the table with one finger. The white line shows where the ball will go. Tap the crosshair (or use two fingers) for fine aiming.")
-        "strike" -> if (de) StepWords("Stoßen", "Einen Finger auf „Halten“ lassen. Mit dem zweiten den Kraftregler nach unten ziehen und abheben. Dann mit diesem Finger auf „Stoßen“ tippen. Den Haltefinger abheben bricht ab.")
-        else StepWords("Strike", "Keep one finger on Hold. Pull the power slider down with a second finger and lift it. Then tap Strike with that finger. Lift the holding finger to cancel.")
+        "aim" -> if (de) StepWords("Zielen", "Mit dem Finger über den Tisch wischen. Die weiße Linie zeigt, wohin die Kugel rollt. Für ganz feines Zielen über das Feinrad unten wischen.")
+        else StepWords("Aim", "Swipe across the table with one finger. The white line shows where the ball will go. Swipe the fine wheel at the bottom for very fine aiming.")
+        "strike" -> if (de) StepWords("Stoßen", "Den Queue am Rand oben anfassen und nach unten ziehen: je weiter, desto fester. Loslassen stößt. Zum Abbrechen wieder nach oben in das markierte Feld schieben und dort loslassen.")
+        else StepWords("Strike", "Grab the cue at the top of the bar and pull it down: the further, the harder. Let go to strike. To cancel, slide back up into the marked area and let go there.")
         "spin" -> if (de) StepWords("Effet und Neigung", "Unten rechts die kleine weiße Kugel antippen und den roten Punkt verschieben. Der Schieber daneben hebt den Queue an. Musst du am Anfang nicht benutzen.")
         else StepWords("Spin and cue angle", "Tap the small white ball at the bottom right and move the red dot. The slider next to it raises the cue. You don’t need this at first.")
         "camera" -> if (de) StepWords("Kamera und Zoom", "Oben rechts die Kamera antippen, um die Ansicht zu wechseln. Zwei Finger auseinanderziehen zum Vergrößern, zusammenschieben zum Verkleinern.")
@@ -123,14 +123,18 @@ fun ControlsTourDialog(
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(device, step, de) {
-        val suffix = if (de && device == "touch" && STEPS[step] == "strike") "-de" else ""
-        player.setMediaItem(MediaItem.fromUri(Uri.parse("asset:///game/help/$device-${STEPS[step]}$suffix.mp4")))
+        // The touch strike clip shows the old two-finger controls: that step is the practice instead.
+        if (device == "touch" && STEPS[step] == "strike") {
+            player.stop()
+            return@LaunchedEffect
+        }
+        player.setMediaItem(MediaItem.fromUri(Uri.parse("asset:///game/help/$device-${STEPS[step]}.mp4")))
         player.prepare()
         player.play()
     }
     val w = words(de, device, STEPS[step])
     val canPractice = device == "touch" && STEPS[step] == "strike"
-    var practicing by remember(device, step) { mutableStateOf(false) }
+    val practicing = canPractice
 
     Box(
         modifier = Modifier
@@ -202,18 +206,6 @@ fun ControlsTourDialog(
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
-                    }
-                }
-                if (canPractice) {
-                    OutlinedButton(onClick = {
-                        practicing = !practicing
-                        if (practicing) player.pause() else player.play()
-                    }) {
-                        Text(if (practicing) {
-                            if (de) "Video ansehen" else "Watch video"
-                        } else {
-                            if (de) "Stoß üben" else "Practice the shot"
-                        })
                     }
                 }
                 Text(

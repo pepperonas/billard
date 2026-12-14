@@ -380,6 +380,11 @@ private fun BillardApp(
                         settings = state.settings,
                         onApply = { engine.applySettings(it) },
                         onClose = { subDialog = SubDialog.NONE },
+                        cueBarLeft = cueBarLeft,
+                        onCueBarLeft = {
+                            cueBarLeft = it
+                            prefs.edit().putBoolean("cue_bar_left", it).apply()
+                        },
                     )
                     SubDialog.STEALTH -> StealthSettingsDialog(
                         de = de,

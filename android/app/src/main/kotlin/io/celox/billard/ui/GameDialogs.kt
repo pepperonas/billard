@@ -210,6 +210,8 @@ fun SettingsDialog(
     settings: GameSettingsState,
     onApply: (Map<String, Any>) -> Unit,
     onClose: () -> Unit,
+    cueBarLeft: Boolean = false,
+    onCueBarLeft: (Boolean) -> Unit = {},
 ) {
     val p = LocalBillardPalette.current
     val de = settings.lang != "en"
@@ -244,6 +246,11 @@ fun SettingsDialog(
             onSelect = { onApply(mapOf("quality" to it)) },
         )
 
+        ToggleRow(
+            label = if (de) "Kraftleiste links" else "Power bar on the left",
+            checked = cueBarLeft,
+            onCheckedChange = onCueBarLeft,
+        )
         ToggleRow(
             label = if (de) "Ton" else "Sound",
             checked = settings.sound,
