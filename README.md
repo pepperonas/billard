@@ -16,9 +16,9 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1389](https://img.shields.io/badge/Unit--Tests-1389-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 36,1k](https://img.shields.io/badge/Codezeilen-36%2C1k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 24,7k](https://img.shields.io/badge/Testcode-24%2C7k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Unit-Tests: 1394](https://img.shields.io/badge/Unit--Tests-1394-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 35,5k](https://img.shields.io/badge/Codezeilen-35%2C5k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 24,8k](https://img.shields.io/badge/Testcode-24%2C8k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
 [![e2e-Prüfstellen: 107](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-107-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
@@ -26,7 +26,7 @@
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.28.0" src="https://img.shields.io/badge/Version-1.28.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.29.0" src="https://img.shields.io/badge/Version-1.29.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -120,7 +120,7 @@ Im Club bewegen sich Flammen und Glut im Kamin. In Miami läuft eine Lightshow: 
 
 ![Achtball-Taschenwahl in Miami mit sechs nummerierten Taschen und kompaktem HUD](docs/screenshots/pool-taschenwahl.jpg)
 
-<img src="docs/screenshots/touch-stoss.jpg" alt="Touch-Anleitung im Hochformat mit Kraftregler, Halten und eingeblendeten Fingerpositionen" width="270">
+<img src="docs/screenshots/touch-stoss.jpg" alt="Touch-Anleitung im Hochformat: ein Finger zieht an der weißen Kugel, ein zweiter liegt links für feines Ziehen" width="270">
 
 | | |
 |---|---|
@@ -230,8 +230,8 @@ Im Startmenü und in den Einstellungen lässt sich jederzeit – auch live währ
 
 ### Zielen und Stoßen
 
-- **Zielen:** übers Tuch ziehen (Maus) oder wischen (Touch — geschwindigkeitsabhängig: langsam für Mikro-Präzision, zügig für schnelle Drehungen). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste oder zwei Finger: fein.
-- **Stoßkraft (Touch):** einen Finger auf „Halten“ lassen, mit dem zweiten den Kraftregler nach unten ziehen und abheben. Ein neuer Tipp auf „Stoßen“ löst aus. Den Haltefinger zuerst abheben bricht ab. Unter „⋯“ lassen sich die Reglerseite und der Einhand-Modus wählen. Die Touch-Hilfe enthält eine interaktive Stoßübung.
+- **Zielen:** übers Tuch ziehen (Maus) oder wischen (Touch — geschwindigkeitsabhängig: langsam für Mikro-Präzision, zügig für schnelle Drehungen). In der Zielkamera dreht seitliches Ziehen die Queue, in den Übersichtskameras dreht sie sich um den Spielball. Umschalttaste, oder ein zweiter Finger, der irgendwo liegen bleibt: fein (der bewegte Finger zählt nur ein Zehntel).
+- **Stoßen (Touch):** wie mit der Maus – Finger auf die weiße Kugel (oder den Queue) legen, nach hinten ziehen, loslassen. Es zählt die Kraft an der Stelle, an der der Finger loslässt. Ein zweiter Finger, der liegen bleibt, macht das Ziehen fein. Zurück zur Kugel schieben und loslassen bricht ab. Gilt in der Android-App und im Browser auf dem Handy gleich.
 - **Stoßen:** auf dem Spielball (oder der Queue) drücken, zurückziehen und loslassen. Die Kraft folgt allein der Länge des Auszugs; zurückschieben unter die Mindestlänge bricht ab.
 - **Effet und Erhöhung:** Scheibe und Schieber unten rechts (Erhöhung bis 71°). Liegt eine Kugel oder die Bande im Weg, hebt das Spiel die Queue selbst so weit an, dass sie darüber passt. Die Anzeige am Schieber zeigt immer die Erhöhung, mit der gestoßen wird; den eigenen Wunschwert gibt das Spiel zurück, sobald die Queue wieder frei liegt, und `↑`/`↓` verändern diesen Wunschwert.
 - **Zurücksetzen:** der ↺-Knopf an Scheibe und Schieber, die Taste `0` oder am Controller R3 setzt Effet auf die Mitte und die Erhöhung auf 5°. Das geht nur beim Zielen.

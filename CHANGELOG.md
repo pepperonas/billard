@@ -2,6 +2,17 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.29.0] - 2026-12-14
+
+### Changed
+- Touch, in the Android app and in phone browsers: strike as with the mouse. Put a finger on the cue ball (or the cue), pull back and let go; the stroke uses the pull where you let go. Push back to the ball and let go to cancel.
+- A second finger resting anywhere makes the pull and the aim fine: the first finger moves a tenth as much. A resting finger plus a moving one is never read as a pinch, so the zoom stays put.
+- The help shows recorded clips for touch aim and strike on the green table, like the other steps, in every language.
+
+### Removed
+- The browser's touch power rail with Hold, Strike and the crosshair, and the touch practice page.
+- The Android power bar, the fine wheel and the setting that moved the bar to the left.
+
 ## [1.28.0] - 2026-12-14
 
 ### Changed
