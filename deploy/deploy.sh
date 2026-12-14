@@ -103,3 +103,15 @@ fi
 curl -fsS -o /dev/null -w "$URL %{http_code}\n" "$URL"
 curl -fsS -o /dev/null -w "${URL}en/ %{http_code}\n" "${URL}en/"
 curl -fsS -o /dev/null -w "${URL}play/ %{http_code}\n" "${URL}play/"
+
+# Android: the app bundles the game offline, so a new major/minor version must ship it too (tools/android-due.mjs).
+# A patch alone does not. ANDROID_RELEASE=1 forces a release, ANDROID_RELEASE=0 skips it.
+ANDROID=$(node tools/android-due.mjs)
+echo "android: $ANDROID"
+if [[ "$ANDROID" == due* ]]; then
+  WEB_V=$(node -p 'require("./package.json").version')
+  tools/release-android.sh "$WEB_V" || { echo "android: release FAILED – the web is live, run tools/release-android.sh $WEB_V by hand" >&2; exit 1; }
+  git add android/app/version.properties site/release/latest.json
+  git commit -q -m "Android release $WEB_V" && git push -q || { echo "android: released, but committing the version bump failed – commit android/app/version.properties and site/release/latest.json" >&2; exit 1; }
+  echo "android: $WEB_V live and committed"
+fi
