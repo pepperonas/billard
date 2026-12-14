@@ -102,6 +102,19 @@ describe('touch: pull at the cue ball, a resting second finger for fine', () => 
     expect(log.releases).toEqual([true])
   })
 
+  it('a second finger still resting after the stroke is let go with it: fresh fingers turn and go fine as usual', () => {
+    const { log, down, move, up } = setup()
+    down(200, 200, 1)
+    move(200, 240, 1)
+    down(50, 50, 2)
+    up(200, 240, 1)
+    down(400, 300, 3)
+    down(100, 600, 4)
+    move(380, 300, 3)
+    expect(log.turns.at(-1)?.fine).toBe(true)
+    up(50, 50, 2)
+  })
+
   it('a second finger resting while one finger turns makes that finger turn fine', () => {
     const { log, down, move } = setup()
     down(400, 300, 1)
