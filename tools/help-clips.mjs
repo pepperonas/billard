@@ -260,55 +260,51 @@ const CLIPS = [
   // touch (a phone held upright)
   { id: 'touch-aim', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const c = (await state(page)).cue
-    const fine = await rectOf(page, '#touch-power .tp-fine')
+    const y = c.y - 200
     await sleep(300)
-    // Coarse single-finger aim swipe
-    await touchPath(cdp, { x: PHONE.width * 0.82, y: c.y - 200 }, { x: PHONE.width * 0.25, y: c.y - 200 }, 1100)
-    await sleep(280)
-    // Tap crosshair button on left to activate 0.1x fine aim
-    await touch(cdp, 'touchStart', [{ x: fine.cx, y: fine.cy }]); await sleep(140); await touch(cdp, 'touchEnd', [])
-    await sleep(320)
-    // Fine single-finger micro-adjustment
-    await touchPath(cdp, { x: PHONE.width * 0.3, y: c.y - 200 }, { x: PHONE.width * 0.72, y: c.y - 200 }, 1000)
-    await sleep(550)
+    // one finger: a coarse swipe
+    await touchPath(cdp, { x: PHONE.width * 0.82, y }, { x: PHONE.width * 0.3, y }, 1100)
+    await sleep(400)
+    // a second finger rests; the first one's long swipe turns only a little (fine)
+    const rest = { x: 54, y: PHONE.height * 0.56, id: 1 }
+    const from = { x: PHONE.width * 0.3, y, id: 0 }
+    await touch(cdp, 'touchStart', [rest])
+    await sleep(350)
+    await touch(cdp, 'touchStart', [from, rest])
+    for (let i = 1; i <= 60; i++) {
+      await touch(cdp, 'touchMove', [{ ...from, x: from.x + (PHONE.width * 0.5 * i) / 60 }, rest])
+      await sleep(22)
+    }
+    await sleep(250)
+    await touch(cdp, 'touchEnd', [{ ...from, x: from.x + PHONE.width * 0.5 }])
+    await sleep(300)
+    await touch(cdp, 'touchEnd', [])
+    await sleep(600)
   } },
   { id: 'touch-strike', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
-    const r = await rectOf(page, '#touch-power .tp-track')
-    const lock = await rectOf(page, '#touch-power .tp-hold')
-    const held = { x: lock.cx, y: lock.cy, id: 0 }
-    const start = { x: r.cx, y: r.y + 8, id: 1 }
-    const drag = async (keep) => {
-      await touch(cdp, 'touchStart', [held])
-      await sleep(350)
-      await touch(cdp, 'touchStart', [held, start])
-      for (let i = 1; i <= 25; i++) {
-        const fine = Math.max(0, i - 16) / 9
-        await touch(cdp, 'touchMove', [held, {
-          ...start, x: start.x + fine * 58, y: start.y + r.h * i / 37,
-        }])
-        await sleep(25)
-      }
-      await touch(cdp, 'touchEnd', [start])
-      await sleep(450)
-      if (!keep) {
-        await touch(cdp, 'touchEnd', [held])
-        await sleep(600)
-      }
-    }
-    const strike = page.locator('#touch-power .tp-fire')
+    const s = await state(page)
+    const { back, pxPerM } = s.aim
+    const at = (px) => ({ x: s.cue.x + back.x * px, y: Math.min(PHONE.height - 24, s.cue.y + back.y * px), id: 0 })
+    const rest = { x: 54, y: PHONE.height * 0.56, id: 1 }
+    await sleep(400)
+    // the finger on the cue ball, pulled back
+    await touch(cdp, 'touchStart', [at(0)])
     await sleep(350)
-    await drag(false)
-    if (!(await strike.isDisabled()) || (await state(page)).phase !== 'aim') throw new Error('Lifting both fingers must cancel')
-    await drag(true)
-    if (!(await strike.isEnabled()) || (await state(page)).phase !== 'aim') throw new Error('Slider release must only retain power')
-    const f = await rectOf(page, '#touch-power .tp-fire')
-    const tap = { x: f.cx, y: f.cy, id: 1 }
-    await touch(cdp, 'touchStart', [held, tap])
-    await sleep(160)
-    await touch(cdp, 'touchEnd', [tap])
-    await touch(cdp, 'touchEnd', [held])
-    await page.waitForFunction(() => window.__billard.state().phase === 'running')
-    await sleep(1800)
+    const coarse = pxPerM * 0.2
+    for (let i = 1; i <= 30; i++) { await touch(cdp, 'touchMove', [at((coarse * i) / 30)]); await sleep(24) }
+    await sleep(350)
+    // a second finger rests: the same finger travels far, the pull creeps on (fine)
+    await touch(cdp, 'touchStart', [at(coarse), rest])
+    await sleep(300)
+    const far = Math.min(PHONE.height - 24 - (s.cue.y + back.y * coarse), 160)
+    for (let i = 1; i <= 40; i++) { await touch(cdp, 'touchMove', [at(coarse + (far * i) / 40), rest]); await sleep(26) }
+    await sleep(300)
+    await touch(cdp, 'touchEnd', [rest])
+    await sleep(450)
+    // let go: the stroke
+    await touch(cdp, 'touchEnd', [])
+    await page.waitForFunction(() => window.__billard.state().phase === 'running' || window.__billard.state().playing, null, { timeout: 4000 })
+    await sleep(2200)
   } },
   { id: 'touch-spin', vp: PHONE, touch: true, ov: 'touch', run: async ({ page, cdp }) => {
     const d = await rectOf(page, '#spin-disc')
@@ -493,7 +489,7 @@ for (const clip of POOL) {
   const raw = readdirSync(dir).find((f) => f.endsWith('.webm'))
   const start = Math.max(0, (t0 - opened) / 1000 - 0.15)
   const dur = (t1 - t0) / 1000 + 0.2
-  const name = clip.id === 'touch-strike' && LOCALE.startsWith('de') ? `${clip.id}-de` : clip.id
+  const name = clip.id
   const out = join(OUT, `${name}.mp4`)
   const scale = clip.touch ? 'scale=360:-2' : 'scale=640:-2'
   ffmpeg(['-ss', start.toFixed(2), '-i', join(dir, raw), '-t', dur.toFixed(2), '-vf', `${scale},fps=30`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', out])
