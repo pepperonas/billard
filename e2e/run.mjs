@@ -1509,44 +1509,41 @@ async function touchDrag(page, from, to, hold = 0) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await page.waitForTimeout(250)
 }
-if (!COUNTER) await check('touch: releasing either finger cannot strike before a separate tap', 'touch release fired', async (ctx) => {
-  const { page } = await open(ctx, 'table=pool')
+await check('touch (390): pulling the cue ball back and letting go strikes; a resting second finger makes the pull fine, never zooms; pushing back cancels', 'second finger did not make the pull fine', async (ctx) => {
+  // counter: every pointer reads as a mouse (no fine finger, the second press ignored)
+  const init = COUNTER ? () => Object.defineProperty(PointerEvent.prototype, 'pointerType', { get: () => 'mouse' }) : null
+  const { page } = await open(ctx, 'table=pool', init)
   const cdp = await ctx.newCDPSession(page)
-  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-  const center = async (selector, id) => {
-    const { x, y, width, height } = await page.locator(selector).boundingBox()
-    return { x: x + width / 2, y: y + height / 2, id }
-  }
-  const hold = await center('.tp-hold', 0)
-  const slider = await center('.tp-track', 1)
-  const strike = page.locator('.tp-fire')
-  const charge = async () => {
-    await touch('touchStart', hold)
-    await touch('touchStart', hold, slider)
-    await touch('touchMove', hold, { ...slider, y: slider.y + 44 })
-    assert(await strike.isDisabled(), 'strike armed while the slider was held')
-  }
-  await charge()
-  await touch('touchEnd', hold)
-  await touch('touchEnd', slider)
-  assert((await state(page)).aim.pull === 0, 'lifting Hold failed to reset power')
-  await charge()
-  await touch('touchEnd', slider)
-  assert((await state(page)).phase === 'aim' && await strike.isEnabled(), 'touch release fired or discarded the set power')
-  const fire = await center('.tp-fire', 1)
-  await touch('touchStart', hold, fire)
-  await touch('touchEnd', hold)
-  await touch('touchEnd', fire)
-  assert((await state(page)).phase === 'aim', 'touch release fired after the holding finger was lifted')
-  await charge()
-  await touch('touchCancel')
-  assert((await state(page)).aim.pull === 0 && await strike.isDisabled(), 'pointer cancellation left the cue armed')
-  await charge()
-  await touch('touchEnd', slider)
-  await touch('touchStart', hold, fire)
-  await touch('touchEnd', fire)
-  await touch('touchEnd', hold)
-  await page.waitForFunction(() => window.__billard.state().shots === 1)
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: touchPoints.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), id: p.id, radiusX: 6, radiusY: 6, force: 1 })) })
+  const s = await state(page)
+  const { back, pxPerM } = s.aim
+  const along = (m) => ({ x: s.cue.x + back.x * pxPerM * m, y: s.cue.y + back.y * pxPerM * m, id: 1 })
+  const pullOf = async () => (await state(page)).aim.pull
+  // pushed back to the ball before letting go: no stroke
+  await touch('touchStart', along(0))
+  for (let i = 1; i <= 6; i++) await touch('touchMove', along(0.01 * i))
+  assert((await pullOf()) > 0.04, 'touch on the cue ball does not pull')
+  for (let i = 5; i >= 0; i--) await touch('touchMove', along(0.01 * i))
+  await touch('touchEnd')
+  await page.waitForTimeout(300)
+  assert((await state(page)).shots === 0 && (await state(page)).phase === 'aim', 'pushing back to the ball did not cancel')
+  // a real pull, a resting second finger, the pull goes on
+  const zoom0 = (await state(page)).zoom
+  const rest = { x: 40, y: 140, id: 2 }
+  await touch('touchStart', along(0))
+  for (let i = 1; i <= 10; i++) await touch('touchMove', along(0.01 * i))
+  const p1 = await pullOf()
+  await touch('touchStart', along(0.1), rest)
+  for (let i = 1; i <= 10; i++) await touch('touchMove', along(0.1 + 0.01 * i), rest)
+  const p2 = await pullOf()
+  assert(p2 > p1 && p2 - p1 < 0.25 * 0.1, `second finger did not make the pull fine (${p1.toFixed(3)} → ${p2.toFixed(3)})`)
+  assert((await state(page)).zoom === zoom0, 'a resting finger plus a pulling finger zoomed')
+  await touch('touchEnd', rest) // the listed point is the one lifted
+  for (let i = 1; i <= 5; i++) await touch('touchMove', along(0.2 + 0.01 * i))
+  const p3 = await pullOf()
+  assert(p3 - p2 > 0.03, `lifting the second finger did not give normal speed back (${p2.toFixed(3)} → ${p3.toFixed(3)})`)
+  await touch('touchEnd')
+  await page.waitForFunction(() => window.__billard.state().shots === 1, null, { timeout: 8000 })
 }, PHONE_VP, ...PHONE_EXTRA)
 
 const cueNow = async (page) => (await state(page)).balls.find((b) => b.id === 0)
