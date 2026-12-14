@@ -2,6 +2,13 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.30.0] - 2026-12-14
+
+### Changed
+- Pool balls carry sideways motion into pockets on cut shots.
+- Balls roll down the sloped return, rebound briefly on contact and settle sooner when the tray is nearly full. The impact sound follows the collision.
+- The return hood shades emerging balls, and contact shadows follow the slope of the tray.
+
 ## [1.29.0] - 2026-12-14
 
 ### Changed

@@ -14,7 +14,7 @@ export interface Trough {
   dir: Vec2
 }
 
-/** Seconds a ball needs from the entry to its slot. */
+/** Upper bound in seconds for the full run including rebound. */
 export const RETURN_TIME = 1.0
 /** Slots every trough offers: 15 object balls + the cue ball. */
 export const MIN_SLOTS = 16
@@ -98,18 +98,36 @@ export interface ReturnPose {
   y: number
   z: number
   roll: number
+  hit: number
+  impact: number
   done: boolean
 }
 
-/** Pose `t` seconds after the ball appeared at `entry`, for slot `n`; speed falls smoothly to 0 at the slot. */
+// A solid sphere rolls down the 1% grade. The lined channel dissipates
+// energy in both directions. Speeds in m/s, effective rolling resistance in m/s².
+export const ENTRY_SPEED = 1.06
+const DOWN = (5 / 7) * 9.81 * SLOPE / Math.hypot(1, SLOPE)
+const DRAG = 0.045
+
 export function returnPose(tr: Trough, n: number, t: number, reduced: boolean): ReturnPose {
   const s = tr.slots[n]
   if (!s) throw new RangeError(`ball return: no slot ${n}`)
   const e = tr.entry
   const dist = Math.hypot(s.x - e.x, s.y - e.y, s.z - e.z)
-  const done = reduced || t >= RETURN_TIME
-  if (done) return { x: s.x, y: s.y, z: s.z, roll: dist, done: true }
-  const u = Math.max(0, t) / RETURN_TIME
-  const f = 1 - (1 - u) * (1 - u)
-  return { x: e.x + (s.x - e.x) * f, y: e.y + (s.y - e.y) * f, z: e.z + (s.z - e.z) * f, roll: dist * f, done: false }
+  const a = DOWN - DRAG
+  const impact = Math.sqrt(ENTRY_SPEED ** 2 + 2 * a * dist)
+  const hit = 2 * dist / (impact + ENTRY_SPEED)
+  const age = Math.max(0, t)
+  let roll = ENTRY_SPEED * age + 0.5 * a * age ** 2
+  if (age >= hit || reduced) {
+    // The impact reverses translation while topspin persists. Sliding
+    // friction (mu ~0.18) brings the ball back into damped contact.
+    const back = impact * (n === 0 ? 0.09 : 0.065)
+    const grip = DOWN + 0.18 * 9.81
+    const u = age - hit
+    if (reduced || u >= 2 * back / grip) return { ...s, hit, impact, roll: dist, done: true }
+    roll = dist - back * u + 0.5 * grip * u * u
+  }
+  const f = roll / dist
+  return { hit, impact, x: e.x + (s.x - e.x) * f, y: e.y + (s.y - e.y) * f, z: e.z + (s.z - e.z) * f, roll, done: false }
 }

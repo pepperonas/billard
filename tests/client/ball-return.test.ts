@@ -53,14 +53,25 @@ describe('returnPose', () => {
     expect([p.x, p.y, p.z]).toEqual([tr.slots[3]!.x, tr.slots[3]!.y, tr.slots[3]!.z])
     expect(p.done).toBe(true)
   })
-  it('approaches monotonically', () => {
-    const s = tr.slots[5]!
-    let last = Infinity
-    for (let t = 0; t <= 1.0001; t += 0.01) {
-      const p = returnPose(tr, 5, t, false)
-      const d = Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z)
-      expect(d).toBeLessThanOrEqual(last + 1e-12)
-      last = d
+  it('rolls at the same speed toward every slot and settles earlier on shorter runs', () => {
+    const run = (n: number, t: number) => returnPose(tr, n, t, false)
+    expect(run(0, 0.04).roll).toBeCloseTo(run(15, 0.04).roll, 10)
+    expect(run(0, 0.4).roll).toBeGreaterThan(2 * run(0, 0.2).roll)
+    expect(run(15, 0.2).done).toBe(true)
+    expect(run(0, 0.2).done).toBe(false)
+    for (let n = 0; n < 16; n++) {
+      const end = run(n, RETURN_TIME)
+      expect(end.done).toBe(true)
+      let peak = 0
+      let recoil = 0
+      for (let k = 0; k <= 1000; k++) {
+        const d = run(n, k / 1000).roll
+        peak = Math.max(peak, d)
+        recoil = Math.max(recoil, peak - d)
+      }
+      expect(peak).toBe(end.roll)
+      expect(recoil).toBeGreaterThan(0.001)
+      expect(recoil).toBeLessThan(0.003)
     }
   })
   it('reduced is at the slot at once', () => {

@@ -6,7 +6,7 @@ import { ballTexture, type BallLook } from './balltex.ts'
 import { toThree } from './coords.ts'
 import type { Quality } from './quality.ts'
 import { detail } from './table.ts'
-import { RETURN_TIME, returnPose, troughFor, type Trough } from './ball-return.ts'
+import { ENTRY_SPEED, RETURN_TIME, returnPose, troughFor, type Trough } from './ball-return.ts'
 import { HOLE_SIGHT, LINING_TOP, dropHole, insidePolygon, pocketBag, oldPocketsOn, pocketClear, pocketRadius, pocketRest, tableDims, tableSides, type P3 } from './table-geom.ts'
 
 const G = 9.81
@@ -110,6 +110,7 @@ export type DropPath = {
   dark: boolean
   /** Signed sideways speed at capture, used while the ball still has cloth under it. */
   entrySide: number
+  lateral: Float64Array
   s: Float64Array
   wallHit?: { t: number; speed: number }
   land?: { t: number; speed: number }
@@ -210,7 +211,8 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
   const dy = c.y - p0.y
   const dist = Math.hypot(dx, dy)
   const dir = dist > 0 ? { x: dx / dist, y: dy / dist } : { x: 0, y: 0 }
-  const v = Math.max(speed, MIN_POT_SPEED)
+  const forward = opts.incoming ? dir.x * opts.incoming.x + dir.y * opts.incoming.y : speed
+  const v = Math.max(forward, MIN_POT_SPEED)
   const entrySide = opts.incoming ? dir.x * opts.incoming.y - dir.y * opts.incoming.x : 0
   let edge = dist
   const step = 0.0005
@@ -229,6 +231,11 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
   const fall = Math.sqrt((2 * (z0 - zRest)) / G)
   const n = Math.ceil((fall + DROP.settle) / DROP.dt) + 1
   const s = new Float64Array(n)
+  // Carry sideways momentum into the throat. Dissipate it at the lining,
+  // then guide the ball onto the centre line of the chute.
+  const lateral = new Float64Array(n)
+  let sideways = opts.net ? 0 : entrySide
+  let offset = 0
   let x = edge - dist
   let vs = v
   let wallHit: DropPath['wallHit']
@@ -250,6 +257,17 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
       x = -near
       if (vs < 0) vs = -DROP.e * vs
     }
+    if (sideways || offset) {
+      const limit = x >= 0 ? far : near
+      const clearance = Math.sqrt(Math.max(0, limit * limit - x * x))
+      offset += sideways * DROP.dt
+      if (Math.abs(offset) > clearance) {
+        if (offset * sideways > 0) sideways *= -DROP.e
+        offset = Math.sign(offset) * clearance
+      }
+      const guide = Math.max(0, Math.min(1, (fall - tau) / 0.075))
+      lateral[i] = offset * guide * guide * (3 - 2 * guide)
+    }
     s[i] = x
   }
   // at rest at the bag's lowest point (the bag's own walls have already brought it there, within rounding)
@@ -265,7 +283,7 @@ export function dropPath(p0: Vec2, z0: number, speed: number, c: Vec2, hole: Vec
     roll = { t0: iLand * DROP.dt, s0, v0: Math.max(CHUTE.vMin, CHUTE.keep * Math.abs(vl)), a: CHUTE.a, out: geo.rTop + R + 0.004 }
   }
   return {
-    p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, entrySide, s,
+    p0, z0, dir, dist, speed: v, tEdge, edge, R, radius, rest: zRest, lip, rTop, rBack: geo.rBack, funnel: geo.funnel, dark: opts.dark === true, entrySide, lateral, s,
     ...(wallHit ? { wallHit } : {}),
     ...(fall > 0 ? { land: { t: tEdge + fall, speed: G * fall } } : {}),
     ...(opts.net ? { net: opts.net } : {}),
@@ -304,6 +322,7 @@ export function dropPose(p: DropPath, t: number): Pose {
   const tau = t - p.tEdge
   let s: number
   let z: number
+  let side = 0
   if (p.roll && tau >= p.roll.t0) {
     // pool: rolling out along the chute's floor, under the rail
     const r = p.roll
@@ -326,13 +345,16 @@ export function dropPose(p: DropPath, t: number): Pose {
     const last = p.s.length - 1
     s = i >= last ? p.s[last]! : p.s[i]! + (p.s[i + 1]! - p.s[i]!) * (f - i)
     z = Math.max(p.rest, p.z0 - 0.5 * G * tau * tau)
-    if (i < last) s = hold(p, s, z)
+    if (i < last) {
+      s = hold(p, s, z)
+      side = p.lateral[i]! + (p.lateral[i + 1]! - p.lateral[i]!) * (f - i)
+    }
   }
   const c = { x: p.p0.x + p.dir.x * p.dist, y: p.p0.y + p.dir.y * p.dist }
   // Follow the incoming tangent at capture, then converge on the opening before tipping over its edge.
   const approach = p.edge / p.speed
   const u = approach > 0 ? Math.min(1, Math.max(0, t / approach)) : 1
-  const side = THREE.MathUtils.clamp(p.entrySide * approach, -p.R, p.R) * u * (1 - u) ** 2
+  if (tau <= 0) side = THREE.MathUtils.clamp(p.entrySide * approach, -p.R, p.R) * u * (1 - u) * (p.net ? 1 - u : 1 - 2 * u)
   if (p.net && tau > 0) return netPose(p, p.net, c, s, z, tau)
   return { x: c.x + p.dir.x * s - p.dir.y * side, y: c.y + p.dir.y * s + p.dir.x * side, z, opacity: 1, visible: true, shade: p.dark ? holeSight(z, p.R) : 1 }
 }
@@ -971,10 +993,19 @@ export class BallSet {
       const st = this.states.get(this.order[i]!)!
       const p = st.mesh.position
       const z = p.y - this.R // ball bottom above the cloth
-      const f = st.mesh.visible ? shadowFade(z, this.R) : 0
+      const tray = st.phase === 'ret' && st.mesh.visible && this.trough
+      const f = tray ? 1 : st.mesh.visible ? shadowFade(z, this.R) : 0
       this.fade.setX(i, f)
       const size = 4 * this.R * (1 + Math.max(0, z) / (2 * this.R))
       this.m.makeScale(f > 0 ? size : 0, 1, f > 0 ? size : 0).setPosition(p.x, 0.0006, p.z)
+      if (tray) {
+        // Fit the patch between the boards and follow the grade in Three's +Z direction.
+        const span = 2.55 * this.R
+        const end = tray.slots[0]!
+        const grade = (tray.entry.z - end.z) / (end.y - tray.entry.y)
+        this.m.makeScale(span, 1, span).setPosition(p.x, z + 0.0006, p.z)
+        this.m.elements[9] = grade * span
+      }
       this.shadows.setMatrixAt(i, this.m)
     }
     this.fade.needsUpdate = true
@@ -1067,7 +1098,15 @@ export class BallSet {
           }
           const slot = this.slotOf(b.id)
           st.phase = 'ret'
-          st.ret = { t: st.anim - tHide, slot, from: null }
+          // Meter closely spaced pots through the hood one diameter apart.
+          let start = st.anim - tHide
+          if (!this.reduced && Number.isFinite(start)) {
+            for (const other of this.states.values()) {
+              if (other.phase === 'ret' && other.ret && other !== st && other.ret.from === null)
+                start = Math.min(start, other.ret.t - (2 * this.R + 0.004) / ENTRY_SPEED)
+            }
+          }
+          st.ret = { t: start, slot, from: null }
           // it lands at the bottom of the hole out of sight (heard, on the playback's clock)
           const land = drop.land
           if (land && Number.isFinite(st.anim) && !this.reduced) st.ret.land = { t: land.t - tHide, speed: land.speed }
@@ -1129,6 +1168,10 @@ export class BallSet {
     }
     const at = Math.min(slot, tr.slots.length - 1)
     r.t += dt
+    if (r.t < 0 && !this.reduced) {
+      st.mesh.visible = false
+      return
+    }
     if (r.land && r.t >= r.land.t) {
       this.thuds.push({ speed: r.land.speed, soft: false })
       r.land = undefined
@@ -1141,12 +1184,25 @@ export class BallSet {
     }
     let x: number, y: number, z: number
     let settled: boolean
+    let spinDistance: number | undefined
     if (r.from === null) {
       const p = returnPose(tr, at, r.t, this.reduced)
       x = p.x
       y = p.y
       z = p.z
       settled = p.done
+      if (dt > 0 && !this.reduced && Number.isFinite(r.t)) {
+        const before = r.t - dt
+        if (before < p.hit && r.t >= p.hit) this.thuds.push({ speed: p.impact, soft: false })
+        // During the short sliding rebound the ball still has forward spin.
+        const travel = (time: number) => {
+          if (time <= p.hit) return returnPose(tr, at, time, false).roll
+          const u = Math.min(0.08, time - p.hit)
+          return Math.hypot(s.y - tr.entry.y, s.z - tr.entry.z) + p.impact * u * (1 - u / 0.16)
+        }
+        const s = tr.slots[at]!
+        spinDistance = travel(r.t) - travel(before)
+      }
     } else {
       const s = tr.slots[at]!
       const u = this.reduced ? 1 : Math.min(1, r.t / SLIDE_TIME)
@@ -1160,11 +1216,13 @@ export class BallSet {
     if (dt > 0 && st.mesh.visible) {
       const p = this.simPos(st)
       const vx = (x - p.x) / dt
-      const vy = (y - p.y) / dt
+      const vy = (spinDistance ?? (y - p.y)) / dt
       st.w.set(-vy / this.R, 0, -vx / this.R)
       integrateSpin(st.mesh.quaternion, st.w, dt)
     }
-    this.show(st, { x, y, z, opacity: 1, visible: true, shade: 1 })
+    // The hood shades the emerging ball over roughly one diameter.
+    const light = THREE.MathUtils.smoothstep(y - tr.entry.y, 0, 2 * this.R)
+    this.show(st, { x, y, z, opacity: 1, visible: true, shade: oldFade ? 1 : 0.36 + 0.64 * light })
     if (settled) st.idle = this.ver
   }
 

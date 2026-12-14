@@ -27,6 +27,17 @@ for (const kind of ['pool', 'snooker'] as const) {
     const until = (q: ReturnType<typeof make>) => (kind === 'pool' ? hideTime(q) : dropEnd(q))
 
     describe(`${kind} pocket ${p} (${pk.kind}): the drop`, () => {
+      if (kind === 'pool') it('preserves the sign of a cut into the throat', () => {
+        const d = make(1).dir
+        for (const v of [-0.25, 0.25]) {
+          const incoming = { x: d.x - v * d.y, y: d.y + v * d.x }
+          const q = dropPath(p0, 0, Math.hypot(1, v), pk.c, hole, R, z => pocketRadius(kind, pk.r, z), rest, { dark: true, incoming })
+          const pos = dropPose(q, q.tEdge + 0.02)
+          const side = d.x * (pos.y - pk.c.y) - d.y * (pos.x - pk.c.x)
+          expect(side * Math.sign(v)).toBeGreaterThan(0.001)
+        }
+      })
+
       it('is drawn at full opacity at every moment (no fade)', () => {
         for (const v of SPEEDS) {
           const q = make(v)
@@ -230,7 +241,8 @@ describe('BallSet: the drop on screen', () => {
         return got
       }
       const fast = run(2)
-      expect(fast.length).toBe(2)
+      expect(fast.length).toBe(kind === 'pool' ? 3 : 2)
+      if (kind === 'pool') expect(fast[2]!.t - fast[1]!.t).toBeGreaterThan(0.8)
       expect(fast[0]!.soft).toBe(false)
       expect(fast[0]!.speed).toBeGreaterThan(1)
       // the wall hit comes first, the landing about √(2·depth/g) after the capture
@@ -242,7 +254,7 @@ describe('BallSet: the drop on screen', () => {
       expect(slow.map((x) => x.soft)).toEqual(fast.map((x) => x.soft))
       slow.forEach((x, i) => expect(Math.abs(x.t - fast[i]!.t)).toBeLessThan(0.0051))
       const gentle = run(0.2)
-      expect(gentle.length).toBe(1)
+      expect(gentle.length).toBe(kind === 'pool' ? 2 : 1)
       // a skipped replay: the ball is found potted after a jump, no knock at all
       const set = new BallSet(kind === 'pool' ? '8ball' : 'snooker', T[kind].R, 'low', T[kind], () => null, null)
       const c = T[kind].pockets[0]!.c
