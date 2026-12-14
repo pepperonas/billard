@@ -59,7 +59,6 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     let paused = opts.paused ?? false
     let playing = opts.playing ?? false
     let striking = opts.striking ?? false
-    let fineAim = false
     const calls: string[] = []
 
     const session = {
@@ -71,7 +70,6 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       aiThinking: false,
       read: () => ({ a: 0, b: 0, elev: 5, min: 5 }),
       spinMax: 0.7,
-      touchLocked: () => false,
       canAim: () => !playing && !striking && (opts.phase ?? 'aim') === 'aim',
       canReplay: () => false,
       replaying: false,
@@ -80,8 +78,6 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       undoable: () => 2,
       playing: () => playing,
       get striking() { return striking },
-      get fineAim() { return fineAim },
-      toggleFineAim: () => { fineAim = !fineAim; return fineAim },
       rules: () => ({
         zone: null,
         call: null,
@@ -91,12 +87,6 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
         freeBall: false,
       }),
       callOrder: [1, 2, 3, 4, 5, 6] as const,
-      touchPull: {
-        begin: () => { calls.push('begin'); return true },
-        move: (r: number) => calls.push(`move:${r.toFixed(2)}`),
-        release: (r?: number) => calls.push(r === undefined ? 'release' : `release:${r.toFixed(2)}`),
-        cancel: () => calls.push('cancel'),
-      },
       undo: () => calls.push('undo'),
       rerack: () => calls.push('rerack'),
       replace: () => calls.push('replace'),
@@ -106,7 +96,6 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       setSpin: (a: number, b: number) => calls.push(`spin:${a},${b}`),
       setElev: (e: number) => calls.push(`elev:${e}`),
       resetSpin: () => calls.push('resetSpin'),
-      turnBy: (a: number) => calls.push(`turn:${a.toFixed(4)}`),
       toggleReplay: () => calls.push('toggleReplay'),
     } as unknown as Session
 
@@ -208,12 +197,8 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     expect(h.last().shotClock).toEqual({ remaining: 9, total: 300, seat: 0, warn: true })
   })
 
-  it('exposes fineAim toggle, banners, actions, and stealth/settings commands over window.__billardNative', () => {
+  it('exposes banners, actions, and stealth/settings commands over window.__billardNative', () => {
     const h = harness({ mode: 'training' })
-    expect(h.last().fineAim).toBe(false)
-
-    win.__billardNative!.toggleFineAim!()
-    expect(h.last().fineAim).toBe(true)
 
     h.bridge.showBanner('Foul: Spielball versenkt', 'foul')
     h.bridge.pushNow()
@@ -227,13 +212,12 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     expect(h.last().stealth).toEqual({ mode: 'lens', strength: 'subtle' })
   })
 
-  it('touchFire passes the current ratio, aimTurn turns by the angle, non-finite numbers are dropped', () => {
+  it('has no touch side doors: a finger strikes on the table itself', () => {
     const h = harness({ mode: 'training' })
-    win.__billardNative!.touchFire!(0.4)
-    win.__billardNative!.touchFire!()
-    win.__billardNative!.aimTurn!(-0.0025)
-    win.__billardNative!.aimTurn!(Number.NaN)
-    win.__billardNative!.touchFire!(Number.POSITIVE_INFINITY)
-    expect(h.calls.filter((c) => c.startsWith('release') || c.startsWith('turn'))).toEqual(['release:0.40', 'release', 'turn:-0.0025', 'release'])
+    h.bridge.pushNow()
+    const b = win.__billardNative as unknown as Record<string, unknown>
+    for (const k of ['touchLock', 'touchPower', 'touchFire', 'touchCancel', 'aimTurn', 'toggleFineAim']) expect(b[k]).toBeUndefined()
+    expect('fineAim' in h.last()).toBe(false)
+    expect('touchLocked' in h.last()).toBe(false)
   })
 })

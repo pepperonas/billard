@@ -28,7 +28,6 @@ import type { AiLevel } from '../../shared/ai/index.ts'
 import type { Player } from '../../shared/game/index.ts'
 import type { Stage } from './app/stage.ts'
 import { createSpinUi } from './ui/spin.ts'
-import { createTouchPowerUi } from './ui/touch-power.ts'
 import { bindZoom } from './input/zoom.ts'
 import { createBadges } from './ui/badges.ts'
 import { createTrajOverlay } from './ui/traj-overlay.ts'
@@ -346,7 +345,7 @@ function cycleCam(): void {
   if (view !== null) return
   vw.chosen = CAM_MODES[(CAM_MODES.indexOf(vw.chosen) + 1) % CAM_MODES.length]!
   // the choice holds during a stroke too (the aim camera rises behind it); a replay keeps its tv camera
-  if (!host.session.replaying && !host.session.watchingOpponent() && !host.session.touchLocked()) setCam(vw.chosen)
+  if (!host.session.replaying && !host.session.watchingOpponent()) setCam(vw.chosen)
   hud.update()
   flow.cameraUsed(vw.chosen)
 }
@@ -495,16 +494,6 @@ const spinUi = createSpinUi(document.getElementById('spin-ui')!, {
   reset: () => host.session.resetSpin(), spinMax: host.session.spinMax,
   stickyThumb: params.get('debug') === '1' && params.get('stickythumb') === '1',
 })
-const touchPowerUi = createTouchPowerUi(document.getElementById('touch-power')!, {
-  canAim: () => host.session.canAim(),
-  read: () => host.session.pullState(),
-  begin: () => host.session.touchPull.begin(),
-  move: (r) => host.session.touchPull.move(r),
-  release: () => host.session.touchPull.release(),
-  cancel: () => host.session.touchPull.cancel(),
-  fineAim: () => host.session.fineAim,
-  toggleFineAim: () => host.session.toggleFineAim(),
-})
 bindCameraKey(cycleCam, blocked)
 bindHelpKey(() => openTour(), blocked)
 /**
@@ -545,7 +534,7 @@ const pad = createPadUi({
 })
 padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
-if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.touchLocked() || host.session.watchingOpponent() })
+if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.watchingOpponent() })
 let frames = 0
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,
@@ -595,7 +584,7 @@ const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
   trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!, document.getElementById('traj-verdict')),
   menuUp: () => menuUp, opponentOverview: (on: boolean) => { rig.opponentOverview = on },
-  chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi, touchPower: isNativeApp ? undefined : touchPowerUi,
+  chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt
   pocketMask: () => {
@@ -661,7 +650,7 @@ function frame(now: number): void {
     const a = host.session.action()
     if (!host.session.playing()) rig.follow(null)
     else if (a) rig.follow(a, host.session.fastest)
-    if (!session.touchLocked()) rig.update(dt)
+    rig.update(dt)
     // the stroke's result arrived: its pose is fixed, so the scoreboard's windows are written once now, before the glide
     const goal = rig.strokeGoal
     if (goal && !strokeGoalSeen && !hudHidden) sbMask.preview(goal)

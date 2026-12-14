@@ -63,7 +63,7 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
         return r.width > 0 && r.height > 0 ? r : null
       }
       const rects: DOMRect[] = []
-      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'shot-clock', 'prompt', 'hint', 'repick-hint', 'spin-ui', 'spin-reset', 'touch-rail', 'touch-hold', 'pad-power', 'actions', 'online-line', 'update-toast']) {
+      for (const id of ['menu-btn', 'hud-right', 'scoreboard', 'shot-clock', 'prompt', 'hint', 'repick-hint', 'spin-ui', 'spin-reset', 'pad-power', 'actions', 'online-line', 'update-toast']) {
         const r = shown(id)
         if (r) rects.push(r)
       }

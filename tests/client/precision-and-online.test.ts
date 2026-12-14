@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindPointer, type PointerDeps } from '../../client/src/input/pointer.ts'
 import { FINE, PULL_MAX } from '../../client/src/input/aim.ts'
-import { powerScrubScale } from '../../client/src/ui/touch-power.ts'
 import { bindCameraKey, bindCheatKey, bindCheatSwipe, CHEAT_SWIPE_WINDOW_MS } from '../../client/src/app/hud.ts'
 import { AIM_TIME, AiTurn, PULL_TIME, REMOTE_AIM_TIME, REMOTE_PULL_TIME } from '../../client/src/game/ai-turn.ts'
 import type { ShotPhase } from '../../client/src/game/controller.ts'
@@ -196,52 +195,6 @@ describe('keyboard X+C chord vs C camera and Shift isolation', () => {
     move3(320)
     up3(320)
     expect(cheats).toBe(2)
-  })
-
-  it('touch fine-aim toggle applies fine precision to single-finger turns and powerScrubScale steps down as thumb slides right', () => {
-    const canvas = new EventTarget() as unknown as HTMLCanvasElement
-    const turns: { angle: number; fine: boolean }[] = []
-    let fineOn = false
-    const deps: PointerDeps = {
-      canvas,
-      canAim: () => true,
-      aimCam: () => true,
-      cueBall: () => ({ x: 200, y: 200, r: 10 }),
-      cueOnScreen: () => null,
-      pullAxis: () => ({ back: { x: 0, y: 1 }, pxPerM: 200 }),
-      cloth: () => null,
-      cueSim: () => ({ x: 0, y: 0 }),
-      keysBusy: () => false,
-      fineAim: () => fineOn,
-      turn: (angle, fine) => turns.push({ angle, fine }),
-      beginPull: () => {},
-      pull: () => {},
-      release: () => {},
-      cancel: () => {},
-    }
-    bindPointer(deps)
-
-    // Normal single-finger touch drag -> fine = false
-    canvas.dispatchEvent(ptrEv('pointerdown', 400, 300, { pointerId: 1, pointerType: 'touch' }))
-    win.dispatchEvent(ptrEv('pointermove', 420, 300, { pointerId: 1, pointerType: 'touch' }))
-    win.dispatchEvent(ptrEv('pointerup', 420, 300, { pointerId: 1, pointerType: 'touch' }))
-    expect(turns.at(-1)?.fine).toBe(false)
-
-    // With fine-aim toggle active -> single-finger touch drag uses fine = true
-    fineOn = true
-    canvas.dispatchEvent(ptrEv('pointerdown', 400, 300, { pointerId: 2, pointerType: 'touch' }))
-    win.dispatchEvent(ptrEv('pointermove', 420, 300, { pointerId: 2, pointerType: 'touch' }))
-    win.dispatchEvent(ptrEv('pointerup', 420, 300, { pointerId: 2, pointerType: 'touch' }))
-    expect(turns.at(-1)?.fine).toBe(true)
-
-    // Power scrubbing scale
-    expect(powerScrubScale(0, false)).toBe(1)
-    expect(powerScrubScale(35, false)).toBe(1)
-    expect(powerScrubScale(36, false)).toBe(0.25)
-    expect(powerScrubScale(95, false)).toBe(0.25)
-    expect(powerScrubScale(96, false)).toBe(0.1)
-    expect(powerScrubScale(0, true)).toBe(0.25)
-    expect(powerScrubScale(100, true)).toBe(0.1)
   })
 })
 

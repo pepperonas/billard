@@ -1,4 +1,4 @@
-import { isPinch } from './pointer.ts'
+import { bothMoved, isPinch } from './pointer.ts'
 
 /**
  * Zoom by the mouse wheel (a trackpad pinch arrives as a wheel with Ctrl) and by a two-finger pinch on the table. It
@@ -72,8 +72,15 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
       if (origin && Math.hypot(pt.x - origin.x, pt.y - origin.y) > TWO_TAP_SLOP) twoTapMoved = true
       if (pts.size !== 2 || last === null || start === null) return
       const now = dist()
-      // only a real pinch (the same threshold the table input uses), not the jitter of a two-finger turn
-      if (!pinching && isPinch(start, now)) pinching = true
+      // only a real pinch (the same rule the table input uses): both fingers moved and their distance changed. A finger
+      // resting while the other pulls or turns (fine) is no pinch, however far the other one goes.
+      if (!pinching && isPinch(start, now)) {
+        const moved = [...pts.entries()].map(([id, q]) => {
+          const o = downAt.get(id)
+          return o ? Math.hypot(q.x - o.x, q.y - o.y) : 0
+        })
+        if (bothMoved(moved[0] ?? 0, moved[1] ?? 0)) pinching = true
+      }
       if (pinching && !d.blocked()) {
         const f = Math.min(1.35, Math.max(0.74, pinchFactor(last, now)))
         d.zoom(f)

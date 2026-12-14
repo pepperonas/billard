@@ -39,8 +39,9 @@ const de: GuideSection[] = [
       { p: 'Finger (Handy, Tablet)' },
       {
         ul: [
-          'Wischen: zielen. Das Fadenkreuz (oder zwei Finger) schaltet auf feines Zielen um.',
-          'Lege einen Finger auf „Halten“ und lass ihn dort. Zieh mit dem zweiten Finger den Kraftregler nach unten. Je weiter du ziehst, desto kräftiger wird der Stoß. Heb den zweiten Finger ab und tippe damit auf „Stoßen“. Hebst du stattdessen den ersten Finger von „Halten“, brichst du ab.',
+          'Wischen: zielen.',
+          'Leg einen Finger auf die weiße Kugel, zieh ihn nach hinten und lass los. Je weiter du ziehst, desto kräftiger wird der Stoß. Schiebst du den Finger zurück zur Kugel und lässt los, brichst du ab.',
+          'Ein zweiter Finger, der irgendwo liegen bleibt, macht Zielen und Ziehen fein: der erste bewegt dann nur noch ein Zehntel.',
           'Zwei Finger spreizen: zoomen (kurzer Zwei-Finger-Tipp setzt den Zoom zurück).',
         ],
       },
@@ -188,8 +189,9 @@ const en: GuideSection[] = [
       { p: 'Fingers (phone, tablet)' },
       {
         ul: [
-          'Swipe: aim. The crosshair on the left (or two fingers) switches to fine aiming.',
-          'Keep one finger on Hold. Pull the power slider down with a second finger and lift it. Then tap Strike with that finger. Lift the holding finger to cancel. Slide toward the center of the table for fine power control. Open ⋯ to switch sides or use one-hand mode.',
+          'Swipe: aim.',
+          'Put a finger on the cue ball, pull it back and let go. The further you pull, the harder the stroke. Push the finger back to the ball and let go to cancel.',
+          'A second finger resting anywhere makes aiming and pulling fine: the first one then moves only a tenth as much.',
           'Spread two fingers: zoom (two-finger tap resets zoom).',
         ],
       },

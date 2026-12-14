@@ -237,9 +237,6 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       canReplay: s.canReplay(),
       replaying: s.replaying,
       canAim,
-      fineAim: s.fineAim,
-      touchLocked: s.touchLocked(),
-      touchReady: s.touchLocked() && !s.pullState().cancel,
       spin: {
         x: spin.a,
         y: spin.b,
@@ -352,7 +349,6 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       pushNow()
     },
     setPaused(on: boolean) {
-      if (on) d.session().touchPull.cancel()
       d.setPaused(on)
       pushNow()
     },
@@ -366,30 +362,6 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     },
     toggleStealthLens() {
       d.toggleStealthLens()
-      pushNow()
-    },
-    toggleFineAim() {
-      d.session().toggleFineAim()
-      pushNow()
-    },
-    touchLock() {
-      d.session().touchPull.begin()
-      pushNow()
-    },
-    touchPower(ratio: number) {
-      d.session().touchPull.move(ratio)
-    },
-    touchFire(ratio?: number) {
-      d.session().touchPull.release(typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : undefined)
-      pushNow()
-    },
-    aimTurn(angle: number) {
-      if (typeof angle !== 'number' || !Number.isFinite(angle)) return
-      d.session().turnBy(angle)
-      pushNow()
-    },
-    touchCancel() {
-      d.session().touchPull.cancel()
       pushNow()
     },
     setHudTop(fraction: number) {

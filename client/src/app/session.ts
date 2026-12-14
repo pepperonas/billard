@@ -15,7 +15,6 @@ import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { returnOrder } from '../game/return-order.ts'
-import { mayTurn, touchRelease } from './touch-pull.ts'
 import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, padPercent, padPullNext, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepads } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
@@ -245,10 +244,8 @@ export function createSession(d: SessionDeps) {
     rollPrev = now
   }
   let gesture: PullGesture | null = null
-  let touchLocked = false
   let opponentStroke = false
   let keyPulling = false
-  let fineAim = false
   /** The cue ball in hand was picked up again by a pointer drag that is still on (the camera stays as it was). */
   let dragRepick = false
   let resetHeld = false
@@ -434,7 +431,6 @@ export function createSession(d: SessionDeps) {
       aimChanged()
     }
     strike = { t: 0, from: shownPull, ready: false, hit: false, power: shot.power, place: byAi && online ? input.place : undefined }
-    fineAim = false
     lastPower = shot.power
     strokeAim = { from: strike.place ?? cuePos(), to: contact ? (contact.kind === 'ball' ? contact.ball : contact.ghost) : null }
     aim.setPull(0)
@@ -501,7 +497,7 @@ export function createSession(d: SessionDeps) {
       gesture.move(m)
       aim.setPull(gesture.now)
     },
-    /** `atNow`: strike with the current pull, not the deepest (the Android cue bar). */
+    /** `atNow`: strike with the current pull, not the deepest (a finger: what it holds is what strikes). */
     release(atNow = false): void {
       const g = gesture
       gesture = null
@@ -519,7 +515,6 @@ export function createSession(d: SessionDeps) {
     },
     cancel(): void {
       gesture = null
-      touchLocked = false
       keyPulling = false
       aim.setPull(0)
     },
@@ -930,9 +925,8 @@ export function createSession(d: SessionDeps) {
     pointer = bindPointer(
       {
         canvas,
-        canAim: () => canAim() && !touchLocked,
+        canAim,
         keysBusy: () => keyPulling,
-        fineAim: () => fineAim,
         beginPull: (pxPerM) => pull.begin(tapGuard(pxPerM)),
         aimCam: () => rig.mode === 'aim',
         cueBall: cueOnScreen,
@@ -950,7 +944,7 @@ export function createSession(d: SessionDeps) {
           aimChanged()
         },
         pull: (m) => pull.move(m),
-        release: () => pull.release(),
+        release: (atNow) => pull.release(atNow === true),
         cancel: () => pull.cancel(),
         placing,
         place: placeAt,
@@ -1048,8 +1042,8 @@ export function createSession(d: SessionDeps) {
     const resetNow = it.reset && !resetHeld
     resetHeld = it.reset
     // + / − and the D-pad zoom the camera on now, in every phase (one doubling per 0.8 s held)
-    if (it.zoom && !touchLocked && !rig.opponentOverview && !d.blocked() && !d.lost()) rig.zoomBy(Math.pow(2, (it.zoom * dt) / ZOOM_DOUBLING))
-    if (!canAim() || touchLocked || pointer?.active()) {
+    if (it.zoom && !rig.opponentOverview && !d.blocked() && !d.lost()) rig.zoomBy(Math.pow(2, (it.zoom * dt) / ZOOM_DOUBLING))
+    if (!canAim() || pointer?.active()) {
       if (it.pull) needFresh = true
       if (keyPulling) pull.cancel()
       keyPulling = false
@@ -1234,8 +1228,7 @@ export function createSession(d: SessionDeps) {
      * A drag that picked the placed cue ball up again is on: the camera and its framing stay as they are until it is let
      * go (the place view would move the table under the finger).
      */
-    holdView: () => dragRepick || touchLocked,
-    touchLocked: () => touchLocked,
+    holdView: () => dragRepick,
     watchingOpponent: () => !d.oldCam && !replay && (aiOn() || (opponentStroke && (strike !== null || shots.playback !== null))),
     /** The computer is on turn (the person's input on the table is locked; the flow opens no dialog for it). */
     aiOwns: aiOn,
@@ -1348,50 +1341,6 @@ export function createSession(d: SessionDeps) {
     cueOnScreen,
     cueView,
     pullAxis,
-    /** Live pull fraction (0..1) and whether a pull gesture is active (for the touch power rail). */
-    pullState: () => ({
-      ratio: gesture !== null ? Math.min(1, Math.max(0, gesture.now / PULL_MAX)) : 0,
-      pulling: gesture !== null,
-      cancel: gesture !== null && gesture.now < gesture.min,
-    }),
-    /** Direct pull control from the touch power rail (ratio in 0..1). */
-    touchPull: {
-      begin: () => {
-        if (!canAim() || gesture !== null || keyPulling || pointer?.active()) return false
-        touchLocked = true
-        pull.begin(CANCEL_PULL)
-        return true
-      },
-      move: (ratio: number) => {
-        if (!touchLocked) return
-        if (!canAim()) {
-          pull.cancel()
-          return
-        }
-        pull.move(Math.min(1, Math.max(0, ratio)) * PULL_MAX)
-      },
-      /** With a ratio (the Android cue bar): strike with that pull, as the bar shows it; without: the deepest pull. */
-      release: (ratio?: number) => {
-        if (!touchLocked) return
-        touchLocked = false
-        const r = touchRelease(canAim(), ratio)
-        if (r.kind === 'cancel') pull.cancel()
-        else if (r.kind === 'deepest') pull.release()
-        else {
-          pull.move(r.pull)
-          pull.release(true)
-        }
-      },
-      cancel: () => { if (touchLocked) pull.cancel() },
-    },
-    get fineAim(): boolean {
-      return fineAim
-    },
-    toggleFineAim(): boolean {
-      fineAim = !fineAim
-      changed()
-      return fineAim
-    },
     action,
     /** The fastest ball's speed (m/s) as of the last `action` call. */
     get fastest(): number {
@@ -1399,19 +1348,13 @@ export function createSession(d: SessionDeps) {
     },
     /** The camera holds after a stroke (the place / call view waits for it). */
     camHeld: (): boolean => rig.holding,
-    /** Turns the aim by `angle` (rad, the Android fine wheel); only while the person on turn may aim. */
-    turnBy(angle: number): void {
-      if (!mayTurn({ interactive, canAim: canAim(), touchLocked })) return
-      turnAim(angle, false)
-      aimChanged()
-    },
     setSpin(a: number, b: number): void {
-      if (!interactive || locked() || touchLocked) return
+      if (!interactive || locked()) return
       aim.setSpin(a, b)
       aimChanged()
     },
     setElev(e: number): void {
-      if (!interactive || locked() || touchLocked) return
+      if (!interactive || locked()) return
       aim.setElev(e)
       aimChanged()
     },
@@ -1420,7 +1363,7 @@ export function createSession(d: SessionDeps) {
      * key 0 and the gamepad: only while aiming (`canAim`) — the panel and its button are hidden (`off`) otherwise.
      */
     resetSpin(): void {
-      if (!interactive || !canAim() || touchLocked) return
+      if (!interactive || !canAim()) return
       aim.reset()
       aimChanged()
     },

@@ -931,70 +931,10 @@ body.online { --banner-top: calc(var(--safe-t) + 112px); }
   .tv-label { font-size: 11px; }
 }
 
-/* Touch cue lock, power rail and deliberate strike. */
-.touch-power {
-  position: fixed; z-index: 6; left: max(8px, var(--safe-l)); right: max(8px, var(--safe-r));
-  top: 59%; transform: translateY(-50%);
-  display: none; align-items: flex-start; flex-direction: column; pointer-events: none;
-}
-.touch-power.right { align-items: flex-end; }
-.tp-rail {
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
-  width: 64px; padding: 5px; border-radius: 20px; box-sizing: border-box;
-  background: rgba(16, 13, 10, .62); border: 1px solid rgba(243, 239, 232, .18);
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  pointer-events: auto; touch-action: none;
-  transition: border-color .15s, background-color .15s, box-shadow .15s;
-}
-.touch-power.off { visibility: hidden; }
-.touch-power.pulling .tp-rail { background: rgba(16, 13, 10, .86); border-color: var(--line-gold); box-shadow: 0 6px 22px rgba(0, 0, 0, .5), 0 0 16px var(--accent-glow); }
-.touch-power.fine .tp-rail { border-color: var(--gold); }
-.touch-power .tp-hold, .touch-power .tp-fire, .touch-power .tp-options, .tp-options-panel button {
-  border: 1px solid var(--line-gold); border-radius: 12px; background: var(--panel); color: var(--ink);
-  min-height: 44px; padding: 0 7px; font: 650 11px/1.1 system-ui, sans-serif;
-  pointer-events: auto; touch-action: none;
-}
-.touch-power .tp-hold { position: absolute; right: 0; bottom: 4px; width: 72px; }
-.touch-power.right .tp-hold { left: 0; right: auto; }
-.touch-power .tp-hold[aria-pressed="true"], .touch-power .tp-fire:enabled { background: var(--gold); color: #141414; }
-.touch-power .tp-fire { position: absolute; left: 69px; bottom: 4px; min-width: 62px; }
-.touch-power.right .tp-fire { left: auto; right: 69px; }
-.touch-power .tp-fire:disabled { visibility: hidden; }
-.touch-power .tp-options { min-height: 28px; min-width: 44px; font-size: 17px; }
-.tp-options-panel { position: absolute; bottom: 0; left: 69px; min-width: 136px; }
-.touch-power.right .tp-options-panel { left: auto; right: 69px; }
-.tp-options-panel button { display: block; width: 100%; margin-top: 4px; }
-.tp-track-wrap { opacity: .55; }
-.touch-power.armed .tp-track-wrap { opacity: 1; }
-.tp-fine {
-  display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 999px;
-  background: rgba(255, 255, 255, .07); border: 1px solid rgba(243, 239, 232, .22); color: var(--ink-mute);
-  cursor: pointer; touch-action: manipulation; transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s;
-}
-.tp-fine.on {
-  background: var(--accent-soft); border-color: var(--gold); color: var(--gold);
-  box-shadow: 0 0 10px var(--accent-glow);
-}
-.tp-pct { font: 700 10.5px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--ink-mute); min-width: 3ch; text-align: center; }
-.tp-scale { font: 700 8.5px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--gold); min-height: 9px; text-align: center; letter-spacing: .02em; }
-.touch-power.pulling .tp-pct { color: var(--gold); }
-.tp-track { position: relative; width: 16px; height: min(176px, 28dvh); border-radius: 999px; background: rgba(255, 255, 255, .09); overflow: hidden; box-shadow: inset 0 1px 4px rgba(0, 0, 0, .55); }
-.tp-fill { position: absolute; inset: 0; transform-origin: top center; transform: scaleY(0); border-radius: 999px; background: linear-gradient(180deg, #62f5b8 0%, #f0c27a 45%, #ff8b3d 78%, #ff4f4f 100%); will-change: transform; }
-.tp-knob { position: absolute; left: 50%; top: 0; width: 26px; height: 11px; margin-left: -13px; border-radius: 999px; background: var(--gold); border: 1.5px solid #fff6e6; box-shadow: 0 2px 6px rgba(0, 0, 0, .55); pointer-events: none; will-change: transform; }
-.tp-track-wrap { position: relative; display: flex; justify-content: center; width: 52px; padding: 2px 0; }
-@media (any-pointer: coarse) {
-  .touch-power { display: flex; }
-}
-@media (max-height: 500px) and (any-pointer: coarse) {
-  .tp-track { height: min(124px, 30dvh); }
-  #touch-power .tp-hold { bottom: 56px; }
-}
-
 /* The Android shell draws the rest of the HUD over the WebView. */
 html.native-app #hud,
 html.native-app #modal-root,
 html.native-app #spin-ui,
-html.native-app #touch-power,
 html.native-app #actions,
 html.native-app #hint,
 html.native-app #repick-hint,
@@ -1011,7 +951,6 @@ html.native-app #traj-verdict {
   display: none !important;
 }
 
-.tour-practice { display: block; border: 0; width: 100%; height: 300px; }
 .tour-clip[hidden], .tour [hidden] { display: none; }
 
 /* Shared HUD finish. The small panels stay translucent over the cloth and its existing pocket masks. */

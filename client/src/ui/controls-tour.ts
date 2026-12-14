@@ -1,4 +1,4 @@
-import { currentLang, onLang, t, tf, type Key } from '../i18n.ts'
+import { onLang, t, tf, type Key } from '../i18n.ts'
 import type { PadVendor } from '../input/pad-nav.ts'
 import { openModal, type Modal } from './dialogs.ts'
 import { padLabels } from './hint.ts'
@@ -106,31 +106,6 @@ export function controlsTourDialog(o: { device: TourDevice; vendor: () => PadVen
   video.preload = 'auto'
   video.setAttribute('aria-hidden', 'true')
   stage.append(video)
-  let practice: HTMLIFrameElement | null = null
-  const stopPractice = () => {
-    practice?.remove()
-    practice = null
-    video.hidden = false
-  }
-  const tryIt = document.createElement('button')
-  tryIt.type = 'button'
-  tryIt.className = 'btn'
-  tryIt.addEventListener('click', () => {
-    if (practice) {
-      stopPractice()
-      if (!reducedMotion()) void video.play().catch(() => {})
-    } else {
-      video.pause()
-      video.hidden = true
-      practice = document.createElement('iframe')
-      practice.className = 'tour-practice'
-      practice.title = t('touch.practiceTitle')
-      practice.src = `./touch-practice.html?lang=${currentLang()}`
-      stage.append(practice)
-    }
-    tryIt.textContent = t(practice ? 'touch.watch' : 'touch.practice')
-  })
-
   const counter = document.createElement('p')
   counter.className = 'tour-count'
   const title = document.createElement('h3')
@@ -155,19 +130,15 @@ export function controlsTourDialog(o: { device: TourDevice; vendor: () => PadVen
     dots.append(b)
     return b
   })
-  body.append(tabs, stage, tryIt, counter, title, text, tip, dots)
+  body.append(tabs, stage, counter, title, text, tip, dots)
 
   const render = () => {
-    stopPractice()
     const s = TOUR_STEPS[step]!
-    tryIt.hidden = device !== 'touch' || s !== 'strike'
-    tryIt.textContent = t('touch.practice')
     const words = stepText(device, s, o.vendor())
     stage.classList.toggle('portrait', device === 'touch')
-    const localized = device === 'touch' && s === 'strike' && currentLang() === 'de'
-    const src = localized ? './help/touch-strike-de.mp4' : clipOf(device, s)
+    const src = clipOf(device, s)
     if (!video.src.endsWith(src.slice(1))) {
-      video.poster = localized ? './help/touch-strike-de.jpg' : posterOf(device, s)
+      video.poster = posterOf(device, s)
       video.src = src
       if (reducedMotion()) video.removeAttribute('autoplay')
       else void video.play().catch(() => {})
@@ -199,7 +170,6 @@ export function controlsTourDialog(o: { device: TourDevice; vendor: () => PadVen
     dismissible: true,
     onClose: () => {
       stopLanguageUpdates()
-      stopPractice()
       video.pause()
       video.removeAttribute('src')
       video.load()
