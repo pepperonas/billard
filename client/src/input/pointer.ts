@@ -127,7 +127,7 @@ type Drag =
   | { kind: 'place'; id: number }
   | { kind: 'move'; id: number; ball: number }
   /** `fine`: the pointer id of a second finger resting on the screen (fine while it is down), or null. */
-  | { kind: 'pull'; id: number; last: Px; pull: number; back: Px; pxPerM: number; touch: boolean; fine: number | null }
+  | { kind: 'pull'; id: number; from: Px; last: Px; pull: number; back: Px; pxPerM: number; touch: boolean; fine: number | null }
   | { kind: 'turn'; id: number; last: Px; lastT: number; lastCloth: Vec2 | null; touch: boolean }
   | { kind: 'two'; ids: [number, number]; d0: number; start: [Px, Px]; last: [Px, Px]; pinch: boolean }
 
@@ -235,6 +235,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       canvas.setPointerCapture?.(e.pointerId)
       e.preventDefault()
       drag.fine = e.pointerId
+      clearPress() // a second finger says: this is a pull, not a long press to pick the ball up
       return
     }
     if (drag && !(drag.kind === 'turn' && pts.size === 1)) return // a third finger, or a finger during a pull
@@ -251,7 +252,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     }
     if (grabsCue(p, isTouch)) {
       const ax = d.pullAxis()
-      drag = { kind: 'pull', id: e.pointerId, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM, touch: isTouch, fine: null }
+      drag = { kind: 'pull', id: e.pointerId, from: p, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM, touch: isTouch, fine: null }
       d.beginPull(ax.pxPerM)
       if (isTouch) haptic(6)
     } else drag = { kind: 'turn', id: e.pointerId, last: p, lastT: e.timeStamp || performance.now(), lastCloth: d.cloth(e), touch: isTouch }
@@ -272,11 +273,17 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
             // ball in hand: the long press picks the placed cue ball up again; the pull it started is dropped first
             // (a pull in progress refuses the pick-up)
             press = null
-            if (drag.kind === 'pull') d.cancel()
+            if (drag.kind === 'pull') {
+              endPull(drag)
+              d.cancel()
+            }
             if (!d.canRepick?.() || !repickDrag(id, at)) drag = null
             return
           }
-          if (drag.kind === 'pull') d.cancel()
+          if (drag.kind === 'pull') {
+            endPull(drag)
+            d.cancel()
+          }
           drag = { kind: 'move', id, ball: press.ball }
           press = null
           d.moveBall?.(ball, d.cloth({ clientX: at.x, clientY: at.y }), 'down')
@@ -316,7 +323,9 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       const m = drag.pull
       // a pull, however slow and small, is a stroke being drawn: the pending pick-up of the cue ball is off (from
       // REPICK_PULL_PX along the pull axis — below that a resting finger's jitter, which must not spoil a long press)
-      if (m * drag.pxPerM >= REPICK_PULL_PX && press?.repick && press.id === e.pointerId) clearPress()
+      // (on screen: a fine pull moves the finger as far as a normal one, it only adds less)
+      const along = (p.x - drag.from.x) * drag.back.x + (p.y - drag.from.y) * drag.back.y
+      if (along >= REPICK_PULL_PX && press?.repick && press.id === e.pointerId) clearPress()
       d.pull(m)
     } else if (drag.kind === 'turn' && e.pointerId === drag.id) {
       const nowT = e.timeStamp || performance.now()

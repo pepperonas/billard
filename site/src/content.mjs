@@ -32,7 +32,7 @@ export const CONTENT = {
       { k: '8-Ball & Snooker', v: 'Offizielle WPA-Regeln, Kneipenregeln und vollständiges 12-Fuß-Snooker mit 15 Roten, Farben, Free Ball und Miss.' },
       { k: 'Echte 3D-Physik', v: 'Gleiten, Rollen, Effet, Nachläufer, Rückläufer, Queue-Neigung, 7 Kameras, automatische Zeitlupe und Replay.' },
       { k: 'Lokal, KI & Online', v: '2 Spieler am Gerät, 4 KI-Stufen (Leicht bis Profi), freies Training oder Online-Duell per Raumcode und Link.' },
-      { k: 'Alle Geräte & Eingaben', v: 'Maus, Tastatur, Touch mit separater Stoßtaste sowie PlayStation- und Xbox-Controller.' },
+      { k: 'Alle Geräte & Eingaben', v: 'Maus, Tastatur, Touch (an der Kugel ziehen wie mit der Maus) sowie PlayStation- und Xbox-Controller.' },
     ],
     venues: {
       eyebrow: 'Atmosphäre',
@@ -77,8 +77,8 @@ export const CONTENT = {
         },
         {
           tag: 'Handy & Tablet',
-          title: 'Touch mit Fein-Modus',
-          text: 'Im Hoch- und Querformat mit einem Finger die Richtung halten, mit dem zweiten die Kraft dosieren und bewusst auf „Stoßen“ tippen. Dazu gibt es einen Einhand-Modus, Fein-Zielen, Zwei-Finger-Zoom und Effet.',
+          title: 'Touch wie mit der Maus',
+          text: 'Im Hoch- und Querformat den Finger auf die weiße Kugel legen, nach hinten ziehen und loslassen – wie mit der Maus. Ein zweiter Finger, der liegen bleibt, macht Zielen und Ziehen fein. Dazu Zwei-Finger-Zoom und Effet.',
         },
         {
           tag: 'Ohne Maus',
@@ -200,7 +200,7 @@ export const CONTENT = {
       { k: '8-Ball & Snooker', v: 'Official WPA rules, pub rules, and full 12-foot Snooker with 15 reds, colours, free ball, and miss.' },
       { k: 'Real 3D Physics', v: 'Sliding, rolling, side spin, follow, draw, cue elevation, 7 cameras, automatic slow motion, and replay.' },
       { k: 'Local, AI & Online', v: '2 players on one device, 4 AI levels (Easy to Pro), free practice, or instant online rooms via code/link.' },
-      { k: 'Every Device & Input', v: 'Mouse, keyboard, touch with a separate strike button, and PlayStation and Xbox controllers.' },
+      { k: 'Every Device & Input', v: 'Mouse, keyboard, touch (pull the cue ball back, just like the mouse), and PlayStation and Xbox controllers.' },
     ],
     venues: {
       eyebrow: 'Atmosphere',
@@ -245,8 +245,8 @@ export const CONTENT = {
         },
         {
           tag: 'Phone & Tablet',
-          title: 'Touch with Fine Precision',
-          text: 'In portrait or landscape, hold the aim with one finger, adjust the power with a second, then tap Strike. Includes a one-hand mode, fine aiming, pinch zoom, and spin.',
+          title: 'Touch Like the Mouse',
+          text: 'In portrait or landscape, put a finger on the cue ball, pull back and let go – just like the mouse. A second finger resting anywhere makes aiming and pulling fine. Plus pinch zoom and spin.',
         },
         {
           tag: 'No Mouse Needed',

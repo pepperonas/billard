@@ -112,7 +112,7 @@ export class PullGesture {
   release(): number | null {
     return this.now < this.min || this.max < this.min ? null : this.max
   }
-  /** The pull the finger is on now, or null under `min` (the Android cue bar: what it shows is what strikes). */
+  /** The pull the finger is on now, or null under `min` (a finger: what it holds is what strikes). */
   releaseNow(): number | null {
     return this.now < this.min ? null : this.now
   }

@@ -534,7 +534,7 @@ const pad = createPadUi({
 })
 padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
-if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.watchingOpponent() })
+if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.pulling || host.session.watchingOpponent() })
 let frames = 0
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,

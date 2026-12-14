@@ -10,16 +10,22 @@ const ev = (type: string, x: number, y: number, id: number, pointerType = 'touch
 describe('touch: pull at the cue ball, a resting second finger for fine', () => {
   let win: EventTarget & { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }
   beforeEach(() => {
-    win = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
+    // looked up at call time, so vi.useFakeTimers() reaches the pointer's long-press timers
+    const st = ((f: () => void, ms?: number) => setTimeout(f, ms)) as unknown as typeof setTimeout
+    const ct = ((h: ReturnType<typeof setTimeout>) => clearTimeout(h)) as typeof clearTimeout
+    win = Object.assign(new EventTarget(), { setTimeout: st, clearTimeout: ct })
     vi.stubGlobal('window', win)
     vi.stubGlobal('navigator', { vibrate: () => true })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  function setup(cue: { a: { x: number; y: number }; b: { x: number; y: number }; r: number } | null = null) {
+  function setup(cue: { a: { x: number; y: number }; b: { x: number; y: number }; r: number } | null = null, repickable = false) {
     const canvas = new EventTarget() as unknown as HTMLCanvasElement
-    const log = { pulls: [] as number[], releases: [] as (boolean | undefined)[], begins: 0, cancels: 0, turns: [] as { angle: number; fine: boolean }[] }
+    const log = { pulls: [] as number[], releases: [] as (boolean | undefined)[], begins: 0, cancels: 0, turns: [] as { angle: number; fine: boolean }[], repicks: 0 }
     const d: PointerDeps = {
+      canRepick: () => repickable,
+      repick: () => { log.repicks++; return true },
+      place: () => {},
       canvas,
       canAim: () => true,
       aimCam: () => true,
@@ -149,6 +155,43 @@ describe('touch: pull at the cue ball, a resting second finger for fine', () => 
     expect(log.turns.length).toBe(late)
   })
 
+  it('ball in hand: a fine pull (second finger down at once, slow) is never turned into a pick-up of the cue ball', () => {
+    vi.useFakeTimers()
+    try {
+      const { log, down, move, up } = setup(null, true)
+      down(200, 200, 1)
+      down(50, 50, 2)
+      for (let i = 1; i <= 6; i++) {
+        move(200, 200 + i, 1)
+        vi.advanceTimersByTime(150)
+      }
+      expect(log.repicks).toBe(0)
+      expect(log.cancels).toBe(0)
+      up(50, 50, 2)
+      move(200, 230, 1)
+      up(200, 230, 1)
+      expect(log.releases).toEqual([true])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ball in hand: two fingers on the placed cue ball held still never pick it up', () => {
+    vi.useFakeTimers()
+    try {
+      const { log, down, up } = setup(null, true)
+      down(200, 200, 1)
+      down(50, 50, 2)
+      vi.advanceTimersByTime(1500)
+      expect(log.repicks).toBe(0)
+      expect(log.cancels).toBe(0)
+      up(50, 50, 2)
+      up(200, 200, 1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('pointercancel mid touch pull cancels and strikes nothing', () => {
     const { log, down, move, cancel } = setup()
     down(200, 200, 1)
@@ -190,6 +233,31 @@ describe('zoom: a pinch needs both fingers to move', () => {
     down(200, 200, 1)
     down(60, 60, 2)
     for (let y = 210; y <= 400; y += 10) move(200, y, 1)
+    expect(zooms).toEqual([])
+  })
+
+  it('a finger that turned first, then rests, plus a second finger moving is no pinch', () => {
+    const { zooms, down, move } = setup()
+    down(300, 300, 1)
+    for (let x = 290; x >= 200; x -= 10) move(x, 300, 1)
+    down(100, 500, 2)
+    for (let y = 490; y >= 400; y -= 10) move(100, y, 2)
+    expect(zooms).toEqual([])
+  })
+
+  it('no pinch while a pull is held (blocked), even when the resting finger drifts', () => {
+    const canvas = new EventTarget() as unknown as HTMLCanvasElement
+    const zooms: number[] = []
+    let pulling = false
+    bindZoom(canvas, { zoom: (f) => zooms.push(f), blocked: () => pulling })
+    canvas.dispatchEvent(ev('pointerdown', 200, 200, 1))
+    pulling = true
+    canvas.dispatchEvent(ev('pointerdown', 60, 60, 2))
+    for (let y = 210; y <= 400; y += 10) win.dispatchEvent(ev('pointermove', 200, y, 1))
+    win.dispatchEvent(ev('pointermove', 68, 60, 2))
+    for (let y = 410; y <= 500; y += 10) win.dispatchEvent(ev('pointermove', 200, y, 1))
+    pulling = false
+    win.dispatchEvent(ev('pointermove', 200, 510, 1))
     expect(zooms).toEqual([])
   })
 

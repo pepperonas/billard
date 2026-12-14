@@ -38,6 +38,8 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
   let last: number | null = null
   let start: number | null = null
   let pinching = false
+  /** The second finger landed while blocked (a pull held): no pinch from these two fingers until one lifts. */
+  let spoiled = false
   let twoTapStart: number | null = null
   let twoTapMoved = false
   const dist = () => {
@@ -52,8 +54,11 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
       pts.set(e.pointerId, pt)
       downAt.set(e.pointerId, pt)
       if (pts.size === 2) {
+        // both fingers count their movement from here: a finger that turned before and rests now is resting
+        for (const [id, q] of pts) downAt.set(id, q)
         start = last = dist()
         pinching = false
+        spoiled = d.blocked()
         twoTapStart = performance.now()
         twoTapMoved = false
       } else if (pts.size > 2) {
@@ -74,7 +79,7 @@ export function bindZoom(canvas: HTMLCanvasElement, d: { zoom(f: number): void; 
       const now = dist()
       // only a real pinch (the same rule the table input uses): both fingers moved and their distance changed. A finger
       // resting while the other pulls or turns (fine) is no pinch, however far the other one goes.
-      if (!pinching && isPinch(start, now)) {
+      if (!pinching && !spoiled && isPinch(start, now)) {
         const moved = [...pts.entries()].map(([id, q]) => {
           const o = downAt.get(id)
           return o ? Math.hypot(q.x - o.x, q.y - o.y) : 0

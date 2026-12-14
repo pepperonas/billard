@@ -377,9 +377,9 @@ fun GuideDialog(de: Boolean, onClose: () -> Unit, onTour: () -> Unit = {}) {
         GuideBlock(
             title = if (de) "Steuerung am Smartphone" else "Smartphone Controls",
             text = if (de) {
-                "• Wischen auf dem Tisch: Zielen (Fadenkreuz links oder zwei Finger: fein zielen)\n• Einen Finger auf „Halten“ lassen. Mit dem zweiten den Kraftregler nach unten ziehen und abheben. Dann mit diesem Finger auf „Stoßen“ tippen. Den Haltefinger abheben bricht ab. Unter ⋯ findest du den Einhand-Modus und die Reglerseite.\n• Zwei Finger: Zoomen (Doppeltipp mit 2 Fingern setzt Zoom zurück)\n• Weiße Kugel unten rechts: Effet (Spin) & Queue-Neigung einstellen"
+                "• Wischen auf dem Tisch: Zielen\n• Finger auf die weiße Kugel legen, nach hinten ziehen und loslassen: Stoßen. Je weiter, desto kräftiger. Zurück zur Kugel schieben und loslassen bricht ab.\n• Ein zweiter Finger, der irgendwo liegen bleibt: Zielen und Ziehen werden fein\n• Zwei Finger: Zoomen (Doppeltipp mit 2 Fingern setzt Zoom zurück)\n• Weiße Kugel unten rechts: Effet (Spin) & Queue-Neigung einstellen"
             } else {
-                "• Drag on the table: Aim (left crosshair or two fingers: fine aim)\n• Keep one finger on Hold. Pull the power slider down with a second finger and lift it. Then tap Strike with that finger. Lift the holding finger to cancel. Open ⋯ to switch sides or use one-hand mode.\n• Two fingers: Pinch to zoom (two-finger tap resets zoom)\n• Bottom-right cue ball: Adjust spin (english) & cue elevation"
+                "• Swipe on the table: Aim\n• Put a finger on the cue ball, pull back and let go: Strike. The further, the harder. Push back to the ball and let go to cancel.\n• A second finger resting anywhere: fine aiming and pulling\n• Two fingers: Pinch to zoom (two-finger tap resets zoom)\n• Bottom-right cue ball: Adjust spin (english) & cue elevation"
             },
         )
         GuideBlock(
