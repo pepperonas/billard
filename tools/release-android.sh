@@ -118,4 +118,6 @@ scp -q "$OUT/billard-download-latest.conf" "$HOST:/etc/nginx/snippets/.billard-d
 ssh "$HOST" "set -e; mv -f /etc/nginx/snippets/.billard-download-latest.conf.new $SNIPPET && nginx -t && systemctl reload nginx"
 # Prune APKs beyond newest 5
 ssh "$HOST" "cd $DL && ls -1t billard-*.apk 2>/dev/null | tail -n +6 | xargs -r rm -f --"
+# The landing page names the APK version: rebuild and upload it with the new latest.json.
+deploy/push-site.sh "$HOST"
 echo "release: live at https://billard.celox.io/download/$NAME"

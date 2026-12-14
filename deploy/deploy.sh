@@ -87,13 +87,8 @@ rsync -az --delete-after --delay-updates --exclude=/assets/ dist/ "$HOST:$DIR/di
 remote "chown -R root:billard $DIR/dist && chmod -R u=rwX,g=rX,o= $DIR/dist"
 remote "bash -s -- $DIR" < deploy/prune-assets.sh
 
-# Deploy bilingual landing page (site/dist -> /opt/billard/site/)
-remote "mkdir -p $DIR/site/site $DIR/site/en $DIR/download"
-echo "+ rsync -az --delay-updates site/dist/site/ $HOST:$DIR/site/site/" >&2
-rsync -az --delay-updates site/dist/site/ "$HOST:$DIR/site/site/"
-echo "+ rsync -az --delete-after --delay-updates --exclude=/site/ site/dist/ $HOST:$DIR/site/" >&2
-rsync -az --delete-after --delay-updates --exclude=/site/ site/dist/ "$HOST:$DIR/site/"
-remote "chmod o+x $DIR && chown -R root:billard $DIR/site $DIR/download && chmod -R u=rwX,g=rX,o=rX $DIR/site $DIR/download"
+# Landing page (shows the Android version from site/release/latest.json).
+deploy/push-site.sh "$HOST"
 
 if [[ "${1:-}" == "setup" || "${1:-}" == "nginx" ]]; then
   copy deploy/billard.celox.io.conf /etc/nginx/sites-available/billard.celox.io

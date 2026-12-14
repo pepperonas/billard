@@ -36,3 +36,19 @@ describe('android-due: deploy.sh runs it after the web is live', () => {
     expect(script.indexOf('android-due.mjs')).toBeGreaterThan(script.indexOf('"${URL}play/'))
   })
 })
+
+describe('landing page: rebuilt whenever the APK changes', () => {
+  const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8')
+  it('deploy.sh and release-android.sh both upload it through deploy/push-site.sh', () => {
+    expect(read('deploy/deploy.sh')).toMatch(/^deploy\/push-site\.sh "\$HOST"$/m)
+    const release = read('tools/release-android.sh')
+    expect(release).toMatch(/^deploy\/push-site\.sh "\$HOST"$/m)
+    // after latest.json is written and uploaded, so the page shows the new version
+    expect(release.indexOf('deploy/push-site.sh "$HOST"')).toBeGreaterThan(release.indexOf('mv -f .latest.json.part latest.json'))
+  })
+  it('push-site.sh builds the page before it uploads it', () => {
+    const s = read('deploy/push-site.sh')
+    expect(s.indexOf('node site/build.mjs site/dist')).toBeGreaterThan(-1)
+    expect(s.indexOf('node site/build.mjs site/dist')).toBeLessThan(s.indexOf('rsync'))
+  })
+})
