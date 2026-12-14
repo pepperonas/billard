@@ -137,7 +137,7 @@ fun CueBar(
                     }
                 },
         ) {
-            Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 2.dp)) {
+            Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(50))) {
                 val w = size.width
                 val h = size.height
                 val z = CueBarMath.zonePx(h, minZonePx).coerceAtMost(h)
@@ -224,7 +224,15 @@ fun FineWheel(de: Boolean, onTurn: (Float) -> Unit, modifier: Modifier = Modifie
                 x += step
             }
         }
-        Text(if (de) "‹  fein  ›" else "‹  fine  ›", color = p.ink.copy(alpha = .85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Surface(shape = RoundedCornerShape(10.dp), color = Color(0xE6100D0B)) {
+            Text(
+                if (de) "‹  fein  ›" else "‹  fine  ›",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                color = p.ink,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 
