@@ -15,6 +15,7 @@ import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { returnOrder } from '../game/return-order.ts'
+import { mayTurn, touchRelease } from './touch-pull.ts'
 import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, padPercent, padPullNext, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
 import { pollGamepads } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
@@ -1373,16 +1374,13 @@ export function createSession(d: SessionDeps) {
       release: (ratio?: number) => {
         if (!touchLocked) return
         touchLocked = false
-        if (!canAim()) {
-          pull.cancel()
-          return
+        const r = touchRelease(canAim(), ratio)
+        if (r.kind === 'cancel') pull.cancel()
+        else if (r.kind === 'deepest') pull.release()
+        else {
+          pull.move(r.pull)
+          pull.release(true)
         }
-        if (ratio === undefined) {
-          pull.release()
-          return
-        }
-        pull.move(Math.min(1, Math.max(0, ratio)) * PULL_MAX)
-        pull.release(true)
       },
       cancel: () => { if (touchLocked) pull.cancel() },
     },
@@ -1403,7 +1401,7 @@ export function createSession(d: SessionDeps) {
     camHeld: (): boolean => rig.holding,
     /** Turns the aim by `angle` (rad, the Android fine wheel); only while the person on turn may aim. */
     turnBy(angle: number): void {
-      if (!interactive || !canAim() || touchLocked) return
+      if (!mayTurn({ interactive, canAim: canAim(), touchLocked })) return
       turnAim(angle, false)
       aimChanged()
     },

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,6 +100,8 @@ fun CueBar(
                 .width(CUE_BAR_WIDTH)
                 .align(if (left) Alignment.TopStart else Alignment.TopEnd)
                 .onSizeChanged { barPx = it.height.toFloat() }
+                // The bar runs along the screen edge: a pull must never turn into Android's back gesture.
+                .systemGestureExclusion()
                 .semantics { contentDescription = if (de) "Queue: oben anfassen und nach unten ziehen, loslassen stößt" else "Cue: grab at the top, pull down, let go to strike" }
                 .pointerInput(barPx, minZonePx) {
                     awaitEachGesture {
