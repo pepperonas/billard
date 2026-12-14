@@ -317,7 +317,7 @@ private fun BillardApp(
                         onFineAim = { engine.toggleFineAim() },
                         onTouchLock = { engine.touchLock() },
                         onTouchPower = { engine.touchPower(it) },
-                        onTouchFire = { engine.touchFire() },
+                        onTouchFire = { engine.touchFire(1f) },
                         onTouchCancel = { engine.touchCancel() },
                         onSetSpin = { x, y -> engine.setSpin(x, y) },
                         onSetElev = { engine.setElevation(it) },

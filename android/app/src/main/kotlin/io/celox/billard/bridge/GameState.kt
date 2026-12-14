@@ -185,7 +185,10 @@ class GameEngineController {
     fun toggleFineAim() = eval("window.__billardNative&&window.__billardNative.toggleFineAim()")
     fun touchLock() = eval("window.__billardNative&&window.__billardNative.touchLock()")
     fun touchPower(ratio: Float) = eval("window.__billardNative&&window.__billardNative.touchPower($ratio)")
-    fun touchFire() = eval("window.__billardNative&&window.__billardNative.touchFire()")
+    /** Strikes with the pull the finger is on now (0..1, the cue bar), not the deepest one. */
+    fun touchFire(ratio: Float) = eval("window.__billardNative&&window.__billardNative.touchFire($ratio)")
+    /** Turns the aim by [angle] rad (the fine wheel). */
+    fun aimTurn(angle: Float) = eval("window.__billardNative&&window.__billardNative.aimTurn($angle)")
     fun touchCancel() = eval("window.__billardNative&&window.__billardNative.touchCancel()")
     fun toggleReplay() = eval("window.__billardNative&&window.__billardNative.toggleReplay()")
     fun toggleStealthLens() = eval("window.__billardNative&&window.__billardNative.toggleStealthLens()")
