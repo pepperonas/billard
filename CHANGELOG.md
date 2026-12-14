@@ -2,6 +2,13 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.28.0] - 2026-12-14
+
+### Changed
+- Android app: a stroke takes one finger. Grab the cue at the top of the power bar, pull it down for power and let go to strike; the stroke uses the power shown where you let go. Slide back up into the marked area and let go there to cancel. A touch further down the bar does nothing. The old hold-and-strike buttons, the one-hand mode and the crosshair are gone.
+- Android app: a fine wheel at the bottom turns the aim ten times slower than a swipe on the table.
+- Android app: the power bar sits on the right; a setting moves it to the left. The help and the practice show the new controls.
+
 ## [1.27.0] - 2026-12-13
 
 ### Added
