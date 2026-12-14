@@ -176,6 +176,21 @@ describe('touch: pull at the cue ball, a resting second finger for fine', () => 
     }
   })
 
+  it('ball in hand: a slow Shift (fine) mouse pull counts its travel on screen, not the scaled pull', () => {
+    vi.useFakeTimers()
+    try {
+      const { log, down } = setup(null, true)
+      down(200, 200, 1, 'mouse')
+      for (let i = 1; i <= 6; i++) {
+        win.dispatchEvent(Object.assign(ev('pointermove', 200, 200 + i, 1, 'mouse'), { shiftKey: true }))
+        vi.advanceTimersByTime(150)
+      }
+      expect(log.repicks).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('ball in hand: two fingers on the placed cue ball held still never pick it up', () => {
     vi.useFakeTimers()
     try {
