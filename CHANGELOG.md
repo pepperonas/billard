@@ -2,6 +2,21 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.32.0] - 2026-12-31
+
+### Added
+- Player statistics: win rate, streaks, pot rate, fouls, play time, results by game and opponent, the last 20 games, the trend over time and the last 100 games, for every player profile.
+- The start menu has a "same as last time" button.
+- The pint on the dive bar's rail is no longer just decoration.
+
+### Changed
+- Potted balls are computed all the way: over the edge, off the leather, through the pocket, along the gully inside the table and down the ball return, where they knock against the balls lying there. No two pots look the same, and a far pocket takes longer than a near one. In snooker they pile up in the net.
+- The start menu is redesigned: games, rooms and opponents are picked by picture, and it fits the window without scrolling on computers and phones. Pause menu, settings and achievements follow its look.
+- The website is new.
+
+### Fixed
+- Signing in with many player profiles could fail because the upload was too large.
+
 ## [1.31.0] - 2026-12-31
 
 ### Added

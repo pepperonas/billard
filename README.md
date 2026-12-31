@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://billard.celox.io"><img src="docs/screenshots/pool-film-ultra.png" alt="Ein Pool-Tisch im dunklen Club – zum Spiel auf billard.celox.io" width="100%"></a>
+<a href="https://billard.celox.io"><img src="docs/screenshots/pool-club.jpg" alt="Ein Pool-Tisch im dunklen Club – zum Spiel auf billard.celox.io" width="100%"></a>
 
 # 🎱 Billard
 
@@ -16,17 +16,17 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1444](https://img.shields.io/badge/Unit--Tests-1444-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 37,3k](https://img.shields.io/badge/Codezeilen-37%2C3k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 25,6k](https://img.shields.io/badge/Testcode-25%2C6k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 107](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-107-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1464](https://img.shields.io/badge/Unit--Tests-1464-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 39,7k](https://img.shields.io/badge/Codezeilen-39%2C7k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 25,9k](https://img.shields.io/badge/Testcode-25%2C9k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 110](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-110-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.31.0" src="https://img.shields.io/badge/Version-1.31.0-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.32.0" src="https://img.shields.io/badge/Version-1.32.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -109,8 +109,12 @@ Billard ist ein Hobbyprojekt, das ziemlich ernst genommen wurde. Jeder Stoß lä
 
 <p align="center">
   <img src="docs/sicht/drop/strip-pool-corner-tv-1440.jpg" alt="Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander" width="100%">
-  <br><sub>Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander: sie folgt ihrem Einlaufwinkel bis zur Lippenkante, fällt mit Schwerkraft und federt unten kurz auf der Auskleidung ab.</sub>
+  <br><sub>Eine Kugel fällt in die Ecktasche, zehn Bilder nacheinander. Kante, Leder, Taschenboden und der Weg durch den Tisch sind berechnet, nicht abgespielt: Tempo, Winkel und Drall entscheiden, wie sie fällt.</sub>
 </p>
+
+| | |
+|---|---|
+| ![Startmenü: Spiel, Raum und Gegner werden über Bilder gewählt](docs/screenshots/menue.jpg) | ![Statistik eines Spielers: Siegquote, Lochquote, die letzten 20 Partien und die Entwicklung](docs/screenshots/statistik.jpg) |
 
 | Club | Miami Vice | Rocker-Kneipe |
 |---|---|---|
@@ -124,9 +128,9 @@ Im Club bewegen sich Flammen und Glut im Kamin. In Miami läuft eine Lightshow: 
 
 | | |
 |---|---|
-| ![Die Kugelrückgabe unter der Kopfbande, sechs versenkte Kugeln in der Reihenfolge, in der sie gefallen sind](docs/screenshots/pool-kugelrueckgabe.jpg) | ![Drei Rote im Netz einer Snooker-Ecktasche, übereinander gestapelt](docs/screenshots/snooker-netz.jpg) |
-| <sub>**Kugelrückgabe (Pool):** die versenkten Kugeln rollen unter der Kopfbande in den Holzkasten, in der Reihenfolge, in der sie gefallen sind.</sub> | <sub>**Netz (Snooker):** Kugeln in einer Tasche stapeln sich, ohne sich zu durchdringen, und bleiben über mehrere Stöße liegen.</sub> |
-| ![Zielkamera mit Controller: die Queue steht um die eingestellte Kraft zurückgezogen, darüber „Kraft 60 %“](docs/screenshots/controller-kraft.jpg) | ![Snooker im Club](docs/screenshots/snooker-film.png) |
+| ![Die Kugelrückgabe unter der Kopfbande, vier versenkte Kugeln lehnen versetzt aneinander](docs/screenshots/pool-kugelrueckgabe.jpg) | ![Drei Rote im Netz einer Snooker-Ecktasche, übereinander gestapelt](docs/screenshots/snooker-netz.jpg) |
+| <sub>**Kugelrückgabe (Pool):** die versenkten Kugeln rollen durch den Tisch in den Holzkasten und stoßen an die, die schon da liegen. Von einer fernen Tasche dauert das länger als von einer nahen.</sub> | <sub>**Netz (Snooker):** Kugeln in einer Tasche stapeln sich, ohne sich zu durchdringen, und bleiben über mehrere Stöße liegen.</sub> |
+| ![Zielkamera mit Controller: die Queue steht um die eingestellte Kraft zurückgezogen, darüber „Kraft 60 %“](docs/screenshots/controller-kraft.jpg) | ![Snooker im Club](docs/screenshots/snooker-club.jpg) |
 | <sub>**Controller:** Kraft mit Stick oder Steuerkreuz einstellen, dann A bzw. ✕ antippen. Die Queue zeigt den Ausholweg.</sub> | <sub>**Snooker im Club:** Tuch, lackiertes Kirschholz, Lampe und Bar.</sub> |
 | ![Das Dreieck aus der Nähe](docs/screenshots/pool-rack.png) | ![Die Zielkamera hinter dem Spielball](docs/screenshots/pool-cam-aim.png) |
 
