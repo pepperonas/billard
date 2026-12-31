@@ -1,7 +1,12 @@
-import type { Game } from '../../../shared/game/index.ts'
-import type { Table, Vec2 } from '../../../shared/sim/index.ts'
+import { bankPoint, pocketAim, rails } from '../../../shared/ai/geometry.ts'
+import { ballsOn } from '../../../shared/ai/candidates.ts'
+import { minElevation, type Game } from '../../../shared/game/index.ts'
+import type { Shot, Table, Vec2 } from '../../../shared/sim/index.ts'
 import { firstContact } from './predict.ts'
-import type { ShotVerdict } from './trajectory.ts'
+import { quickVerdict, type ShotVerdict } from './trajectory.ts'
+
+/** What is known about the current aim: `unknown` while its simulation is still running. */
+export type AimVerdict = ShotVerdict | 'unknown'
 
 const FINE_FACTOR = 0.1
 
@@ -17,14 +22,16 @@ export type HazardZone = {
   severity: 'foul' | 'skull'
 }
 
-/** Magnetic pull-in zone (±6.6°), lock-in (±3.0°), and hold before clean release (±4.9°). */
-export const SNAP_ATTRACT = 0.115
-export const SNAP_ENTER = 0.052
-export const SNAP_EXIT = 0.085
+/** Magnetic pull-in zone (±7.7°), lock-in (±3.3°), and hold before clean release (±5.3°). */
+export const SNAP_ATTRACT = 0.135
+export const SNAP_ENTER = 0.058
+export const SNAP_EXIT = 0.092
 
-/** Detent hold for any physics-verified hit (bank/combo/cut shot, ±3.9°) and free-move margin after release. */
-export const VERDICT_EXIT = 0.068
+/** Detent hold for any physics-verified hit (bank/combo/cut shot, ±4.3°) and free-move margin after release. */
+export const VERDICT_EXIT = 0.075
 const RELEASE_CLEAR = 0.045
+/** Two targets closer than this (rad) are the same line. */
+const SAME_TARGET = 0.003
 
 /** Tactile resistance barrier when pushing into a foul (~2.75°) or illegal 8-ball skull (~4.3°). */
 export const FOUL_BARRIER = 0.048
@@ -37,44 +44,95 @@ function wrapAngle(a: number): number {
   return d
 }
 
-/** Ball IDs the active player is allowed to hit first (all object balls in training). */
-export function legalTargetIds(game: Game, training: boolean): Set<number> {
-  const onTable = game.world.balls.filter((b) => b.id !== 0 && !b.potted)
-  if (training) return new Set(onTable.map((b) => b.id))
+const dirFromAngle = (a: number): Vec2 => ({ x: Math.cos(a), y: Math.sin(a) })
+
+/**
+ * Ball IDs the active player is allowed to hit first (all object balls in training). A nominated snooker colour is the
+ * only colour on; on a free ball it counts beside the ball that is on anyway.
+ */
+export function legalTargetIds(game: Game, training: boolean, nominated: number | null = null): Set<number> {
+  if (training) return new Set(game.world.balls.filter((b) => b.id !== 0 && !b.potted).map((b) => b.id))
+  const on = ballsOn(game)
   const r = game.rules
-  if (r.kind === '8ball') {
-    if (r.phase === 'open' || r.phase === 'break') return new Set(onTable.filter((b) => b.id !== 8).map((b) => b.id))
-    const grp = r.groups[r.turn]
-    if (!grp) return new Set(onTable.filter((b) => b.id !== 8).map((b) => b.id))
-    const mine = onTable.filter((b) => (grp === 'solids' ? b.id >= 1 && b.id <= 7 : b.id >= 9 && b.id <= 15))
-    return new Set((mine.length > 0 ? mine : onTable.filter((b) => b.id === 8)).map((b) => b.id))
-  }
-  // snooker
-  if (r.on === 'red') return new Set(onTable.filter((b) => b.id >= 1 && b.id <= 15).map((b) => b.id))
-  if (r.on === 'colour') return new Set(onTable.filter((b) => b.id >= 16).map((b) => b.id))
-  return new Set(onTable.filter((b) => b.id === r.on).map((b) => b.id))
+  if (r.kind !== 'snooker' || nominated === null) return new Set(on)
+  if (r.freeBall) return new Set(on.filter((id) => id === nominated || id === r.on || (r.on === 'red' && id <= 15)))
+  return new Set(r.on === 'colour' ? on.filter((id) => id === nominated) : on)
 }
+
+type RawCandidate = {
+  angle: number
+  dir: Vec2
+  ballId: number
+  ease: number
+  sinCut: number
+}
+
+/** The stroke the targets are verified for: power, spin and the wished elevation (the cue is lifted where it must be). */
+export type ShotBase = Omit<Shot, 'dir'>
+
+/** At most this many candidates are verified by simulation, the easiest first. */
+const MAX_VERIFIED = 9
+/** The potting window moves by this much (rad per unit of side spin) against the spin: squirt less swerve, measured. */
+const SPIN_SHIFT = -0.03
+/** Offsets (rad) tried round the expected angle: the window is only a few milliradians wide. */
+const PROBES = [0, 0.0025, -0.0025, 0.005, -0.005, 0.008, -0.008, 0.012, -0.012, 0.017, -0.017]
+/** Step (rad) of the search for the window's edges, and how many steps it goes to each side. */
+const EDGE_STEP = 0.002
+const EDGE_STEPS = 3
 
 /**
  * Computes clear ghost-ball pocket aim angles for every legal target ball and pocket:
  * cue ball has unobstructed line of sight to the ghost ball, cut angle < ~82°, and the
- * object ball has a clear path to the pocket.
+ * object ball has a clear path to the pocket mouth (`pocketAim`).
+ *
+ * With `shotBase` the easiest candidates (plus unobstructed one-cushion banks) are played through the simulation: only
+ * angles that really pot are returned, centred in their potting window. That takes many simulations — the page runs it
+ * as `snapTargetSteps` in the preview worker.
  */
-export function computeSnapTargets(game: Game, table: Table, cuePos: Vec2, training: boolean, calledPocket: number | null = null): SnapTarget[] {
-  const legal = legalTargetIds(game, training)
+export function computeSnapTargets(
+  game: Game,
+  table: Table,
+  cuePos: Vec2,
+  training: boolean,
+  calledPocket: number | null = null,
+  shotBase?: ShotBase,
+  nominated: number | null = null,
+): SnapTarget[] {
+  const steps = snapTargetSteps(game, table, cuePos, training, calledPocket, shotBase, nominated)
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
+/** `computeSnapTargets` in steps: yields after every simulation. */
+export function* snapTargetSteps(
+  game: Game,
+  table: Table,
+  cuePos: Vec2,
+  training: boolean,
+  calledPocket: number | null = null,
+  shotBase?: ShotBase,
+  nominated: number | null = null,
+): Generator<void, SnapTarget[]> {
+  const legal = legalTargetIds(game, training, nominated)
   const balls = game.world.balls.map((b) => (b.id === 0 ? { ...b, p: { x: cuePos.x, y: cuePos.y }, potted: false } : b))
   const R = table.R
-  const out: SnapTarget[] = []
+  const cands: RawCandidate[] = []
+  const tableRails = shotBase ? rails(table) : []
+
   for (const b of balls) {
     if (!legal.has(b.id) || b.potted) continue
+    const others = balls.filter((o) => o.id !== 0 && o.id !== b.id && !o.potted)
     for (let pkIdx = 0; pkIdx < table.pockets.length; pkIdx++) {
       // When the 8-ball is on in 8-ball match play, only snap onto the called pocket
       if (!training && game.rules.kind === '8ball' && b.id === 8 && calledPocket !== null && pkIdx !== calledPocket) continue
       const pk = table.pockets[pkIdx]!
-      const px = pk.c.x - b.p.x
-      const py = pk.c.y - b.p.y
+      const aim = pocketAim(table, pk)
+      const px = aim.x - b.p.x
+      const py = aim.y - b.p.y
       const pDist = Math.hypot(px, py)
-      if (pDist < R) continue
+      if (pDist < R * 0.5) continue
       const ux = px / pDist
       const uy = py / pDist
       // ghost ball centre
@@ -85,19 +143,111 @@ export function computeSnapTargets(game: Game, table: Table, cuePos: Vec2, train
       const gDist = Math.hypot(dx, dy)
       if (gDist < 1e-4) continue
       const dir = { x: dx / gDist, y: dy / gDist }
+      const cutDot = dir.x * ux + dir.y * uy
       // cut angle check (dot > 0.14 => < ~82°)
-      if (dir.x * ux + dir.y * uy < 0.14) continue
-      // cue ball must hit this object ball first
-      const c1 = firstContact({ balls }, table, 0, dir, cuePos)
-      if (!c1 || c1.kind !== 'ball' || c1.id !== b.id) continue
-      // object ball path to pocket must not be blocked by another ball
-      const others = balls.filter((o) => o.id !== 0 && o.id !== b.id && !o.potted)
-      const c2 = firstContact({ balls: [b, ...others] }, table, b.id, { x: ux, y: uy }, b.p)
-      if (c2 && c2.kind === 'ball' && c2.t < pDist - R) continue
-      out.push({ angle: Math.atan2(dir.y, dir.x), dir, ballId: b.id })
+      if (cutDot >= 0.14) {
+        // cue ball must hit this object ball first
+        const c1 = firstContact({ balls }, table, 0, dir, cuePos)
+        if (c1 && c1.kind === 'ball' && c1.id === b.id) {
+          // object ball path to pocket mouth must not be blocked by another ball or jaw/rail
+          const c2 = firstContact({ balls: [b, ...others] }, table, b.id, { x: ux, y: uy }, b.p)
+          const ballBlocked = c2 && c2.kind === 'ball' && c2.t < pDist - R
+          const jawBlocked = c2 && c2.kind === 'cushion' && c2.t < pDist - pk.r * 1.15
+          if (!ballBlocked && !jawBlocked) {
+            const ease = cutDot / (1 + (gDist + pDist) / 1.5)
+            const sinCut = ux * dir.y - uy * dir.x
+            cands.push({ angle: Math.atan2(dir.y, dir.x), dir, ballId: b.id, ease, sinCut })
+          }
+        }
+      }
+
+      // Unobstructed 1-cushion bank candidates (only when physics verification is active)
+      if (shotBase) {
+        for (const r of tableRails) {
+          const q = bankPoint(table, b.p, aim, r)
+          if (!q) continue
+          const bx = q.x - b.p.x
+          const by = q.y - b.p.y
+          const bDist = Math.hypot(bx, by)
+          if (bDist < R) continue
+          const bux = bx / bDist
+          const buy = by / bDist
+          const bgx = b.p.x - bux * 2 * R
+          const bgy = b.p.y - buy * 2 * R
+          const bdx = bgx - cuePos.x
+          const bdy = bgy - cuePos.y
+          const bgDist = Math.hypot(bdx, bdy)
+          if (bgDist < 1e-4) continue
+          const bdir = { x: bdx / bgDist, y: bdy / bgDist }
+          const bCut = bdir.x * bux + bdir.y * buy
+          if (bCut < 0.22) continue
+          const bc1 = firstContact({ balls }, table, 0, bdir, cuePos)
+          if (!bc1 || bc1.kind !== 'ball' || bc1.id !== b.id) continue
+          const bc2 = firstContact({ balls: [b, ...others] }, table, b.id, { x: bux, y: buy }, b.p)
+          if (bc2 && bc2.kind === 'ball' && bc2.t < bDist) continue
+          const q2x = aim.x - q.x
+          const q2y = aim.y - q.y
+          const q2Dist = Math.hypot(q2x, q2y)
+          if (q2Dist < R) continue
+          const bc3 = firstContact({ balls: [b, ...others] }, table, b.id, { x: q2x / q2Dist, y: q2y / q2Dist }, q)
+          if (bc3 && bc3.kind === 'ball' && bc3.t < q2Dist - R) continue
+          const ease = (bCut / (1 + (bgDist + bDist + q2Dist) / 1.5)) * 0.45
+          const sinCut = bux * bdir.y - buy * bdir.x
+          cands.push({ angle: Math.atan2(bdir.y, bdir.x), dir: bdir, ballId: b.id, ease, sinCut })
+        }
+      }
     }
   }
-  return out
+
+  if (!shotBase) {
+    return cands.map(({ angle, dir, ballId }) => ({ angle, dir, ballId }))
+  }
+
+  cands.sort((a, b) => b.ease - a.ease)
+  const top = cands.slice(0, MAX_VERIFIED)
+  const verified: SnapTarget[] = []
+  const aimed = { ...game.world, balls }
+  const pots = (a: number): boolean => {
+    const dir = dirFromAngle(a)
+    // the elevation the stroke is really played with in this direction
+    const elev = Math.max(shotBase.elev, minElevation(aimed, 0, dir, undefined, { a: shotBase.a, b: shotBase.b }))
+    if (!Number.isFinite(elev)) return false
+    return quickVerdict(game.world, table, cuePos, { ...shotBase, elev, dir }, game, training, calledPocket, nominated) === 'good'
+  }
+
+  for (const c of top) {
+    const from = c.angle + shotBase.a * SPIN_SHIFT
+    if (verified.some((v) => Math.abs(wrapAngle(v.angle - from)) < 0.004)) continue
+    let hit: number | null = null
+    for (const o of PROBES) {
+      const ok = pots(from + o)
+      yield
+      if (ok) {
+        hit = from + o
+        break
+      }
+    }
+    if (hit === null) continue
+    // the middle of the window, so a little less or more power still pots
+    const edge = [0, 0]
+    for (const side of [0, 1] as const) {
+      for (let k = 1; k <= EDGE_STEPS; k++) {
+        const ok = pots(hit + (side === 0 ? -k : k) * EDGE_STEP)
+        yield
+        if (!ok) break
+        edge[side] = k
+      }
+    }
+    let angle = hit
+    const mid = hit + ((edge[1]! - edge[0]!) / 2) * EDGE_STEP
+    if (mid !== hit) {
+      if (pots(mid)) angle = mid
+      yield
+    }
+    if (verified.some((v) => Math.abs(wrapAngle(v.angle - angle)) < 0.004)) continue
+    verified.push({ angle, dir: dirFromAngle(angle), ballId: c.ballId })
+  }
+  return verified
 }
 
 /**
@@ -105,8 +255,8 @@ export function computeSnapTargets(game: Game, table: Table, cuePos: Vec2, train
  * - Direct unobstructed cue-ball scratch lines into pockets ('foul')
  * - Unobstructed first-contact arcs onto illegal balls ('foul', or 'skull' for an illegal 8-ball).
  */
-export function computeHazardZones(game: Game, table: Table, cuePos: Vec2, training: boolean): HazardZone[] {
-  const legal = legalTargetIds(game, training)
+export function computeHazardZones(game: Game, table: Table, cuePos: Vec2, training: boolean, nominated: number | null = null): HazardZone[] {
+  const legal = legalTargetIds(game, training, nominated)
   const balls = game.world.balls.map((b) => (b.id === 0 ? { ...b, p: { x: cuePos.x, y: cuePos.y }, potted: false } : b))
   const R = table.R
   const out: HazardZone[] = []
@@ -158,7 +308,7 @@ export class MagneticSnap {
   private escape = 0
   private releasedTarget: SnapTarget | null = null
   private releasedAngle: number | null = null
-  private prevVerdict: ShotVerdict = 'neutral'
+  private prevVerdict: AimVerdict = 'neutral'
   private barrier = 0
   private barrierHazard: HazardZone | null = null
 
@@ -183,7 +333,7 @@ export class MagneticSnap {
     fine: boolean,
     targets: readonly SnapTarget[],
     hazards: readonly HazardZone[] = [],
-    curVerdict: ShotVerdict = 'neutral',
+    curVerdict: AimVerdict = 'neutral',
     exitScale = 1,
   ): Vec2 {
     const step = fine ? rawAngle * FINE_FACTOR : rawAngle
@@ -203,7 +353,7 @@ export class MagneticSnap {
     if (this.releasedTarget && Math.abs(wrapAngle(curAngle - this.releasedTarget.angle)) > SNAP_ATTRACT) {
       this.releasedTarget = null
     }
-    if (this.releasedAngle !== null && (curVerdict !== 'good' || Math.abs(wrapAngle(curAngle - this.releasedAngle)) > RELEASE_CLEAR)) {
+    if (this.releasedAngle !== null && ((curVerdict !== 'good' && curVerdict !== 'unknown') || Math.abs(wrapAngle(curAngle - this.releasedAngle)) > RELEASE_CLEAR)) {
       this.releasedAngle = null
     }
 
@@ -224,12 +374,12 @@ export class MagneticSnap {
       this.locked = null
       this.escape = 0
       this.prevVerdict = curVerdict
-      return { x: Math.cos(a), y: Math.sin(a) }
+      return this.catchBetween(this.releasedTarget, a, outDir, targets) ?? { x: Math.cos(a), y: Math.sin(a) }
     }
 
     // 1b. Currently locked onto a physics-verified hit (bank/combo/cut shot where verdict === 'good')
     if (this.verdictLock) {
-      if (curVerdict !== 'good') {
+      if (curVerdict !== 'good' && curVerdict !== 'unknown') {
         this.verdictLock = null
         this.escape = 0
       } else {
@@ -325,7 +475,7 @@ export class MagneticSnap {
         const dirSign = Math.sign(effStep)
         const sweep = Math.abs(effStep)
         for (const t of targets) {
-          if (t === this.releasedTarget) continue
+          if (this.isReleased(t)) continue
           const toT = wrapAngle(t.angle - curAngle)
           if (toT * dirSign > 0 && Math.abs(toT) <= sweep && Math.abs(toT) < crossedDist) {
             crossedDist = Math.abs(toT)
@@ -343,7 +493,7 @@ export class MagneticSnap {
       let best: SnapTarget | null = null
       let bestDiff = SNAP_ATTRACT
       for (const t of targets) {
-        if (t === this.releasedTarget) continue
+        if (this.isReleased(t)) continue
         const diff = Math.abs(wrapAngle(nextAngle - t.angle))
         if (diff < bestDiff) {
           bestDiff = diff
@@ -360,12 +510,12 @@ export class MagneticSnap {
         const toTarget = wrapAngle(best.angle - nextAngle)
         if (effStep * toTarget > 0) {
           const proximity = 1 - (bestDiff - SNAP_ENTER) / (SNAP_ATTRACT - SNAP_ENTER)
-          const pull = Math.min(Math.abs(toTarget), Math.abs(effStep) * (0.5 + 0.9 * proximity))
+          const pull = Math.min(Math.abs(toTarget), Math.abs(effStep) * (0.65 + 0.95 * proximity))
           nextAngle += Math.sign(toTarget) * pull
           if (Math.abs(wrapAngle(nextAngle - best.angle)) < SNAP_ENTER) {
             this.locked = best
             this.escape = 0
-            this.prevVerdict = curVerdict
+            this.prevVerdict = 'good'
             return best.dir
           }
         }
@@ -374,6 +524,44 @@ export class MagneticSnap {
 
     this.prevVerdict = curVerdict
     return { x: Math.cos(nextAngle), y: Math.sin(nextAngle) }
+  }
+
+  /** The release jumps clear of the old target: a neighbour it would jump over catches the cue instead. */
+  private catchBetween(from: SnapTarget, to: number, outDir: number, targets: readonly SnapTarget[]): Vec2 | null {
+    const reach = Math.abs(wrapAngle(to - from.angle))
+    let next: SnapTarget | null = null
+    let nearest = reach
+    for (const t of targets) {
+      const d = wrapAngle(t.angle - from.angle) * outDir
+      if (t === from || d <= SAME_TARGET || d > nearest) continue
+      nearest = d
+      next = t
+    }
+    if (!next) return null
+    this.locked = next
+    this.releasedAngle = null
+    return next.dir
+  }
+
+  /** The target just left; compared by angle, because the list is renewed while the player aims. */
+  private isReleased(t: SnapTarget): boolean {
+    return this.releasedTarget !== null && Math.abs(wrapAngle(t.angle - this.releasedTarget.angle)) <= SAME_TARGET
+  }
+
+  /** A pot found at `angle` (its simulation answered a moment late) may still pull the cue in. */
+  canGrab(angle: number): boolean {
+    if (this.snapped || this.prevVerdict === 'good') return false
+    if (this.releasedTarget && Math.abs(wrapAngle(angle - this.releasedTarget.angle)) < SNAP_ENTER) return false
+    return this.releasedAngle === null || Math.abs(wrapAngle(angle - this.releasedAngle)) > RELEASE_CLEAR
+  }
+
+  /** The held line does not pot with the stroke as it is now (power or spin changed): let go where the cue points. */
+  drop(): void {
+    if (this.locked) this.releasedTarget = this.locked
+    this.locked = null
+    this.verdictLock = null
+    this.escape = 0
+    this.prevVerdict = 'neutral'
   }
 
   private findHazard(angle: number, hazards: readonly HazardZone[]): HazardZone | null {

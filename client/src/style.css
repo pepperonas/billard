@@ -888,7 +888,9 @@ body.online { --banner-top: calc(var(--safe-t) + 112px); }
 .traj-ball { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 999px; background: rgba(98, 245, 184, .12); border: 1px solid rgba(98, 245, 184, .34); color: var(--ink); font: 650 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .traj-ball.warn { background: rgba(240, 194, 122, .14); border-color: rgba(240, 194, 122, .45); }
 .traj-ball.risk { background: rgba(255, 155, 113, .16); border-color: rgba(255, 155, 113, .5); }
+.traj-ball.open { background: rgba(232, 239, 233, .08); border-color: rgba(232, 239, 233, .24); }
 .traj-ball-safe { padding: 2px 6px; border-radius: 999px; background: rgba(98, 245, 184, .18); color: #9dfad2; font: 700 11.5px/1 system-ui, sans-serif; }
+.traj-ball.open .traj-ball-safe { background: rgba(232, 239, 233, .12); color: var(--ink); }
 .traj-ball.warn .traj-ball-safe { background: rgba(240, 194, 122, .22); color: var(--gold); }
 .traj-ball.risk .traj-ball-safe { background: rgba(255, 155, 113, .24); color: #ffb99b; }
 .traj-ball.scratch { background: rgba(255, 122, 107, .16); border-color: rgba(255, 122, 107, .5); color: #ffd6d1; }

@@ -1,6 +1,6 @@
 import type { Game } from '../../../shared/game/index.ts'
+import { copyWorld, judgeStroke } from '../../../shared/game/index.ts'
 import { simulate, strikeCue, type Ball, type Shot, type SimEvent, type Table, type Vec2, type World } from '../../../shared/sim/index.ts'
-import { legalTargetIds } from './snap.ts'
 
 export type ShotVerdict = 'good' | 'foul' | 'skull' | 'neutral'
 
@@ -11,7 +11,12 @@ export type BallTrack = {
   potted: boolean
   /** 0–100 confidence that this object ball drops even with slight aim/power jitter. */
   safety?: number
+  /** Speed (m/s) at which a potted ball reached the pocket. */
+  potSpeed?: number
 }
+
+/** What the shooter announced: the called pocket (8-ball), the nominated colour (snooker). */
+export type Said = { call: number | null; nominate: number | null }
 
 export type TrajectoryData = {
   tracks: BallTrack[]
@@ -46,53 +51,127 @@ function rotateDir(dir: Vec2, rad: number): Vec2 {
   return { x: dir.x * c - dir.y * s, y: dir.x * s + dir.y * c }
 }
 
+/** Where every ball that drops falls (id → pocket) when `shot` is played. */
 function pottedMapOf(world: World, table: Table, cuePos: Vec2, shot: Shot): Map<number, number | undefined> {
   const w = cloneWorld(world, table, cuePos)
   strikeCue(w, shot)
-  const { events } = simulate(w, undefined, 16, 12)
+  const { events } = simulate(w, undefined, 16, MAX_PREVIEW_TIME)
   const out = new Map<number, number | undefined>()
   for (const e of events) if (e.type === 'pocket' && !out.has(e.a)) out.set(e.a, e.pocket)
   return out
 }
 
-function assessVerdict(events: readonly SimEvent[], potted: ReadonlySet<number>, game: Game | undefined, training: boolean, calledPocket: number | null): ShotVerdict {
-  const scratch = potted.has(0)
-  const offTable = events.some((e) => e.type === 'offTable')
-  const firstBallEv = events.find((e) => e.type === 'ball' && (e.a === 0 || e.b === 0))
-  const firstHit = firstBallEv ? (firstBallEv.a === 0 ? firstBallEv.b! : firstBallEv.a) : null
-  const legal = game ? legalTargetIds(game, training) : null
-  const wrongFirst = !training && legal !== null && firstHit !== null && !legal.has(firstHit)
-  const noHit = firstHit === null
+/**
+ * What the stroke would be worth. In a game the rules themselves judge it (`judgeStroke`, the same code `play` runs), so
+ * the preview knows every foul they know: `skull` = the frame is lost with this 8-ball stroke, `foul` = any foul,
+ * `good` = something drops and the shooter stays on. In training only a lost ball is a foul and any pot is good.
+ */
+function assessVerdict(events: SimEvent[], before: World, after: World, game: Game | undefined, training: boolean, said: Said): ShotVerdict {
+  const potted = events.some((e) => e.type === 'pocket' && e.a !== 0)
+  if (training || !game || game.rules.phase === 'over' || game.rules.phase === 'decision') {
+    const lost = events.some((e) => e.type === 'offTable' || (e.type === 'pocket' && e.a === 0))
+    return lost ? 'foul' : potted ? 'good' : 'neutral'
+  }
+  const me = game.rules.turn
+  const v = judgeStroke(game.rules, events, before, after, { call: said.call ?? undefined, nominate: said.nominate ?? undefined })
+  if (v.state.kind === '8ball' && v.state.phase === 'over') return v.state.winner === me ? 'good' : 'skull'
+  if (v.foul !== null) return 'foul'
+  return potted && (v.continues || v.state.phase === 'over' || v.state.turn === me) ? 'good' : 'neutral'
+}
 
-  // 8-ball potted illegally (or into a non-called pocket) -> skull (instant loss)
-  if (potted.has(8) && game?.rules.kind === '8ball') {
-    const eightLegal = legal?.has(8) ?? false
-    if (!eightLegal || scratch || wrongFirst || offTable) return 'skull'
-    if (!training) {
-      const eightEv = events.find((e) => e.type === 'pocket' && e.a === 8)
-      if (calledPocket === null || eightEv?.pocket !== calledPocket) return 'skull'
+/**
+ * Fast single-run physics verdict without polyline sampling or safety perturbations.
+ * Used to verify real potting angles for the magnetic aim (including throw, spin, squirt, and jaws).
+ */
+export function quickVerdict(
+  world: World,
+  table: Table,
+  cuePos: Vec2,
+  shot: Shot,
+  game?: Game,
+  training = false,
+  calledPocket: number | null = null,
+  nominated: number | null = null,
+): ShotVerdict {
+  const simWorld = cloneWorld(world, table, cuePos)
+  const before = copyWorld(simWorld)
+  strikeCue(simWorld, shot)
+  const { events } = simulate(simWorld, undefined, 16, MAX_PREVIEW_TIME)
+  return assessVerdict(events, before, simWorld, game, training, { call: calledPocket, nominate: nominated })
+}
+
+/** Largest distance (m) a dropped sample may lie off the drawn line. */
+const SIMPLIFY_EPS = 0.0008
+/** Longest run of samples one drawn segment may replace (keeps the check cheap). */
+const SIMPLIFY_RUN = 80
+
+/** Drops the samples a straight line covers, so a long roll fits the guide's fixed line buffer. Ends stay. */
+export function simplifyPath(pts: readonly Vec2[]): Vec2[] {
+  if (pts.length < 3) return [...pts]
+  const out: Vec2[] = [pts[0]!]
+  let a = 0
+  for (let i = 2; i < pts.length; i++) {
+    const p = pts[a]!
+    const q = pts[i]!
+    const dx = q.x - p.x
+    const dy = q.y - p.y
+    const len2 = dx * dx + dy * dy
+    let ok = i - a <= SIMPLIFY_RUN && len2 > 0
+    for (let k = a + 1; ok && k < i; k++) {
+      const mx = pts[k]!.x - p.x
+      const my = pts[k]!.y - p.y
+      const along = mx * dx + my * dy
+      const off = mx * dy - my * dx
+      // off the line, or beyond its ends (a ball that came straight back)
+      if (along < 0 || along > len2 || off * off > SIMPLIFY_EPS * SIMPLIFY_EPS * len2) ok = false
     }
-    return 'good'
+    if (!ok) {
+      a = i - 1
+      out.push(pts[a]!)
+    }
   }
+  out.push(pts[pts.length - 1]!)
+  return out
+}
 
-  // any foul -> red cross
-  if (scratch || offTable || (!training && (noHit || wrongFirst))) return 'foul'
-  if (!training && game?.rules.kind === '8ball' && game.rules.phase !== 'break' && potted.size === 0 && firstBallEv) {
-    const cushionAfter = events.some((e) => e.t >= firstBallEv.t && e.type === 'cushion')
-    if (!cushionAfter) return 'foul'
+/**
+ * How surely each potted ball drops (0–100), from four small variations of the stroke (±6 % power, ±0.35° aim). Yields
+ * after every simulation, so a caller can put something more urgent in between. The result is `data` with the scores.
+ */
+export function* safetySteps(
+  data: TrajectoryData,
+  world: World,
+  table: Table,
+  cuePos: Vec2,
+  shot: Shot,
+  calledPocket: number | null = null,
+): Generator<void, TrajectoryData> {
+  const ids = data.tracks.filter((t) => t.potted && !t.cue)
+  if (ids.length === 0) return data
+  const variants: Shot[] = [
+    { ...shot, power: Math.max(0.1, shot.power * (1 - PERTURB_POWER)) },
+    { ...shot, power: Math.min(8, shot.power * (1 + PERTURB_POWER)) },
+    { ...shot, dir: rotateDir(shot.dir, -PERTURB_ANGLE) },
+    { ...shot, dir: rotateDir(shot.dir, PERTURB_ANGLE) },
+  ]
+  const runs: Map<number, number | undefined>[] = []
+  for (const v of variants) {
+    runs.push(pottedMapOf(world, table, cuePos, v))
+    yield
   }
-
-  // legal shot potting at least one legal target ball -> green arrow
-  const pottedObjects = [...potted].filter((id) => id !== 0)
-  if (pottedObjects.length > 0) {
-    if (training || !legal || pottedObjects.some((id) => legal.has(id))) return 'good'
-  }
-  return 'neutral'
+  const tracks = data.tracks.map((t) => {
+    if (!t.potted || t.cue) return t
+    const hits = runs.filter((r) => r.has(t.id) && !(t.id === 8 && calledPocket !== null && r.get(8) !== calledPocket)).length
+    const speedScore = Math.min(1, (t.potSpeed ?? 0) / 0.5) * 20
+    return { ...t, safety: Math.round(Math.max(5, Math.min(100, hits * 20 + speedScore))) }
+  })
+  return { ...data, tracks }
 }
 
 /**
  * Simulates the current shot on a cloned world and returns the full polyline path of every ball that moves
- * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags, safety score and verdict).
+ * (cue ball and struck object balls, including spin, cushion bounces, pocketed flags and verdict). One simulation; the
+ * safety scores are `safetySteps`.
  */
 export function computeTrajectory(
   world: World,
@@ -104,8 +183,10 @@ export function computeTrajectory(
   game?: Game,
   training = false,
   calledPocket: number | null = null,
+  nominated: number | null = null,
 ): TrajectoryData {
   const simWorld = cloneWorld(world, table, cuePos)
+  const before = copyWorld(simWorld)
   const start = new Map<number, Vec2>()
   const pts = new Map<number, Vec2[]>()
   const potted = new Set<number>()
@@ -157,32 +238,6 @@ export function computeTrajectory(
   const potSpeed = new Map<number, number>()
   for (const e of events) if (e.type === 'pocket' && !potSpeed.has(e.a)) potSpeed.set(e.a, e.speed)
 
-  // if any object ball is potted, run 4 fast micro-perturbations (±6% power, ±0.35° aim) to measure shot safety
-  const pottedObjects = [...potted].filter((id) => id !== 0)
-  const safetyMap = new Map<number, number>()
-  if (pottedObjects.length > 0) {
-    const variants: Shot[] = [
-      { ...shot, power: Math.max(0.1, shot.power * (1 - PERTURB_POWER)) },
-      { ...shot, power: Math.min(8, shot.power * (1 + PERTURB_POWER)) },
-      { ...shot, dir: rotateDir(shot.dir, -PERTURB_ANGLE) },
-      { ...shot, dir: rotateDir(shot.dir, PERTURB_ANGLE) },
-    ]
-    const runs = variants.map((v) => pottedMapOf(world, table, cuePos, v))
-    const checkCalledEight = !training && game?.rules.kind === '8ball' && calledPocket !== null
-    for (const id of pottedObjects) {
-      let hits = 0
-      for (const r of runs) {
-        if (!r.has(id)) continue
-        if (id === 8 && checkCalledEight && r.get(8) !== calledPocket) continue
-        hits++
-      }
-      const spd = potSpeed.get(id) ?? 0
-      const speedScore = Math.min(1, spd / 0.5) * 20
-      const pct = Math.round(Math.max(5, Math.min(100, hits * 20 + speedScore)))
-      safetyMap.set(id, pct)
-    }
-  }
-
   const tracks: BallTrack[] = []
   for (const [id, list] of pts) {
     if (list.length < 2) continue
@@ -197,11 +252,11 @@ export function computeTrajectory(
     tracks.push({
       id,
       cue: id === 0,
-      points: list,
+      points: simplifyPath(list),
       potted: isPotted,
-      ...(isPotted && id !== 0 ? { safety: safetyMap.get(id) } : {}),
+      ...(isPotted && id !== 0 ? { potSpeed: potSpeed.get(id) ?? 0 } : {}),
     })
   }
-  const verdict = assessVerdict(events, potted, game, training, calledPocket)
+  const verdict = assessVerdict(events, before, simWorld, game, training, { call: calledPocket, nominate: nominated })
   return { tracks, powerPct, snapped, verdict }
 }

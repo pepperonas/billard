@@ -114,8 +114,9 @@ export function createTrajOverlay(el: HTMLElement, verdictEl: HTMLElement | null
         const list = document.createElement('div')
         list.className = 'traj-balls'
         for (const o of objects) {
-          const s = o.safety ?? 100
-          const tier = safetyTier(s)
+          // the score comes a moment after the path
+          const s = o.safety ?? null
+          const tier = s === null ? 'open' : safetyTier(s)
           const item = document.createElement('span')
           item.className = `traj-ball ${tier}`
           const ico = ballIcon(kind, o.id)
@@ -124,7 +125,7 @@ export function createTrajOverlay(el: HTMLElement, verdictEl: HTMLElement | null
           label.textContent = kind === 'snooker' ? (o.id <= 15 ? (lang === 'de' ? 'Rot' : 'Red') : ballName(o.id)) : `#${o.id}`
           const safe = document.createElement('span')
           safe.className = 'traj-ball-safe'
-          safe.textContent = `${s}%`
+          safe.textContent = s === null ? '…' : `${s}%`
           item.append(ico, label, safe)
           list.append(item)
         }

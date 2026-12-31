@@ -297,8 +297,8 @@ fun StealthSettingsDialog(
     }
 
     val caption = when (clip) {
-        "lens" -> if (de) "Stealth-Linse (pro Spieler, ohne Flugbahn): Kamera-Button 3 s halten. Grüner Punkt = Treffer, roter Punkt = Foul."
-        else "Stealth lens (per player, no trajectory): Hold Camera button for 3 s. Green dot = pot, red dot = foul."
+        "lens" -> if (de) "Stealth-Linse (pro Spieler, ohne Flugbahn): Kamera-Button 3 s halten. Punkt verschwindet = Treffer, roter Punkt = Foul."
+        else "Stealth lens (per player, no trajectory): Hold Camera button for 3 s. Dot disappears = pot, red dot = foul."
         "pad" -> if (de) "Stealth-Vibration & Linse (pro Spieler): 3× gleichzeitig LT + RT (L2 + R2) drücken. Nutzt die Einstellungen oben."
         else "Stealth rumble & lens (per player): Press LT + RT (L2 + R2) together 3×. Uses the settings above."
         else -> if (de) "Flugbahn & Magnet-Zielen: Touch 3-Finger hoch → runter · Tastatur X halten + C · Controller LB + View (L1 + Share)."

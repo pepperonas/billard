@@ -1,5 +1,5 @@
 export type { DecideReason, DecideResult, Game, GameKind, NewGameOptions, PlayInput, PlayReason, PlayResult } from './game.ts'
-export { copyWorld, decide, gameHash, needsCall, needsNomination, newGame, play } from './game.ts'
+export { copyWorld, decide, gameHash, judgeStroke, needsCall, needsNomination, newGame, play } from './game.ts'
 export type { EightOption, EightRules, EightState, Group } from '../rules/eightball.ts'
 export { eightRulesOf } from '../rules/eightball.ts'
 export type { SnookerOn, SnookerOption, SnookerState } from '../rules/snooker.ts'

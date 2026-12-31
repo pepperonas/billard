@@ -28,20 +28,26 @@ export const TURN_PER_PX = 0.0025
 export const PINCH_FRACTION = 0.12
 
 /**
- * Velocity-adaptive touch aiming gain (pure). Slow finger drags drop to 0.3× for razor-sharp micro-aiming with one
- * thumb; brisk swipes ramp up to 2.2× so a player can swing around the table in a single swipe.
+ * Velocity-adaptive touch aiming gain (pure). Keeps gentle micro-adjustments smooth and linear (0.65×) without
+ * a sticky floor cliff when slowing over a ball, while brisk swipes ramp cleanly up to 1.45×.
+ * (Resting a second finger anywhere gives dedicated 0.1× fine precision.)
  */
 export function touchAimGain(pxPerMs: number): number {
   if (!Number.isFinite(pxPerMs) || pxPerMs <= 0) return 1
-  if (pxPerMs <= 0.12) return 0.3
-  if (pxPerMs <= 0.35) return 0.3 + ((pxPerMs - 0.12) / (0.35 - 0.12)) * 0.7
-  const t = Math.min(1, (pxPerMs - 0.35) / 0.85)
-  return 1 + t * 1.2
+  if (pxPerMs <= 0.1) return 0.65
+  if (pxPerMs <= 0.4) return 0.65 + ((pxPerMs - 0.1) / 0.3) * 0.35
+  const t = Math.min(1, (pxPerMs - 0.4) / 0.9)
+  return 1 + t * 0.45
 }
 
-/** Subtle haptic tick on supported mobile browsers (safe no-op elsewhere). */
+/** Subtle haptic tick on supported mobile browsers & native Android bridge (safe no-op elsewhere). */
 export function haptic(ms: number): void {
   try {
+    const win = typeof window !== 'undefined' ? (window as Window & { AndroidBillard?: { onHaptic?(kind: string): void } }) : null
+    if (win?.AndroidBillard?.onHaptic) {
+      win.AndroidBillard.onHaptic(ms >= 20 ? 'medium' : 'tick')
+      return
+    }
     navigator.vibrate?.(ms)
   } catch {
     // ignore blocked / unsupported vibrate
@@ -90,6 +96,8 @@ export interface PointerDeps {
   /** The keyboard / gamepad is drawing the cue: presses are ignored. */
   keysBusy(): boolean
   turn(angle: number, fine: boolean): void
+  /** Called when a turn drag ends (or pauses briefly) so the aim camera can smoothly re-frame the target ball. */
+  turnEnd?(): void
   /** A pull starts; `pxPerM` sets its tap guard (10 px on screen). */
   beginPull(pxPerM: number): void
   pull(metres: number): void
@@ -128,13 +136,42 @@ type Drag =
   | { kind: 'move'; id: number; ball: number }
   /** `fine`: the pointer id of a second finger resting on the screen (fine while it is down), or null. */
   | { kind: 'pull'; id: number; from: Px; last: Px; pull: number; back: Px; pxPerM: number; touch: boolean; fine: number | null }
-  | { kind: 'turn'; id: number; last: Px; lastT: number; lastCloth: Vec2 | null; touch: boolean }
+  | { kind: 'turn'; id: number; last: Px; lastT: number; emaSpeed: number; lastCloth: Vec2 | null; touch: boolean }
   | { kind: 'two'; ids: [number, number]; d0: number; start: [Px, Px]; last: [Px, Px]; pinch: boolean }
 
-export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): boolean } {
+export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): boolean; turning(): boolean } {
   const { canvas } = d
   const pts = new Map<number, Px>()
   let drag: Drag | null = null
+  /** Fingers on the screen, followed or not; from the third on it is a gesture of its own until all are lifted. */
+  const fingers = new Set<number>()
+  let many = false
+  let turnSettleTimer: number | null = null
+  let turnMoving = false
+  const clearTurnSettle = () => {
+    if (turnSettleTimer !== null) {
+      window.clearTimeout(turnSettleTimer)
+      turnSettleTimer = null
+    }
+  }
+  const armTurnSettle = () => {
+    turnMoving = true
+    clearTurnSettle()
+    turnSettleTimer = window.setTimeout(() => {
+      turnSettleTimer = null
+      if (turnMoving) {
+        turnMoving = false
+        d.turnEnd?.()
+      }
+    }, 180)
+  }
+  const finishTurn = () => {
+    clearTurnSettle()
+    if (turnMoving) {
+      turnMoving = false
+      d.turnEnd?.()
+    }
+  }
   /** A pending long press: the pointer, where it went down, the ball under it and its timer. */
   let press: { id: number; at: Px; ball: number; timer: number; repick: boolean } | null = null
   /** Starts a placement drag of the picked-up cue ball for pointer `id` at screen point `at`. */
@@ -148,13 +185,16 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     if (press) clearTimeout(press.timer)
     press = null
   }
-  signal?.addEventListener('abort', clearPress)
+  signal?.addEventListener('abort', () => {
+    clearPress()
+    clearTurnSettle()
+  })
   const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement, type: K, f: (e: WindowEventMap[K]) => void) => t.addEventListener(type, f as EventListener, { signal })
 
   const midOf = (a: Px, b: Px): Px => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
   /** One turn step from screen point `from` to `to` (aim camera: sideways pixels; else round the cue ball on the cloth). */
-  function turnStep(from: Px, to: Px, lastCloth: Vec2 | null, fine: boolean, touch = false, dtMs = 16): Vec2 | null {
-    const speed = Math.hypot(to.x - from.x, to.y - from.y) / Math.max(4, Math.min(80, dtMs))
+  function turnStep(from: Px, to: Px, lastCloth: Vec2 | null, fine: boolean, touch = false, speed = 0.25): Vec2 | null {
+    armTurnSettle()
     if (d.aimCam()) {
       const gain = touch && !fine ? touchAimGain(speed) : 1
       d.turn(-(to.x - from.x) * TURN_PER_PX * gain, fine)
@@ -164,12 +204,10 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     if (c && lastCloth) {
       let angle = angleAround(d.cueSim(), lastCloth, c)
       if (touch && !fine) {
-        // attenuate jitter when finger is close to the cue ball and smooth micro-adjustments
+        // Only soften jitter when the finger is directly on top of the cue ball (< 48 px); elsewhere track cloth 1:1
         const cb = d.cueBall()
         const distPx = Math.hypot(to.x - cb.x, to.y - cb.y)
-        const nearScale = distPx < 64 ? 0.45 + 0.55 * (distPx / 64) : 1
-        const speedScale = Math.min(1.15, touchAimGain(speed))
-        angle *= nearScale * speedScale
+        if (distPx < 48) angle *= 0.5 + 0.5 * (distPx / 48)
       }
       d.turn(angle, fine)
     }
@@ -186,13 +224,38 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
   const endPull = (held: Drag & { kind: 'pull' }) => {
     if (held.fine !== null) {
       pts.delete(held.fine)
+      fingers.delete(held.fine) // still resting, but let go with the stroke: it counts for nothing any more
       canvas.releasePointerCapture?.(held.fine)
+    }
+  }
+
+  /** Lets go of whatever is being dragged as `pointercancel` does: nothing is struck or placed. */
+  const dropDrag = () => {
+    clearPress()
+    finishTurn()
+    const held = drag
+    drag = null
+    pts.clear()
+    if (!held) return
+    if (held.kind === 'place') d.place?.(null, 'cancel')
+    else if (held.kind === 'move') d.moveBall?.(held.ball, null, 'cancel')
+    else if (held.kind === 'pull') {
+      endPull(held)
+      d.cancel()
     }
   }
 
   on(canvas, 'pointerdown', (e) => {
     const p = { x: e.clientX, y: e.clientY }
     if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.pointerType === 'touch') {
+      fingers.add(e.pointerId)
+      if (fingers.size >= 3 && !many) {
+        many = true
+        dropDrag()
+      }
+      if (many) return
+    }
     if (!drag && d.placing?.()) {
       // ball in hand: the press puts the cue ball under the pointer, the drag moves it, the release places it
       pts.set(e.pointerId, p)
@@ -255,7 +318,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       drag = { kind: 'pull', id: e.pointerId, from: p, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM, touch: isTouch, fine: null }
       d.beginPull(ax.pxPerM)
       if (isTouch) haptic(6)
-    } else drag = { kind: 'turn', id: e.pointerId, last: p, lastT: e.timeStamp || performance.now(), lastCloth: d.cloth(e), touch: isTouch }
+    } else drag = { kind: 'turn', id: e.pointerId, last: p, lastT: e.timeStamp || performance.now(), emaSpeed: 0.25, lastCloth: d.cloth(e), touch: isTouch }
     if (ball !== null) {
       // training: a long press without moving picks the ball up (the drag it started is dropped); ball in hand: the
       // long press on the placed cue ball picks it up again
@@ -329,8 +392,11 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       d.pull(m)
     } else if (drag.kind === 'turn' && e.pointerId === drag.id) {
       const nowT = e.timeStamp || performance.now()
+      const dtMs = Math.max(6, Math.min(80, nowT - drag.lastT || 16))
+      const rawSpeed = Math.hypot(p.x - drag.last.x, p.y - drag.last.y) / dtMs
+      drag.emaSpeed = drag.emaSpeed * 0.65 + rawSpeed * 0.35
       const fine = e.shiftKey
-      drag.lastCloth = turnStep(drag.last, p, drag.lastCloth, fine, drag.touch, nowT - drag.lastT)
+      drag.lastCloth = turnStep(drag.last, p, drag.lastCloth, fine, drag.touch, drag.emaSpeed)
       drag.last = p
       drag.lastT = nowT
     } else if (drag.kind === 'two' && drag.ids.includes(e.pointerId)) {
@@ -353,6 +419,8 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
   })
 
   const end = (e: PointerEvent, cancelled: boolean) => {
+    fingers.delete(e.pointerId)
+    if (fingers.size === 0) many = false
     pts.delete(e.pointerId)
     if (press?.id === e.pointerId) clearPress()
     if (!drag) return
@@ -371,25 +439,22 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       endPull(held)
       if (cancelled || !d.canAim()) d.cancel()
       else d.release(held.touch)
-    } else if (drag.kind === 'turn' && e.pointerId === drag.id) drag = null
-    else if (drag.kind === 'two' && drag.ids.includes(e.pointerId)) drag = null
+    } else if (drag.kind === 'turn' && e.pointerId === drag.id) {
+      drag = null
+      finishTurn()
+    } else if (drag.kind === 'two' && drag.ids.includes(e.pointerId)) {
+      drag = null
+      finishTurn()
+    }
   }
   on(window, 'pointerup', (e) => end(e, false))
   on(window, 'pointercancel', (e) => end(e, true))
   // The window lost focus (another app, an alert, a tab switch mid-drag): the pointer's up may never reach this page.
   // Every pointer is let go as by pointercancel, so a re-pick drag does not keep the camera hold and the safe area frozen.
   on(window, 'blur', () => {
-    clearPress()
-    const held = drag
-    drag = null
-    pts.clear()
-    if (!held) return
-    if (held.kind === 'place') d.place?.(null, 'cancel')
-    else if (held.kind === 'move') d.moveBall?.(held.ball, null, 'cancel')
-    else if (held.kind === 'pull') {
-      endPull(held)
-      d.cancel()
-    }
+    fingers.clear()
+    many = false
+    dropDrag()
   })
-  return { active: () => drag !== null }
+  return { active: () => drag !== null, turning: () => turnMoving }
 }

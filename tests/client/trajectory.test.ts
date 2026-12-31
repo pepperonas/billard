@@ -31,6 +31,7 @@ describe('computeTrajectory', () => {
       g.rules.phase = 'groups'
       g.rules.groups = ['solids', 'stripes']
       g.rules.turn = 0
+      g.rules.ballInHand = 'none' // else the kitchen rule makes this stroke a foul
     }
     const pk0 = table.pockets[0]!
     const dir = { x: pk0.c.x, y: pk0.c.y }

@@ -24,6 +24,7 @@ import { SyncTrainer } from './game/training.ts'
 import { placementDebug } from './game/placement.ts'
 import { browserWorker, WorkerRunner } from './sim/runner.ts'
 import { AiRunner, browserAiWorker } from './sim/ai-runner.ts'
+import { browserPreviewWorker, PreviewRunner } from './sim/preview-runner.ts'
 import type { AiLevel } from '../../shared/ai/index.ts'
 import type { Player } from '../../shared/game/index.ts'
 import type { Stage } from './app/stage.ts'
@@ -44,7 +45,7 @@ import { txt } from './ui/retext.ts'
 import { createPadUi } from './app/pad-ui.ts'
 import type { PadVendor } from './input/pad-nav.ts'
 import { NO_INTENTS } from './input/intents.ts'
-import { loadStealthConfig, RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
+import { RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthConfig, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
 import { bindSettingsHold } from './ui/stealth-settings.ts'
 import { clearLiveState, loadLiveState, saveLiveState } from './app/persist.ts'
 import { installNativeBridge } from './app/native-bridge.ts'
@@ -230,6 +231,7 @@ const pwa = createPwa({
 updateToast.addEventListener('click', () => pwa.reload())
 let cheat = false
 const stealthCheat = new StealthCheat()
+const previewRunner = new PreviewRunner(browserPreviewWorker)
 const camBtnEl = document.getElementById('cam-btn')
 let lastLens = ''
 let lensFlash: { color: 'good' | 'bad'; until: number } | null = null
@@ -268,6 +270,8 @@ const host = createGameHost({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
     lost: () => context.lost, blocked: () => menuUp || modalOpen() || nativePaused || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     cheat: () => cheat,
+    stealth: () => stealthCheat.isActive(stealthPlayerKey()),
+    preview: previewRunner,
     padIntents: () => pad.intents(),
     padPower: () => !padHold && (padState?.().used ?? false),
     note: (k) => note(k, 3500), result: (r) => flow.result(r), reducedMotion: () => vw.reducedMotion.matches,
@@ -523,7 +527,7 @@ const pad = createPadUi({
     if (!key) return
     const on = stealthCheat.toggle(key, 'pad')
     if (on) {
-      const cfg = loadStealthConfig()
+      const cfg = stealthConfig()
       if (stealthRumbleEnabled(cfg)) pad.rumble(scaleRumble(RUMBLE_ACTIVATE, cfg.strength))
       if (stealthLensEnabled(cfg)) flashLens('good')
     } else {
@@ -629,7 +633,7 @@ function frame(now: number): void {
         setLens(flashColor || (verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : ''))
         stealthCheat.tick(null, now)
       } else {
-        const cfg = loadStealthConfig()
+        const cfg = stealthConfig()
         setLens(flashColor || (stealthLensEnabled(cfg) ? (verdict === 'good' ? 'good' : verdict === 'foul' || verdict === 'skull' ? 'bad' : '') : ''))
         const fx = stealthCheat.tick(verdict, now)
         if (fx && stealthRumbleEnabled(cfg)) pad.rumble(scaleRumble(fx, cfg.strength))

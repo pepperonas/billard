@@ -35,7 +35,12 @@ export function loadStealthConfig(): StealthConfig {
   }
 }
 
+let current: StealthConfig | null = null
+/** The settings as last loaded or saved here: for every frame, without reading the storage again. */
+export const stealthConfig = (): StealthConfig => (current ??= loadStealthConfig())
+
 export function saveStealthConfig(cfg: StealthConfig): void {
+  current = { ...cfg }
   try {
     localStorage.setItem(STEALTH_CONFIG_KEY, JSON.stringify(cfg))
   } catch {

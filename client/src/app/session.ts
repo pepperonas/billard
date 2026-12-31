@@ -7,8 +7,10 @@ import { AdoptQueue } from '../net/adopt.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { AiTurn, MIN_THINK, type AiAction, type AiThinker } from '../game/ai-turn.ts'
 import { firstContact, guideLines, type Contact } from '../aim/predict.ts'
-import { computeHazardZones, computeSnapTargets, MagneticSnap, type HazardZone, type SnapTarget } from '../aim/snap.ts'
-import { computeTrajectory, type TrajectoryData } from '../aim/trajectory.ts'
+import { positionKey, type PreviewPos } from '../aim/preview-engine.ts'
+import { computeHazardZones, MagneticSnap, type AimVerdict, type HazardZone, type SnapTarget } from '../aim/snap.ts'
+import type { TrajectoryData } from '../aim/trajectory.ts'
+import type { PreviewRunner } from '../sim/preview-runner.ts'
 import type { GuideData } from '../render/guides.ts'
 import { ShotController, type LastShot, type ShotPhase, type ShotRunner } from '../game/controller.ts'
 import { PlayClock, Replay } from '../game/replay.ts'
@@ -49,6 +51,8 @@ const PLACE_STEP = 0.02
 const PLACE_FINE = 0.005
 /** Seconds a held zoom key takes to double (or halve) the camera's distance. */
 const ZOOM_DOUBLING = 0.8
+/** A pot the preview found up to this far (rad) behind the turning cue still pulls it in. */
+const LATE_GRAB = 0.03
 
 /** Two players at this table, free strokes, or a duel over the server (`online`: the opponent's strokes come from it). */
 export type Mode = 'match' | 'training' | 'online'
@@ -86,6 +90,10 @@ export interface SessionDeps {
   note: (text: 'cueBlocked' | 'placeInvalid' | 'moveInvalid') => void
   /** Local-only cheat mode flag (enables magnetic aim snapping). */
   cheat?: () => boolean
+  /** The stealth verdict (lens / rumble) is on for whoever is at the table: the stroke must be the one it judged. */
+  stealth?: () => boolean
+  /** Simulates the aim preview (trajectory, verdict, magnet targets) off the main thread. */
+  preview?: PreviewRunner
   /** A stroke's result, told once its playback is over (fouls, notes, the next player). */
   result?: (r: PlayResult & { ok: true }) => void
   /** `prefers-reduced-motion`: no slow motion (and the camera jumps, see the rig). */
@@ -276,9 +284,10 @@ export function createSession(d: SessionDeps) {
   const locked = (): boolean => (d.aiLock !== false && aiOn()) || (online?.gone ?? false)
 
   let guide: GuideData | null = null
-  let trajCache: { key: string; data: TrajectoryData } | null = null
   const magnet = new MagneticSnap()
-  let snapCache: { key: string; targets: SnapTarget[]; hazards: HazardZone[] } | null = null
+  let hazardCache: { key: string; hazards: HazardZone[] } | null = null
+  /** The preview as last handed out: the same object while nothing changed (the guides rebuild only for a new one). */
+  let shownTraj: { of: TrajectoryData; snapped: boolean; data: TrajectoryData } | null = null
   const PREVIEW_PULL = 0.45 * PULL_MAX
   function previewPull(): number {
     if (gesture !== null && gesture.now > 0) return Math.max(CANCEL_PULL, gesture.now)
@@ -287,16 +296,18 @@ export function createSession(d: SessionDeps) {
     return aim.state.pull >= CANCEL_PULL ? aim.state.pull : PREVIEW_PULL
   }
   const activeCall = (): number | null => (shots instanceof ShotController ? shots.call : null)
-  function snapField(): { targets: readonly SnapTarget[]; hazards: readonly HazardZone[] } {
-    const p = cuePos()
-    const call = activeCall()
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${call ?? 'n'}:${p.x.toFixed(4)}:${p.y.toFixed(4)}`
-    if (snapCache?.key === key) return snapCache
-    const training = d.mode === 'training'
-    const targets = computeSnapTargets(shots.game, table, p, training, call)
-    const hazards = computeHazardZones(shots.game, table, p, training)
-    snapCache = { key, targets, hazards }
-    return snapCache
+  const activeNomination = (): number | null => (shots instanceof ShotController && needsNomination(shots.game.rules) ? shots.nomination : null)
+  const previewPos = (): PreviewPos => ({ game: shots.game, cue: cuePos(), training, call: activeCall(), nominate: activeNomination() })
+  const previewShot = () => aimToShot({ ...aim.state, pull: previewPull() })
+  function hazardsOf(p: PreviewPos): readonly HazardZone[] {
+    const key = positionKey(p)
+    if (hazardCache?.key !== key) hazardCache = { key, hazards: computeHazardZones(p.game, table, p.cue, training, p.nominate) }
+    return hazardCache.hazards
+  }
+  /** The magnet's targets for the stroke as it is set now (the wished elevation: each target lifts the cue as it must). */
+  const magnetTargets = (p: PreviewPos): readonly SnapTarget[] => {
+    const { power, a, b } = previewShot()
+    return d.preview?.wantTargets(p, { power, a, b, elev: aim.wished }) ?? []
   }
   function turnAim(angle: number, fine: boolean, fromPointer = false): void {
     if (!d.cheat?.()) {
@@ -304,23 +315,36 @@ export function createSession(d: SessionDeps) {
       aim.turn(angle, fine)
       return
     }
-    const { targets, hazards } = snapField()
-    const curVerdict = trajCache?.data.verdict ?? 'neutral'
-    aim.setDir(magnet.turn(aim.state.dir, angle, fine, targets, hazards, curVerdict, fromPointer ? 2.2 : 1))
+    const p = previewPos()
+    const shot = previewShot()
+    const seen = d.preview?.want(p, shot, padPercent(previewPull()), true) ?? null
+    let from = shot.dir
+    let verdict: AimVerdict = d.preview?.exact(p, shot)?.data.verdict ?? 'unknown'
+    // the simulation answers a moment late: a pot it found just beside the cue still pulls the cue in
+    if (!fine && verdict === 'unknown' && seen?.data.verdict === 'good') {
+      const at = Math.atan2(seen.shot.dir.y, seen.shot.dir.x)
+      const off = Math.atan2(from.x * seen.shot.dir.y - from.y * seen.shot.dir.x, from.x * seen.shot.dir.x + from.y * seen.shot.dir.y)
+      if (Math.abs(off) <= LATE_GRAB && magnet.canGrab(at)) {
+        from = seen.shot.dir
+        verdict = 'good'
+      }
+    }
+    aim.setDir(magnet.turn(from, angle, fine, magnetTargets(p), hazardsOf(p), verdict, fromPointer ? 2.2 : 1))
   }
+  /** The stroke's preview: the newest there is for this position (a moment behind while the aim moves). */
   function trajectory(): TrajectoryData | null {
-    if (!canAim()) return null
-    const s = aim.state
-    const p = cuePos()
-    const pull = previewPull()
+    if (!canAim() || !d.preview) return null
+    const p = previewPos()
+    const shot = previewShot()
+    const cheat = d.cheat?.() === true
+    const seen = d.preview.want(p, shot, padPercent(previewPull()), cheat)
+    // searched ahead, so the magnet is ready before the player turns (not while the power is being drawn)
+    if (cheat && gesture === null && !keyPulling) magnetTargets(p)
+    if (!seen) return null
+    if (magnet.snapped && gesture === null && !keyPulling && seen.data.verdict !== 'good' && d.preview.exact(p, shot)) magnet.drop()
     const snapped = magnet.snapped
-    const call = activeCall()
-    const liveTable = shots.game.world.table
-    const key = `${shots.game.seed}:${shots.game.shotNo}:${liveTable.defects ? 1 : 0}:${call ?? 'n'}:${p.x.toFixed(4)}:${p.y.toFixed(4)}:${s.dir.x.toFixed(4)}:${s.dir.y.toFixed(4)}:${s.a.toFixed(4)}:${s.b.toFixed(4)}:${s.elev.toFixed(4)}:${pull.toFixed(4)}:${snapped ? 1 : 0}`
-    if (trajCache?.key === key) return trajCache.data
-    const data = computeTrajectory(shots.game.world, liveTable, p, aimToShot({ ...s, pull }), padPercent(pull), snapped, shots.game, d.mode === 'training', call)
-    trajCache = { key, data }
-    return data
+    if (shownTraj?.of !== seen.data || shownTraj.snapped !== snapped) shownTraj = { of: seen.data, snapped, data: { ...seen.data, snapped } }
+    return shownTraj.data
   }
   function changed(): void {
     for (const cb of listeners) cb()
@@ -501,7 +525,7 @@ export function createSession(d: SessionDeps) {
     release(atNow = false): void {
       const g = gesture
       gesture = null
-      const p = g ? (atNow || d.cheat?.() ? g.releaseNow() : g.release()) : null
+      const p = g ? (atNow || d.cheat?.() || d.stealth?.() ? g.releaseNow() : g.release()) : null
       if (p === null || !canAim()) {
         aim.setPull(0)
         return
@@ -690,7 +714,10 @@ export function createSession(d: SessionDeps) {
   }
   function nominate(id: number): void {
     if (locked()) return
-    if (shots instanceof ShotController && strike === null && shots.setNomination(shots.nomination === id ? null : id)) changed()
+    if (shots instanceof ShotController && strike === null && shots.setNomination(shots.nomination === id ? null : id)) {
+      magnet.reset()
+      changed()
+    }
   }
 
   /** A rule decision (the dialog, or the computer's choice). Online an own one is sent; every one is hash-checked. */
@@ -1166,7 +1193,6 @@ export function createSession(d: SessionDeps) {
     /** Updates live worn-table physics when switching location mid-game offline, invalidating cached trajectory. */
     setWorn(next: boolean): void {
       shots.setWorn(next)
-      trajCache = null
       changed()
     },
     /** The game is played (false: the demo loop). */

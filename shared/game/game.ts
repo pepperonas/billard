@@ -147,6 +147,22 @@ function shotOk(input: unknown): input is PlayInput {
 }
 
 /**
+ * Judges a finished stroke by the game's rules without changing the game: `events` of the simulation, the world just
+ * `before` the stroke (cue ball placed) and the world `after` it. `play` uses it, and so does the client's aim preview.
+ */
+export function judgeStroke(
+  r: EightState | SnookerState,
+  events: SimEvent[],
+  before: World,
+  after: World,
+  said: { call?: number; nominate?: number },
+): Verdict<EightState> | Verdict<SnookerState> {
+  const facts = factsFrom(events, before)
+  const ctx = { before, after }
+  return r.kind === '8ball' ? judgeEight(r, facts, { call: said.call }, ctx) : judgeSnooker(r, facts, { nominate: said.nominate }, ctx)
+}
+
+/**
  * Plays one stroke (see the module comment). `input` is untrusted: malformed input is rejected
  * with a reason, never thrown. The SERVER must check that the acting player is `rules.turn`
  * before calling `play` / `decide` — the game layer does not know who sent the input.
@@ -186,10 +202,7 @@ export function play(g: Game, input: PlayInput, onFrame?: (t: number, w: World) 
   strikeCue(w, input.shot)
   const res = simulate(w, onFrame, frameEvery)
   if (res.timedOut) throw new Error('simulation timed out')
-  const facts = factsFrom(res.events, before)
-  const ctx = { before, after: w }
-  const verdict =
-    r.kind === '8ball' ? judgeEight(r, facts, { call: input.call }, ctx) : judgeSnooker(r, facts, { nominate: input.nominate }, ctx)
+  const verdict = judgeStroke(r, res.events, before, w, input)
   applyPlacements(w, verdict.placements)
   // ball in hand: the cue ball is off the table until it is placed (it must not block a respot)
   if (verdict.state.ballInHand !== 'none') w.balls.find((b) => b.id === CUE_ID)!.potted = true
