@@ -13,8 +13,8 @@ import type { AiLevel, LevelParams } from './types.ts'
  * 105 of 180 (35 of 60) and the lookahead spends the rest.
  */
 export const LEVELS: Record<AiLevel, LevelParams> = {
-  0: { angleSigma: 0.02, powerSigma: 0.15, spinSigma: 0.15, budget: { '8ball': 40, snooker: 15 }, samples: 1, position: 0, safety: false, lookahead: false },
-  1: { angleSigma: 0.008, powerSigma: 0.08, spinSigma: 0.08, budget: { '8ball': 80, snooker: 30 }, samples: 2, position: 0.3, safety: true, lookahead: false },
-  2: { angleSigma: 0.003, powerSigma: 0.04, spinSigma: 0.04, budget: { '8ball': 130, snooker: 45 }, samples: 3, position: 0.6, safety: true, lookahead: false },
-  3: { angleSigma: 0.0006, powerSigma: 0.02, spinSigma: 0.02, budget: { '8ball': 180, snooker: 60 }, samples: 4, position: 1, safety: true, lookahead: true },
+  0: { angleSigma: 0.032, powerSigma: 0.22, spinSigma: 0.2, budget: { '8ball': 24, snooker: 10 }, samples: 1, position: 0, safety: false, lookahead: false },
+  1: { angleSigma: 0.011, powerSigma: 0.11, spinSigma: 0.11, budget: { '8ball': 56, snooker: 20 }, samples: 2, position: 0.2, safety: true, lookahead: false },
+  2: { angleSigma: 0.005, powerSigma: 0.055, spinSigma: 0.055, budget: { '8ball': 96, snooker: 32 }, samples: 3, position: 0.45, safety: true, lookahead: false },
+  3: { angleSigma: 0.002, powerSigma: 0.03, spinSigma: 0.03, budget: { '8ball': 140, snooker: 48 }, samples: 4, position: 0.75, safety: true, lookahead: true },
 }

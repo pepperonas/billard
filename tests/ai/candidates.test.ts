@@ -313,9 +313,9 @@ describe('placements', () => {
 })
 
 describe('levels', () => {
-  it('tuned values (step 6 / Task 5)', () => {
-    expect(LEVELS[0]).toEqual({ angleSigma: 0.02, powerSigma: 0.15, spinSigma: 0.15, budget: { '8ball': 40, snooker: 15 }, samples: 1, position: 0, safety: false, lookahead: false })
-    expect(LEVELS[3]).toEqual({ angleSigma: 0.0006, powerSigma: 0.02, spinSigma: 0.02, budget: { '8ball': 180, snooker: 60 }, samples: 4, position: 1, safety: true, lookahead: true })
+  it('tuned values (step 6 / Task 5, softened across all levels)', () => {
+    expect(LEVELS[0]).toEqual({ angleSigma: 0.032, powerSigma: 0.22, spinSigma: 0.2, budget: { '8ball': 24, snooker: 10 }, samples: 1, position: 0, safety: false, lookahead: false })
+    expect(LEVELS[3]).toEqual({ angleSigma: 0.002, powerSigma: 0.03, spinSigma: 0.03, budget: { '8ball': 140, snooker: 48 }, samples: 4, position: 0.75, safety: true, lookahead: true })
   })
   it('every field is monotone across the levels (noise falls, search grows)', () => {
     const L = [LEVELS[0], LEVELS[1], LEVELS[2], LEVELS[3]]

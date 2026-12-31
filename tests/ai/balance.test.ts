@@ -38,12 +38,12 @@ function potRates(): number[] {
 }
 
 describe('Balance: pot set (40 seeded positions, first stroke)', () => {
-  it('rates are ordered with gaps ≥ 0.05, level 3 ≥ 0.85, level 0 ≤ 0.65', () => {
+  it('rates are ordered with gaps ≥ 0.05, level 3 ≥ 0.65, level 0 ≤ 0.45', () => {
     const rate = potRates()
     log(`POTSET rates ${rate.join(' ')}`)
     for (let k = 0; k < 3; k++) expect(rate[k + 1]! - rate[k]!, `rate(${k + 1}) − rate(${k}) of ${rate.join(', ')}`).toBeGreaterThanOrEqual(0.05)
-    expect(rate[3]!).toBeGreaterThanOrEqual(0.85)
-    expect(rate[0]!).toBeLessThanOrEqual(0.65)
+    expect(rate[3]!).toBeGreaterThanOrEqual(0.65)
+    expect(rate[0]!).toBeLessThanOrEqual(0.45)
   }, 300_000)
 })
 
