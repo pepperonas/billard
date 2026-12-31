@@ -12,7 +12,7 @@ import { placeView } from './views.ts'
  * chosen camera, `configure` (shadows + post chain for a level; depth of field only in the spectator views and never
  * with reduced motion) and `resize`.
  */
-export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; params: URLSearchParams; view: View | null; ts: () => TableScene; camChanged: () => void }) {
+export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; params: URLSearchParams; view: View | null; ts: () => TableScene; camChanged: () => void; /** Phones: the ratio to draw at above the level's own (0: none). */ sharp?: (q: Quality) => number }) {
   const { renderer, camera, view } = o
   const post = new Post(renderer, o.scene, camera)
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -83,7 +83,7 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
     resize(): void {
       const ts = o.ts()
       const [w, h] = [window.innerWidth, window.innerHeight]
-      const ratio = Math.min(window.devicePixelRatio, QUALITY[ts.levels.level].pixelRatio)
+      const ratio = Math.min(window.devicePixelRatio, Math.max(QUALITY[ts.levels.level].pixelRatio, o.sharp?.(ts.levels.level) ?? 0))
       renderer.setPixelRatio(ratio)
       renderer.setSize(w, h, false)
       camera.aspect = w / h

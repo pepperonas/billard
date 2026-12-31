@@ -2,6 +2,7 @@ import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three'
 import { rendererName, startLevel } from '../render/gpu.ts'
 import { EXPOSURE } from '../render/lighting.ts'
 import { AutoQuality } from '../render/quality.ts'
+import { Sharpness } from '../render/sharpness.ts'
 import { deviceClass, qualityCeiling } from './device.ts'
 
 /**
@@ -10,7 +11,7 @@ import { deviceClass, qualityCeiling } from './device.ts'
  * report); high-performance: on a laptop with two GPUs, the dedicated one. Without WebGL `noWebgl` is called (the
  * page says so) and the renderer's error is rethrown: the page cannot go on.
  */
-export function createRenderer(canvas: HTMLCanvasElement, params: URLSearchParams, noWebgl: () => void): { renderer: WebGLRenderer; auto: AutoQuality } {
+export function createRenderer(canvas: HTMLCanvasElement, params: URLSearchParams, noWebgl: () => void): { renderer: WebGLRenderer; auto: AutoQuality; sharpness: Sharpness | null } {
   let renderer: WebGLRenderer
   try {
     renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -27,5 +28,6 @@ export function createRenderer(canvas: HTMLCanvasElement, params: URLSearchParam
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = EXPOSURE
   renderer.shadowMap.type = PCFShadowMap
-  return { renderer, auto }
+  // only phones: their level stops at medium, so there is room left for a finer picture
+  return { renderer, auto, sharpness: device === 'phone' && !asked ? new Sharpness() : null }
 }

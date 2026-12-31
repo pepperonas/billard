@@ -125,6 +125,18 @@ export function tapGuard(pxPerM: number): number {
   return Math.max(CANCEL_PULL, pxPerM > 0 ? TAP_PX / pxPerM : CANCEL_PULL)
 }
 
+/** Finger travel (px) for a full pull: under it a pixel is too much power for a fingertip. */
+export const TOUCH_PULL_PX = 140
+/** Even next to the screen's edge a full pull takes this much (px); a finger slides on past where it started. */
+const TOUCH_PULL_MIN_PX = 60
+/**
+ * Pixels per metre of a finger's pull. `pxPerM` = the scale of the cue on screen, `room` = the way (px) from the finger to
+ * the screen's edge along the pull: at least TOUCH_PULL_PX for the full pull, but no further than the screen reaches.
+ */
+export function touchPull(pxPerM: number, room: number): number {
+  return Math.min(Math.max(pxPerM * PULL_MAX, TOUCH_PULL_PX), Math.max(TOUCH_PULL_MIN_PX, room)) / PULL_MAX
+}
+
 /**
  * The default stroke direction for the player on turn: towards the nearest ball they may hit first and see directly,
  * else the nearest such ball behind others, else the nearest ball at all, else along +x.

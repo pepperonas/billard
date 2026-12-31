@@ -218,7 +218,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 }
 @media (max-width: 700px), (pointer: coarse) {
   /* one short pill centred under the scoreboard, as wide as its text (not a full-width row) */
-  #hint, #repick-hint { bottom: auto; top: calc(var(--safe-t) + 84px); left: var(--safe-l); right: var(--safe-r); margin-inline: auto; max-width: calc(100vw - var(--safe-l) - var(--safe-r)); font-size: 11px; padding: 4px 10px; background: rgba(13, 26, 20, .74); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  #hint, #repick-hint { bottom: auto; top: calc(var(--safe-t) + 84px); left: var(--safe-l); right: var(--safe-r); margin-inline: auto; max-width: calc(100vw - var(--safe-l) - var(--safe-r)); font-size: 12px; padding: 4px 10px; background: rgba(13, 26, 20, .74); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
   #hint.lifted, #repick-hint.lifted, #repick-hint.over, #repick-hint.lifted.over { bottom: auto; }
   /* both pills: the move-the-cue-ball one first, the hint one row under it */
   #hint.below { top: calc(var(--safe-t) + 110px); }
@@ -228,8 +228,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 /* a touch screen held sideways (a phone in landscape, a tablet): the top bar is one row and the height is short, so
    the pills go to the bottom centre, between the buttons (left) and the spin panel (right) */
 @media (pointer: coarse) and (min-width: 701px) {
-  #hint, #repick-hint, #hint.below { top: auto; bottom: calc(var(--safe-b) + 4px); max-width: calc(100vw - 2 * var(--safe-l) - 340px); }
-  #repick-hint, #hint.below + #repick-hint { bottom: calc(var(--safe-b) + 30px); }
+  #hint, #hint.lifted, #hint.below, #repick-hint { top: auto; bottom: calc(var(--safe-b) + 4px); max-width: calc(100vw - 2 * var(--safe-l) - 340px); }
+  #repick-hint, #repick-hint.lifted, #repick-hint.over, #repick-hint.lifted.over { bottom: calc(var(--safe-b) + 30px); }
   body.online #hint, body.online #repick-hint, body.online #hint.below { top: auto; }
 }
 @media (max-height: 500px) and (pointer: coarse) {
@@ -244,7 +244,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .sb-group:empty, .sb-group:has(> .sb-tray:empty:only-child) { display: none; }
   #prompt { top: calc(var(--safe-t) + 48px); padding: 5px 12px; gap: 4px; border-radius: 11px; }
   .prompt-text { font-size: 12px; }
-  #actions .hud-btn { min-height: 40px; padding: 0 12px; font-size: 12px; }
+  #actions .hud-btn { min-height: 44px; padding: 0 12px; font-size: 12.5px; }
 }
 
 /* --- dialogs and menus --- */
@@ -549,8 +549,8 @@ legend { padding: 0; margin-bottom: var(--gap-label); font: 650 12px/1 system-ui
   #spin-ui { padding: 6px 7px; gap: 6px; border-radius: 14px; }
   #spin-disc { width: 64px; height: 64px; }
   #spin-disc .spin-dot { width: 12px; height: 12px; margin: -6px 0 0 -6px; }
-  #spin-ui .elev { width: 32px; gap: 2px; font-size: 11px; }
-  #elev { width: 32px; height: 64px; }
+  #spin-ui .elev { width: 44px; gap: 2px; font-size: 12px; }
+  #elev { width: 44px; height: 64px; }
   #spin-reset { left: -14px; top: -14px; }
   #spin-reset .spin-reset-face { width: 24px; height: 24px; }
   #spin-reset svg { width: 14px; height: 14px; }
@@ -559,8 +559,8 @@ legend { padding: 0; margin-bottom: var(--gap-label); font: 650 12px/1 system-ui
   #spin-ui { padding: 5px 6px; gap: 5px; border-radius: 13px; }
   #spin-disc { width: 56px; height: 56px; }
   #spin-disc .spin-dot { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; }
-  #spin-ui .elev { width: 30px; gap: 2px; font-size: 10.5px; }
-  #elev { width: 30px; height: 56px; }
+  #spin-ui .elev { width: 44px; gap: 2px; font-size: 12px; }
+  #elev { width: 44px; height: 56px; }
   #spin-reset { left: -14px; top: -14px; }
   #spin-reset .spin-reset-face { width: 24px; height: 24px; }
   #spin-reset svg { width: 14px; height: 14px; }
@@ -900,13 +900,16 @@ body.online { --banner-top: calc(var(--safe-t) + 112px); }
   #traj-overlay { top: calc(var(--safe-t) + 90px); padding: 5px 9px; gap: 5px; border-radius: 11px; max-width: calc(100vw - 16px); }
   .traj-head { gap: 5px; }
   .traj-dot { width: 6px; height: 6px; }
-  .traj-title { font-size: 10px; }
-  .traj-power, .traj-snap { font-size: 9.5px; padding: 1px 5px; }
+  .traj-title { font-size: 11.5px; letter-spacing: .05em; }
+  .traj-power, .traj-snap { font-size: 11px; padding: 1px 5px; }
   .traj-balls { gap: 4px; }
-  .traj-ball { padding: 2px 7px 2px 3px; gap: 4px; font-size: 11px; }
+  .traj-ball { padding: 2px 7px 2px 3px; gap: 4px; font-size: 12.5px; }
   .traj-ball .ball-icon { width: 16px; height: 16px; }
   .traj-ball .ball-icon[data-n]::after { width: 9px; height: 9px; font-size: 6.5px; line-height: 9px; }
-  .traj-ball-safe { font-size: 10px; padding: 1px 4px; }
+  /* the preview card and the hint share the place under the scoreboard: who has the preview on knows the controls */
+  body:has(#traj-overlay.show) #hint { visibility: hidden; }
+  body:has(#repick-hint:not(.off):not([hidden])) #traj-overlay { top: calc(var(--safe-t) + 116px); }
+  .traj-ball-safe { font-size: 11.5px; padding: 1px 4px; }
 }
 #traj-verdict { position: fixed; z-index: 14; left: var(--safe-l); bottom: calc(var(--safe-b) + 46px); display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 10px; border-radius: 999px; background: linear-gradient(180deg, rgba(24, 19, 14, .94), rgba(14, 11, 8, .94)); border: 1.5px solid rgba(241, 236, 226, .2); box-shadow: 0 12px 32px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .1); backdrop-filter: blur(8px); pointer-events: none; visibility: hidden; opacity: 0; transform: translateY(10px) scale(.9); transition: opacity .18s, transform .22s var(--ease-out), visibility 0s .22s; }
 #traj-verdict.show { visibility: visible; opacity: 1; transform: none; transition: opacity .18s, transform .22s var(--ease-out), visibility 0s; }
@@ -1015,6 +1018,13 @@ html.native-app #traj-verdict {
 .menu.start .modal-buttons { gap: 7px; }
 .menu.start .modal-buttons .btn { min-height: 44px; }
 .menu.start .modal-buttons #menu-play { min-height: 48px; }
+/* a touch screen too short for the whole start menu: Play stays in reach at the bottom while the choices scroll */
+@media (pointer: coarse) and (max-height: 800px) {
+  .menu.start { scroll-padding-bottom: 72px; }
+  .menu.start .modal-buttons { display: contents; }
+  .menu.start .modal-buttons .btn { width: 100%; margin-top: 7px; }
+  .menu.start .modal-buttons #menu-play { position: sticky; bottom: calc(10px - var(--pad-panel)); z-index: 3; margin-top: 14px; box-shadow: 0 0 0 10px var(--panel-solid), 0 -14px 18px 4px var(--panel-solid); }
+}
 @media (min-width: 701px) {
   .menu.start { --gap-group: 11px; --gap-label: 6px; --pad-panel: 20px; }
   .menu.start .menu-legal { margin-top: 6px; padding-top: 4px; }

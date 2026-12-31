@@ -90,12 +90,12 @@ export interface PointerDeps {
   /** The resting cue on screen (tip, butt, radius px) or null. */
   cueOnScreen(): { a: Px; b: Px; r: number } | null
   /** The backward cue axis on screen (unit) and pixels per metre of pull along it. */
-  pullAxis(): { back: Px; pxPerM: number }
+  pullAxis(at?: Px, touch?: boolean): { back: Px; pxPerM: number }
   cloth(e: { clientX: number; clientY: number }): Vec2 | null
   cueSim(): Vec2
   /** The keyboard / gamepad is drawing the cue: presses are ignored. */
   keysBusy(): boolean
-  turn(angle: number, fine: boolean): void
+  turn(angle: number, fine: boolean, touch?: boolean): void
   /** Called when a turn drag ends (or pauses briefly) so the aim camera can smoothly re-frame the target ball. */
   turnEnd?(): void
   /** A pull starts; `pxPerM` sets its tap guard (10 px on screen). */
@@ -197,7 +197,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
     armTurnSettle()
     if (d.aimCam()) {
       const gain = touch && !fine ? touchAimGain(speed) : 1
-      d.turn(-(to.x - from.x) * TURN_PER_PX * gain, fine)
+      d.turn(-(to.x - from.x) * TURN_PER_PX * gain, fine, touch)
       return null
     }
     const c = d.cloth({ clientX: to.x, clientY: to.y })
@@ -209,7 +209,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
         const distPx = Math.hypot(to.x - cb.x, to.y - cb.y)
         if (distPx < 48) angle *= 0.5 + 0.5 * (distPx / 48)
       }
-      d.turn(angle, fine)
+      d.turn(angle, fine, touch)
     }
     return c ?? lastCloth
   }
@@ -314,7 +314,7 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
       return
     }
     if (grabsCue(p, isTouch)) {
-      const ax = d.pullAxis()
+      const ax = d.pullAxis(p, isTouch)
       drag = { kind: 'pull', id: e.pointerId, from: p, last: p, pull: 0, back: ax.back, pxPerM: ax.pxPerM, touch: isTouch, fine: null }
       d.beginPull(ax.pxPerM)
       if (isTouch) haptic(6)

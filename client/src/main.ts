@@ -82,7 +82,7 @@ useOldFade(params.get('debug') === '1' && params.get('oldfade') === '1')
 useFlatNet(params.get('debug') === '1' && params.get('flatnet') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
-const { renderer, auto } = createRenderer(canvas, params, () => {
+const { renderer, auto, sharpness } = createRenderer(canvas, params, () => {
   loading.fail('error.webgl')
   window.AndroidBillard?.onError?.('WebGL not available')
 })
@@ -112,7 +112,7 @@ const audio = createAudio({
 })
 
 // --- camera, post-processing, the in-game camera rig (none for a fixed screenshot view) ---------------------------
-const vw = createView({ renderer, scene, camera, params, view, ts: () => host.ts, camChanged: () => {} })
+const vw = createView({ renderer, scene, camera, params, view, ts: () => host.ts, camChanged: () => {}, sharp: (q) => (sharpness && auto.automatic && q === auto.max ? sharpness.ratio : 0) })
 const { post, rig, configure, setCam, resize } = vw
 
 // --- what is on the table ------------------------------------------------------------------------------------------
@@ -570,7 +570,7 @@ configure(host.ts.levels.level)
 
 // --- stage swaps: a new quality level, or a lost WebGL context rebuilt -----------------------------------------------
 const context = createStageLife({
-  canvas, renderer, scene, post, auto, ts: () => host.ts, refresh: (s) => showBalls(s.balls, 0), configure, resize,
+  canvas, renderer, scene, post, auto, sharpness, calm: () => pointersDown === 0 && !host.session.striking && !host.session.playing(), ts: () => host.ts, refresh: (s) => showBalls(s.balls, 0), configure, resize,
   swapped: () => (debug.swapped(), warmer.again()), hideAgain: () => debug.applyHide(), restored: () => loading.clearError(), giveUp: () => loading.fail('error.contextLost'),
 })
 

@@ -63,6 +63,10 @@ export class AutoQuality {
   get max(): Quality {
     return LEVELS[this.autoCeiling]!
   }
+  /** The level is chosen by measuring, not set by hand (nor held because the device is capped). */
+  get automatic(): boolean {
+    return !this.fixed
+  }
   private time = 0
   private frames: number[] = []
   private fast = 0

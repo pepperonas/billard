@@ -2,6 +2,7 @@ import type { Scene, WebGLRenderer } from 'three'
 import { loadEnvironment } from '../render/lighting.ts'
 import type { Post } from '../render/post.ts'
 import type { AutoQuality, Quality } from '../render/quality.ts'
+import type { Sharpness } from '../render/sharpness.ts'
 import { watchContext } from './context.ts'
 import type { Stage } from './stage.ts'
 import type { TableScene } from './table-scene.ts'
@@ -20,6 +21,10 @@ export function createStageLife(o: {
   scene: Scene
   post: Post
   auto: AutoQuality
+  /** Phones: the drawing resolution above the level's own (null elsewhere). */
+  sharpness: Sharpness | null
+  /** Nothing moves and nothing is held: a change of resolution may cost a frame. */
+  calm: () => boolean
   ts: () => TableScene
   /** The balls' current picture (a rebuilt stage shows it at once). */
   refresh: (s: Stage) => void
@@ -76,7 +81,18 @@ export function createStageLife(o: {
         settle = SETTLE
       })
       if (settle > 0) settle--
-      else if (!ts.levels.pending && o.auto.frame(raw)) ts.levels.request(o.auto.level)
+      else if (!ts.levels.pending) {
+        const sharp = o.sharpness
+        if (sharp && o.auto.automatic && o.auto.level === o.auto.max) {
+          if (sharp.frame(raw, o.calm())) o.resize()
+          // finer than the level asks for: that goes first, before the level itself is lowered
+          if (sharp.raised) return
+        } else if (sharp?.raised) {
+          sharp.reset()
+          o.resize()
+        }
+        if (o.auto.frame(raw)) ts.levels.request(o.auto.level)
+      }
     },
   }
 }

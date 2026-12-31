@@ -17,7 +17,7 @@ import { PlayClock, Replay } from '../game/replay.ts'
 import { freeSpot, placeOk, pocketOrder, type Zone } from '../game/placement.ts'
 import { TrainingController, type TrainRunner } from '../game/training.ts'
 import { returnOrder } from '../game/return-order.ts'
-import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, padPercent, padPullNext, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard } from '../input/aim.ts'
+import { Aim, aimToShot, CANCEL_PULL, COMPUTER, defaultAim, ELEV_MAX, padPercent, padPullNext, PlayerAims, minElevation, PULL_MAX, PullGesture, REST_GAP, SPIN_MAX, tapGuard, touchPull } from '../input/aim.ts'
 import { pollGamepads } from '../input/gamepad.ts'
 import { mergeIntents, type Intents } from '../input/intents.ts'
 import { KeyInput, nominationForKey } from '../input/keys.ts'
@@ -46,6 +46,11 @@ const ELEV_RATE = 0.4
 const SPIN_RATE = 0.8
 /** At most this share of the window's short side for a full pull, so it fits on screen in every camera. */
 const PULL_REACH = 0.25
+/** A finger does not get closer to the screen's edge than this (px). */
+const EDGE_PX = 12
+/** The magnet's hold for a mouse, which covers its way quickly, and for a finger (a line is left after ~40–55 px). */
+const MOUSE_HOLD = 2.2
+const TOUCH_HOLD = 1
 /** Keyboard placement steps (m): normal and with Shift. */
 const PLACE_STEP = 0.02
 const PLACE_FINE = 0.005
@@ -309,7 +314,8 @@ export function createSession(d: SessionDeps) {
     const { power, a, b } = previewShot()
     return d.preview?.wantTargets(p, { power, a, b, elev: aim.wished }) ?? []
   }
-  function turnAim(angle: number, fine: boolean, fromPointer = false): void {
+  /** `hold`: how firmly the magnet keeps a line (1 = its own measure). */
+  function turnAim(angle: number, fine: boolean, hold = 1): void {
     if (!d.cheat?.()) {
       magnet.reset()
       aim.turn(angle, fine)
@@ -329,7 +335,7 @@ export function createSession(d: SessionDeps) {
         verdict = 'good'
       }
     }
-    aim.setDir(magnet.turn(from, angle, fine, magnetTargets(p), hazardsOf(p), verdict, fromPointer ? 2.2 : 1))
+    aim.setDir(magnet.turn(from, angle, fine, magnetTargets(p), hazardsOf(p), verdict, hold))
   }
   /** The stroke's preview: the newest there is for this position (a moment behind while the aim moves). */
   function trajectory(): TrajectoryData | null {
@@ -935,7 +941,8 @@ export function createSession(d: SessionDeps) {
     }
     return cueUp() ? view(REST_GAP + cueBack()) : null
   }
-  function pullAxis(): { back: { x: number; y: number }; pxPerM: number } {
+  /** `at` = where the pointer went down (default: the cue ball), `touch` = a finger (default: as the device is). */
+  function pullAxis(at?: { x: number; y: number }, touch = window.matchMedia('(pointer: coarse)').matches): { back: { x: number; y: number }; pxPerM: number } {
     const p = cuePos()
     const c = toThree(p, 0, table.R)
     const { toButt } = cueAxis(view(0), table.R)
@@ -943,8 +950,12 @@ export function createSession(d: SessionDeps) {
     const b = toScreen(canvas, camera, c.clone().addScaledVector(toButt, 0.1))
     const len = Math.hypot(b.x - a.x, b.y - a.y)
     const reach = (PULL_REACH * Math.min(window.innerWidth, window.innerHeight)) / PULL_MAX
-    if (len < 1) return { back: { x: 0, y: 1 }, pxPerM: reach }
-    return { back: { x: (b.x - a.x) / len, y: (b.y - a.y) / len }, pxPerM: Math.min(len / 0.1, reach) }
+    const back = len < 1 ? { x: 0, y: 1 } : { x: (b.x - a.x) / len, y: (b.y - a.y) / len }
+    const pxPerM = len < 1 ? reach : Math.min(len / 0.1, reach)
+    if (!touch) return { back, pxPerM }
+    const from = at ?? a
+    const edge = (p0: number, v: number, size: number) => (Math.abs(v) < 1e-3 ? Infinity : ((v > 0 ? size - EDGE_PX : EDGE_PX) - p0) / v)
+    return { back, pxPerM: touchPull(pxPerM, Math.min(edge(from.x, back.x, window.innerWidth), edge(from.y, back.y, window.innerHeight))) }
   }
 
   let keys: KeyInput | null = null
@@ -966,8 +977,8 @@ export function createSession(d: SessionDeps) {
         pullAxis,
         cloth: (e) => clothPoint(canvas, camera, table.R, e),
         cueSim: cuePos,
-        turn(angle, fine) {
-          turnAim(angle, fine, true)
+        turn(angle, fine, touch) {
+          turnAim(angle, fine, touch ? TOUCH_HOLD : MOUSE_HOLD)
           aimChanged()
         },
         pull: (m) => pull.move(m),
