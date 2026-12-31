@@ -2,6 +2,22 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.31.0] - 2026-12-31
+
+### Added
+- The three rooms are rebuilt in much finer detail: a gentlemen's club with a marble fireplace, chesterfield and chandeliers; a Miami lounge with a night skyline behind the window, art deco walls and a neon flamingo; a dive bar with brick walls, jukebox, arcade cabinet and darts corner.
+- Every room has its own light with shadows, and metal, varnish and the balls mirror the room they are in.
+
+### Changed
+- Phones draw a sharper picture while the frame rate allows it.
+- Touch: a full pull takes a longer way, so the power is easier to set, and the aim magnet lets a finger off a line sooner. Three fingers on the table drop a started pull.
+- The aim assists judge a stroke by the full rules, including nominated colours, free balls and jump shots, and only offer targets that pot.
+- The computer player is a little gentler at every level.
+- The furniture loads after the start: the first visit takes more data (about 12 MB on a phone), play starts before it is complete.
+
+### Fixed
+- Reloading for a new version could hang when that click was the first on the page.
+
 ## [1.30.0] - 2026-12-14
 
 ### Changed
