@@ -905,8 +905,15 @@ await check('switching the game without a reload keeps GPU memory flat', 'memory
 
 if (!COUNTER) await check('room graphics: a live location change keeps the frame and GPU resources', 'room switch leaked', async (ctx) => {
   const { page, errors } = await open(ctx, 'table=pool&cam=top&q=high')
-  const locations = { club: 'bar-footrail', miami: 'window-near-lights', dive: 'bar-crown-caps' }
+  const locations = { club: 'club-fireplace', miami: 'miami-skyline', dive: 'jukebox-body' }
   const memory = () => page.evaluate(() => window.__quality.memory())
+  // the furniture and the room's own reflections belong to the picture that is compared
+  const furnished = () => page.waitForFunction(() => {
+    let done = false
+    window.__scene.traverse((o) => { if (o.name === 'room' && o.userData.env) done = true })
+    return done
+  }, null, { timeout: 30_000 })
+  await furnished()
   await page.waitForTimeout(700)
   const initial = await memory()
   const before = await state(page)
@@ -915,10 +922,12 @@ if (!COUNTER) await check('room graphics: a live location change keeps the frame
     await page.evaluate((loc) => document.querySelector(`input[value="${loc}"]`).click(), location)
     await page.waitForFunction(([name, loc]) => {
       const scene = window.__scene
-      return !!scene.getObjectByName(name) && (loc !== 'club' || !scene.getObjectByName('bar-crown-caps'))
+      return !!scene.getObjectByName(name) && (loc !== 'club' || !scene.getObjectByName('jukebox-body'))
     }, [locations[location], location], { timeout: 30_000 })
     await page.waitForTimeout(250)
   }
+  await furnished()
+  await page.waitForTimeout(700)
   const last = await memory()
   const after = await state(page)
   assert(JSON.stringify(before.balls) === JSON.stringify(after.balls) && before.shots === after.shots, 'the room switch changed the frame')

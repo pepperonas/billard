@@ -59,4 +59,30 @@ describe('warm-up', () => {
     expect(uploaded).toContain(current.tex)
     expect(uploaded).not.toContain(old.tex)
   })
+
+  it('furniture that comes after the warm-up gave up waiting is shown and warmed too', async () => {
+    const { renderer, pending } = fakeRenderer()
+    const { scene } = sceneWith('room')
+    let there = false
+    const w = createWarmer({ renderer, scene, camera: new PerspectiveCamera(), post: { renderHidden: () => {} } as unknown as Post, level: () => 'low', poses: () => [], aspect: () => 1, furnished: () => there })
+    const settle = async () => {
+      pending.splice(0).forEach((f) => f())
+      await flush()
+      for (let i = 0; i < 5; i++) w.tick()
+    }
+    for (let i = 0; i < 500; i++) w.tick()
+    expect(pending.length).toBe(0) // waits for the models first
+    for (let i = 0; i < 200; i++) w.tick()
+    expect(pending.length).toBe(1) // a slow line: warmed without them
+    await settle()
+    expect(w.done).toBe(true)
+    there = true
+    w.tick()
+    expect(w.done).toBe(false)
+    expect(pending.length).toBe(1)
+    await settle()
+    expect(w.done).toBe(true)
+    for (let i = 0; i < 5; i++) w.tick()
+    expect(w.done).toBe(true) // once, not over and over
+  })
 })

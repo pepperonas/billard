@@ -1450,7 +1450,8 @@ function tableMaterials(t: Table, q: Quality, location: Location = 'club'): Reco
       roughness: dive ? 0.52 : miami ? 0.14 : 0.45,
       metalness: miami ? 0.16 : 0,
       clearcoat: dive ? 0.36 : 1,
-      clearcoatRoughness: dive ? 0.38 : miami ? 0.04 : 0.07,
+      // the key light is a point: on a mirror-like varnish it burnt a white spot into the rail
+      clearcoatRoughness: dive ? 0.38 : miami ? 0.16 : 0.2,
     }),
     plate: t.kind === 'pool'
       ? // aged, darker brass: a bright polished plate mirrored the lamp's diffuser and, seen from the tv camera across a

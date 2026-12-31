@@ -9,6 +9,7 @@ import { buildLighting } from '../render/lighting.ts'
 import { passesFor } from '../render/post.ts'
 import { QUALITY, type Quality } from '../render/quality.ts'
 import { buildRoom, type Location } from '../render/room.ts'
+import { roomReady } from '../render/room-env.ts'
 import { buildTable } from '../render/table.ts'
 
 /** One stage per quality level: table, the dark club's lighting, the room, the balls, the cue. */
@@ -53,6 +54,7 @@ export function stageReady(d: Pick<StageDeps, 'renderer' | 'scene' | 'camera' | 
     for (let i = 0; i < 2 && s.upload.length; i++) renderer.initTexture(s.upload.pop()!)
     return s.upload.length === 0
   }
+  if (!roomReady(renderer, s.room, s.balls.group)) return false
   for (const t of texturesOf(s.root)) if (t.image == null) return false
   s.compiled = 'pending'
   // compiled as it will be drawn: in a scene with the same environment and only its own lights (the old stage's
@@ -96,6 +98,7 @@ export function disposeStage(s: Stage, keep: Stage | null, alsoKeep?: Stage | nu
   const textures = keep ? texturesOf(keep.root) : new Set<Texture>()
   if (alsoKeep) for (const texture of texturesOf(alsoKeep.root)) textures.add(texture)
   disposeTree(s.root, textures)
+  ;(s.room.userData.freeEnv as (() => void) | undefined)?.()
 }
 
 /** The level switcher over stages, starting at `start` (see `LevelSwap`). */

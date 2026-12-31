@@ -4,6 +4,7 @@ import { setLang, t } from './i18n.ts'
 import { CAM_MODES, isSpectator } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
+import { roomReady } from './render/room-env.ts'
 import { roomFadeMaterials, updateRoomOccluders } from './render/room-fade.ts'
 import { useOldPockets } from './render/table-geom.ts'
 import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
@@ -100,6 +101,12 @@ window.addEventListener('pointercancel', pointerUp, true)
 // a lost pointerup (focus left the window, tab hidden) must not hold the unlock back for ever
 window.addEventListener('blur', () => { pointersDown = 0 })
 document.addEventListener('visibilitychange', () => { if (document.hidden) pointersDown = 0 })
+/**
+ * The person asked for the new version: the page is about to reload. That click is often its first gesture; the sound files
+ * it would load kept the old service worker busy, the new one could not take over, and the reload hung for good (e2e
+ * `pwa: update`).
+ */
+let leaving = false
 const audio = createAudio({
   table: () => (host.ts.kind === 'snooker' ? 'snooker' : 'pool'),
   volume: settings.volume,
@@ -108,7 +115,7 @@ const audio = createAudio({
   location: settings.location,
   ignoreAmbience: params.get('debug') === '1' && params.get('ambkeep') === '1',
   synthHits: params.get('debug') === '1' && params.get('synthhits') === '1',
-  quiet: () => pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing(),
+  quiet: () => !leaving && pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing(),
 })
 
 // --- camera, post-processing, the in-game camera rig (none for a fixed screenshot view) ---------------------------
@@ -228,7 +235,10 @@ const pwa = createPwa({
     pointersDown === 0 && !host.session.pulling && !host.session.striking && !host.session.playing() && !host.session.aiOwns() && !(online !== null && online.over === null),
   onUpdate: showToast,
 })
-updateToast.addEventListener('click', () => pwa.reload())
+updateToast.addEventListener('click', () => {
+  leaving = true
+  pwa.reload()
+})
 let cheat = false
 const stealthCheat = new StealthCheat()
 const previewRunner = new PreviewRunner(browserPreviewWorker)
@@ -331,7 +341,10 @@ const host = createGameHost({
   },
 })
 // every shader program and texture that can appear in play, made ready before it is first seen (app/warm.ts)
-const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio, fadeable: () => roomFadeMaterials(stage().room) })
+const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio, fadeable: () => roomFadeMaterials(stage().room),
+  // the furniture appears between strokes: its reflections and shaders cost a few frames
+  furnished: () => !host.session.striking && !host.session.playing() && roomReady(renderer, stage().room, stage().balls.group),
+})
 /** Debug `&hudnow=1`: HUD texts are rewritten at once, even mid-stroke (the browser check's broken variant). */
 const hudDefer = !(params.get('debug') === '1' && params.get('hudnow') === '1')
 /** Debug `&warm=0`: no warm-up (the browser checks prove they can see a first-sight compile). */

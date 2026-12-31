@@ -1,4 +1,3 @@
-import { ROOM_GAP } from './room-space.ts'
 import { discoColor, discoDrop, discoPulse, flowingNeon, NEON_BLADE_U, type RoomMotion } from './room-light.ts'
 import { detailBatch } from './room-detail.ts'
 import { SKIP_OVERRIDE } from './post.ts'
@@ -6,7 +5,10 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Quality } from './quality.ts'
-import { metreUV, type RoomDeps } from './room.ts'
+import type { RoomDeps } from './room.ts'
+import { bottles, clearGlass, glasses, marble, painted } from './room-parts.ts'
+import { block, cornice, cushion, hang, join, metric, rod, roomKit, stepped, tube, turned, type Wall } from './room-kit.ts'
+import { neonPins, neonShape, neonText } from './neon.ts'
 import { tableDims } from './table-geom.ts'
 
 /**
@@ -27,7 +29,6 @@ const PINK = new THREE.Color(0xe8287c)
 const CYAN = new THREE.Color(0x00d8e8)
 const WARM = new THREE.Color(0xffb56b)
 const AMBER = new THREE.Color(0xff8e3c)
-const SHELVES = [1.22, 1.58, 1.94, 2.28]
 
 function rand(seed: number): () => number {
   let a = seed >>> 0
@@ -45,358 +46,6 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   c.width = w
   c.height = h
   return [c, c.getContext('2d')!]
-}
-
-/** Honed dark basalt/terrazzo stone floor with organic mineral grain & subtle brushed-brass tile joints. */
-export function miamiFloorTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(512, 512)
-  const r = rand(305)
-  g.fillStyle = '#121018'
-  g.fillRect(0, 0, 512, 512)
-
-  // soft cloudy mineral patches for natural stone depth
-  for (let i = 0; i < 60; i++) {
-    const x = r() * 512
-    const y = r() * 512
-    const rad = 28 + r() * 68
-    const gr = g.createRadialGradient(x, y, 2, x, y, rad)
-    gr.addColorStop(0, r() > 0.5 ? 'rgba(34, 28, 44, 0.22)' : 'rgba(10, 8, 16, 0.26)')
-    gr.addColorStop(1, 'rgba(18, 16, 24, 0)')
-    g.fillStyle = gr
-    g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
-  }
-
-  // fine terrazzo aggregate chips
-  const flecks = ['#1b1824', '#231f2e', '#171a22', '#2b2434', '#332c36', '#3d3430']
-  for (let i = 0; i < 1600; i++) {
-    g.fillStyle = flecks[Math.floor(r() * flecks.length)]!
-    const x = r() * 512
-    const y = r() * 512
-    const s = 1 + r() * 2.8
-    g.fillRect(x, y, s, s * (0.7 + r() * 0.6))
-  }
-
-  // subtle dark stone tile seams + ultra-fine brass inlay lines
-  g.strokeStyle = 'rgba(0, 0, 0, 0.45)'
-  g.lineWidth = 2.5
-  for (let p = 0; p < 512; p += 256) {
-    g.beginPath()
-    g.moveTo(p, 0)
-    g.lineTo(p, 512)
-    g.stroke()
-    g.beginPath()
-    g.moveTo(0, p)
-    g.lineTo(512, p)
-    g.stroke()
-  }
-  g.strokeStyle = 'rgba(204, 164, 102, 0.14)'
-  g.lineWidth = 1
-  for (let p = 0; p < 512; p += 256) {
-    g.beginPath()
-    g.moveTo(p + 1, 0)
-    g.lineTo(p + 1, 512)
-    g.stroke()
-    g.beginPath()
-    g.moveTo(0, p + 1)
-    g.lineTo(512, p + 1)
-    g.stroke()
-  }
-
-  const tex = new THREE.CanvasTexture(c)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(4, 4)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-/** Dark Nero Marquina veined marble texture for bar countertop and VIP cocktail table. */
-function miamiMarbleTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(512, 512)
-  const r = rand(412)
-  g.fillStyle = '#0e0d12'
-  g.fillRect(0, 0, 512, 512)
-
-  // subtle charcoal tonal clouds
-  for (let i = 0; i < 40; i++) {
-    const x = r() * 512
-    const y = r() * 512
-    const rad = 35 + r() * 90
-    const gr = g.createRadialGradient(x, y, 2, x, y, rad)
-    gr.addColorStop(0, 'rgba(30, 28, 38, 0.25)')
-    gr.addColorStop(1, 'rgba(14, 13, 18, 0)')
-    g.fillStyle = gr
-    g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
-  }
-
-  // organic meandering white & subtle warm-gold calcite veins
-  for (let v = 0; v < 18; v++) {
-    let x = r() * 512
-    let y = r() * 512
-    const gold = v % 4 === 0
-    g.strokeStyle = gold ? 'rgba(198, 162, 108, 0.16)' : 'rgba(215, 212, 224, 0.14)'
-    g.lineWidth = 0.7 + r() * 1.6
-    g.beginPath()
-    g.moveTo(x, y)
-    let angle = r() * Math.PI * 2
-    for (let s = 0; s < 26; s++) {
-      angle += (r() - 0.5) * 0.75
-      x += Math.cos(angle) * (10 + r() * 14)
-      y += Math.sin(angle) * (10 + r() * 14)
-      g.lineTo(x, y)
-    }
-    g.stroke()
-  }
-
-  const tex = new THREE.CanvasTexture(c)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(2, 1)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-/** Dark Venetian plaster / architectural microcement wall texture. */
-function miamiPlasterTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(512, 512)
-  const r = rand(519)
-  g.fillStyle = '#14101b'
-  g.fillRect(0, 0, 512, 512)
-  for (let i = 0; i < 120; i++) {
-    const x = r() * 512
-    const y = r() * 512
-    const rad = 20 + r() * 70
-    const gr = g.createRadialGradient(x, y, 2, x, y, rad)
-    gr.addColorStop(0, r() > 0.5 ? 'rgba(32, 25, 44, 0.16)' : 'rgba(9, 7, 14, 0.22)')
-    gr.addColorStop(1, 'rgba(20, 16, 27, 0)')
-    g.fillStyle = gr
-    g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
-  }
-  const tex = new THREE.CanvasTexture(c)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(3, 2)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-/**
- * Luxury Miami Beach backbar panel: smoked ribbed architectural glass & backlit honey-onyx recess
- * with soft indirect shelf grazing light (warm amber + subtle magenta/cyan club aura).
- */
-export function miamiBackdropTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(1024, 512)
-  const r = rand(808)
-
-  // Deep smoked architectural bronze/obsidian base
-  const bg = g.createLinearGradient(0, 0, 0, 512)
-  bg.addColorStop(0, '#0f0a14')
-  bg.addColorStop(0.5, '#19101c')
-  bg.addColorStop(1, '#0d0912')
-  g.fillStyle = bg
-  g.fillRect(0, 0, 1024, 512)
-
-  // Backlit honey-onyx / warm amber center arch glow
-  const onyx = g.createRadialGradient(512, 240, 30, 512, 260, 440)
-  onyx.addColorStop(0, 'rgba(255, 178, 96, 0.34)')
-  onyx.addColorStop(0.45, 'rgba(186, 72, 118, 0.22)')
-  onyx.addColorStop(0.8, 'rgba(42, 16, 54, 0.12)')
-  onyx.addColorStop(1, 'rgba(12, 8, 18, 0)')
-  g.fillStyle = onyx
-  g.fillRect(0, 0, 1024, 512)
-
-  // Subtle organic backlit stone veining in the center panel
-  for (let v = 0; v < 24; v++) {
-    let x = 140 + r() * 744
-    let y = r() * 512
-    g.strokeStyle = v % 3 === 0 ? 'rgba(255, 210, 148, 0.08)' : 'rgba(20, 10, 18, 0.18)'
-    g.lineWidth = 1.5 + r() * 4
-    g.beginPath()
-    g.moveTo(x, y)
-    let ang = (r() - 0.5) * 0.8
-    for (let s = 0; s < 14; s++) {
-      ang += (r() - 0.5) * 0.45
-      x += Math.cos(ang) * 24
-      y += Math.sin(ang) * 16
-      g.lineTo(x, y)
-    }
-    g.stroke()
-  }
-
-  // Subtle smoked fluted/ribbed architectural mirror flutes (vertical light-catching reeds)
-  for (let x = 0; x < 1024; x += 14) {
-    const flute = g.createLinearGradient(x, 0, x + 14, 0)
-    flute.addColorStop(0, 'rgba(0, 0, 0, 0.36)')
-    flute.addColorStop(0.35, 'rgba(255, 230, 200, 0.05)')
-    flute.addColorStop(0.7, 'rgba(255, 255, 255, 0.02)')
-    flute.addColorStop(1, 'rgba(0, 0, 0, 0.34)')
-    g.fillStyle = flute
-    g.fillRect(x, 0, 14, 512)
-  }
-
-  // Soft realistic warm LED shelf grazing bands behind each bottle tier
-  for (const [idx, y] of [392, 290, 188, 92].entries()) {
-    const glow = g.createLinearGradient(0, y - 48, 0, y + 18)
-    glow.addColorStop(0, 'rgba(255, 195, 130, 0)')
-    glow.addColorStop(0.55, idx === 3 ? 'rgba(232, 40, 124, 0.22)' : 'rgba(255, 190, 120, 0.34)')
-    glow.addColorStop(0.88, idx === 0 ? 'rgba(0, 216, 232, 0.18)' : 'rgba(255, 224, 175, 0.48)')
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)')
-    g.fillStyle = glow
-    g.fillRect(24, y - 48, 976, 66)
-  }
-
-  // Subtle Art Deco recessed brass arch hairline borders
-  g.strokeStyle = 'rgba(218, 174, 104, 0.28)'
-  g.lineWidth = 3
-  g.strokeRect(20, 18, 984, 476)
-  g.beginPath()
-  g.arc(512, 270, 220, Math.PI, 0)
-  g.stroke()
-
-  // Soft edge vignette so the backbar recedes naturally into the shadow of the cabinet
-  const vig = g.createRadialGradient(512, 256, 260, 512, 256, 590)
-  vig.addColorStop(0, 'rgba(0, 0, 0, 0)')
-  vig.addColorStop(1, 'rgba(4, 2, 8, 0.72)')
-  g.fillStyle = vig
-  g.fillRect(0, 0, 1024, 512)
-
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-/** Realistic luxury spirit bottle label texture (ivory/cream paper with gold trim & dark serif bands). */
-function miamiBottleLabelTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(256, 128)
-  g.fillStyle = '#e7dcc8'
-  g.fillRect(0, 0, 256, 128)
-  // thin metallic gold inner border
-  g.strokeStyle = '#b9904c'
-  g.lineWidth = 4
-  g.strokeRect(8, 8, 240, 112)
-  // dark header band & emblem
-  g.fillStyle = '#1b1614'
-  g.fillRect(20, 22, 216, 22)
-  g.fillStyle = '#c9a05c'
-  g.beginPath()
-  g.arc(128, 66, 14, 0, Math.PI * 2)
-  g.fill()
-  // typographic lines
-  g.fillStyle = '#2d2420'
-  g.fillRect(54, 88, 148, 6)
-  g.fillStyle = '#6c5a48'
-  g.fillRect(76, 100, 104, 4)
-
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-/** Photorealistic Miami / Brickell night skyline with atmospheric haze, lit high-rises & water reflections. */
-export function miamiSkylineTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(1024, 512)
-  const r = rand(606)
-
-  // humid coastal twilight sky
-  const sky = g.createLinearGradient(0, 0, 0, 345)
-  sky.addColorStop(0, '#060511')
-  sky.addColorStop(0.45, '#120d26')
-  sky.addColorStop(0.76, '#2b1433')
-  sky.addColorStop(0.94, '#59233c')
-  sky.addColorStop(1, '#7a3444')
-  g.fillStyle = sky
-  g.fillRect(0, 0, 1024, 345)
-
-  // subtle distant stars & coastal horizon haze
-  g.fillStyle = 'rgba(230, 235, 255, 0.45)'
-  for (let i = 0; i < 45; i++) g.fillRect(r() * 1024, r() * 140, 1.2, 1.2)
-
-  // background distant skyline silhouette (atmospheric depth)
-  g.fillStyle = '#110d20'
-  for (let x = 0; x < 1024; x += 28 + Math.floor(r() * 34)) {
-    const w = 24 + Math.floor(r() * 44)
-    const h = 45 + Math.floor(r() * 120)
-    g.fillRect(x, 345 - h, w, h)
-  }
-
-  // main waterfront skyscrapers
-  const crownCols = ['rgba(232, 40, 124, 0.85)', 'rgba(0, 216, 232, 0.8)', 'rgba(255, 184, 108, 0.85)', 'rgba(210, 225, 255, 0.75)']
-  const towers: { x: number; w: number; h: number; crown: string }[] = []
-  let x = 14
-  while (x < 1004) {
-    const w = 32 + Math.floor(r() * 52)
-    const h = 80 + Math.floor(r() * 185)
-    const y = 345 - h
-    const crown = crownCols[Math.floor(r() * crownCols.length)]!
-    towers.push({ x, w, h, crown })
-
-    // building body with subtle vertical glass facade gradient
-    const bGrad = g.createLinearGradient(x, y, x + w, y)
-    bGrad.addColorStop(0, '#0a0914')
-    bGrad.addColorStop(0.6, '#141322')
-    bGrad.addColorStop(1, '#090812')
-    g.fillStyle = bGrad
-    g.fillRect(x, y, w, h)
-
-    // architectural rooftop light strip (subtle, realistic)
-    g.fillStyle = crown
-    g.fillRect(x + 2, y + 2, w - 4, 2)
-    if (r() > 0.62) {
-      g.fillStyle = '#0c0b16'
-      g.fillRect(x + w * 0.44, y - 22, w * 0.12, 22)
-      g.fillStyle = 'rgba(255, 70, 70, 0.9)'
-      g.fillRect(x + w * 0.49, y - 26, 2, 2) // aviation beacon
-    }
-
-    // realistic condo/office floor bands & warm/cool windows
-    for (let wy = y + 10; wy < 338; wy += 9) {
-      const floorLit = r() > 0.25
-      if (!floorLit) continue
-      for (let wx = x + 4; wx < x + w - 6; wx += 6) {
-        if (r() > 0.42) {
-          g.fillStyle =
-            r() > 0.88
-              ? 'rgba(180, 228, 255, 0.55)'
-              : r() > 0.35
-                ? 'rgba(255, 224, 172, 0.68)'
-                : 'rgba(255, 190, 128, 0.42)'
-          g.fillRect(wx, wy, 3.5, 4.5)
-        }
-      }
-    }
-    x += w + 5 + Math.floor(r() * 16)
-  }
-
-  // Biscayne Bay water with soft vertical light reflections under each tower
-  const water = g.createLinearGradient(0, 345, 0, 512)
-  water.addColorStop(0, '#130e22')
-  water.addColorStop(0.5, '#0b0916')
-  water.addColorStop(1, '#06050d')
-  g.fillStyle = water
-  g.fillRect(0, 345, 1024, 167)
-
-  for (const t of towers) {
-    const cx = t.x + t.w / 2
-    const refH = Math.min(150, t.h * 0.65)
-    for (let ry = 348; ry < 348 + refH; ry += 4) {
-      const fade = 1 - (ry - 348) / refH
-      const ripple = (r() - 0.5) * 14
-      const rw = t.w * (0.35 + r() * 0.45)
-      g.fillStyle = r() > 0.72 ? t.crown : 'rgba(255, 212, 155, 0.35)'
-      g.globalAlpha = fade * (0.08 + r() * 0.16)
-      g.fillRect(cx - rw / 2 + ripple, ry, rw, 2)
-    }
-  }
-  g.globalAlpha = 1
-
-  // subtle diagonal architectural window glass reflection
-  const sheen = g.createLinearGradient(0, 0, 1024, 512)
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.04)')
-  sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0)')
-  sheen.addColorStop(1, 'rgba(255, 255, 255, 0.03)')
-  g.fillStyle = sheen
-  g.fillRect(0, 0, 1024, 512)
-
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
 }
 
 /** Modern architectural slatted acoustic & vertical LED light-blade wall behind the DJ booth. */
@@ -467,248 +116,583 @@ export function miamiEqTexture(): THREE.CanvasTexture {
   return tex
 }
 
-/** Organic multi-tiered indoor palm in a honed dark stone & brass planter. */
-function palmPlanterGeos(x: number, fy: number, z: number): {
-  pot: THREE.BufferGeometry[]
-  rim: THREE.BufferGeometry[]
-  fronds: THREE.BufferGeometry[]
-} {
-  const pot: THREE.BufferGeometry[] = [
-    new THREE.CylinderGeometry(0.24, 0.17, 0.56, 16).translate(x, fy + 0.28, z),
-    new THREE.CylinderGeometry(0.026, 0.04, 0.5, 8).translate(x, fy + 0.78, z),
-  ]
-  const rim: THREE.BufferGeometry[] = [
-    new THREE.TorusGeometry(0.24, 0.012, 8, 20).rotateX(Math.PI / 2).translate(x, fy + 0.56, z),
-    new THREE.TorusGeometry(0.2, 0.008, 6, 20).rotateX(Math.PI / 2).translate(x, fy + 0.28, z),
-  ]
-  const fronds: THREE.BufferGeometry[] = []
-  for (let tier = 0; tier < 2; tier++) {
-    const count = tier === 0 ? 7 : 6
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + tier * 0.48
-      const tilt = tier === 0 ? 0.78 + (i % 2) * 0.14 : 0.44 + (i % 2) * 0.12
-      const len = tier === 0 ? 0.76 : 0.6
-      const leaf = new THREE.ConeGeometry(0.095, len, 5, 1)
-        .scale(1, 1, 0.14)
-        .translate(0, len * 0.5, 0)
-        .rotateX(tilt)
-        .rotateY(a)
-        .translate(x, fy + (tier === 0 ? 0.78 : 0.98), z)
-      fronds.push(leaf)
+type Paint = (g: CanvasRenderingContext2D, w: number, h: number) => void
+
+/** Art-déco fans in rows, each of five ribs and an inner arc: figure on ground. */
+const scallops = (ground: string, figure: string): Paint => (g, w, h) => {
+  g.fillStyle = ground
+  g.fillRect(0, 0, w, h)
+  const R = w / 4
+  g.strokeStyle = figure
+  g.lineCap = 'round'
+  // from the top row down: a lower fan covers the one above
+  for (let row = -1; row <= 5; row++) {
+    const y = row * (h / 4) + h / 4
+    for (let col = -1; col <= 2; col++) {
+      const x = col * 2 * R + (row % 2 === 0 ? 0 : R) + R
+      g.fillStyle = ground
+      g.beginPath()
+      g.arc(x, y, R, 0, Math.PI * 2)
+      g.fill()
+      for (const [k, lw] of [[0.97, 7], [0.88, 2.4], [0.34, 3.4]] as const) {
+        g.lineWidth = (lw * w) / 1024
+        g.beginPath()
+        g.arc(x, y, R * k, 0, Math.PI * 2)
+        g.stroke()
+      }
+      g.lineWidth = (2.6 * w) / 1024
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2
+        g.beginPath()
+        g.moveTo(x + Math.cos(a) * R * 0.36, y + Math.sin(a) * R * 0.36)
+        g.lineTo(x + Math.cos(a) * R * 0.86, y + Math.sin(a) * R * 0.86)
+        g.stroke()
+      }
     }
   }
-  return { pot, rim, fronds }
 }
 
-/** Realistic thin crystal martini glass (separate outer glass & inner liquid meniscus). */
-function martiniParts(x: number, y: number, z: number): { glass: THREE.BufferGeometry; liquid: THREE.BufferGeometry; coaster: THREE.BufferGeometry } {
-  const glass = new THREE.LatheGeometry(
-    [
-      [0, 0.003],
-      [0.036, 0.003],
-      [0.036, 0.007],
-      [0.005, 0.013],
-      [0.004, 0.088],
-      [0.048, 0.142],
-      [0.046, 0.144],
-      [0.004, 0.094],
-      [0, 0.094],
-    ].map(([rx, ry]) => new THREE.Vector2(rx, ry)),
-    16,
-  ).translate(x, y, z)
-
-  const liquid = new THREE.LatheGeometry(
-    [
-      [0, 0.097],
-      [0.036, 0.131],
-      [0, 0.131],
-    ].map(([rx, ry]) => new THREE.Vector2(rx, ry)),
-    14,
-  ).translate(x, y, z)
-
-  const coaster = new THREE.CylinderGeometry(0.048, 0.048, 0.004, 16).translate(x, y + 0.002, z)
-  return { glass, liquid, coaster }
+/** Honey onyx lit from behind: bands, clouds and veins. */
+const onyx: Paint = (g, w, h) => {
+  const r = rand(31)
+  const gr = g.createLinearGradient(0, 0, 0, h)
+  gr.addColorStop(0, '#5a2030')
+  gr.addColorStop(0.5, '#b8583a')
+  gr.addColorStop(1, '#e8a45a')
+  g.fillStyle = gr
+  g.fillRect(0, 0, w, h)
+  for (let i = 0; i < 120; i++) {
+    const x = r() * w
+    const y = r() * h
+    const s = w * (0.04 + r() * 0.14)
+    const c = g.createRadialGradient(x, y, 0, x, y, s)
+    c.addColorStop(0, ['rgba(255,214,150,0.35)', 'rgba(120,30,40,0.3)', 'rgba(255,150,120,0.28)'][i % 3]!)
+    c.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = c
+    g.fillRect(x - s, y - s, 2 * s, 2 * s)
+  }
+  for (let i = 0; i < 46; i++) {
+    const y0 = r() * h * 1.3 - h * 0.15
+    g.strokeStyle = r() < 0.4 ? 'rgba(255,236,200,0.5)' : 'rgba(90,24,24,0.4)'
+    g.lineWidth = 0.6 + r() * r() * 6
+    g.beginPath()
+    for (let x = 0; x <= w; x += 12) {
+      const y = y0 + Math.sin(x * 0.006 + i) * h * 0.04 + Math.sin(x * 0.021 + i * 2.1) * h * 0.012 - x * 0.18
+      if (x) g.lineTo(x, y)
+      else g.moveTo(x, y)
+    }
+    g.stroke()
+  }
 }
 
-/** Realistic lowball / Old Fashioned rocks glass with amber liquid. */
-function rocksGlassParts(x: number, y: number, z: number): { glass: THREE.BufferGeometry; liquid: THREE.BufferGeometry; coaster: THREE.BufferGeometry } {
-  const glass = new THREE.LatheGeometry(
-    [
-      [0, 0.003],
-      [0.036, 0.003],
-      [0.038, 0.092],
-      [0.035, 0.092],
-      [0.033, 0.016],
-      [0, 0.016],
-    ].map(([rx, ry]) => new THREE.Vector2(rx, ry)),
-    16,
-  ).translate(x, y, z)
-  const liquid = new THREE.CylinderGeometry(0.033, 0.032, 0.042, 14).translate(x, y + 0.038, z)
-  const coaster = new THREE.CylinderGeometry(0.048, 0.048, 0.004, 16).translate(x, y + 0.002, z)
-  return { glass, liquid, coaster }
+const opalShade: Paint = (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h)
+  gr.addColorStop(0, '#6a5a4c')
+  gr.addColorStop(0.35, '#d8c4a8')
+  gr.addColorStop(0.62, '#ffffff')
+  gr.addColorStop(1, '#a08a70')
+  g.fillStyle = gr
+  g.fillRect(0, 0, w, h)
 }
+
+const record: Paint = (g, w, h) => {
+  g.fillStyle = '#2a2a2e'
+  g.fillRect(0, 0, w, h)
+  g.strokeStyle = 'rgba(140,140,160,0.3)'
+  for (let k = 24; k < 60; k++) {
+    g.lineWidth = k % 9 === 0 ? 3 : 1
+    g.beginPath()
+    g.arc(w / 2, h / 2, (w / 2) * (k / 60), 0, Math.PI * 2)
+    g.stroke()
+  }
+  g.fillStyle = '#e8387c'
+  g.beginPath()
+  g.arc(w / 2, h / 2, w * 0.17, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = '#ffe2b0'
+  g.fillRect(w * 0.4, h * 0.43, w * 0.2, h * 0.02)
+  g.fillRect(w * 0.42, h * 0.56, w * 0.16, h * 0.015)
+}
+
+const meterBridge: Paint = (g, w, h) => {
+  g.fillStyle = '#050508'
+  g.fillRect(0, 0, w, h)
+  for (let c = 0; c < 32; c++) {
+    const lit = Math.round(3 + 5 * Math.abs(Math.sin(c * 0.7) * Math.cos(c * 0.23)))
+    for (let k = 0; k < 8; k++) {
+      g.fillStyle = k >= lit ? '#12141a' : k > 6 ? '#ff3a3a' : k > 4 ? '#ffc23a' : '#28f0c0'
+      g.fillRect(c * 8 + 1, h - (k + 1) * 8 + 1, 6, 5)
+    }
+  }
+}
+
+/** The bay by night: afterglow, towers in three depths with their windows, the bridge, palms on the shore, water. */
+const night: Paint = (g, w, h) => {
+  const r = rand(606)
+  const u = w / 4096
+  const sea = h * 0.64
+  const sky = g.createLinearGradient(0, 0, 0, sea)
+  sky.addColorStop(0, '#05061a')
+  sky.addColorStop(0.38, '#16123a')
+  sky.addColorStop(0.68, '#4a1f58')
+  sky.addColorStop(0.88, '#a83c5e')
+  sky.addColorStop(1, '#f08a52')
+  g.fillStyle = sky
+  g.fillRect(0, 0, w, sea)
+  for (let i = 0; i < 420; i++) {
+    const y = r() * r() * sea * 0.7
+    g.fillStyle = `rgba(230,236,255,${0.25 + r() * 0.7})`
+    const s = (1 + r() * r() * 3) * u
+    g.fillRect(r() * w, y, s, s)
+  }
+  // the moon with its halo
+  const mx = w * 0.7
+  const my = h * 0.15
+  const halo = g.createRadialGradient(mx, my, 0, mx, my, 360 * u)
+  halo.addColorStop(0, 'rgba(255,240,220,0.5)')
+  halo.addColorStop(0.2, 'rgba(255,210,220,0.18)')
+  halo.addColorStop(1, 'rgba(255,200,220,0)')
+  g.fillStyle = halo
+  g.fillRect(mx - 400 * u, 0, 800 * u, 800 * u)
+  g.fillStyle = '#fff4e2'
+  g.beginPath()
+  g.arc(mx, my, 46 * u, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = 'rgba(190,170,170,0.35)'
+  for (const [x, y, s] of [[-14, -8, 12], [12, 10, 9], [4, -20, 7]] as const) {
+    g.beginPath()
+    g.arc(mx + x * u, my + y * u, s * u, 0, Math.PI * 2)
+    g.fill()
+  }
+  // thin clouds in the glow
+  for (let i = 0; i < 26; i++) {
+    const y = sea * (0.62 + r() * 0.33)
+    const cw = (300 + r() * 900) * u
+    const x = r() * w
+    const c = g.createRadialGradient(0, 0, 0, 0, 0, cw / 2)
+    c.addColorStop(0, r() < 0.5 ? 'rgba(255,150,120,0.26)' : 'rgba(60,20,70,0.4)')
+    c.addColorStop(1, 'rgba(0,0,0,0)')
+    g.save()
+    g.translate(x, y)
+    g.scale(1, 0.05)
+    g.fillStyle = c
+    g.fillRect(-cw / 2, -cw / 2, cw, cw)
+    g.restore()
+  }
+  const glows: { x: number; w: number; c: string; a: number }[] = []
+  const neon = ['#ff3f94', '#22e2f2', '#ffb45a', '#b77bff', '#ffffff']
+  const layer = (depth: number, body: string, hMin: number, hMax: number, wMin: number, wMax: number, lit: number, gap: number) => {
+    for (let x = -40 * u; x < w; ) {
+      const bw = (wMin + r() * (wMax - wMin)) * u
+      const env = 0.55 + 0.45 * Math.sin((x / w) * 9.5 + depth) * Math.sin((x / w) * 3.1 + 1)
+      const bh = (hMin + (hMax - hMin) * r() * env) * u
+      const y = sea - bh
+      const gr = g.createLinearGradient(x, 0, x + bw, 0)
+      gr.addColorStop(0, body)
+      gr.addColorStop(0.7, body)
+      gr.addColorStop(1, 'rgba(120,60,110,0.55)')
+      g.fillStyle = body
+      g.fillRect(x, y, bw, bh)
+      const shape = r()
+      if (shape > 0.7) {
+        g.fillRect(x + bw * 0.2, y - 26 * u, bw * 0.6, 27 * u)
+        g.fillRect(x + bw * 0.36, y - 48 * u, bw * 0.28, 24 * u)
+      } else if (shape > 0.55) {
+        g.beginPath()
+        g.moveTo(x, y + 1)
+        g.lineTo(x + bw, y - 50 * u)
+        g.lineTo(x + bw, y + 1)
+        g.fill()
+      }
+      g.fillStyle = gr
+      g.fillRect(x, y, bw, bh)
+      if (depth === 2) {
+        const c = neon[Math.floor(r() * neon.length)]!
+        g.shadowColor = c
+        g.shadowBlur = 16 * u
+        g.fillStyle = c
+        const style = r()
+        if (style < 0.4) g.fillRect(x + 3 * u, y + 4 * u, bw - 6 * u, 5 * u)
+        else if (style < 0.65) {
+          g.fillRect(x + 2 * u, y, 4 * u, bh)
+          g.fillRect(x + bw - 6 * u, y, 4 * u, bh)
+        } else if (style < 0.8) for (let k = 0; k < 4; k++) g.fillRect(x + 3 * u, y + (6 + k * 14) * u, bw - 6 * u, 3 * u)
+        g.shadowBlur = 0
+        glows.push({ x: x + bw / 2, w: bw, c, a: bh })
+        if (bh > 520 * u) {
+          g.fillStyle = body
+          g.fillRect(x + bw / 2 - 2 * u, y - 90 * u, 4 * u, 90 * u)
+          g.fillStyle = '#ff4040'
+          g.beginPath()
+          g.arc(x + bw / 2, y - 92 * u, 5 * u, 0, Math.PI * 2)
+          g.fill()
+        }
+      }
+      const px = (depth === 2 ? 13 : 9) * u
+      const py = (depth === 2 ? 17 : 12) * u
+      for (let wy = y + 18 * u; wy < sea - 8 * u; wy += py) {
+        const band = r()
+        for (let wx = x + 7 * u; wx < x + bw - 9 * u; wx += px) {
+          if (r() > lit * (0.5 + band)) continue
+          const t = r()
+          const a = 0.35 + r() * 0.65
+          g.fillStyle = t > 0.85 ? `rgba(170,220,255,${a})` : t > 0.25 ? `rgba(255,216,150,${a})` : `rgba(255,170,100,${a})`
+          g.fillRect(wx, wy, px * 0.56, py * 0.5)
+        }
+      }
+      x += bw + r() * gap * u
+    }
+  }
+  layer(0, '#3a1f4e', 90, 420, 50, 130, 0.22, 20)
+  layer(1, '#21173a', 140, 640, 70, 170, 0.34, 40)
+  layer(2, '#0d0b20', 180, 820, 90, 210, 0.42, 90)
+  // water
+  const water = g.createLinearGradient(0, sea, 0, h)
+  water.addColorStop(0, '#6a2f50')
+  water.addColorStop(0.14, '#2a1a3e')
+  water.addColorStop(1, '#070716')
+  g.fillStyle = water
+  g.fillRect(0, sea, w, h - sea)
+  for (const s of glows) {
+    for (let y = sea + 4 * u; y < Math.min(h, sea + s.a * 0.7); y += 5 * u) {
+      const f = 1 - (y - sea) / (s.a * 0.7)
+      g.globalAlpha = f * (0.1 + r() * 0.4)
+      g.fillStyle = r() < 0.5 ? s.c : '#ffcf8a'
+      const rw = s.w * (0.25 + r() * 0.8)
+      g.fillRect(s.x - rw / 2 + (r() - 0.5) * 40 * u, y, rw, 2.6 * u)
+    }
+  }
+  for (let i = 0; i < 900; i++) {
+    g.globalAlpha = 0.05 + r() * 0.12
+    g.fillStyle = r() < 0.5 ? '#ffb0a0' : '#8fb8ff'
+    const y = sea + r() * (h - sea)
+    g.fillRect(r() * w, y, (20 + ((y - sea) / (h - sea)) * 120) * u, 2 * u)
+  }
+  g.globalAlpha = 1
+  // the causeway with its lamps and cars
+  g.fillStyle = '#0a0818'
+  g.fillRect(0, sea - 10 * u, w, 12 * u)
+  for (let x = 0; x < w; x += 64 * u) {
+    const c = g.createRadialGradient(x, sea - 26 * u, 0, x, sea - 26 * u, 18 * u)
+    c.addColorStop(0, '#fff2d0')
+    c.addColorStop(0.3, 'rgba(255,200,120,0.6)')
+    c.addColorStop(1, 'rgba(255,180,90,0)')
+    g.fillStyle = c
+    g.fillRect(x - 18 * u, sea - 44 * u, 36 * u, 36 * u)
+    g.fillStyle = '#0a0818'
+    g.fillRect(x - 1 * u, sea - 26 * u, 2 * u, 20 * u)
+  }
+  for (let i = 0; i < 60; i++) {
+    g.fillStyle = r() < 0.5 ? '#fffbe8' : '#ff4a3a'
+    g.fillRect(r() * w, sea - 12 * u, 5 * u, 3 * u)
+  }
+  // yachts with lit cabins
+  for (const [bx, by, s] of [[0.2, 0.75, 1], [0.44, 0.7, 0.6], [0.83, 0.8, 1.3]] as const) {
+    const x = bx * w
+    const y = by * h
+    g.fillStyle = '#8a7f9c'
+    g.beginPath()
+    g.moveTo(x - 90 * s * u, y - 14 * s * u)
+    g.lineTo(x + 100 * s * u, y - 20 * s * u)
+    g.lineTo(x + 70 * s * u, y + 10 * s * u)
+    g.lineTo(x - 80 * s * u, y + 10 * s * u)
+    g.fill()
+    g.fillRect(x - 56 * s * u, y - 38 * s * u, 86 * s * u, 24 * s * u)
+    g.fillStyle = '#ffd890'
+    for (let k = 0; k < 5; k++) g.fillRect(x + (-50 + k * 15) * s * u, y - 32 * s * u, 10 * s * u, 9 * s * u)
+    g.globalAlpha = 0.3
+    g.fillRect(x - 60 * s * u, y + 14 * s * u, 110 * s * u, 4 * u)
+    g.globalAlpha = 1
+  }
+  // palms close by, black against the lights
+  for (const [px, tall, lean] of [[0.05, 0.62, 0.05], [0.12, 0.44, -0.04], [0.36, 0.38, 0.03], [0.62, 0.42, -0.05], [0.9, 0.6, -0.06], [0.97, 0.46, 0.04]] as const) {
+    const x0 = px * w
+    const x1 = x0 + lean * w
+    const y1 = h - tall * h
+    g.strokeStyle = g.fillStyle = '#04040c'
+    g.lineCap = 'round'
+    for (let k = 0; k < 26; k++) {
+      const a = k / 26
+      const b = (k + 1) / 26
+      g.lineWidth = (26 - 14 * a) * u
+      g.beginPath()
+      g.moveTo(x0 + (x1 - x0) * a * a, h + (y1 - h) * a)
+      g.lineTo(x0 + (x1 - x0) * b * b, h + (y1 - h) * b)
+      g.stroke()
+    }
+    for (let k = 0; k < 13; k++) {
+      const a = -Math.PI / 2 + ((k - 6) / 6) * 1.9 + (r() - 0.5) * 0.2
+      const len = (190 + r() * 90) * u
+      const ex = x1 + Math.cos(a) * len
+      const ey = y1 + Math.sin(a) * len * 0.8 + Math.abs(Math.cos(a)) * 90 * u
+      const qx = x1 + Math.cos(a) * len * 0.55
+      const qy = y1 + Math.sin(a) * len * 0.9 - 26 * u
+      g.lineWidth = 3 * u
+      for (let m = 0; m <= 20; m++) {
+        const s = m / 20
+        const fx = (1 - s) ** 2 * x1 + 2 * s * (1 - s) * qx + s * s * ex
+        const fy = (1 - s) ** 2 * y1 + 2 * s * (1 - s) * qy + s * s * ey
+        const leaf = Math.sin(Math.min(1, s * 1.1) * Math.PI) * 52 * u + 5 * u
+        for (const side of [-1, 1]) {
+          g.beginPath()
+          g.moveTo(fx, fy)
+          g.lineTo(fx + Math.cos(a) * leaf * 0.5 + side * leaf * 0.25, fy + leaf * 0.9)
+          g.stroke()
+        }
+      }
+      g.lineWidth = 5 * u
+      g.beginPath()
+      g.moveTo(x1, y1)
+      g.quadraticCurveTo(qx, qy, ex, ey)
+      g.stroke()
+    }
+  }
+}
+
+/**
+ * The view out of the window stands far behind the glass: each pixel looks up where its line of sight meets a picture
+ * 14 m away, so the city moves against the frame as the camera does.
+ */
+function distantView(map: THREE.Texture | null, midY: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'miami-skyline',
+    uniforms: { map: { value: map }, midY: { value: midY }, lit: { value: map ? 1 : 0 } },
+    vertexShader: `
+      varying vec3 vAt;
+      void main() {
+        vAt = (modelMatrix * vec4(position, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.);
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform float midY, lit;
+      varying vec3 vAt;
+      void main() {
+        vec3 look = vAt - cameraPosition;
+        vec2 far = vAt.zy + look.zy * (14. / max(.4, look.x));
+        // the picture is 34 m wide and 12.75 m high out there; its horizon stands at eye level
+        vec2 uv = vec2(.5 + far.x / 34., .36 + (far.y - .75) / 12.75);
+        vec3 c = texture2D(map, vec2(uv.x, clamp(uv.y, .004, .996))).rgb;
+        // the pane mirrors a little of the room towards its edges
+        float graze = pow(1. - abs(normalize(look).x), 3.);
+        gl_FragColor = vec4((c * 1.35 + vec3(.05, .02, .06) * graze) * lit, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+}
+
+/** A mirror ball: rows of flat square tiles with fine joints. */
+function mirrorTiles(rad: number, rows: number): THREE.BufferGeometry {
+  const pos: number[] = []
+  const nor: number[] = []
+  const r = rand(8)
+  for (let i = 0; i < rows; i++) {
+    const v = ((i + 0.5) / rows) * Math.PI
+    const n = Math.max(3, Math.round(2 * rows * Math.sin(v)))
+    for (let k = 0; k < n; k++) {
+      const a = ((k + (i % 2) / 2) / n) * Math.PI * 2
+      const m = new THREE.Vector3(Math.sin(v) * Math.cos(a), Math.cos(v), Math.sin(v) * Math.sin(a))
+      const side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a))
+      const up = new THREE.Vector3().crossVectors(side, m).normalize()
+      const s = (Math.PI / rows) * rad * 0.46
+      const c = m.clone().multiplyScalar(rad)
+      // no two tiles are glued on quite alike
+      const nn = m.clone().addScaledVector(side, (r() - 0.5) * 0.07).addScaledVector(up, (r() - 0.5) * 0.07).normalize()
+      const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => c.clone().addScaledVector(side, x! * s).addScaledVector(up, y! * s))
+      for (const j of [0, 2, 1, 0, 3, 2]) {
+        pos.push(p[j]!.x, p[j]!.y, p[j]!.z)
+        nor.push(nn.x, nn.y, nn.z)
+      }
+    }
+  }
+  const tiles = new THREE.BufferGeometry()
+  tiles.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  tiles.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+  const core = new THREE.SphereGeometry(rad * 0.965, 24, 16).toNonIndexed()
+  core.deleteAttribute('uv')
+  return mergeGeometries([tiles, core])!
+}
+
+/** A loose pillow: full in the middle, thin at the seam, the corners drawn in. */
+function cushionPair(w: number, h: number, puff: number): THREE.BufferGeometry {
+  const face = new THREE.PlaneGeometry(w, h, 18, 18)
+  const p = face.attributes.position!
+  for (let i = 0; i < p.count; i++) {
+    const u = (2 * p.getX(i)) / w
+    const v = (2 * p.getY(i)) / h
+    const full = Math.sqrt(Math.max(0, (1 - u * u) * (1 - v * v)))
+    p.setXYZ(i, p.getX(i) * (1 - 0.11 * (1 - v * v) * u * u), p.getY(i) * (1 - 0.11 * (1 - u * u) * v * v), puff * full ** 0.8)
+  }
+  face.computeVertexNormals()
+  return join([face, face.clone().rotateY(Math.PI)])
+}
+
+/** Fan-palm fronds: a bent rib with a row of leaflets either side, folded along the middle. */
+function palmLeaves(x: number, y: number, z: number, seed: number, n: number, fine: boolean): THREE.BufferGeometry[] {
+  const r = rand(Math.round(seed * 100))
+  const out: THREE.BufferGeometry[] = []
+  const pos: number[] = []
+  for (let i = 0; i < n; i++) {
+    const a = seed + i * 2.399
+    const len = 0.72 + r() * 0.5
+    const lift = 0.85 - (i / n) * 0.75
+    const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
+    const spine = Array.from({ length: 9 }, (_, k) => {
+      const s = k / 8
+      return new THREE.Vector3(x, y, z).addScaledVector(dir, len * s * (0.35 + 0.5 * (1 - lift) + 0.25 * s)).add(new THREE.Vector3(0, len * (lift * 1.35 * s + 0.35 * s - 0.95 * s * s * (1.15 - lift * 0.5)), 0))
+    })
+    const curve = new THREE.CatmullRomCurve3(spine)
+    out.push(new THREE.TubeGeometry(curve, 10, 0.006, 5))
+    const leaflets = fine ? 24 : 12
+    for (let k = 2; k < leaflets; k++) {
+      const s = k / leaflets
+      const p = curve.getPointAt(s)
+      const tan = curve.getTangentAt(s)
+      const side = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize()
+      const size = (0.3 * Math.sin(Math.min(1, s * 1.05 + 0.08) * Math.PI) + 0.05) * (0.85 + r() * 0.3)
+      const width = fine ? 0.017 : 0.032
+      for (const m of [-1, 1]) {
+        const tip = p.clone().addScaledVector(side, m * size).addScaledVector(tan, size * 0.55).add(new THREE.Vector3(0, -size * 0.32, 0))
+        const mid = p.clone().lerp(tip, 0.45).add(new THREE.Vector3(0, size * 0.07, 0))
+        const w = tan.clone().multiplyScalar(width)
+        const v = (q2: THREE.Vector3) => pos.push(q2.x, q2.y, q2.z)
+        const m0 = mid.clone().add(w)
+        const m1 = mid.clone().sub(w)
+        if (m > 0) [p, m1, m0, m0, m1, tip].forEach(v)
+        else [p, m0, m1, m1, m0, tip].forEach(v)
+      }
+    }
+  }
+  const leaf = new THREE.BufferGeometry()
+  leaf.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  leaf.computeVertexNormals()
+  out.push(leaf)
+  return out
+}
+
+/** Neon figures in metres: a standing flamingo, a palm with its island. */
+const FLAMINGO: { pts: (readonly [number, number])[]; smooth?: boolean }[] = [
+  { smooth: true, pts: [[-0.13, 0.22], [-0.17, 0.27], [-0.13, 0.33], [-0.06, 0.32], [-0.04, 0.25], [-0.09, 0.16], [-0.1, 0.08], [-0.03, 0.03], [0.07, 0.05], [0.18, 0.03], [0.26, -0.04], [0.14, -0.09], [0.02, -0.1], [-0.07, -0.05], [-0.12, 0.03], [-0.13, 0.12], [-0.08, 0.22], [-0.08, 0.27]] },
+  { pts: [[-0.17, 0.28], [-0.22, 0.24], [-0.2, 0.2], [-0.15, 0.25]] },
+  { smooth: true, pts: [[0.0, 0.0], [0.08, -0.02], [0.17, -0.03]] },
+  { pts: [[0.03, -0.11], [0.03, -0.26], [0.02, -0.42], [-0.05, -0.43]] },
+  { pts: [[0.07, -0.11], [0.12, -0.22], [0.045, -0.27]] },
+]
+const PALM: { pts: (readonly [number, number])[]; smooth?: boolean }[] = [
+  { smooth: true, pts: [[0.05, -0.4], [0.02, -0.2], [-0.02, 0.0], [-0.03, 0.16]] },
+  { smooth: true, pts: [[0.1, -0.4], [0.06, -0.2], [0.02, 0.0], [-0.01, 0.16]] },
+  { smooth: true, pts: [[-0.03, 0.17], [-0.14, 0.26], [-0.26, 0.2], [-0.32, 0.08], [-0.22, 0.14], [-0.12, 0.15], [-0.03, 0.16]] },
+  { smooth: true, pts: [[-0.02, 0.17], [0.1, 0.27], [0.22, 0.22], [0.3, 0.1], [0.19, 0.15], [0.09, 0.15], [-0.01, 0.16]] },
+  { smooth: true, pts: [[-0.03, 0.18], [-0.1, 0.32], [-0.22, 0.37], [-0.1, 0.38], [-0.02, 0.3], [-0.01, 0.18]] },
+  { smooth: true, pts: [[-0.01, 0.18], [0.06, 0.33], [0.18, 0.38], [0.14, 0.29], [0.06, 0.22]] },
+  { smooth: true, pts: [[-0.26, -0.4], [-0.12, -0.36], [0.05, -0.41], [0.22, -0.36], [0.36, -0.4]] },
+]
 
 export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Group {
-  const g = new THREE.Group()
-  g.name = 'room'
-  const fy = tableDims(t).floor
-  const hx = t.length / 2 + ROOM_GAP.x
-  const hz = t.width / 2 + ROOM_GAP.z
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number) =>
-    metreUV(new THREE.BoxGeometry(w, h, d).translate(x, y, z))
-  const add = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow = { cast: false, receive: true }) => {
-    const m = new THREE.Mesh(geo, mat)
-    m.name = name
-    m.castShadow = shadow.cast
-    m.receiveShadow = shadow.receive
-    g.add(m)
-    return m
-  }
+  const kit = roomKit(t, q, ROOM_H, deps.prop)
+  const { g, fy, hx, hz, top, rich, detailed, add, glow, lights } = kit
+  const room = { hx, hz }
+  const r = rand(77)
+  kit.ambient.setRGB(0.2, 0.13, 0.26)
+  kit.gain.value = 1.9
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => block(w, h, d, x, y, z, 0.004)
 
-  // Shared photorealistic architectural materials
-  const wood = deps.surface('wood', q, 1.1)
-  const marbleMap = miamiMarbleTexture()
-  const plasterMap = miamiPlasterTexture()
+  // --- finishes ---------------------------------------------------------------------------------------------------
+  const wood = deps.surface('veneer', q, 0.6)
+  const walnut = new THREE.MeshPhysicalMaterial({ name: 'miami-walnut', color: 0x6a5a62, map: wood.map, normalMap: wood.normalMap, roughness: 0.36, clearcoat: 0.8, clearcoatRoughness: 0.18 })
+  const brass = new THREE.MeshStandardMaterial({ name: 'miami-brass', color: 0xdfae62, metalness: 1, roughness: 0.2 })
+  const bronze = new THREE.MeshStandardMaterial({ name: 'miami-bronze', color: 0x3a3038, metalness: 0.85, roughness: 0.36 })
+  const chrome = new THREE.MeshStandardMaterial({ name: 'miami-chrome', color: 0xd4dae6, metalness: 1, roughness: 0.1 })
+  const nero = painted(detailed ? 2048 : 1024, detailed ? 2048 : 1024, marble('#0b0a10', '#241f33', '#cfc6d8', 9, 20), { repeat: [0.62, 0.62] })
+  const marbleMat = new THREE.MeshPhysicalMaterial({ name: 'miami-marble', color: 0xffffff, map: nero, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05 })
+  const lacquer = new THREE.MeshPhysicalMaterial({ name: 'miami-lacquer', color: 0x14566a, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08 })
+  const nap = deps.surface('velvet', q, 2.2)
+  const velvet = (name: string, color: number) =>
+    new THREE.MeshPhysicalMaterial({ name, color, normalMap: nap.normalMap, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.85, sheen: 0.45, sheenRoughness: 0.4, sheenColor: new THREE.Color(color).lerp(new THREE.Color(1, 1, 1), 0.35) })
+  const blush = velvet('vip-velvet', 0x96285a)
+  const teal = velvet('vip-teal', 0x137a80)
+  const crystal = clearGlass(0xe4ecf8, 0.2)
+  const pinkLed = new THREE.MeshStandardMaterial({ name: 'neon-pink', color: 0x1a0812, emissive: PINK, emissiveIntensity: 2.8 })
+  const cyanLed = new THREE.MeshStandardMaterial({ name: 'neon-cyan', color: 0x06161a, emissive: CYAN, emissiveIntensity: 2.4 })
+  const warmLed = new THREE.MeshStandardMaterial({ name: 'led-warm', color: 0x1a120a, emissive: WARM, emissiveIntensity: 2.6 })
 
-  const brassMat = new THREE.MeshStandardMaterial({ name: 'miami-brass', color: 0xc99c58, metalness: 0.9, roughness: 0.24 })
-  const darkBronzeMat = new THREE.MeshStandardMaterial({ name: 'miami-bronze', color: 0x2b231d, metalness: 0.82, roughness: 0.34 })
-  const chromeMat = new THREE.MeshStandardMaterial({ name: 'miami-chrome', color: 0xaab2c4, metalness: 0.94, roughness: 0.14 })
-  const marbleMat = new THREE.MeshPhysicalMaterial({
-    name: 'miami-marble',
-    color: 0xffffff,
-    map: marbleMap,
-    roughness: 0.14,
-    metalness: 0.05,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.08,
-  })
-  const darkWalnutMat = new THREE.MeshPhysicalMaterial({
-    name: 'miami-walnut',
-    color: 0x2c1c16,
-    map: wood.map,
-    roughness: 0.44,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.25,
-  })
-  const leatherMat = new THREE.MeshPhysicalMaterial({
-    name: 'miami-leather',
-    color: 0x1e1318,
-    roughness: 0.46,
-    metalness: 0.04,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.48,
-  })
-  const crystalGlassMat = new THREE.MeshPhysicalMaterial({
-    name: 'miami-crystal',
-    color: 0xdbe6f2,
-    transparent: true,
-    opacity: 0.34,
-    roughness: 0.04,
-    metalness: 0.08,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  })
-
-  // Restrained, cinematic architectural LED strips (no harsh cartoon neon bars)
-  const pinkLedMat = new THREE.MeshStandardMaterial({ name: 'neon-pink', color: 0x1a0812, emissive: PINK, emissiveIntensity: 2.5 })
-  const cyanLedMat = new THREE.MeshStandardMaterial({ name: 'neon-cyan', color: 0x06161a, emissive: CYAN, emissiveIntensity: 2.1 })
-  const warmLedMat = new THREE.MeshStandardMaterial({ name: 'led-warm', color: 0x1a120a, emissive: WARM, emissiveIntensity: 2.4 })
-
-  // --- 1. Honed dark stone/terrazzo floor + brushed brass border framing the table ----------------------------
-  const floorMap = miamiFloorTexture()
-  add(
-    'floor',
-    new THREE.PlaneGeometry(2 * hx, 2 * hz).rotateX(-Math.PI / 2).translate(0, fy, 0),
-    new THREE.MeshPhysicalMaterial({
-      name: 'miami-floor',
-      color: 0xffffff,
-      map: floorMap,
-      roughness: 0.32,
-      metalness: 0.08,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.24,
-    }),
-    { cast: false, receive: false },
-  )
+  // --- 1. floor: polished black marble in large slabs, brass between them, a sunburst round the table ----------------------
+  add('floor', metric(new THREE.PlaneGeometry(2 * hx, 2 * hz).rotateX(-Math.PI / 2).translate(0, fy, 0)),
+    new THREE.MeshPhysicalMaterial({ name: 'miami-floor', color: 0xb9b2c4, map: nero, roughness: 0.2, clearcoat: rich ? 1 : 0, clearcoatRoughness: 0.06 }), { cast: false, receive: false })
   const d = tableDims(t)
-  const fw = t.length + 2 * d.rail + 1.1
-  const fd = t.width + 2 * d.rail + 1.1
-  const floorInlay = mergeGeometries([
-    box(fw, 0.003, 0.028, 0, fy + 0.0015, -fd / 2),
-    box(fw, 0.003, 0.028, 0, fy + 0.0015, fd / 2),
-    box(0.028, 0.003, fd, -fw / 2, fy + 0.0015, 0),
-    box(0.028, 0.003, fd, fw / 2, fy + 0.0015, 0),
-  ])!
-  add('floor-inlay', floorInlay, brassMat, { cast: false, receive: false })
-  add(
-    'floor-shadow',
-    new THREE.PlaneGeometry(t.length + 2 * d.rail + 0.9, t.width + 2 * d.rail + 0.7).rotateX(-Math.PI / 2).translate(0, fy + 0.003, 0),
-    new THREE.MeshBasicMaterial({
-      name: 'floor-shadow',
-      color: 0x050308,
-      alphaMap: deps.softRect?.() ?? null,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    }),
-    { cast: false, receive: false },
-  )
-
-  // --- 2. Venetian-plaster walls, dark walnut wainscot & stepped coffered ceiling -----------------------------
-  const yc = fy + ROOM_H / 2
-  const wallGeo = mergeGeometries([
-    new THREE.PlaneGeometry(2 * hx, ROOM_H).translate(0, yc, -hz),
-    new THREE.PlaneGeometry(2 * hx, ROOM_H).rotateY(Math.PI).translate(0, yc, hz),
-    new THREE.PlaneGeometry(2 * hz, ROOM_H).rotateY(Math.PI / 2).translate(-hx, yc, 0),
-    new THREE.PlaneGeometry(2 * hz, ROOM_H).rotateY(-Math.PI / 2).translate(hx, yc, 0),
-    new THREE.PlaneGeometry(2 * hx, 2 * hz).rotateX(Math.PI / 2).translate(0, fy + ROOM_H, 0),
-  ])!
-  add('walls', wallGeo, new THREE.MeshStandardMaterial({ name: 'miami-wall', color: 0xffffff, map: plasterMap, roughness: 0.88 }))
-
-  const ph = 1.02
-  const pd = 0.032
-  const panel = mergeGeometries([
-    box(2 * hx, ph, pd, 0, fy + ph / 2, -hz + pd / 2),
-    box(2 * hx, ph, pd, 0, fy + ph / 2, hz - pd / 2),
-    box(pd, ph, 2 * hz, -hx + pd / 2, fy + ph / 2, 0),
-    box(pd, ph, 2 * hz, hx - pd / 2, fy + ph / 2, 0),
-  ])!
-  add('panelling', panel, darkWalnutMat)
-
-  // slim brushed-brass dado rail capping the walnut wainscot
-  const dadoBrass = mergeGeometries([
-    box(2 * hx, 0.022, 0.044, 0, fy + ph + 0.011, -hz + 0.022),
-    box(2 * hx, 0.022, 0.044, 0, fy + ph + 0.011, hz - 0.022),
-    box(0.044, 0.022, 2 * hz, -hx + 0.022, fy + ph + 0.011, 0),
-    box(0.044, 0.022, 2 * hz, hx - 0.022, fy + ph + 0.011, 0),
-  ])!
-  add('dado-brass', dadoBrass, brassMat)
-
-  // coffered ceiling beams & architectural pilasters
-  const beams: THREE.BufferGeometry[] = [
-    box(2 * hx, 0.14, 0.24, 0, fy + ROOM_H - 0.07, -hz + 0.12),
-    box(2 * hx, 0.14, 0.24, 0, fy + ROOM_H - 0.07, hz - 0.12),
-    box(0.24, 0.14, 2 * hz, -hx + 0.12, fy + ROOM_H - 0.07, 0),
-    box(0.24, 0.14, 2 * hz, hx - 0.12, fy + ROOM_H - 0.07, 0),
-    box(2 * hx, 0.09, 0.15, 0, fy + ROOM_H - 0.045, -hz * 0.45),
-    box(2 * hx, 0.09, 0.15, 0, fy + ROOM_H - 0.045, hz * 0.45),
-  ]
-  for (let x = -hx + 1.2; x <= hx - 1.2; x += 1.8) beams.push(box(0.11, ROOM_H, 0.065, x, yc, hz - 0.032))
-  for (const sx of [-1, 1]) {
-    for (const z of [-hz + 0.9, hz - 0.9]) beams.push(box(0.075, ROOM_H, 0.12, sx * (hx - 0.037), yc, z))
+  const inlay: THREE.BufferGeometry[] = []
+  const line = (x0: number, z0: number, x1: number, z1: number, w = 0.012) => {
+    const len = Math.hypot(x1 - x0, z1 - z0)
+    inlay.push(new THREE.BoxGeometry(len, 0.003, w).rotateY(-Math.atan2(z1 - z0, x1 - x0)).translate((x0 + x1) / 2, fy + 0.0015, (z0 + z1) / 2))
   }
-  add('architecture', mergeGeometries(beams)!, new THREE.MeshStandardMaterial({ name: 'miami-beam', color: 0x17121f, roughness: 0.62, metalness: 0.18 }))
+  const fw = t.length / 2 + d.rail + 0.55
+  const fd = t.width / 2 + d.rail + 0.55
+  for (const [k, w] of [[0, 0.03], [0.07, 0.01]] as const) {
+    line(-fw - k, -fd - k, fw + k, -fd - k, w)
+    line(-fw - k, fd + k, fw + k, fd + k, w)
+    line(-fw - k, -fd - k, -fw - k, fd + k, w)
+    line(fw + k, -fd - k, fw + k, fd + k, w)
+  }
+  for (const [x, z] of [[-fw, 0], [fw, 0]] as const)
+    for (let i = -4; i <= 4; i++) line(x + Math.sign(x) * 0.07, z, x + Math.sign(x) * (0.07 + Math.cos(i * 0.36) * 1.15), z + Math.sin(i * 0.36) * 1.15, 0.008)
+  for (const z of [-fd - 0.07, fd + 0.07]) for (let x = -hx; x <= hx; x += hx / 3) line(x, z, x, Math.sign(z) * hz, 0.008)
+  add('floor-inlay', inlay, brass, { cast: false, receive: false })
+  add('floor-shadow', new THREE.PlaneGeometry(t.length + 2 * d.rail + 0.9, t.width + 2 * d.rail + 0.7).rotateX(-Math.PI / 2).translate(0, fy + 0.0035, 0),
+    new THREE.MeshBasicMaterial({ name: 'floor-shadow', color: 0x050308, alphaMap: deps.softRect?.() ?? null, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { cast: false, receive: false })
 
-  // --- 3. Recessed indirect ceiling coves & mirror disco ball -------------------------------------------------
-  const cy = fy + ROOM_H - 0.145
+  // --- 2. walls: gold fans on aubergine over reeded lacquer, stepped ceiling with stars --------------------------------------
+  const DADO = 0.98
+  const yc = fy + ROOM_H / 2
+  const fan = 0.52
+  const paper = painted(1024, 1024, scallops('#2b1638', '#a87a3e'), { repeat: [1 / (2 * fan), 1 / fan] })
+  const foil = painted(512, 512, scallops('#202020', '#f0f0f0'), { repeat: [1 / (2 * fan), 1 / fan], color: false })
+  add('walls', (['n', 's', 'w', 'e'] as Wall[]).map((w) => hang(metric(new THREE.PlaneGeometry(w === 'n' || w === 's' ? 2 * hx : 2 * hz, ROOM_H)), w, 0, yc, room)),
+    new THREE.MeshStandardMaterial({ name: 'miami-paper', color: 0xffffff, map: paper, metalnessMap: foil, metalness: foil ? 0.8 : 0, bumpMap: foil, bumpScale: 0.5, roughness: 0.42 }))
+  const reeds: THREE.BufferGeometry[] = []
+  const pitch = detailed ? 0.05 : rich ? 0.08 : 0.2
+  for (const [wall, len] of [['n', 2 * hx], ['s', 2 * hx], ['w', 2 * hz], ['e', 2 * hz]] as [Wall, number][])
+    for (let x = -len / 2 + pitch / 2; x < len / 2; x += pitch)
+      reeds.push(hang(new THREE.CylinderGeometry(pitch / 2, pitch / 2, DADO - 0.13, detailed ? 6 : 4, 1, true, -Math.PI / 2, Math.PI), wall, x, fy + 0.1 + (DADO - 0.13) / 2, room, 0.008))
+  add('panelling', reeds, lacquer)
+  add('dado-brass', [
+    cornice([[0, fy], [0.04, fy], [0.04, fy + 0.09], [0.034, fy + 0.1], [0, fy + 0.1]], hx, hz),
+    cornice([[0, fy + DADO - 0.03], [0.045, fy + DADO - 0.028], [0.05, fy + DADO - 0.016], [0.05, fy + DADO + 0.004], [0.04, fy + DADO + 0.012], [0, fy + DADO + 0.014]], hx, hz),
+  ], brass)
+  // three steps up to the ceiling field, the coves hide in them
+  const plaster = deps.surface('plaster', q, 0.8)
+  add('ceiling-steps', cornice([[0, top - 0.42], [0.16, top - 0.42], [0.165, top - 0.415], [0.165, top - 0.3], [0.42, top - 0.3], [0.425, top - 0.295], [0.425, top - 0.18], [0.72, top - 0.18], [0.725, top - 0.175], [0.725, top - 0.04], [0.95, top - 0.04], [0.95, top]], hx, hz),
+    new THREE.MeshStandardMaterial({ name: 'miami-step', color: 0x6a4a78, map: plaster.map, roughness: 0.7 }))
+  add('ceiling', metric(new THREE.PlaneGeometry(2 * hx, 2 * hz).rotateX(Math.PI / 2).translate(0, top, 0)), new THREE.MeshPhysicalMaterial({ name: 'miami-ceiling', color: 0x0d0a1c, roughness: 0.3, clearcoat: 0.6 }))
+  add('ceiling-trim', cornice([[0.94, top - 0.05], [0.96, top - 0.05], [0.96, top - 0.036], [0.94, top - 0.036]], hx, hz), brass)
+  if (rich) {
+    const stars = Array.from({ length: detailed ? 260 : 90 }, () => ({ x: (r() - 0.5) * 2 * (hx - 1.05), y: top - 0.002, z: (r() - 0.5) * 2 * (hz - 1.05), scale: [0.5 + r() * r() * 1.8, 0.4, 0.5 + r() * r() * 1.8] as const, color: [0xbfd4ff, 0xffffff, 0xffd9ec, 0x9fe8ff][Math.floor(r() * 4)]! }))
+    detailBatch(g, 'ceiling-stars', new THREE.SphereGeometry(0.005, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.5, 1.7) }), stars)
+  }
+
+  // pilasters with a line of light down either side
+  const pil: THREE.BufferGeometry[] = []
+  const pilBrass: THREE.BufferGeometry[] = []
+  const pilGlow: THREE.BufferGeometry[] = []
+  const posts: [Wall, number][] = [['s', -hx + 0.75], ['s', hx - 0.75], ['s', -2.05], ['s', 2.05], ['w', -hz + 0.75], ['w', hz - 0.75], ['e', -hz + 0.75], ['e', hz - 0.75], ['n', -hx + 0.75], ['n', hx - 0.75]]
+  for (const [wall, along] of posts) {
+    const h = ROOM_H - DADO - 0.44
+    const y = fy + DADO + 0.014 + h / 2
+    pil.push(hang(block(0.2, h, 0.07, 0, 0, 0, 0.01), wall, along, y, room, 0.035))
+    for (const k of [-0.05, 0, 0.05]) pilBrass.push(hang(new THREE.CylinderGeometry(0.008, 0.008, h - 0.16, 8), wall, along + k, y, room, 0.072))
+    for (const s of [-1, 1]) pilBrass.push(hang(block(0.22, 0.03, 0.085, 0, 0, 0, 0.008), wall, along, y + s * (h / 2 - 0.03), room, 0.042))
+    for (const s of [-1, 1]) pilGlow.push(hang(new THREE.CylinderGeometry(0.006, 0.006, h - 0.1, 8), wall, along + s * 0.115, y, room, 0.02))
+    const at: [number, number, number] = wall === 's' ? [-along, y, hz - 0.2] : wall === 'n' ? [along, y, -hz + 0.2] : wall === 'w' ? [-hx + 0.2, y, -along] : [hx - 0.2, y, along]
+    for (const dy of [-0.6, 0.6]) lights.push({ at: [at[0], y + dy, at[2]], color: wall === 'w' || wall === 'n' ? PINK : CYAN, power: 0.42, reach: 2.6, soft: true })
+  }
+  add('wall-pilasters', pil, walnut)
+  add('wall-pilaster-brass', pilBrass, brass)
+  const pilLed = pinkLed.clone()
+  glow('wall-pilaster-glow', pilGlow, pilLed)
+
   const motion: RoomMotion = { time: 0, strength: 1 }
-  const covePink = pinkLedMat.clone()
-  const coveCyan = cyanLedMat.clone()
+  const covePink = pinkLed.clone()
+  const coveCyan = cyanLed.clone()
   /** Per-frame light-show steps registered further down (lights, washes, beams); run with the neon clock. */
   const discoHooks: ((time: number, strength: number) => void)[] = []
   const advanceNeon = (dt: number, _camera: THREE.Camera, strength: number) => {
@@ -716,48 +700,52 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     motion.strength = strength
     for (const hook of discoHooks) hook(motion.time, strength)
   }
-  if (q !== 'low') {
+  if (rich) {
     flowingNeon(covePink, motion, 'perimeter')
     flowingNeon(coveCyan, motion, 'x')
+    flowingNeon(pilLed, motion, 'y')
     g.userData.update = advanceNeon
   }
-  const coveX = hx - .24
-  const coveZ = hz - .24
-  const perimeter = 4 * (coveX + coveZ)
-  const tube = (span: number, radius: number, alongX: boolean, x: number, y: number, z: number) => {
-    const geo = new THREE.CylinderGeometry(radius, radius, span, q === 'low' ? 5 : 8, 1, true)
-    if (alongX) geo.rotateZ(-Math.PI / 2)
-    else geo.rotateX(Math.PI / 2)
-    return geo.translate(x, y, z)
+  /** A tube round the whole room at distance `off` from the walls; the flow follows it through all four corners. */
+  const cove = (off: number, y: number, radius: number) => {
+    const cx = hx - off
+    const cz = hz - off
+    const all = 4 * (cx + cz)
+    const parts = [
+      { x: true, sign: -1, start: 0, dir: 1, half: cx }, { x: false, sign: 1, start: 2 * cx, dir: 1, half: cz },
+      { x: true, sign: 1, start: 2 * (cx + cz), dir: -1, half: cx }, { x: false, sign: -1, start: 4 * cx + 2 * cz, dir: -1, half: cz },
+    ].map((p) => {
+      const geo = new THREE.CylinderGeometry(radius, radius, 2 * p.half, rich ? 8 : 5, 1, true)
+      if (p.x) geo.rotateZ(-Math.PI / 2).translate(0, y, p.sign * cz)
+      else geo.rotateX(Math.PI / 2).translate(p.sign * cx, y, 0)
+      const pos = geo.attributes.position!
+      const path = new Float32Array(pos.count)
+      for (let i = 0; i < path.length; i++) path[i] = (5 * (p.start + p.half + p.dir * pos.getComponent(i, p.x ? 0 : 2))) / all
+      geo.setAttribute('tubePath', new THREE.BufferAttribute(path, 1))
+      return geo
+    })
+    return mergeGeometries(parts)!
   }
-  // The flow follows the perimeter through all four corners, including the wrap back to the start.
-  const pinkCove = [
-    { geo: tube(2 * coveX, .011, true, 0, cy, -coveZ), start: 0, axis: 0, direction: 1, half: coveX },
-    { geo: tube(2 * coveZ, .011, false, coveX, cy, 0), start: 2 * coveX, axis: 2, direction: 1, half: coveZ },
-    { geo: tube(2 * coveX, .011, true, 0, cy, coveZ), start: 2 * (coveX + coveZ), axis: 0, direction: -1, half: coveX },
-    { geo: tube(2 * coveZ, .011, false, -coveX, cy, 0), start: 4 * coveX + 2 * coveZ, axis: 2, direction: -1, half: coveZ },
-  ]
-  for (const { geo, start, axis, direction, half } of pinkCove) {
-    const position = geo.getAttribute('position')
-    const path = new Float32Array(position.count)
-    for (let i = 0; i < path.length; i++) path[i] = 5 * (start + half + direction * position.getComponent(i, axis)) / perimeter
-    geo.setAttribute('tubePath', new THREE.BufferAttribute(path, 1))
+  glow('neon-cove-pink', cove(0.2, top - 0.31, 0.011), covePink)
+  const coveBlue = cyanLed.clone()
+  if (rich) flowingNeon(coveBlue, motion, 'perimeter')
+  glow('neon-cove-cyan', cove(0.46, top - 0.19, 0.011), coveBlue)
+  for (const u of [-0.75, -0.25, 0.25, 0.75]) {
+    for (const s of [-1, 1]) {
+      lights.push({ at: [u * hx, top - 0.36, s * (hz - 0.3)], color: PINK, power: 0.55, reach: 3.2, soft: true }, { at: [s * (hx - 0.3), top - 0.36, u * hz], color: PINK, power: 0.55, reach: 3.2, soft: true })
+      lights.push({ at: [u * hx, top - 0.22, s * (hz - 0.58)], color: CYAN, power: 0.4, reach: 2.6, soft: true }, { at: [s * (hx - 0.58), top - 0.22, u * hz], color: CYAN, power: 0.4, reach: 2.6, soft: true })
+    }
   }
-  add('neon-cove-pink', mergeGeometries(pinkCove.map(({ geo }) => geo))!, covePink, { cast: false, receive: false })
 
-  const cyanCove = [-1, 1].map((side) =>
-    tube(2 * hx - 1.5, .009, true, 0, fy + ROOM_H - .095, side * hz * .45))
-  add('neon-trim-cyan', mergeGeometries(cyanCove)!, coveCyan, { cast: false, receive: false })
-
-  // Mirror Disco Ball with dark ceiling canopy near DJ side (rotates gently per frame)
-  const discoBall = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.17, 2),
-    new THREE.MeshPhysicalMaterial({ name: 'disco', color: 0xdce4f4, metalness: 1.0, roughness: 0.06, clearcoat: 1, flatShading: true }),
-  )
+  // --- 3. mirror ball ----------------------------------------------------------------------------------------------------------
+  const ballAt = new THREE.Vector3(-hx * 0.52, top - 0.5, -hz * 0.2)
+  const discoBall = new THREE.Mesh(mirrorTiles(0.21, detailed ? 26 : 14), new THREE.MeshStandardMaterial({ name: 'disco', color: 0xf0f4ff, metalness: 1, roughness: 0.03 }))
   discoBall.name = 'disco-ball'
-  discoBall.position.set(-hx * 0.52, fy + ROOM_H - 0.48, -hz * 0.2)
+  discoBall.position.copy(ballAt)
+  // it turns: lit by reflections alone, the room's light is worked out for things that stand still
+  discoBall.userData.moves = true
   g.add(discoBall)
-  const detailed = q === 'high' || q === 'ultra'
+  add('disco-rod', [rod([ballAt.x, ballAt.y + 0.2, ballAt.z], [ballAt.x, top, ballAt.z], 0.006), turned([[0, 0.03], [0.05, 0.028], [0.07, 0.01], [0.07, 0]], ballAt.x, top - 0.03, ballAt.z, 20), turned([[0, 0], [0.05, 0.003], [0.055, 0.02], [0.02, 0.04], [0, 0.045]], ballAt.x, ballAt.y + 0.19, ballAt.z, 18)], bronze, { cast: false, receive: false })
   if (detailed) {
     const geometry = new THREE.PlaneGeometry(0.12, 0.08)
     const material = new THREE.ShaderMaterial({
@@ -819,698 +807,364 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
       update(motion.time)
     }
   }
-  add(
-    'disco-rod',
-    mergeGeometries([
-      new THREE.CylinderGeometry(0.004, 0.004, 0.3, 6).translate(-hx * 0.52, fy + ROOM_H - 0.15, -hz * 0.2),
-      new THREE.CylinderGeometry(0.055, 0.065, 0.025, 14).translate(-hx * 0.52, fy + ROOM_H - 0.012, -hz * 0.2),
-    ])!,
-    darkBronzeMat,
-    { cast: false, receive: false },
-  )
 
-  // --- 4. Panoramic Brickell / Ocean Drive Night Skyline Window (+x wall) -------------------------------------
-  const winW = Math.min(4.6, 2 * hz - 2.0)
+  // --- 4. the window over the bay ---------------------------------------------------------------------------------------------------
+  const winW = Math.min(4.9, 2 * hz - 2.1)
   const winH = 1.95
-  const winY = fy + 1.06 + winH / 2
-  add(
-    'miami-skyline',
-    new THREE.PlaneGeometry(winW, winH).rotateY(-Math.PI / 2).translate(hx - 0.042, winY, 0),
-    new THREE.MeshStandardMaterial({
-      name: 'miami-skyline',
-      color: 0x000000,
-      emissive: 0xffffff,
-      emissiveMap: miamiSkylineTexture(),
-      emissiveIntensity: 1.15,
-      roughness: 0.12,
-    }),
-    { cast: false, receive: false },
-  )
-  if (detailed) {
-    // Near rooftops stand just in front of the distant skyline for subtle parallax.
-    const buildings = [0.17, 0.31, 0.52, 0.69, 0.83].map((u, i) => ({
-      x: hx - 0.087,
-      y: winY - winH * .36 + (i % 3) * .045,
-      z: (u - .5) * winW,
-      scale: [1, .7 + (i % 3) * .23, .86 + (i % 2) * .4] as const,
-    }))
-    detailBatch(g, 'window-near-buildings', new THREE.BoxGeometry(.035, .47, .28),
-      new THREE.MeshBasicMaterial({ color: 0x121328 }), buildings)
-    const windows = buildings.flatMap((b, n) => Array.from({ length: 10 }, (_, i) => ({
-      x: b.x - .02, y: b.y - .13 + Math.floor(i / 2) * .06, z: b.z + (i % 2 - .5) * .105,
-      color: (i + n) % 4 === 0 ? 0x586899 : (i + n) % 3 === 0 ? 0x64475f : 0xa57a49,
-    })))
-    detailBatch(g, 'window-near-lights', new THREE.BoxGeometry(.002, .018, .035),
-      new THREE.MeshBasicMaterial(), windows)
-  }
-  const mullionGeos: THREE.BufferGeometry[] = [
-    box(0.055, 0.055, winW + 0.09, hx - 0.05, winY + winH / 2, 0),
-    box(0.055, 0.055, winW + 0.09, hx - 0.05, winY - winH / 2, 0),
-    box(0.055, winH + 0.055, 0.055, hx - 0.05, winY, -winW / 2),
-    box(0.055, winH + 0.055, 0.055, hx - 0.05, winY, winW / 2),
-    box(0.036, winH, 0.032, hx - 0.052, winY, -winW * 0.25),
-    box(0.036, winH, 0.032, hx - 0.052, winY, 0),
-    box(0.036, winH, 0.032, hx - 0.052, winY, winW * 0.25),
-    box(0.036, 0.028, winW, hx - 0.052, winY + winH * 0.24, 0),
-  ]
-  add('skyline-frame', mergeGeometries(mullionGeos)!, darkBronzeMat)
+  const winY = fy + DADO + 0.06 + winH / 2
+  const skyline = painted(detailed ? 4096 : 2048, detailed ? 1536 : 768, night, { aniso: 8 })
+  if (skyline) skyline.wrapS = THREE.MirroredRepeatWrapping
+  glow('miami-skyline', new THREE.PlaneGeometry(winW, winH).rotateY(-Math.PI / 2).translate(hx - 0.02, winY, 0), distantView(skyline, winY))
+  const frame: THREE.BufferGeometry[] = [hang(stepped(winW + 0.2, winH + 0.2, [[0, 0], [0, 0.06], [0.02, 0.075], [0.06, 0.075], [0.085, 0.05], [0.1, 0.02]], true), 'e', 0, winY, room, 0.002)]
+  for (const u of [-0.25, 0, 0.25]) frame.push(hang(block(0.035, winH, 0.05, 0, 0, 0, 0.006), 'e', u * winW, winY, room, 0.035))
+  frame.push(hang(block(winW, 0.03, 0.05, 0, 0, 0, 0.006), 'e', 0, winY + winH * 0.27, room, 0.035))
+  add('skyline-frame', frame, brass)
+  add('skyline-sill', block(0.24, 0.04, winW + 0.3, hx - 0.12, winY - winH / 2 - 0.1, 0, 0.012), marbleMat)
+  for (const z of [-0.35, 0, 0.35]) lights.push({ at: [hx - 0.2, winY - 0.2, z * winW], color: new THREE.Color(0.75, 0.45, 0.8), power: 0.55, reach: 5, soft: true })
+  // long curtains either side
+  if (rich) add('skyline-curtains', [-1, 1].map((s) => {
+    const c = new THREE.PlaneGeometry(0.62, ROOM_H - 0.46, 46, 1)
+    const p = c.attributes.position!
+    for (let i = 0; i < p.count; i++) p.setZ(i, 0.085 + 0.032 * Math.sin((p.getX(i) / 0.62) * 34) + 0.012 * Math.sin((p.getX(i) / 0.62) * 13 + 1))
+    c.computeVertexNormals()
+    return hang(metric(c), 'e', s * (winW / 2 + 0.33), fy + (ROOM_H - 0.44) / 2, room)
+  }), Object.assign(velvet('curtain', 0x5a1f56), { side: THREE.DoubleSide }))
 
-  // --- 5. Modern Club DJ Console, Twin Decks, PA Speakers & LED Light-Blade Wall (-x wall) --------------------
-  const djX = -hx + 0.56
-  const djW = 2.0
-  const djBody = mergeGeometries([
-    // Upper cabinet overhangs a recessed plinth toe-kick so the under-glow never floats naked in overhead views.
-    box(0.66, 0.955, djW, djX, fy + 0.5625, 0),
-    box(0.56, 0.085, djW - 0.06, djX - 0.05, fy + 0.0425, 0),
-    // twin matte-black PA speaker cabinets
-    box(0.46, 1.44, 0.52, -hx + 0.3, fy + 0.72, -djW / 2 - 0.46),
-    box(0.46, 1.44, 0.52, -hx + 0.3, fy + 0.72, djW / 2 + 0.46),
-  ])!
-  add('dj-booth', djBody, new THREE.MeshStandardMaterial({ name: 'dj-matte', color: 0x121016, roughness: 0.62, metalness: 0.16 }))
-  add('dj-top', box(0.76, 0.045, djW + 0.1, djX + 0.03, fy + 1.06, 0), marbleMat)
-
-  // twin turntables/CDJ platters, tonearms, mixer faders, headphones & speaker woofer bezels
-  const djHardware: THREE.BufferGeometry[] = [
-    new THREE.CylinderGeometry(0.15, 0.15, 0.022, 20).translate(djX + 0.04, fy + 1.095, -0.45),
-    new THREE.CylinderGeometry(0.15, 0.15, 0.022, 20).translate(djX + 0.04, fy + 1.095, 0.45),
-    box(0.32, 0.028, 0.36, djX + 0.04, fy + 1.095, 0),
-    // tonearms
-    new THREE.CylinderGeometry(0.004, 0.004, 0.19, 6).rotateX(Math.PI / 2).rotateY(0.28).translate(djX + 0.14, fy + 1.115, -0.38),
-    new THREE.CylinderGeometry(0.004, 0.004, 0.19, 6).rotateX(Math.PI / 2).rotateY(0.28).translate(djX + 0.14, fy + 1.115, 0.52),
-    // DJ headphones resting on the right corner of the console
-    new THREE.TorusGeometry(0.075, 0.009, 6, 16, Math.PI).rotateX(Math.PI / 2).translate(djX + 0.04, fy + 1.092, 0.8),
-    new THREE.CylinderGeometry(0.036, 0.036, 0.024, 12).translate(djX - 0.035, fy + 1.095, 0.8),
-    new THREE.CylinderGeometry(0.036, 0.036, 0.024, 12).translate(djX + 0.115, fy + 1.095, 0.8),
-  ]
-  for (const sz of [-djW / 2 - 0.46, djW / 2 + 0.46]) {
-    djHardware.push(
-      new THREE.TorusGeometry(0.155, 0.012, 8, 22).rotateY(Math.PI / 2).translate(-hx + 0.532, fy + 0.45, sz),
-      new THREE.TorusGeometry(0.155, 0.012, 8, 22).rotateY(Math.PI / 2).translate(-hx + 0.532, fy + 0.94, sz),
-    )
+  // --- 5. the DJ stand (left wall) ----------------------------------------------------------------------------------------------------
+  const djX = -hx + 0.66
+  const djW = 2.1
+  add('dj-booth', [block(0.5, 0.94, djW, djX - 0.06, fy + 0.54, 0, 0.02), block(0.42, 0.08, djW - 0.16, djX - 0.06, fy + 0.04, 0, 0.006)], new THREE.MeshPhysicalMaterial({ name: 'dj-lacquer', color: 0x0c0a12, roughness: 0.2, clearcoat: 1 }))
+  const flute: THREE.BufferGeometry[] = []
+  for (let z = -djW / 2 + 0.06; z < djW / 2 - 0.02; z += 0.056) flute.push(new THREE.CylinderGeometry(0.022, 0.022, 0.84, 10, 1, true).translate(djX + 0.2, fy + 0.54, z))
+  add('dj-flutes', flute, brass)
+  add('dj-top', block(0.78, 0.045, djW + 0.12, djX + 0.0, fy + 1.035, 0, 0.012), marbleMat)
+  kit.solid(djX - 0.06, 0, 0.52, djW, 0, 1.05)
+  const deskY = fy + 1.0575
+  const decks: THREE.BufferGeometry[] = []
+  const deckDark: THREE.BufferGeometry[] = []
+  const vinyls: THREE.BufferGeometry[] = []
+  const rings: THREE.BufferGeometry[] = []
+  for (const s of [-1, 1]) {
+    const z = s * 0.52
+    deckDark.push(block(0.4, 0.06, 0.46, djX, deskY + 0.045, z, 0.012))
+    for (const a of [-1, 1]) for (const b of [-1, 1]) deckDark.push(new THREE.CylinderGeometry(0.02, 0.024, 0.018, 12).translate(djX + a * 0.16, deskY + 0.009, z + b * 0.19))
+    decks.push(turned([[0, 0.012], [0.155, 0.012], [0.162, 0.006], [0.162, 0]], djX - 0.01, deskY + 0.075, z - 0.03, 48))
+    vinyls.push(new THREE.CylinderGeometry(0.15, 0.15, 0.004, 48).translate(djX - 0.01, deskY + 0.09, z - 0.03))
+    // tone arm: base, bent tube, head
+    decks.push(turned([[0, 0.04], [0.02, 0.038], [0.024, 0.01], [0.03, 0]], djX - 0.13, deskY + 0.075, z + 0.18, 18), tube([[djX - 0.15, deskY + 0.12, z + 0.19], [djX - 0.05, deskY + 0.12, z + 0.175], [djX + 0.05, deskY + 0.115, z + 0.15], [djX + 0.09, deskY + 0.1, z + 0.09]], 0.004), box(0.02, 0.01, 0.034, djX + 0.095, deskY + 0.098, z + 0.08))
+    decks.push(rod([djX + 0.02, deskY + 0.078, z + 0.2], [djX + 0.16, deskY + 0.078, z + 0.2], 0.003), box(0.02, 0.012, 0.022, djX + 0.08, deskY + 0.082, z + 0.2), turned([[0, 0.012], [0.016, 0.01], [0.018, 0]], djX + 0.165, deskY + 0.075, z - 0.19, 18))
+    rings.push(new THREE.TorusGeometry(0.166, 0.003, 6, 48).rotateX(Math.PI / 2).translate(djX - 0.01, deskY + 0.078, z - 0.03))
   }
-  add('dj-chrome', mergeGeometries(djHardware)!, darkBronzeMat)
-
-  // recessed LED accent strips on DJ console (both strips tucked under cabinet/plinth overhangs)
-  const djPinkMat = pinkLedMat.clone()
-  const djCyanMat = cyanLedMat.clone()
-  if (q !== 'low') {
-    flowingNeon(djPinkMat, motion, 'z')
-    flowingNeon(djCyanMat, motion, 'z')
+  deckDark.push(block(0.4, 0.09, 0.32, djX, deskY + 0.045, 0, 0.01))
+  const knobs: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) knobs.push(turned([[0, 0.02], [0.008, 0.019], [0.011, 0.004], [0.011, 0]], djX - 0.15 + j * 0.05, deskY + 0.09, (i - 1.5) * 0.07, 12))
+  for (let i = 0; i < 4; i++) knobs.push(box(0.018, 0.018, 0.03, djX + 0.09 + (i % 2) * 0.03, deskY + 0.098, (i - 1.5) * 0.07))
+  add('dj-decks', deckDark, new THREE.MeshStandardMaterial({ name: 'dj-case', color: 0x17161c, metalness: 0.4, roughness: 0.42 }))
+  add('dj-chrome', [...decks, ...knobs], chrome)
+  add('dj-vinyl', vinyls, new THREE.MeshPhysicalMaterial({ name: 'dj-vinyl', color: 0x08080a, roughness: 0.28, clearcoat: 0.8, map: painted(512, 512, record) }))
+  g.traverse((o) => {
+    if (o.name !== 'dj-vinyl') return
+    // the record's picture lies across each disc
+    const geo = (o as THREE.Mesh).geometry
+    const p = geo.attributes.position!
+    const uv = geo.attributes.uv!
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - djX + 0.01) / 0.3 + 0.5, (p.getZ(i) - (p.getZ(i) < 0 ? -0.55 : 0.49)) / 0.3 + 0.5)
+  })
+  const djPink = pinkLed.clone()
+  const djCyan = cyanLed.clone()
+  if (rich) {
+    flowingNeon(djPink, motion, 'z')
+    flowingNeon(djCyan, motion, 'z')
   }
-  add(
-    'dj-neon-pink',
-    mergeGeometries([
-      new THREE.TorusGeometry(0.156, 0.005, 6, 22).rotateX(Math.PI / 2).translate(djX + 0.04, fy + 1.095, -0.45),
-      box(0.01, 0.01, djW - 0.04, djX + 0.34, fy + 1.03, 0),
-    ])!,
-    djPinkMat,
-    { cast: false, receive: false },
-  )
-  add(
-    'dj-neon-cyan',
-    mergeGeometries([
-      new THREE.TorusGeometry(0.156, 0.005, 6, 22).rotateX(Math.PI / 2).translate(djX + 0.04, fy + 1.095, 0.45),
-      box(0.01, 0.01, djW - 0.14, djX + 0.24, fy + 0.075, 0),
-    ])!,
-    djCyanMat,
-    { cast: false, receive: false },
-  )
+  glow('dj-neon-pink', [rings[0]!, box(0.012, 0.012, djW - 0.04, djX + 0.215, fy + 1.0, 0)], djPink)
+  glow('dj-neon-cyan', [rings[1]!, box(0.012, 0.012, djW - 0.12, djX + 0.19, fy + 0.09, 0)], djCyan)
+  const levels = painted(256, 64, meterBridge)
+  glow('dj-meter', new THREE.PlaneGeometry(0.3, 0.06).rotateX(-0.9).rotateY(Math.PI / 2).translate(djX - 0.18, deskY + 0.13, 0), new THREE.MeshStandardMaterial({ name: 'dj-meter', color: 0x000000, emissive: 0xffffff, emissiveMap: levels, emissiveIntensity: levels ? 1.6 : 0 }))
+  for (const z of [-0.7, 0, 0.7]) lights.push({ at: [djX + 0.55, fy + 0.5, z], color: z ? PINK : CYAN, power: 0.2, reach: 3, soft: true })
+  // loudspeakers: horn over two woofers, on spikes
+  const cabs: THREE.BufferGeometry[] = []
+  const cones: THREE.BufferGeometry[] = []
+  const spk: THREE.BufferGeometry[] = []
+  for (const s of [-1, 1]) {
+    const z = s * (djW / 2 + 0.52)
+    const x = -hx + 0.33
+    cabs.push(block(0.5, 1.62, 0.56, x, fy + 0.84, z, 0.022))
+    const cone = (y: number, rad: number) => {
+      const turn = (geo: THREE.BufferGeometry) => geo.rotateZ(-Math.PI / 2).translate(x + 0.252, fy + y, z)
+      cones.push(turn(turned([[0, -0.012], [rad * 0.28, -0.022], [rad * 0.3, -0.05], [rad * 0.82, -0.008], [rad * 0.88, 0.008], [rad * 0.96, 0.0]], 0, 0, 0, 36)))
+      spk.push(turn(turned([[rad * 0.95, 0], [rad * 0.97, 0.01], [rad * 1.08, 0.01], [rad * 1.1, 0]], 0, 0, 0, 40)))
+      for (let k = 0; k < 8; k++) spk.push(turn(new THREE.CylinderGeometry(0.005, 0.005, 0.014, 6).translate(Math.cos(k * 0.785) * rad * 1.03, 0.007, Math.sin(k * 0.785) * rad * 1.03)))
+    }
+    cone(0.36, 0.2)
+    cone(0.82, 0.2)
+    cones.push(hang(stepped(0.4, 0.26, [[0, 0], [0.03, 0], [0.12, -0.08], [0.125, -0.09]]), 'w', -z, fy + 1.32, { hx: hx - 0.582, hz }, 0))
+    for (const a of [-1, 1]) for (const b of [-1, 1]) spk.push(new THREE.ConeGeometry(0.014, 0.03, 10).rotateX(Math.PI).translate(x + a * 0.2, fy + 0.015, z + b * 0.22))
+    kit.solid(x, z, 0.5, 0.56, 0, 1.65)
+  }
+  add('dj-speakers', cabs, walnut)
+  add('dj-speaker-cones', cones, new THREE.MeshStandardMaterial({ name: 'dj-cone', color: 0x1c1a20, roughness: 0.6, side: THREE.DoubleSide }))
+  add('dj-speaker-rings', spk, chrome)
 
   const eqW = 2.6
   const eqH = 1.45
-  const eqY = fy + 1.26 + eqH / 2
-  const eqMaterial = new THREE.MeshStandardMaterial({
-    name: 'miami-eq', color: 0x000000, emissive: 0xffffff,
-    emissiveMap: miamiEqTexture(), emissiveIntensity: 1.55, roughness: 0.35,
-  })
-  if (q !== 'low') flowingNeon(eqMaterial, motion, 'blades')
-  add('dj-eq-wall',
-    new THREE.PlaneGeometry(eqW, eqH).rotateY(Math.PI / 2).translate(-hx + 0.042, eqY, 0),
-    eqMaterial, { cast: false, receive: false })
-  add(
-    'dj-eq-frame',
-    mergeGeometries([
-      box(0.03, 0.03, eqW + 0.06, -hx + 0.052, eqY + eqH / 2, 0),
-      box(0.03, 0.03, eqW + 0.06, -hx + 0.052, eqY - eqH / 2, 0),
-      box(0.03, eqH + 0.03, 0.03, -hx + 0.052, eqY, -eqW / 2),
-      box(0.03, eqH + 0.03, 0.03, -hx + 0.052, eqY, eqW / 2),
-    ])!,
-    brassMat,
-  )
+  const eqY = fy + 1.3 + eqH / 2
+  const eqMaterial = new THREE.MeshStandardMaterial({ name: 'miami-eq', color: 0x000000, emissive: 0xffffff, emissiveMap: typeof document === 'undefined' ? null : miamiEqTexture(), emissiveIntensity: 1.55, roughness: 0.35 })
+  if (rich) flowingNeon(eqMaterial, motion, 'blades')
+  glow('dj-eq-wall', new THREE.PlaneGeometry(eqW, eqH).rotateY(Math.PI / 2).translate(-hx + 0.03, eqY, 0), eqMaterial)
+  add('dj-eq-frame', hang(stepped(eqW + 0.14, eqH + 0.14, [[0, 0], [0, 0.05], [0.014, 0.062], [0.05, 0.062], [0.07, 0.03]], true), 'w', 0, eqY, room, 0.002), brass)
 
-  // --- 6. Photorealistic Nero Marquina Marble & Fluted Walnut/Brass VIP Bar (-z wall) -------------------------
-  const barLen = Math.min(4.2, 2 * hx - 1.4)
+  // --- 6. the bar (far wall) ----------------------------------------------------------------------------------------------------------------
+  const barLen = Math.min(4.2, 2 * hx - 2.7)
   const bx = 0
   const wallZ = -hz
-  const cz = wallZ + 1.32
-  const counterH = 1.08
-
-  // dark walnut bar body + recessed toe kick
-  add('bar-body', box(barLen, counterH - 0.055, 0.56, bx, fy + (counterH - 0.055) / 2, cz), darkWalnutMat)
-
-  // polished veined Nero Marquina marble countertop slab
-  add('bar-counter', box(barLen + 0.18, 0.048, 0.72, bx, fy + counterH - 0.024, cz + 0.035), marbleMat)
-  if (q !== 'low') {
-    const x = bx + barLen * .32
-    const y = fy + counterH
-    const z = cz + .05
-    const bucket = new THREE.LatheGeometry([[0, .003], [.077, .003], [.104, .136], [.107, .145], [.097, .145], [.069, .02], [0, .02]]
-      .map(([u, v]) => new THREE.Vector2(u!, v!)), detailed ? 22 : 12).translate(x, y, z)
-    add('bar-ice-bucket', bucket, new THREE.MeshStandardMaterial({ color: 0xb9c6d9, metalness: .88, roughness: .21 }))
-    if (detailed) {
-      detailBatch(g, 'bar-ice', new THREE.BoxGeometry(.039, .035, .042),
-        new THREE.MeshPhysicalMaterial({ color: 0xaed1e0, roughness: .17, clearcoat: .95 }),
-        Array.from({ length: 11 }, (_, i) => ({
-          x: x + Math.cos(i * 2.4) * .06, y: y + .112 + (i % 4) * .011,
-          z: z + Math.sin(i * 2.4) * .056, turn: i * .8,
-        })))
-    }
+  const cz = wallZ + 1.36
+  const counterH = 1.09
+  const y0 = fy + counterH
+  // rounded ends: a stadium-shaped counter with brass reeds all round
+  const stadium = (half: number, rad: number) => {
+    const s = new THREE.Shape()
+    s.moveTo(-half, -rad).lineTo(half, -rad).absarc(half, 0, rad, -Math.PI / 2, Math.PI / 2, false).lineTo(-half, rad).absarc(-half, 0, rad, Math.PI / 2, Math.PI * 1.5, false)
+    return s
   }
-
-
-  // padded dark leather bullnose armrest along the guest edge of the bar
-  add(
-    'bar-armrest',
-    new THREE.CylinderGeometry(0.026, 0.026, barLen + 0.18, 16)
-      .rotateZ(Math.PI / 2)
-      .translate(bx, fy + counterH - 0.024, cz + 0.395),
-    leatherMat,
-  )
-
-  // slim fluted brass vertical reeds along bar front + real brass footrail with brackets
-  const barBrass: THREE.BufferGeometry[] = [
-    new THREE.CylinderGeometry(0.017, 0.017, barLen, 12).rotateZ(Math.PI / 2).translate(bx, fy + 0.21, cz + 0.34),
-  ]
-  for (let b = -2; b <= 2; b++) {
-    const x = bx + (b * (barLen - 0.4)) / 4
-    barBrass.push(box(0.016, 0.016, 0.075, x, fy + 0.21, cz + 0.305))
-  }
-  const ribCount = q === 'low' ? 18 : 34
-  for (let i = 0; i < ribCount; i++) {
-    const rx = bx - (barLen - 0.16) / 2 + ((barLen - 0.16) * i) / (ribCount - 1)
-    barBrass.push(new THREE.CylinderGeometry(0.008, 0.008, counterH - 0.14, 8).translate(rx, fy + (counterH - 0.06) / 2, cz + 0.285))
-  }
-  add('bar-brass', mergeGeometries(barBrass)!, brassMat)
-
-  // subtle recessed under-counter warm-magenta & amber LED strips (tucked under overhang, with flowing droplets)
-  const barPinkMat = pinkLedMat.clone()
-  const barWarmMat = warmLedMat.clone()
-  if (q !== 'low') {
-    flowingNeon(barPinkMat, motion, 'x')
-    flowingNeon(barWarmMat, motion, 'x')
-  }
-  add('bar-glow-pink', box(barLen + 0.02, 0.008, 0.008, bx, fy + counterH - 0.056, cz + 0.31), barPinkMat, { cast: false, receive: false })
-  add('bar-glow-cyan', box(barLen - 0.08, 0.008, 0.008, bx, fy + 0.032, cz + 0.288), barWarmMat, { cast: false, receive: false })
-
-  // Realistic crystal cocktail glasses (martini + rocks) with colored liquid & coasters on the bar
-  const glassGeos: THREE.BufferGeometry[] = []
-  const rubyLiq: THREE.BufferGeometry[] = []
-  const amberLiq: THREE.BufferGeometry[] = []
-  const tealLiq: THREE.BufferGeometry[] = []
-  const coasters: THREE.BufferGeometry[] = []
-
-  const m1 = martiniParts(bx - 1.14, fy + counterH, cz + 0.12)
-  const m2 = martiniParts(bx - 0.94, fy + counterH, cz + 0.17)
-  const r1 = rocksGlassParts(bx + 0.84, fy + counterH, cz + 0.14)
-  const m3 = martiniParts(bx + 1.06, fy + counterH, cz + 0.11)
-  glassGeos.push(m1.glass, m2.glass, r1.glass, m3.glass)
-  coasters.push(m1.coaster, m2.coaster, r1.coaster, m3.coaster)
-  rubyLiq.push(m1.liquid, m3.liquid)
-  tealLiq.push(m2.liquid)
-  amberLiq.push(r1.liquid)
-
-  add('bar-coasters', mergeGeometries(coasters)!, darkBronzeMat)
-  add(
-    'bar-liq-ruby',
-    mergeGeometries(rubyLiq)!,
-    new THREE.MeshPhysicalMaterial({ name: 'liq-ruby', color: 0x8f1434, roughness: 0.06, clearcoat: 1, emissive: 0x4a0818, emissiveIntensity: 0.18 }),
-  )
-  add(
-    'bar-liq-teal',
-    mergeGeometries(tealLiq)!,
-    new THREE.MeshPhysicalMaterial({ name: 'liq-teal', color: 0x0e6b7a, roughness: 0.06, clearcoat: 1, emissive: 0x063842, emissiveIntensity: 0.18 }),
-  )
-  add(
-    'bar-liq-amber',
-    mergeGeometries(amberLiq)!,
-    new THREE.MeshPhysicalMaterial({ name: 'liq-amber', color: 0x8a420c, roughness: 0.06, clearcoat: 1, emissive: 0x3b1a04, emissiveIntensity: 0.15 }),
-  )
-  add('bar-cocktails', mergeGeometries(glassGeos)!, crystalGlassMat, { cast: false, receive: false })
-
-  // Brushed-chrome Boston cocktail shaker & ice bucket on the bar + overhead brushed-brass stemware rack
-  add(
-    'bar-shaker',
-    mergeGeometries([
-      new THREE.CylinderGeometry(0.042, 0.03, 0.18, 16).translate(bx - 0.12, fy + counterH + 0.09, cz - 0.08),
-      new THREE.CylinderGeometry(0.024, 0.042, 0.055, 16).translate(bx - 0.12, fy + counterH + 0.205, cz - 0.08),
-      new THREE.CylinderGeometry(0.085, 0.068, 0.15, 16).translate(bx + 0.18, fy + counterH + 0.075, cz - 0.09),
-    ])!,
-    chromeMat,
-  )
-  const rackY = fy + 2.42
-  const rackGeos: THREE.BufferGeometry[] = [
-    box(barLen * 0.56, 0.016, 0.32, bx, rackY, cz - 0.08),
-    new THREE.CylinderGeometry(0.005, 0.005, ROOM_H - 2.42, 6).translate(bx - barLen * 0.26, rackY + (ROOM_H - 2.42) / 2, cz - 0.08),
-    new THREE.CylinderGeometry(0.005, 0.005, ROOM_H - 2.42, 6).translate(bx + barLen * 0.26, rackY + (ROOM_H - 2.42) / 2, cz - 0.08),
-  ]
-  add('bar-stemware-rack', mergeGeometries(rackGeos)!, brassMat)
-  const hungGlasses: THREE.BufferGeometry[] = []
-  const hungCount = q === 'low' ? 6 : 12
-  for (let i = 0; i < hungCount; i++) {
-    const gx = bx - barLen * 0.24 + (barLen * 0.48 * i) / (hungCount - 1)
-    hungGlasses.push(
-      new THREE.CylinderGeometry(0.034, 0.034, 0.004, 10).translate(gx, rackY - 0.012, cz - 0.08),
-      new THREE.CylinderGeometry(0.004, 0.004, 0.075, 6).translate(gx, rackY - 0.052, cz - 0.08),
-      new THREE.CylinderGeometry(0.016, 0.038, 0.072, 12, 1, true).translate(gx, rackY - 0.124, cz - 0.08),
-    )
-  }
-  add('bar-hung-stemware', mergeGeometries(hungGlasses)!, crystalGlassMat, { cast: false, receive: false })
-
-  // Luxury smoked ribbed glass & backlit honey-onyx backbar panel
-  const panelH = 1.78
-  const bfyc = fy + 1.08 + panelH / 2
-  const backdropTex = miamiBackdropTexture()
-  add(
-    'miami-backdrop',
-    new THREE.PlaneGeometry(barLen + 0.36, panelH).translate(bx, bfyc, wallZ + 0.036),
-    new THREE.MeshStandardMaterial({
-      name: 'miami-backdrop',
-      color: 0x26202c,
-      map: backdropTex,
-      emissive: 0xffffff,
-      emissiveMap: backdropTex,
-      emissiveIntensity: 0.9,
-      roughness: 0.22,
-      metalness: 0.2,
-    }),
-    { cast: false, receive: false },
-  )
-
-  // architectural brushed-brass backbar cabinet frame (instead of harsh pink tube frame)
-  const bfw = barLen + 0.42
-  const bfh = panelH + 0.06
-  add(
-    'backdrop-frame',
-    mergeGeometries([
-      box(bfw, 0.038, 0.045, bx, bfyc + bfh / 2, wallZ + 0.052),
-      box(bfw, 0.038, 0.045, bx, bfyc - bfh / 2, wallZ + 0.052),
-      box(0.038, bfh, 0.045, bx - bfw / 2, bfyc, wallZ + 0.052),
-      box(0.038, bfh, 0.045, bx + bfw / 2, bfyc, wallZ + 0.052),
-    ])!,
-    brassMat,
-  )
-
-  // dark walnut & smoked-glass liquor shelves + slim brass bottle guard rails
-  const shelves = mergeGeometries(SHELVES.map((h) => box(barLen - 0.1, 0.022, 0.24, bx, fy + h, wallZ + 0.155)))!
-  add('bar-shelves', shelves, new THREE.MeshPhysicalMaterial({ name: 'glass-shelf', color: 0x141016, roughness: 0.12, metalness: 0.25, clearcoat: 0.9 }))
-
-  const shelfRails = mergeGeometries(
-    SHELVES.slice(0, 3).map((h) =>
-      new THREE.CylinderGeometry(0.004, 0.004, barLen - 0.14, 6).rotateZ(Math.PI / 2).translate(bx, fy + h + 0.045, wallZ + 0.265),
-    ),
-  )!
-  add('shelf-rails', shelfRails, brassMat)
-
-  // Photorealistic top-shelf liquor bottles: realistic dark/tinted glass + paper labels + metallic foil necks!
-  const r = rand(305)
-  const perShelf = q === 'low' ? 10 : 18
-  const segs = q === 'low' ? 8 : 12
-  const bottleGeo = new THREE.LatheGeometry(
-    [
-      [0, 0],
-      [0.98, 0],
-      [1, 0.04],
-      [1, 0.58],
-      [0.82, 0.69],
-      [0.34, 0.78],
-      [0.3, 0.96],
-      [0.35, 1],
-      [0, 1],
-    ].map(([x, y]) => new THREE.Vector2(x, y)),
-    segs,
-  )
-  // curved label wrap around the bottle belly (y = 0.16..0.50)
-  const labelGeo = new THREE.CylinderGeometry(1.018, 1.018, 0.34, segs, 1, true, -Math.PI * 0.42, Math.PI * 0.84).translate(0, 0.34, 0)
-  // metallic foil capsule over the bottle neck (y = 0.82..1.005)
-  const foilGeo = new THREE.CylinderGeometry(0.32, 0.35, 0.185, segs).translate(0, 0.912, 0)
-
-  const totalBottles = 3 * perShelf
-  const bottles = new THREE.InstancedMesh(
-    bottleGeo,
-    new THREE.MeshPhysicalMaterial({
-      name: 'miami-bottle',
-      color: 0xffffff,
-      roughness: 0.05,
-      metalness: 0.06,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      emissive: 0x3b1f14,
-      emissiveIntensity: 0.05,
-    }),
-    totalBottles,
-  )
-  bottles.name = 'bar-bottles'
-
-  const labels = new THREE.InstancedMesh(
-    labelGeo,
-    new THREE.MeshStandardMaterial({
-      name: 'bottle-label',
-      color: 0xffffff,
-      map: miamiBottleLabelTexture(),
-      roughness: 0.68,
-      metalness: 0.05,
-    }),
-    totalBottles,
-  )
-  labels.name = 'bar-bottle-labels'
-
-  const foils = new THREE.InstancedMesh(
-    foilGeo,
-    new THREE.MeshStandardMaterial({
-      name: 'bottle-foil',
-      color: 0xffffff,
-      metalness: 0.92,
-      roughness: 0.2,
-    }),
-    totalBottles,
-  )
-  foils.name = 'bar-bottle-foils'
-
-  const mtx = new THREE.Matrix4()
-  // authentic glass tones: aged whiskey amber, emerald gin/champagne, dark burgundy, smoky vodka, honey rum, clear crystal
-  const glassTones = [0x45220a, 0x13301c, 0x262e38, 0x300e16, 0x5c3310, 0x3f4a54, 0x1c2820, 0x4f2c12]
-  const labelTints = [0xf4ebd9, 0xebe0c8, 0x222024, 0xe8d4b0, 0xf2f0eb]
-  const foilTints = [0xd4a85a, 0xc2c8d4, 0xb87344, 0x1e1c20, 0x8f1d2c]
-
-  let n = 0
-  for (const h of SHELVES.slice(0, 3)) {
-    for (let i = 0; i < perShelf; i++) {
-      const x = bx - (barLen - 0.35) / 2 + ((barLen - 0.35) * (i + 0.18 + r() * 0.64)) / perShelf
-      const tall = 0.23 + r() * 0.1
-      const rad = 0.028 + r() * 0.012
-      const zPos = wallZ + 0.135 + r() * 0.075
-      mtx.makeScale(rad, tall, rad).setPosition(x, fy + h + 0.011, zPos)
-      bottles.setMatrixAt(n, mtx)
-      bottles.setColorAt(n, new THREE.Color(glassTones[Math.floor(r() * glassTones.length)]!))
-
-      labels.setMatrixAt(n, mtx)
-      labels.setColorAt(n, new THREE.Color(labelTints[Math.floor(r() * labelTints.length)]!))
-
-      foils.setMatrixAt(n, mtx)
-      foils.setColorAt(n, new THREE.Color(foilTints[Math.floor(r() * foilTints.length)]!))
-      n++
-    }
-  }
-  bottles.castShadow = false
-  labels.castShadow = false
-  foils.castShadow = false
-  g.add(bottles, labels, foils)
-
-  // Smoked-glass & brushed-brass warm pendant lamps over the bar
-  const pendants = 4
-  const pendantGlass: THREE.BufferGeometry[] = []
-  const pendantCaps: THREE.BufferGeometry[] = []
-  const pendantBulbs: THREE.BufferGeometry[] = []
-  const cords: THREE.BufferGeometry[] = []
-  for (let i = 0; i < pendants; i++) {
-    const x = bx - barLen / 2 + (barLen * (i + 0.5)) / pendants
-    const y = fy + 2.26
-    pendantGlass.push(new THREE.CylinderGeometry(0.052, 0.052, 0.22, 16, 1, true).translate(x, y, cz))
-    pendantCaps.push(
-      new THREE.CylinderGeometry(0.028, 0.054, 0.055, 16).translate(x, y + 0.135, cz),
-      new THREE.TorusGeometry(0.052, 0.004, 6, 18).rotateX(Math.PI / 2).translate(x, y - 0.11, cz),
-    )
-    pendantBulbs.push(new THREE.CylinderGeometry(0.008, 0.008, 0.11, 8).translate(x, y + 0.01, cz))
-    cords.push(new THREE.CylinderGeometry(0.0025, 0.0025, ROOM_H - 2.42, 4).translate(x, y + 0.16 + (ROOM_H - 2.43) / 2, cz))
-  }
-  add('bar-pendant-caps', mergeGeometries(pendantCaps)!, brassMat)
-  add('bar-pendant-bulbs', mergeGeometries(pendantBulbs)!, new THREE.MeshStandardMaterial({ name: 'filament', color: 0x000000, emissive: AMBER, emissiveIntensity: 6.5 }), { cast: false, receive: false })
-  add('bar-pendant-glass', mergeGeometries(pendantGlass)!, new THREE.MeshPhysicalMaterial({ name: 'smoked-glass', color: 0x2a1c18, transparent: true, opacity: 0.42, roughness: 0.06, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide }), { cast: false, receive: false })
-  add('bar-cords', mergeGeometries(cords)!, new THREE.MeshStandardMaterial({ name: 'cord', color: 0x111014, roughness: 0.7 }), { cast: false, receive: false })
-
-  // Luxury upholstered dark burgundy leather & brushed-brass barstools
-  const stoolBases: THREE.BufferGeometry[] = []
-  const stoolBrass: THREE.BufferGeometry[] = []
-  const stoolSeats: THREE.BufferGeometry[] = []
-  const cushionGeo = new THREE.LatheGeometry(
-    [
-      [0, 0],
-      [0.165, 0],
-      [0.195, 0.022],
-      [0.2, 0.058],
-      [0.185, 0.082],
-      [0.14, 0.09],
-      [0, 0.092],
-    ].map(([rx, ry]) => new THREE.Vector2(rx, ry)),
-    20,
-  )
-  for (let i = 0; i < 5; i++) {
-    const x = bx - barLen / 2 + (barLen * (i + 0.5)) / 5
-    const z = cz + 0.72
-    stoolSeats.push(
-      cushionGeo.clone().translate(x, fy + 0.73, z),
-      new THREE.CylinderGeometry(0.205, 0.195, 0.15, 18, 1, true, -Math.PI * 0.36, Math.PI * 0.72).translate(x, fy + 0.91, z),
-    )
-    stoolBases.push(
-      new THREE.CylinderGeometry(0.022, 0.026, 0.72, 10).translate(x, fy + 0.36, z),
-      new THREE.CylinderGeometry(0.19, 0.21, 0.024, 20).translate(x, fy + 0.012, z),
-    )
-    stoolBrass.push(
-      new THREE.TorusGeometry(0.155, 0.008, 8, 22).rotateX(Math.PI / 2).translate(x, fy + 0.28, z),
-      // wrap-around brass rail cradling the curved backrest (+z side)
-      new THREE.TorusGeometry(0.208, 0.006, 6, 20, Math.PI * 0.76).rotateX(Math.PI / 2).rotateY(-Math.PI * 0.12).translate(x, fy + 0.91, z),
-    )
-  }
-  add('bar-stool-bases', mergeGeometries(stoolBases)!, darkBronzeMat)
-  add('bar-stool-brass', mergeGeometries(stoolBrass)!, brassMat)
-  add(
-    'bar-stool-seats',
-    mergeGeometries(stoolSeats)!,
-    new THREE.MeshPhysicalMaterial({
-      name: 'leather-seat',
-      color: 0x3b1222,
-      roughness: 0.48,
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.52,
-      side: THREE.DoubleSide,
-    }),
-  )
-
-  // --- 7. Channel-Tufted Velvet VIP Lounge, Marble Table & Champagne Service (+z wall) ------------------------
-  const boothW = Math.min(3.0, hx * 1.25)
-  const bz = hz - 0.5
-  const boothGeos: THREE.BufferGeometry[] = [
-    box(boothW, 0.42, 0.66, 0, fy + 0.21, bz),
-    box(0.55, 0.42, 1.05, -boothW / 2 - 0.24, fy + 0.21, bz - 0.18),
-    box(0.55, 0.42, 1.05, boothW / 2 + 0.24, fy + 0.21, bz - 0.18),
-    box(0.16, 0.6, 1.08, -boothW / 2 - 0.48, fy + 0.55, bz - 0.18),
-    box(0.16, 0.6, 1.08, boothW / 2 + 0.48, fy + 0.55, bz - 0.18),
-  ]
-  // vertical channel-tufted backrest cushions for realistic luxury banquette silhouette
-  const tufts = q === 'low' ? 10 : 18
-  const tuftRad = boothW / (tufts * 2)
-  for (let i = 0; i < tufts; i++) {
-    const tx = -boothW / 2 + tuftRad + i * tuftRad * 2
-    boothGeos.push(new THREE.CylinderGeometry(tuftRad, tuftRad, 0.62, 10).translate(tx, fy + 0.72, hz - 0.14))
-  }
-  add('vip-booth', mergeGeometries(boothGeos)!, new THREE.MeshStandardMaterial({ name: 'vip-velvet', color: 0x38112b, roughness: 0.82 }))
-  // deep emerald & gold velvet throw pillows on the VIP lounge banquette
-  add(
-    'vip-pillows',
-    mergeGeometries([
-      box(0.32, 0.26, 0.11, -boothW * 0.34, fy + 0.56, bz + 0.14),
-      box(0.32, 0.26, 0.11, boothW * 0.34, fy + 0.56, bz + 0.14),
-    ])!,
-    new THREE.MeshStandardMaterial({ name: 'vip-pillow', color: 0x104a44, roughness: 0.78 }),
-  )
-
-  // VIP veined-marble cocktail table + brushed brass rim & base
-  const tz = bz - 0.82
-  add('vip-table', new THREE.CylinderGeometry(0.46, 0.46, 0.036, 28).translate(0, fy + 0.48, tz), marbleMat)
-  add(
-    'vip-table-brass',
-    mergeGeometries([
-      new THREE.CylinderGeometry(0.055, 0.17, 0.45, 16).translate(0, fy + 0.225, tz),
-      new THREE.TorusGeometry(0.462, 0.009, 8, 32).rotateX(Math.PI / 2).translate(0, fy + 0.48, tz),
-    ])!,
-    brassMat,
-  )
-
-  // Champagne ice bucket + real green champagne bottle + crystal glasses on the VIP table
-  const v1 = martiniParts(-0.19, fy + 0.5, tz + 0.08)
-  const v2 = martiniParts(0.18, fy + 0.5, tz - 0.06)
-  add('vip-bucket', new THREE.CylinderGeometry(0.095, 0.072, 0.19, 18).translate(0, fy + 0.595, tz), chromeMat)
-  add(
-    'vip-champagne',
-    bottleGeo.clone().scale(0.038, 0.29, 0.038).rotateZ(0.24).translate(0.02, fy + 0.56, tz),
-    new THREE.MeshPhysicalMaterial({ name: 'champagne-glass', color: 0x13331b, roughness: 0.05, clearcoat: 1 }),
-  )
-  add('vip-table-glasses', mergeGeometries([v1.glass, v2.glass])!, crystalGlassMat, { cast: false, receive: false })
-
-  // Tasteful Art Deco brushed-brass & recessed soft neon arch above the VIP booth (+z wall)
-  const sunZ = hz - 0.05
-  const sunY = fy + 1.98
-  add(
-    'vip-arch-brass',
-    mergeGeometries([
-      new THREE.TorusGeometry(0.76, 0.016, 8, 36, Math.PI).translate(0, sunY, sunZ),
-      new THREE.TorusGeometry(0.54, 0.012, 8, 32, Math.PI).translate(0, sunY, sunZ),
-      box(1.64, 0.018, 0.02, 0, sunY, sunZ),
-    ])!,
-    brassMat,
-  )
-  const vipArchMat = pinkLedMat.clone()
-  if (q !== 'low') flowingNeon(vipArchMat, motion, 'arch')
-  add('vip-arch-glow', new THREE.TorusGeometry(0.65, 0.008, 8, 36, Math.PI).translate(0, sunY, sunZ + 0.01), vipArchMat, { cast: false, receive: false })
-
-  // --- 7b. High-End Off-Table VIP Details: Velvet-Rope Stanchions, Emerald Ottomans, Art Deco Floor Lamps & Champagne Towers ---
-  const stanchionBrass: THREE.BufferGeometry[] = []
-  const ropeGeos: THREE.BufferGeometry[] = []
-  for (const sx of [-1, 1]) {
-    const x1 = sx * (boothW / 2 + 0.62)
-    const x2 = sx * (boothW / 2 + 1.25)
-    const z1 = bz - 0.85
-    for (const px of [x1, x2]) {
-      stanchionBrass.push(
-        new THREE.CylinderGeometry(0.11, 0.13, 0.025, 16).translate(px, fy + 0.0125, z1),
-        new THREE.CylinderGeometry(0.018, 0.018, 0.86, 10).translate(px, fy + 0.44, z1),
-        new THREE.SphereGeometry(0.036, 12, 10).translate(px, fy + 0.88, z1),
-      )
-    }
-    // draped crimson velvet VIP rope between the two stanchions
-    const midX = (x1 + x2) / 2
-    const span = Math.abs(x2 - x1)
-    ropeGeos.push(new THREE.CylinderGeometry(0.016, 0.016, span, 10).rotateZ(Math.PI / 2).translate(midX, fy + 0.72, z1))
-  }
-  add('vip-stanchions', mergeGeometries(stanchionBrass)!, brassMat)
-  add('vip-ropes', mergeGeometries(ropeGeos)!, new THREE.MeshStandardMaterial({ name: 'vip-rope', color: 0x7c1228, roughness: 0.75 }))
-
-  // Twin emerald velvet & brass cylindrical VIP ottomans flanking the marble cocktail table
-  const ottoVelvet: THREE.BufferGeometry[] = []
-  const ottoBrass: THREE.BufferGeometry[] = []
-  for (const ox of [-0.92, 0.92]) {
-    ottoVelvet.push(new THREE.CylinderGeometry(0.24, 0.24, 0.36, 20).translate(ox, fy + 0.24, tz - 0.14))
-    ottoBrass.push(new THREE.CylinderGeometry(0.245, 0.25, 0.06, 20).translate(ox, fy + 0.03, tz - 0.14))
-  }
-  add('vip-ottomans', mergeGeometries(ottoVelvet)!, new THREE.MeshStandardMaterial({ name: 'vip-emerald', color: 0x0f4c44, roughness: 0.78 }))
-  add('vip-ottoman-bases', mergeGeometries(ottoBrass)!, brassMat)
-
-  // Sculptural Art Deco glowing floor totem lamps flanking the VIP lounge
-  const totemBase: THREE.BufferGeometry[] = []
-  const totemGlass: THREE.BufferGeometry[] = []
-  for (const sx of [-1, 1]) {
-    const tx = sx * (boothW / 2 + 0.65)
-    const tzl = hz - 0.36
-    totemBase.push(
-      new THREE.CylinderGeometry(0.14, 0.16, 0.04, 16).translate(tx, fy + 0.02, tzl),
-      new THREE.CylinderGeometry(0.018, 0.018, 1.48, 10).translate(tx, fy + 0.76, tzl),
-      new THREE.TorusGeometry(0.14, 0.01, 8, 20).rotateX(Math.PI / 2).translate(tx, fy + 1.5, tzl),
-    )
-    totemGlass.push(new THREE.SphereGeometry(0.135, 16, 12).translate(tx, fy + 1.56, tzl))
-  }
-  add('vip-totem-brass', mergeGeometries(totemBase)!, brassMat)
-  add('vip-totem-globes', mergeGeometries(totemGlass)!, new THREE.MeshStandardMaterial({ name: 'totem-globe', color: 0xfff2dc, emissive: WARM, emissiveIntensity: 2.2, roughness: 0.18 }), { cast: false, receive: false })
-
-  // Dual Nero Marquina backlit champagne display pedestals flanking the bar (-z wall)
-  const pedMarble: THREE.BufferGeometry[] = []
-  const pedBrass: THREE.BufferGeometry[] = []
-  const pedBottles: THREE.BufferGeometry[] = []
-  for (const sx of [-1, 1]) {
-    const px = sx * (barLen / 2 + 0.62)
-    const pz = wallZ + 0.42
-    pedMarble.push(box(0.46, 1.05, 0.46, px, fy + 0.525, pz))
-    pedBrass.push(
-      box(0.48, 0.03, 0.48, px, fy + 1.06, pz),
-      box(0.48, 0.05, 0.48, px, fy + 0.025, pz),
-    )
-    pedBottles.push(
-      bottleGeo.clone().scale(0.044, 0.34, 0.044).translate(px, fy + 1.08, pz),
-      bottleGeo.clone().scale(0.036, 0.28, 0.036).translate(px - 0.11, fy + 1.08, pz + 0.07),
-      bottleGeo.clone().scale(0.036, 0.28, 0.036).translate(px + 0.11, fy + 1.08, pz + 0.07),
-    )
-  }
-  add('bar-pedestals', mergeGeometries(pedMarble)!, marbleMat)
-  add('bar-pedestal-brass', mergeGeometries(pedBrass)!, brassMat)
-  add('bar-pedestal-champagne', mergeGeometries(pedBottles)!, new THREE.MeshPhysicalMaterial({ name: 'magnum-glass', color: 0x103318, roughness: 0.05, clearcoat: 1 }))
-
-  // Studio monitor speakers on matte stands flanking the DJ booth (-x wall)
-  const monBody: THREE.BufferGeometry[] = []
-  const monCone: THREE.BufferGeometry[] = []
-  for (const dz of [-1.25, 1.25]) {
-    const mx = -hx + 0.42
-    monBody.push(
-      new THREE.CylinderGeometry(0.14, 0.16, 0.03, 14).translate(mx, fy + 0.015, dz),
-      new THREE.CylinderGeometry(0.022, 0.026, 1.08, 10).translate(mx, fy + 0.56, dz),
-      box(0.28, 0.42, 0.26, mx, fy + 1.31, dz),
-    )
-    monCone.push(
-      new THREE.TorusGeometry(0.085, 0.012, 8, 18).rotateY(Math.PI / 2).translate(mx + 0.145, fy + 1.22, dz),
-      new THREE.TorusGeometry(0.042, 0.008, 8, 16).rotateY(Math.PI / 2).translate(mx + 0.145, fy + 1.4, dz),
-    )
-  }
-  add('dj-monitors', mergeGeometries(monBody)!, darkBronzeMat)
-  add('dj-monitor-cones', mergeGeometries(monCone)!, brassMat)
-
-  // Soft atmospheric additive wall washes
-  const washTex = deps.wash()
-  const washPink = new THREE.MeshBasicMaterial({ name: 'wash-pink', color: PINK.clone().multiplyScalar(0.22), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
-  const washCyan = new THREE.MeshBasicMaterial({ name: 'wash-cyan', color: CYAN.clone().multiplyScalar(0.18), map: washTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
-  add(
-    'wash-pink',
-    mergeGeometries([
-      new THREE.PlaneGeometry(2.6, 2.0).rotateY(Math.PI).translate(0, sunY + 0.15, hz - 0.02),
-      new THREE.PlaneGeometry(2.4, 1.9).rotateY(Math.PI / 2).translate(-hx + 0.02, fy + 1.8, -hz * 0.4),
-    ])!,
-    washPink,
-    { cast: false, receive: false },
-  )
-  add(
-    'wash-cyan',
-    mergeGeometries([
-      new THREE.PlaneGeometry(2.4, 1.9).rotateY(Math.PI / 2).translate(-hx + 0.02, fy + 1.8, hz * 0.4),
-      new THREE.PlaneGeometry(2.8, 2.0).rotateY(-Math.PI / 2).translate(hx - 0.02, fy + 1.9, 0),
-    ])!,
-    washCyan,
-    { cast: false, receive: false },
-  )
-  // The washes take the colour of the light show: the walls glow in the tubes' hues and pump on the beat.
-  if (q !== 'low') {
-    const hue = new THREE.Color()
-    discoHooks.push((time, strength) => {
-      for (const [mat, base, lane, level] of [[washPink, PINK, 1, .3], [washCyan, CYAN, 5, .26]] as const) {
-        discoColor(time, lane, hue)
-        const pump = .75 + .55 * discoPulse(time, lane) + .6 * discoDrop(time)
-        mat.color.copy(base).lerp(hue, strength).multiplyScalar(level * (1 + (pump - 1) * strength))
+  const slab = (half: number, rad: number, h: number, y: number, bevel: number) =>
+    new THREE.ExtrudeGeometry(stadium(half, rad - bevel), { depth: h - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 20 }).toNonIndexed().rotateX(-Math.PI / 2).translate(bx, y + bevel, cz)
+  const half = barLen / 2 - 0.3
+  add('bar-body', [metric(slab(half, 0.27, counterH - 0.07, fy + 0.02, 0.004))], walnut)
+  add('bar-counter', metric(slab(half, 0.39, 0.055, y0 - 0.055, 0.014)), marbleMat)
+  const reed: THREE.BufferGeometry[] = []
+  const around = (n: number, rad: number, put: (x: number, z: number) => void) => {
+    const L = 4 * half + 2 * Math.PI * rad
+    for (let i = 0; i < n; i++) {
+      let s = (i / n) * L
+      if (s < 2 * half) put(bx - half + s, cz + rad)
+      else if ((s -= 2 * half) < Math.PI * rad) put(bx + half + Math.sin(s / rad) * rad, cz + Math.cos(s / rad) * rad)
+      else if ((s -= Math.PI * rad) < 2 * half) put(bx + half - s, cz - rad)
+      else {
+        s -= 2 * half
+        put(bx - half - Math.sin(s / rad) * rad, cz - Math.cos(s / rad) * rad)
       }
+    }
+  }
+  around(detailed ? 190 : rich ? 110 : 50, 0.275, (x, z) => reed.push(new THREE.CylinderGeometry(0.0125, 0.0125, counterH - 0.24, 8, 1, true).translate(x, fy + 0.1 + (counterH - 0.24) / 2, z)))
+  reed.push(rod([bx - half, fy + 0.2, cz + 0.42], [bx + half, fy + 0.2, cz + 0.42], 0.019, 14))
+  for (let i = -2; i <= 2; i++) reed.push(rod([bx + (i * half) / 2, fy + 0.2, cz + 0.42], [bx + (i * half) / 2, fy + 0.2, cz + 0.27], 0.008), turned([[0, 0], [0.026, 0], [0.026, 0.008], [0.01, 0.02], [0.01, 0.19]], bx + (i * half) / 2, fy, cz + 0.42, 12))
+  add('bar-brass', reed, brass)
+  const barPink = pinkLed.clone()
+  const barWarm = warmLed.clone()
+  if (rich) {
+    flowingNeon(barPink, motion, 'x')
+    flowingNeon(barWarm, motion, 'x')
+  }
+  glow('bar-glow-pink', [rod([bx - half, y0 - 0.075, cz + 0.31], [bx + half, y0 - 0.075, cz + 0.31], 0.007, 8)], barPink)
+  glow('bar-glow-cyan', [rod([bx - half, fy + 0.05, cz + 0.3], [bx + half, fy + 0.05, cz + 0.3], 0.007, 8)], barWarm)
+  kit.solid(bx, cz, barLen, 0.54, 0, counterH)
+  for (const u of [-0.7, 0, 0.7]) lights.push({ at: [bx + u * half, y0 - 0.12, cz + 0.42], color: PINK, power: 0.42, reach: 2.4, soft: true }, { at: [bx + u * half, fy + 0.2, cz + 0.42], color: WARM, power: 0.16, reach: 1.8, soft: true })
+
+  // cocktails, shaker, ice bucket, a bowl of limes
+  const seg = detailed ? 26 : 14
+  const drinks: { kind: 'martini' | 'tumbler' | 'flute'; at: [number, number, number]; color: number; fill: number }[] = [
+    { kind: 'martini', at: [bx - 1.2, y0, cz + 0.16], color: 0xe0305a, fill: 0.8 }, { kind: 'martini', at: [bx - 1.02, y0, cz + 0.21], color: 0x18a8b8, fill: 0.7 }, { kind: 'tumbler', at: [bx + 0.86, y0, cz + 0.18], color: 0xe08a24, fill: 0.5 },
+    { kind: 'martini', at: [bx + 1.12, y0, cz + 0.15], color: 0xf0a63c, fill: 0.75 }, { kind: 'flute', at: [bx + 0.3, y0, cz + 0.22], color: 0xf0d48a, fill: 0.7 },
+  ]
+  if (rich) {
+    glow('bar-cocktails', (['martini', 'tumbler', 'flute'] as const).map((k) => glasses(drinks.filter((x) => x.kind === k).map((x) => x.at), k, false, seg)), crystal)
+    drinks.forEach((x, i) => {
+      const [px, py, pz] = x.at
+      const shape = x.kind === 'martini' ? turned([[0, 0.1], [0.0475 * x.fill, 0.102 + 0.054 * x.fill], [0, 0.102 + 0.054 * x.fill]], px, py, pz, seg) : x.kind === 'tumbler' ? new THREE.CylinderGeometry(0.036, 0.034, 0.07 * x.fill, seg).translate(px, py + 0.015 + 0.035 * x.fill, pz) : turned([[0, 0.088], [0.018, 0.112], [0.022, 0.112 + 0.07 * x.fill], [0, 0.112 + 0.07 * x.fill]], px, py, pz, seg)
+      add(`bar-liquid-${i}`, shape, new THREE.MeshPhysicalMaterial({ name: 'cocktail', color: x.color, roughness: 0.05, clearcoat: 1, emissive: x.color, emissiveIntensity: 0.22 }))
     })
+    add('bar-shaker', [
+      turned([[0, 0], [0.034, 0], [0.036, 0.01], [0.044, 0.15], [0.044, 0.158], [0.036, 0.18], [0.024, 0.205], [0.022, 0.235], [0.014, 0.245], [0, 0.247]], bx - 0.3, y0, cz - 0.08, seg),
+      turned([[0, 0.003], [0.085, 0.003], [0.112, 0.14], [0.118, 0.15], [0.108, 0.15], [0.08, 0.016], [0, 0.016]], bx + 1.42, y0, cz + 0.02, seg),
+      turned([[0.02, 0], [0.024, 0.004], [0.006, 0.05], [0.005, 0.06], [0.018, 0.1]], bx - 0.16, y0, cz - 0.03, seg),
+    ], chrome)
+    if (detailed) {
+      detailBatch(g, 'bar-ice', new THREE.BoxGeometry(0.036, 0.034, 0.038), new THREE.MeshPhysicalMaterial({ color: 0xcfe8f4, roughness: 0.12, clearcoat: 1 }), Array.from({ length: 16 }, (_, i) => ({ x: bx + 1.42 + Math.cos(i * 2.4) * 0.065 * Math.sqrt(i / 16), y: y0 + 0.125 + (i % 4) * 0.012, z: cz + 0.02 + Math.sin(i * 2.4) * 0.065, turn: i * 0.8 })))
+      detailBatch(g, 'bar-limes', new THREE.SphereGeometry(0.028, 14, 10), new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.3 }), Array.from({ length: 9 }, (_, i) => ({ x: bx - 0.62 + Math.cos(i * 2.1) * 0.05 * (i < 6 ? 1 : 0.3), y: y0 + 0.055 + (i < 6 ? 0 : 0.035), z: cz - 0.02 + Math.sin(i * 2.1) * 0.05 * (i < 6 ? 1 : 0.3), scale: [1.12, 1, 1] as const, turn: i, color: i % 3 ? 0x6fae2a : 0xf0c22c })))
+      add('bar-bowl', turned([[0, 0.004], [0.05, 0.004], [0.09, 0.05], [0.095, 0.06], [0.086, 0.06], [0.046, 0.014], [0, 0.014]], bx - 0.62, y0, cz - 0.02, 28), brass)
+    }
   }
 
-  // --- 8. Lush Indoor Palm Planters in honed stone & brass (4 corners) ----------------------------------------
+  // back bar: three arches of lit onyx in brass, glass shelves
+  const back = wallZ + 0.02
+  const archW = (barLen - 0.1) / 3
+  const spring = fy + 1.86
+  const onyxTex = painted(1024, 1024, onyx)
+  const arches: THREE.BufferGeometry[] = []
+  const rims: THREE.BufferGeometry[] = []
+  const wallCut: THREE.BufferGeometry[] = []
+  for (let i = -1; i <= 1; i++) {
+    const x = bx + i * archW
+    const rad = archW / 2 - 0.09
+    const s = new THREE.Shape()
+    s.moveTo(-rad, 0).lineTo(-rad, spring - fy - 0.96).absarc(0, spring - fy - 0.96, rad, Math.PI, 0, true).lineTo(rad, 0).lineTo(-rad, 0)
+    const pane = new THREE.ShapeGeometry(s, 30)
+    const uv = pane.attributes.uv!
+    const p = pane.attributes.position!
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, (p.getX(k) + i * archW + 1.5 * archW) / (3 * archW), p.getY(k) / 1.75)
+    arches.push(pane.translate(x, fy + 0.96, back + 0.05))
+    for (const [o, w] of [[0.012, 0.014], [0.05, 0.006]] as const) {
+      const pts: [number, number, number][] = [[x - rad - o, fy + 0.96, back + 0.075], [x - rad - o, spring - 0.3, back + 0.075]]
+      for (let k = 0; k <= 14; k++) pts.push([x - Math.cos((k / 14) * Math.PI) * (rad + o), spring + Math.sin((k / 14) * Math.PI) * (rad + o), back + 0.075])
+      pts.push([x + rad + o, spring - 0.3, back + 0.075], [x + rad + o, fy + 0.96, back + 0.075])
+      rims.push(tube(pts, w, false, 10, 80))
+    }
+  }
+  wallCut.push(block(barLen + 0.1, 0.92, 0.42, bx, fy + 0.46, back + 0.2, 0.01), block(barLen + 0.1, 1.98, 0.045, bx, fy + 1.9, back + 0.02, 0.008))
+  for (let i = 0; i < 6; i++) rims.push(rod([bx - barLen / 2 + ((i + 0.5) * barLen) / 6 + 0.28, fy + 0.4, back + 0.43], [bx - barLen / 2 + ((i + 0.5) * barLen) / 6 + 0.28, fy + 0.6, back + 0.43], 0.007))
+  add('bar-cabinet', wallCut, walnut)
+  add('bar-cabinet-top', block(barLen + 0.16, 0.045, 0.48, bx, fy + 0.942, back + 0.22, 0.012), marbleMat)
+  glow('miami-backdrop', arches, new THREE.MeshStandardMaterial({ name: 'miami-onyx', color: 0x000000, emissive: 0xffffff, emissiveMap: onyxTex, emissiveIntensity: onyxTex ? 1.15 : 0.3 }))
+  add('backdrop-frame', rims, brass)
+  const ledges = [fy + 0.965, fy + 1.36, fy + 1.74, fy + 2.1]
+  add('bar-shelves', ledges.slice(1).flatMap((y, k) => [-1, 0, 1].map((i) => block(archW - 0.2 - (k === 2 ? 0.26 : 0), 0.014, 0.22, bx + i * archW, y - 0.007, back + 0.19, 0.004))), new THREE.MeshPhysicalMaterial({ name: 'glass-shelf', color: 0xbfe0ea, transparent: true, opacity: 0.45, roughness: 0.05, clearcoat: 1 }))
+  add('shelf-rails', ledges.slice(1).flatMap((y, k) => [-1, 0, 1].map((i) => {
+    const w = archW / 2 - 0.1 - (k === 2 ? 0.13 : 0)
+    return rod([bx + i * archW - w, y - 0.007, back + 0.302], [bx + i * archW + w, y - 0.007, back + 0.302], 0.005, 8)
+  })), brass)
+  bottles(kit, ledges.flatMap((y, k) => [-1, 0, 1].map((i) => {
+    const w = archW / 2 - 0.13 - (k === 3 ? 0.15 : 0)
+    return { x0: bx + i * archW - w, x1: bx + i * archW + w, y, z: back + 0.23, depth: 0.07, room: k === 3 ? 0.3 : ledges[k + 1]! - y - 0.014 }
+  })), { glow: 0.5, seed: 305, tints: [0xb4521a, 0x2f7a3e, 0x3e7aa0, 0xc23a5e, 0xd0942c, 0x7a4ab0, 0x5a2410] })
+  kit.solid(bx, back + 0.2, barLen, 0.42, 0, 0.96)
+  for (const i of [-1, 0, 1]) for (const y of [1.3, 1.95]) lights.push({ at: [bx + i * archW, fy + y, back + 0.5], color: new THREE.Color(1, 0.62, 0.38), power: 0.75, reach: 4, soft: true })
+
+  // globes over the counter
+  const pend = [-0.36, -0.12, 0.12, 0.36].map((u) => bx + u * barLen)
+  glow('bar-pendant-glass', pend.map((x) => new THREE.SphereGeometry(0.1, 28, 20).translate(x, fy + 2.12, cz + 0.02)), new THREE.MeshStandardMaterial({ name: 'opal', color: 0x3a2c28, emissive: WARM, emissiveMap: painted(64, 128, opalShade), emissiveIntensity: 1.8, roughness: 0.15 }))
+  add('bar-pendant-caps', pend.flatMap((x) => [turned([[0.056, -0.01], [0.058, 0.0], [0.04, 0.03], [0.014, 0.045], [0.012, 0.08], [0.004, 0.09]], x, fy + 2.205, cz + 0.02, 20), rod([x, fy + 2.29, cz + 0.02], [x, top, cz + 0.02], 0.003, 6), new THREE.TorusGeometry(0.102, 0.003, 6, 36).rotateX(Math.PI / 2).translate(x, fy + 2.12, cz + 0.02)]), brass)
+  for (const x of pend) lights.push({ at: [x, fy + 2.1, cz + 0.02], color: WARM, power: 1.15, reach: 5 })
+
+  // stools: round velvet seats in a shell of ribs on a brass trumpet foot
+  const stoolX = Array.from({ length: 5 }, (_, i) => bx - half - 0.1 + ((2 * half + 0.2) * i) / 4)
+  const sz = cz + 0.86
+  const seat: THREE.BufferGeometry[] = []
+  const foot: THREE.BufferGeometry[] = []
+  for (const x of stoolX) {
+    seat.push(turned([[0, 0.795], [0.12, 0.795], [0.18, 0.785], [0.2, 0.755], [0.19, 0.72], [0, 0.715]], x, fy, sz, 30))
+    const ribs = rich ? 11 : 6
+    for (let k = 0; k < ribs; k++) {
+      const a = Math.PI * (0.08 + (0.84 * k) / (ribs - 1))
+      seat.push(new THREE.CapsuleGeometry(0.028, 0.17, 5, 10).translate(x + Math.cos(a) * 0.2, fy + 0.88 + 0.03 * Math.sin(a), sz + Math.sin(a) * 0.2))
+    }
+    foot.push(turned([[0, 0], [0.2, 0], [0.204, 0.008], [0.16, 0.02], [0.06, 0.045], [0.026, 0.1], [0.02, 0.3], [0.022, 0.6], [0.05, 0.69], [0.12, 0.715]], x, fy, sz, 30), new THREE.TorusGeometry(0.15, 0.009, 8, 34).rotateX(Math.PI / 2).translate(x, fy + 0.27, sz), rod([x - 0.15, fy + 0.27, sz], [x + 0.15, fy + 0.27, sz], 0.007), rod([x, fy + 0.27, sz - 0.15], [x, fy + 0.27, sz + 0.15], 0.007))
+    kit.solid(x, sz, 0.36, 0.36, 0.7, 0.8)
+  }
+  add('bar-stool-seats', seat, blush)
+  add('bar-stool-brass', foot, brass)
+
+  // --- 7. the lounge (near wall) ---------------------------------------------------------------------------------------------------------------
+  const boothW = 3.1
+  const bz = hz - 0.62
+  const sofa: THREE.BufferGeometry[] = []
+  const channels = rich ? 30 : 14
+  // the back: a shallow curve of upright channels, turning forward at both ends
+  const run = (u: number): [number, number, number] => {
+    // u in −1…1 along the back; the last fifth on each side bends round
+    const s = Math.abs(u)
+    if (s < 0.678) return [(u / 0.678) * (boothW / 2 - 0.36), hz - 0.2, 0]
+    const a = ((s - 0.678) / 0.322) * (Math.PI / 2)
+    return [Math.sign(u) * (boothW / 2 - 0.36 + Math.sin(a) * 0.36), hz - 0.2 - (1 - Math.cos(a)) * 0.36, Math.sign(u) * a]
+  }
+  for (let i = 0; i < channels; i++) {
+    const [x, z] = run(-1 + (2 * (i + 0.5)) / channels)
+    const w = 3.51 / channels
+    const tallBack = 0.88
+    sofa.push(new THREE.CapsuleGeometry(w * 0.56, tallBack, 6, rich ? 12 : 8).translate(x, fy + 0.14 + tallBack / 2, z))
+  }
+  const pad = (boothW - 0.56) / 3
+  for (const i of [-1, 0, 1]) sofa.push(cushion(pad - 0.012, 0.72, 0.15).rotateX(-Math.PI / 2).translate(i * pad, fy + 0.36, bz - 0.04), block(pad - 0.012, 0.13, 0.72, i * pad, fy + 0.31, bz - 0.04, 0.045))
+  sofa.push(block(boothW - 0.5, 0.14, 0.68, 0, fy + 0.19, bz - 0.02, 0.02))
+  const piping: THREE.BufferGeometry[] = []
+  for (const i of [-1, 0, 1]) piping.push(rod([i * pad - pad / 2 + 0.05, fy + 0.368, bz - 0.402], [i * pad + pad / 2 - 0.05, fy + 0.368, bz - 0.402], 0.006, 6))
+  add('vip-piping', piping, brass)
+  add('vip-booth', sofa, blush)
+  add('vip-booth-base', [block(boothW - 0.5, 0.08, 0.66, 0, fy + 0.08, bz - 0.02, 0.01), ...[-1, 0, 1].map((s) => block(0.06, 0.05, 0.5, s * (boothW / 2 - 0.4), fy + 0.025, bz, 0.004))], brass)
+  add('vip-pillows', [-1.02, 0.98].map((x, i) => cushionPair(0.4, 0.4, 0.09).rotateX(0.35).rotateY(Math.PI + (i ? -0.25 : 0.3)).translate(x, fy + 0.66, hz - 0.5)), teal)
+  add('vip-pillows-gold', [-0.72, 1.32].map((x, i) => cushionPair(0.32, 0.32, 0.08).rotateX(0.42).rotateZ(0.12).rotateY(Math.PI + (i ? -0.4 : 0.1)).translate(x, fy + 0.62, hz - 0.62)), velvet('vip-gold', 0xc78d34))
+  kit.solid(0, bz, boothW - 0.4, 0.74, 0.1, 0.44)
+  kit.solid(0, hz - 0.18, boothW - 0.4, 0.2, 0.3, 1.1)
+
+  const tz = hz - 1.68
+  add('vip-table', [turned([[0, 0.4], [0.44, 0.4], [0.46, 0.415], [0.46, 0.43], [0.44, 0.442], [0, 0.442]], 0, fy, tz, 48)], marbleMat)
+  add('vip-table-brass', [turned([[0, 0], [0.26, 0], [0.262, 0.01], [0.12, 0.05], [0.07, 0.14], [0.08, 0.3], [0.2, 0.4]], 0, fy, tz, 36), new THREE.TorusGeometry(0.462, 0.008, 8, 56).rotateX(Math.PI / 2).translate(0, fy + 0.422, tz)], brass)
+  kit.solid(0, tz, 0.9, 0.9, 0.38, 0.45)
+  const ty = fy + 0.442
+  add('vip-bucket', [turned([[0, 0.004], [0.075, 0.003], [0.08, 0.02], [0.098, 0.18], [0.106, 0.192], [0.106, 0.2], [0.094, 0.2], [0.074, 0.03], [0, 0.03]], 0.04, ty, tz - 0.02, 32), ...[-1, 1].map((s) => new THREE.TorusGeometry(0.026, 0.005, 8, 18).translate(0.04 + s * 0.108, ty + 0.15, tz - 0.02))], chrome)
+  add('vip-champagne', turned([[0, 0], [0.042, 0.004], [0.044, 0.13], [0.036, 0.18], [0.018, 0.23], [0.0145, 0.28], [0.018, 0.284], [0.018, 0.3], [0, 0.302]], 0, 0, 0, 24).rotateZ(-0.3).translate(0.0, ty + 0.07, tz - 0.02), new THREE.MeshPhysicalMaterial({ name: 'champagne-glass', color: 0x1c5a2e, roughness: 0.05, clearcoat: 1 }))
+  add('vip-champagne-foil', turned([[0.0155, 0.215], [0.02, 0.225], [0.0185, 0.304], [0, 0.306]], 0, 0, 0, 20).rotateZ(-0.3).translate(0.0, ty + 0.07, tz - 0.02), brass)
+  if (rich) {
+    const fl: [number, number, number][] = [[-0.2, ty, tz + 0.1], [-0.27, ty, tz - 0.05], [0.26, ty, tz + 0.12]]
+    glow('vip-table-glasses', glasses(fl, 'flute', false, seg), crystal)
+    add('vip-table-wine', fl.map(([x, y, z]) => turned([[0, 0.088], [0.018, 0.112], [0.023, 0.17], [0, 0.17]], x, y, z, seg)), new THREE.MeshPhysicalMaterial({ name: 'sparkling', color: 0xf0cf80, roughness: 0.05, clearcoat: 1, emissive: 0x8a6420, emissiveIntensity: 0.3 }))
+  }
+  // arm chairs; ottomans where the models never come
+  const chairAt = [[-1.55, tz - 0.1, 1.15], [1.55, tz - 0.1, -1.15]] as const
+  add('vip-ottomans', chairAt.map(([x, z]) => turned([[0, 0.42], [0.2, 0.42], [0.27, 0.4], [0.29, 0.36], [0.28, 0.08], [0, 0.08]], x, fy, z, 32)), teal)
+  add('vip-ottoman-bases', chairAt.map(([x, z]) => new THREE.CylinderGeometry(0.27, 0.27, 0.07, 32).translate(x, fy + 0.035, z)), brass)
+  kit.place('lounge', 'vip-chairs', chairAt.map(([x, z, turn]) => ({ at: [x, fy, z] as const, turn: turn, scale: 0.86 })), { standIn: ['vip-ottomans', 'vip-ottoman-bases'], tweak: (m) => m.color.setRGB(2.1, 1.9, 2.0) })
+  for (const [x, z] of chairAt) kit.solid(x, z, 0.62, 0.62, 0.15, 0.55)
+
+  // velvet ropes, sagging between brass posts
+  const posts2: THREE.BufferGeometry[] = []
+  const ropes: THREE.BufferGeometry[] = []
+  for (const s of [-1, 1]) {
+    const pts = [[s * (hx - 1.62), hz - 2.55], [s * (hx - 0.86), hz - 2.42], [s * (hx - 0.16), hz - 2.5]] as const
+    for (const [x, z] of pts) posts2.push(turned([[0, 0], [0.13, 0], [0.135, 0.012], [0.05, 0.034], [0.02, 0.06], [0.018, 0.84], [0.03, 0.86], [0.03, 0.89], [0.02, 0.905], [0.036, 0.94], [0.036, 0.965], [0, 0.99]], x, fy, z, 22))
+    for (let i = 0; i < 2; i++) {
+      const [x0, z0] = pts[i]!
+      const [x1, z1] = pts[i + 1]!
+      ropes.push(tube(Array.from({ length: 9 }, (_, k) => {
+        const u = k / 8
+        return [x0 + (x1 - x0) * u, fy + 0.85 - 0.62 * u * (1 - u), z0 + (z1 - z0) * u] as const
+      }), 0.016, false, 10, 30))
+    }
+  }
+  add('vip-stanchions', posts2, brass)
+  add('vip-ropes', ropes, velvet('vip-rope', 0xa3173c))
+
+  // floor lamps: stacked opal globes on a stem
+  const lampAt = [[-boothW / 2 - 0.42, hz - 0.42], [boothW / 2 + 0.42, hz - 0.42]] as const
+  add('vip-totem-brass', lampAt.flatMap(([x, z]) => [turned([[0, 0], [0.16, 0], [0.165, 0.012], [0.05, 0.03], [0.014, 0.06], [0.012, 1.36], [0.05, 1.37], [0.052, 1.39]], x, fy, z, 26), new THREE.TorusGeometry(0.15, 0.007, 8, 36).rotateX(Math.PI / 2).translate(x, fy + 1.52, z)]), brass)
+  glow('vip-totem-globes', lampAt.map(([x, z]) => new THREE.SphereGeometry(0.142, 30, 22).translate(x, fy + 1.52, z)), new THREE.MeshStandardMaterial({ name: 'totem-globe', color: 0x3a2c28, emissive: WARM, emissiveMap: painted(64, 128, opalShade), emissiveIntensity: 1.7, roughness: 0.15 }))
+  for (const [x, z] of lampAt) lights.push({ at: [x, fy + 1.52, z - 0.1], color: WARM, power: 1.15, reach: 5.5, soft: true })
+
+  // neon over the sofa: a flamingo under a palm, and the name of the night
+  const plate = (geo: THREE.BufferGeometry, x = 0, y = 2.02) => hang(geo, 's', x, fy + y, room, 0.02)
+  const flamingo = plate(neonShape(FLAMINGO.map((s) => ({ ...s, pts: s.pts.map(([x, y]) => [x * 0.95 - 0.86, y * 0.95] as const) })), 0.0085, 0.03))
+  const palm = plate(neonShape(PALM.map((s) => ({ ...s, pts: s.pts.map(([x, y]) => [x + 0.92, y] as const) })), 0.008, 0.03))
+  const signPink = pinkLed.clone()
+  signPink.emissiveIntensity = 3.6
+  signPink.color.setRGB(0, 0, 0)
+  const signCyan = cyanLed.clone()
+  signCyan.emissiveIntensity = 3.0
+  signCyan.color.setRGB(0, 0, 0)
+  glow('vip-neon-pink', [flamingo, plate(neonText('MIAMI', 0.2, 0.009, 0.03, 0.16), 0.0, 2.1)], signPink)
+  glow('vip-neon-cyan', [palm, plate(neonText('NIGHTS', 0.13, 0.0075, 0.03, 0.16), 0.02, 1.84)], signCyan)
+  add('vip-neon-pins', [plate(neonPins([[-0.86, 0.1], [-0.8, -0.2], [0.92, 0.1], [0.93, -0.25], [-0.3, 0.1], [0.3, 0.1]]))], bronze)
+  lights.push({ at: [0.75, fy + 2.0, hz - 0.3], color: PINK, power: 1.0, reach: 4.5, soft: true }, { at: [-0.85, fy + 2.0, hz - 0.3], color: CYAN, power: 0.8, reach: 4.5, soft: true }, { at: [0, fy + 2.1, hz - 0.3], color: PINK, power: 0.8, reach: 4, soft: true })
+
+  // --- 8. plants ----------------------------------------------------------------------------------------------------------------------------------
+  const pots: [number, number, number][] = [[-hx + 0.5, -hz + 0.52, 0.4], [hx - 0.5, -hz + 0.52, 2.2], [-hx + 0.5, hz - 0.5, 3.6], [hx - 0.5, hz - 0.5, 5.1]]
   const allPots: THREE.BufferGeometry[] = []
   const allRims: THREE.BufferGeometry[] = []
   const allFronds: THREE.BufferGeometry[] = []
-  for (const [px, pz] of [
-    [-hx + 0.45, -hz + 0.45],
-    [hx - 0.45, -hz + 0.45],
-    [-hx + 0.45, hz - 0.45],
-    [hx - 0.45, hz - 0.45],
-  ] as const) {
-    const p = palmPlanterGeos(px, fy, pz)
-    allPots.push(...p.pot)
-    allRims.push(...p.rim)
-    allFronds.push(...p.fronds)
+  for (const [x, z, a] of pots) {
+    allPots.push(turned([[0, 0.02], [0.17, 0], [0.2, 0.03], [0.26, 0.3], [0.27, 0.44], [0.25, 0.46], [0.235, 0.42], [0, 0.41]], x, fy, z, 28))
+    allRims.push(new THREE.TorusGeometry(0.262, 0.01, 8, 40).rotateX(Math.PI / 2).translate(x, fy + 0.45, z), new THREE.TorusGeometry(0.205, 0.008, 8, 40).rotateX(Math.PI / 2).translate(x, fy + 0.05, z))
+    allFronds.push(...palmLeaves(x, fy + 0.42, z, a, detailed ? 13 : rich ? 9 : 6, detailed))
   }
-  add('palm-pots', mergeGeometries(allPots)!, new THREE.MeshStandardMaterial({ name: 'deco-pot', color: 0x16141a, roughness: 0.42, metalness: 0.14 }))
-  add('palm-rims', mergeGeometries(allRims)!, brassMat)
-  add('palm-fronds', mergeGeometries(allFronds)!, new THREE.MeshStandardMaterial({ name: 'palm-leaf', color: 0x143b2a, roughness: 0.5, metalness: 0.04, side: THREE.DoubleSide }))
+  add('palm-pots', allPots, new THREE.MeshPhysicalMaterial({ name: 'deco-pot', color: 0x17636e, roughness: 0.2, clearcoat: 1 }))
+  add('palm-rims', allRims, brass)
+  add('palm-fronds', allFronds, new THREE.MeshPhysicalMaterial({ name: 'palm-leaf', color: 0x2f8a4c, roughness: 0.42, clearcoat: 0.25, side: THREE.DoubleSide }))
+  kit.place('plant-wide', 'palm-monstera', [{ at: [hx - 0.52, fy, 1.72 + (winW - 4.5) / 2 + 0.55], turn: 1, scale: 0.95 }, { at: [-hx + 0.42, fy, -2.35], turn: 2.6, scale: 0.9 }], { heavy: true })
+  kit.place('brassvase', 'palm-vase', [{ at: [hx - 0.12, winY - winH / 2 - 0.08, -winW / 2 + 0.3], scale: 0.55 }, { at: [hx - 0.12, winY - winH / 2 - 0.08, winW / 2 - 0.3], scale: 0.55 }], { together: true, fixed: true })
 
-  // --- 9. Balanced Cinematic Nightclub Accent PointLights (skipped on low quality) ----------------------------
+  // the table lamp's spill
+  lights.push({ at: [0, 1.25, 0], color: new THREE.Color(0.92, 0.95, 1), power: 6, aim: [0, -1, 0], cone: 0.12, reach: 8 })
+  kit.fixed('floor*', 'walls', 'panelling', 'dado-brass', 'ceiling*', 'neon-cove*', 'wall-*', 'miami-skyline', 'skyline-*', 'dj-eq*', 'dj-speaker*', 'bar-cabinet*', 'miami-backdrop', 'backdrop-frame', 'bar-shelves', 'shelf-rails', 'bar-bottle*', 'vip-neon*')
+  // --- 9. live lights: only the ones that change colour; the warm lamps are worked out beforehand ----------------------------
   if (q !== 'low') {
-    const barWarm = new THREE.PointLight(WARM, 2.6, 8.5, 2)
-    barWarm.name = 'miami-light-bar'
-    barWarm.position.set(0, fy + 2.15, wallZ + 1.25)
-    g.add(barWarm)
-
     const pinkLight = new THREE.PointLight(PINK, 2.0, 8.5, 2)
     pinkLight.name = 'miami-light-pink'
     pinkLight.position.set(-1.2, fy + 2.35, wallZ + 1.6)
@@ -1526,14 +1180,9 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
     djAccent.position.set(-hx + 0.85, fy + 2.35, 0)
     g.add(djAccent)
 
-    const vipWarm = new THREE.PointLight(WARM, 1.4, 7.0, 2)
-    vipWarm.name = 'miami-light-vip'
-    vipWarm.position.set(0, fy + 2.05, hz - 1.05)
-    g.add(vipWarm)
-
     // The coloured club lights follow the light show: each takes a tube's hue, pumps on the beat and
-    // drifts slowly round its spot, so colour moves across walls, floor and furniture. The warm bar
-    // and VIP lights stay warm (they are the room's practicals).
+    // drifts slowly round its spot, so colour moves across walls, floor and furniture. The warm lamps
+    // stay as they are.
     const show = [
       { light: pinkLight, base: PINK, lane: 1, level: 3.2, home: pinkLight.position.clone(), sweep: [.9, .25, .6] },
       { light: cyanLight, base: CYAN, lane: 5, level: 3.2, home: cyanLight.position.clone(), sweep: [.35, .2, 1.1] },
@@ -1603,7 +1252,7 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
       return { beam, material, lane, x, z }
     })
     add('disco-heads', mergeGeometries(heads.map(({ x, z }) =>
-      box(.16, .14, .16, x, fy + ROOM_H - .14, z)))!, darkBronzeMat, { cast: false, receive: false })
+      box(.16, .14, .16, x, fy + ROOM_H - .14, z)))!, bronze, { cast: false, receive: false })
     const aim = new THREE.Vector3()
     discoHooks.push((time, strength) => {
       for (const [i, b] of beams.entries()) {
@@ -1619,6 +1268,5 @@ export function buildMiamiRoom(t: Table, q: Quality, deps: RoomDeps): THREE.Grou
       }
     })
   }
-
-  return g
+  return kit.finish()
 }

@@ -30,7 +30,14 @@ describe('precachePlan', () => {
     const { list, content } = precachePlan([...ALL, ...amb], bytes())
     for (const f of amb) expect(list, f).not.toContain(f)
     for (const f of amb) expect(content, f).toContain(f + ':')
-    expect(readFileSync(join(ROOT, 'client/public/sw.js'), 'utf8')).toContain('const MEDIA = /\\/assets\\/(tex|env|amb)\\//')
+    expect(readFileSync(join(ROOT, 'client/public/sw.js'), 'utf8')).toContain('const MEDIA = /\\/assets\\/(tex|env|amb|prop)\\//')
+  })
+
+  it('models and room textures are stored on first use too', () => {
+    const room = ['assets/prop/bust/bust.gltf', 'assets/prop/bust/0-512.webp', 'assets/tex/brick-2048.webp', 'assets/tex/brick-512.webp']
+    const { list, content } = precachePlan([...ALL, ...room], bytes())
+    for (const f of room) expect(list, f).not.toContain(f)
+    for (const f of room) expect(content, f).toContain(f + ':')
   })
 
   it('the low/medium set follows the level table (no hand-kept list)', () => {

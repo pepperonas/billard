@@ -37,6 +37,17 @@ export function loadSurface(
 ): { map: THREE.Texture | null; normalMap: THREE.Texture | null; roughnessMap?: THREE.Texture | null } {
   const f = texFiles(name, q)
   const s = texSpec(q)
+  /** Loads; a file that cannot be had (offline) becomes one plain pixel, so nobody waits for it forever. */
+  const load = (url: string, plain: string) => {
+    const t: THREE.Texture = loader.load(url, undefined, undefined, () => {
+      const [c, g] = canvas(1, 1)
+      g.fillStyle = plain
+      g.fillRect(0, 0, 1, 1)
+      ;(t as THREE.Texture<unknown>).image = c
+      t.needsUpdate = true
+    })
+    return t
+  }
   const setup = (t: THREE.Texture, color: boolean) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.repeat.set(perMetre, perMetre)
@@ -45,9 +56,9 @@ export function loadSurface(
     return t
   }
   return {
-    map: f.map ? cached(`${f.map}@${perMetre}`, () => setup(loader.load(f.map!), true)) : null,
-    normalMap: f.normal ? cached(`${f.normal}@${perMetre}`, () => setup(loader.load(f.normal!), false)) : null,
-    roughnessMap: f.rough ? cached(`${f.rough}@${perMetre}`, () => setup(loader.load(f.rough!), false)) : null,
+    map: f.map ? cached(`${f.map}@${perMetre}`, () => setup(load(f.map!, '#808080'), true)) : null,
+    normalMap: f.normal ? cached(`${f.normal}@${perMetre}`, () => setup(load(f.normal!, '#8080ff'), false)) : null,
+    roughnessMap: f.rough ? cached(`${f.rough}@${perMetre}`, () => setup(load(f.rough!, '#b0b0b0'), false)) : null,
   }
 }
 

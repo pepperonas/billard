@@ -42,6 +42,7 @@ export function occluderGroupKey(name: string): string | null {
   ) {
     return 'bar-overhead'
   }
+  if (name.startsWith('club-chandelier') || name.startsWith('booth-lamp') || name === 'booth-bulb') return 'hanging'
   if (name.startsWith('disco-')) return 'disco'
   if (name.startsWith('neon-cove-') || name.startsWith('neon-trim-')) return 'ceiling'
   if (name.startsWith('palm-')) return 'palms'
@@ -76,6 +77,9 @@ type RoomCache = {
   groups: FadeGroup[]
   rayTargets: { mesh: THREE.Mesh; bounds: THREE.Box3; group: FadeGroup }[]
   blocked: Map<FadeGroup, number>
+  /** Beams, mouldings and pipes under the ceiling: gone while the camera is up among them, looking down at the table. */
+  overhead: THREE.Object3D[]
+  among: boolean
   camera: THREE.Vector3
   targets: THREE.Vector3[]
   count: number
@@ -84,13 +88,14 @@ type RoomCache = {
 function buildCache(room: THREE.Object3D): RoomCache {
   const byKey = new Map<string, FadeGroup>()
   const rayTargets: RoomCache['rayTargets'] = []
+  const overhead: THREE.Object3D[] = []
   room.updateWorldMatrix(true, true)
 
   // Paint and brass are shared by several fixtures. A fade must never change a wall or a nearby
   // fixture that uses the same finish. Keep one material per fade group, reusing the GPU program.
   const ownership = new Map<THREE.Material, Map<string | null, THREE.Material>>()
   room.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || occluderGroupKey(obj.name)) return
+    if (!(obj instanceof THREE.Mesh) || (occluderGroupKey(obj.name) && !obj.userData.fixed)) return
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
     for (const mat of mats) ownership.set(mat, new Map([[null, mat]]))
   })
@@ -112,7 +117,8 @@ function buildCache(room: THREE.Object3D): RoomCache {
 
   room.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return
-    const key = occluderGroupKey(obj.name)
+    if (obj.userData.fixed && (obj.name.startsWith('ceiling-') || obj.name.startsWith('neon-cove'))) overhead.push(obj)
+    const key = obj.userData.fixed ? null : occluderGroupKey(obj.name)
     if (!key) return
     let grp = byKey.get(key)
     if (!grp) {
@@ -143,7 +149,7 @@ function buildCache(room: THREE.Object3D): RoomCache {
   })
 
   return {
-    groups: [...byKey.values()], rayTargets, blocked: new Map(), camera: new THREE.Vector3(),
+    groups: [...byKey.values()], rayTargets, overhead, among: false, blocked: new Map(), camera: new THREE.Vector3(),
     targets: Array.from({ length: 14 }, () => new THREE.Vector3()), count: -1,
   }
 }
@@ -156,6 +162,29 @@ function buildCache(room: THREE.Object3D): RoomCache {
 export function roomFadeMaterials(room: THREE.Object3D): THREE.Material[] {
   const cache = (room.userData._occluders ??= buildCache(room)) as RoomCache
   return cache.groups.flatMap((g) => g.mats.filter((s) => !s.baseTransparent).map((s) => s.mat))
+}
+
+/**
+ * The room got new furniture: the groups are found again. Whatever is faded right now gets its own opacity back first,
+ * or the half-faded state would be taken for the real one.
+ */
+export function refreshRoomOccluders(room: THREE.Object3D): void {
+  const cache = room.userData._occluders as RoomCache | undefined
+  if (!cache) return
+  for (const g of cache.groups) {
+    for (const m of g.meshes) {
+      m.visible = true
+      m.userData[SKIP_OVERRIDE] = false
+    }
+    for (const s of g.mats) {
+      s.mat.opacity = s.baseOpacity
+      if (s.mat.transparent !== s.baseTransparent) s.mat.needsUpdate = true
+      s.mat.transparent = s.baseTransparent
+      s.mat.depthWrite = s.baseDepthWrite
+      if (s.baseEmissive !== undefined) s.mat.emissiveIntensity = s.baseEmissive
+    }
+  }
+  delete room.userData._occluders
 }
 
 const raycaster = new THREE.Raycaster()
@@ -183,9 +212,11 @@ export function updateRoomOccluders(
   aimDir?: { x: number; y: number; z: number },
 ): void {
   const cache = (room.userData._occluders ??= buildCache(room)) as RoomCache
+  const camPos = camera.position
+  const among = camPos.y > ((room.userData.overhead as number | undefined) ?? Infinity)
+  for (const o of cache.overhead) o.visible = !among
   if (!cache.rayTargets.length) return
 
-  const camPos = camera.position
   let count = 0
   if (cue) {
     // 1. Cue ball centre
@@ -219,14 +250,17 @@ export function updateRoomOccluders(
   const hideOverhead = camPos.y > 1.35
   const roofFade = 1 - THREE.MathUtils.smoothstep(camPos.y, 2.45, 3.15)
   let moved = cache.count !== count || camPos.distanceToSquared(cache.camera) > RAY_EPSILON_SQ
-    || hideOverhead !== (cache.camera.y > 1.35)
+    || hideOverhead !== (cache.camera.y > 1.35) || among !== cache.among
   for (let i = 0; i < count && !moved; i++) {
     moved = targetsTmp[i]!.distanceToSquared(cache.targets[i]!) > RAY_EPSILON_SQ
   }
   if (moved) {
     cache.camera.copy(camPos)
     cache.count = count
+    cache.among = among
     blocked.clear()
+    // a lamp hanging right before the lens is no longer furniture but an obstacle
+    if (among) for (const grp of cache.groups) if (grp.key === 'hanging') blocked.set(grp, 0)
     if (hideOverhead) {
       for (const grp of cache.groups) if (OVERHEAD_GROUPS.has(grp.key)) blocked.set(grp, 0)
     }
@@ -246,6 +280,15 @@ export function updateRoomOccluders(
           !raycaster.ray.intersectBox(bounds, boxHit) || boxHit.distanceToSquared(camPos) > raycaster.far ** 2
         )) continue
         // Every hit in front of the target counts; sorting hits and retesting the same group do no work for the fade.
+        const outlines = mesh.userData.outlines as THREE.Box3[] | undefined
+        if (outlines) {
+          // modelled furniture: its outline decides, thousands of triangles need not be asked
+          for (const o of outlines) {
+            const d = o.containsPoint(camPos) ? 0 : raycaster.ray.intersectBox(o, boxHit) ? boxHit.distanceTo(camPos) : Infinity
+            if (d <= raycaster.far) blocked.set(group, ROOM_FADE_MIN * THREE.MathUtils.smoothstep(d, .20, .58))
+          }
+          continue
+        }
         mesh.raycast(raycaster, occluderHits)
         if (occluderHits.length) {
           let nearest = Infinity

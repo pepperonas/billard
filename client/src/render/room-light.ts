@@ -161,20 +161,24 @@ export function hearthFlame(motion: RoomMotion, embers: boolean): THREE.ShaderMa
     fragmentShader: `
       uniform float roomTime, roomStrength;
       varying vec2 vUV;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3. - 2. * f);
+        return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y);
+      }
       void main() {
         float y = vUV.y;
-        float fire = 0.;
-        for (int i = 0; i < 5; i++) {
-          float seed = float(i) * 1.73;
-          float height = .52 - abs(float(i) - 2.) * .07
-                       + .095 * sin(roomTime * (2.1 + float(i) * .28) + seed) * roomStrength;
-          float up = clamp(y / height, 0., 1.);
-          float center = .21 + float(i) * .14 + up * up * .085 * sin(roomTime * 2.9 + seed + y * 4.);
-          float radius = mix(.13, .008, up);
-          float tongue = (1. - smoothstep(radius * .35, radius, abs(vUV.x - center)))
-                       * (1. - smoothstep(.82, 1., up));
-          fire = max(fire, tongue);
-        }
+        // the gas rises, whirls break the tongues up the more the higher they are
+        float rise = roomTime * 1.5;
+        vec2 q = vec2(vUV.x * 6., y * 3.2 - rise);
+        float whirl = noise(q) * .6 + noise(q * 2.1 + 7.) * .28 + noise(q * 4.3 + 3.) * .12;
+        float x = vUV.x + (whirl - .5) * .24 * smoothstep(.05, .7, y);
+        // three beds of fire of their own height, flat out at the sides
+        float bed = .30 * exp(-pow((x - .28) * 7.5, 2.)) + .52 * exp(-pow((x - .5) * 6., 2.)) + .34 * exp(-pow((x - .71) * 7., 2.));
+        bed *= .82 + .36 * noise(vec2(vUV.x * 3. + 11., roomTime * .9));
+        float heat = bed * (1.25 - whirl * .55) - y;
+        float fire = smoothstep(0., .2, heat) * smoothstep(.0, .5, whirl + heat);
         float sparks = 0.;
         ${embers ? `for (int i = 0; i < 5; i++) {
           float seed = float(i) * 1.63;
@@ -184,7 +188,9 @@ export function hearthFlame(motion: RoomMotion, embers: boolean): THREE.ShaderMa
           sparks += (1. - smoothstep(.002, .017, length(delta))) * sin(age * 3.14159) * .62;
         }` : ''}
         float base = smoothstep(.02, .10, y);
-        vec3 color = mix(vec3(1.65, .67, .19), vec3(.96, .14, .025), smoothstep(.12, .55, y));
+        // dull red at the edge, orange, then yellow where it is hottest
+        vec3 color = mix(vec3(.9, .11, .015), vec3(1.5, .46, .08), smoothstep(.02, .2, heat));
+        color = mix(color, vec3(1.9, 1.15, .42), smoothstep(.16, .42, heat));
         gl_FragColor = vec4(color, (fire * base * .84 + sparks * roomStrength) * (.7 + .30 * roomStrength));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -30,12 +30,16 @@ export function createWarmer(o: {
   renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; post: Post; level: () => Quality; poses: () => Pose[]; aspect: () => number
   /** Materials that can turn transparent in play (the room fade): their transparent programs are compiled too. */
   fadeable?: () => Material[]
+  /** False while the room still waits for its furniture (and its reflections are not taken yet). */
+  furnished?: () => boolean
 }) {
   const { renderer, scene, camera, post } = o
   let state: 'wait' | 'compiling' | 'views' | 'upload' | 'done' = 'wait'
   let upload: Texture[] = []
   let views: Pose[] = []
   let waited = 0
+  /** Warmed without the room's furniture (a slow line): once it is there, everything is warmed again. */
+  let bare = false
   /** Counts the runs: a compile that resolves after `again()` belongs to an older run and is ignored. */
   let generation = 0
   return {
@@ -51,6 +55,10 @@ export function createWarmer(o: {
       return state === 'done'
     },
     tick(): void {
+      if (state === 'done' && bare && o.furnished!()) {
+        bare = false
+        this.again()
+      }
       if (state === 'done' || state === 'compiling') return
       if (state === 'views') {
         const pose = views.pop()
@@ -78,6 +86,8 @@ export function createWarmer(o: {
         if (!upload.length) state = 'done'
         return
       }
+      bare = !!o.furnished && !o.furnished()
+      if (bare && waited++ < ENV_WAIT) return
       const all = [...texturesOf(scene)]
       if (all.some((t) => t.image == null)) return
       if (!scene.environment && waited++ < ENV_WAIT) return

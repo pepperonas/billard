@@ -19,7 +19,7 @@ export function injectPrecache(source: string, files: string[], content = ''): s
 }
 
 /** Textures, the light map, the recorded room and the help clips: fixed names, so their content must go into the version. */
-const MEDIA = /^(assets\/(tex|env|amb)|help)\//
+const MEDIA = /^(assets\/(tex|env|amb|prop)|help)\//
 /** The bundles Vite names by content hash (the same rule as the server's immutable header). */
 const HASHED = /^assets\/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|wasm)$/
 /** Files for other sites, never loaded by the game: the link preview image, the crawler files. */

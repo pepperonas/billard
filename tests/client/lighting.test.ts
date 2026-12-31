@@ -316,7 +316,7 @@ describe('room details', () => {
       return { map: null, normalMap: null }
     }
     disposeTree(buildRoom(tables[0]!, 'high', { surface: surface as never, backlight: () => null, wash: () => null }))
-    expect(asked.some(([n]) => n === 'floor')).toBe(true)
+    expect(asked.some(([n]) => n === 'herringbone')).toBe(true)
     // table.ts loads 'wood' at 0.9 per metre
     expect(asked.filter(([n]) => n === 'wood').every(([, p]) => p !== 0.9)).toBe(true)
   })

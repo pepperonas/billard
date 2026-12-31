@@ -5,7 +5,7 @@ const PREFIX = 'billard-'
 const CACHE = PREFIX + VERSION
 /** Stored last by install: a cache without it is a broken install and never counts as a previous version. */
 const COMPLETE = './__complete__'
-const MEDIA = /\/assets\/(tex|env|amb)\//
+const MEDIA = /\/assets\/(tex|env|amb|prop)\//
 
 self.addEventListener('install', (event) => {
   // cache: 'reload' fetches past the HTTP cache, so a new version never stores old bytes. addAll is all or nothing:
@@ -42,7 +42,7 @@ self.addEventListener('activate', (event) => {
 
 /** A smaller size of the same texture (`wood-1024.webp` → `wood-512.webp` → `wood-256.webp`), null below 256. */
 const smaller = (url) => {
-  const m = /-(1024|512)(-[nr])?\.webp$/.exec(url)
+  const m = /-(2048|1024|512)(-[nr])?\.webp$/.exec(url)
   if (!m) return null
   return url.slice(0, m.index) + '-' + Number(m[1]) / 2 + (m[2] ?? '') + '.webp'
 }
