@@ -1,5 +1,6 @@
+import { setLang } from '../../client/src/i18n.ts'
 import { describe, expect, it } from 'vitest'
-import { cleanCode, finishChoice, menuShows, rulesShown, type MenuChoice } from '../../client/src/ui/menu.ts'
+import { cleanCode, finishChoice, gameLine, lastOf, menuShows, sameGame, rulesShown, type MenuChoice } from '../../client/src/ui/menu.ts'
 
 describe('start menu', () => {
   it('two players: both name fields, no level segment', () => {
@@ -55,5 +56,24 @@ describe('start menu: 8-ball rules', () => {
   it('the choice carries the rules through finishChoice', () => {
     const c: MenuChoice = { kind: '8ball', mode: 'ai', names: ['', ''], level: 1, eightRules: 'pub' }
     expect(finishChoice(c, ['Ada', '']).eightRules).toBe('pub')
+  })
+})
+
+describe('„Wie zuletzt“', () => {
+  const g = { kind: '8ball', mode: 'ai', level: 2, eightRules: 'wpa', location: 'club' } as const
+  it('what counts as the same game: the parts that game asks for', () => {
+    expect(sameGame(g, { ...g })).toBe(true)
+    expect(sameGame(g, { ...g, level: 3 })).toBe(false)
+    expect(sameGame(g, { ...g, eightRules: 'pub' })).toBe(false)
+    expect(sameGame(g, { ...g, location: 'dive' })).toBe(false)
+    expect(sameGame({ ...g, mode: 'match' }, { ...g, mode: 'match', level: 0 })).toBe(true)
+    expect(sameGame({ ...g, kind: 'snooker' }, { ...g, kind: 'snooker', eightRules: 'pub' })).toBe(true)
+  })
+  it('names the game in one line and is made from the choice', () => {
+    setLang('de')
+    expect(gameLine(g)).toBe('8-Ball gegen KI, Stark')
+    expect(gameLine({ ...g, mode: 'match', eightRules: 'pub' })).toMatch(/^8-Ball zu zweit, /)
+    expect(gameLine({ ...g, kind: 'snooker', mode: 'training', eightRules: 'pub' })).toBe('Snooker-Training')
+    expect(lastOf({ kind: 'snooker', mode: 'match', names: ['', ''], level: 1 }, 'miami')).toEqual({ kind: 'snooker', mode: 'match', level: 1, eightRules: 'wpa', location: 'miami' })
   })
 })

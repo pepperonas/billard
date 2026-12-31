@@ -18,11 +18,16 @@ export type StrokeInfo = {
   ai?: { player: 0 | 1; level: number } | null
   /** The local hour of the stroke (0–23). */
   hour: number
+  /** The page did not see the frame from its start (a reload lost its seat states): the frame's fouls are not whole. */
+  partial?: boolean
 }
 
-/** A seat's state within the current frame (not stored: a reload starts it afresh). */
-export type SeatFrame = { visitPots: number; fouls: number; ranFromBreak: boolean; broke: boolean }
-export const newSeatFrame = (): SeatFrame => ({ visitPots: 0, fouls: 0, ranFromBreak: false, broke: false })
+/**
+ * A seat's state within the current frame. `strokes`, `pots`, `bestRun` (8-ball: balls in one visit, snooker: points in
+ * one break) and `fouls` go into the frame's history row. Kept in sessionStorage over a reload (index.ts).
+ */
+export type SeatFrame = { visitPots: number; fouls: number; ranFromBreak: boolean; broke: boolean; strokes: number; pots: number; bestRun: number }
+export const newSeatFrame = (): SeatFrame => ({ visitPots: 0, fouls: 0, ranFromBreak: false, broke: false, strokes: 0, pots: 0, bestRun: 0 })
 
 const POWER_SOFT = 1.2
 const POWER_FULL = 7.4
@@ -49,6 +54,8 @@ export function applyStroke(s: Stats, f: SeatFrame, seat: 0 | 1, x: StrokeInfo):
   const pool = x.after.kind === '8ball'
   if (mine) {
     bump(s, 'strokes')
+    bump(s, pool ? 'poolStrokes' : 'snookerStrokes')
+    f.strokes++
     if (x.foul) {
       bump(s, 'fouls')
       f.fouls++
@@ -56,6 +63,8 @@ export function applyStroke(s: Stats, f: SeatFrame, seat: 0 | 1, x: StrokeInfo):
     } else best(s, 'bestCleanStreak', ++s.cleanStreak)
     if (n > 0) {
       bump(s, 'pots', n)
+      bump(s, pool ? 'poolPots' : 'snookerPots', n)
+      f.pots += n
       if (n >= 2) bump(s, 'multi2')
       if (n >= 3) bump(s, 'multi3')
       if (x.shape.bank) bump(s, 'banks')
@@ -80,6 +89,7 @@ export function applyStroke(s: Stats, f: SeatFrame, seat: 0 | 1, x: StrokeInfo):
       }
       f.visitPots += n
       best(s, 'bestPoolVisit', f.visitPots)
+      f.bestRun = Math.max(f.bestRun, f.visitPots)
     } else {
       const ids = x.foul ? [] : x.shape.potted
       for (const id of ids) {
@@ -91,6 +101,8 @@ export function applyStroke(s: Stats, f: SeatFrame, seat: 0 | 1, x: StrokeInfo):
       const prev = (x.before as SnookerState).turn === seat ? (x.before as SnookerState).breakPoints : 0
       const brk = !x.foul ? (a.turn === seat || a.phase === 'over' ? a.breakPoints : prev + pointsOf(ids)) : 0
       best(s, 'bestSnookerBreak', brk)
+      f.bestRun = Math.max(f.bestRun, brk)
+      if (prev < 50 && brk >= 50) bump(s, 'breaks50')
       if (prev < 100 && brk >= 100) bump(s, 'centuries')
       if (prev < 147 && brk >= 147) bump(s, 'maximums')
     }
@@ -114,6 +126,18 @@ function frameEnd(s: Stats, f: SeatFrame, seat: 0 | 1, x: StrokeInfo): void {
   bump(s, pool ? 'poolFrames' : 'snookerFrames')
   if (x.mode === 'online') bump(s, 'onlineFrames')
   const won = x.after.winner === seat
+  const level = x.ai && x.ai.player !== seat ? (Math.max(0, Math.min(3, x.ai.level)) as 0 | 1 | 2 | 3) : null
+  if (x.mode === 'ai' && level !== null) {
+    bump(s, `aiPlayed${level}`)
+    if (won) bump(s, `aiBeat${level}`)
+  } else if (x.mode === 'match') {
+    bump(s, 'duelFrames')
+    if (won) bump(s, 'duelWins')
+  }
+  if (!x.partial) {
+    bump(s, 'wholeFrames')
+    bump(s, 'wholeFouls', f.fouls)
+  }
   if (!won) {
     s.winStreak = 0
     return

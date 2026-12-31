@@ -5,6 +5,28 @@ export type AccountState = { enabled: boolean; signedIn: boolean; syncing: boole
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 const SYNC_DELAY = 2000
+/**
+ * The largest request body (bytes). The site's proxy takes 16 KB (deploy/billard.celox.io.conf), so a device's profiles go
+ * in several requests: the server merges each into the account, a part never removes what it does not mention.
+ */
+export const SYNC_BYTES = 15_000
+
+/** Profiles in parts whose JSON stays under `max` bytes with `head` bytes of other content; at least one (maybe empty) part. */
+export function syncParts(list: readonly Profile[], head: number, max = SYNC_BYTES): Profile[][] {
+  const bytes = (p: Profile) => new TextEncoder().encode(JSON.stringify(p)).length + 1
+  const out: Profile[][] = [[]]
+  let size = head
+  for (const p of list) {
+    const n = bytes(p)
+    if (out[out.length - 1]!.length > 0 && size + n > max) {
+      out.push([])
+      size = 0
+    }
+    out[out.length - 1]!.push(p)
+    size += n
+  }
+  return out
+}
 
 /**
  * The page's side of the account: asks the server once at load, syncs the profiles after a sign-in and (debounced)
@@ -14,6 +36,8 @@ export class Account {
   state: AccountState = { enabled: false, signedIn: false, syncing: false, error: false }
   private timer: ReturnType<typeof setTimeout> | null = null
   private listeners: (() => void)[] = []
+  /** Name → `updated` of the copies the account has: only changed profiles are sent again on this visit. */
+  private known = new Map<string, number>()
   constructor(private store: ProfileStore, private f: Fetch = (u, i) => fetch(u, i)) {
     store.onChange(() => this.later())
   }
@@ -50,16 +74,19 @@ export class Account {
     this.timer = null
     this.set({ syncing: true })
     try {
-      const r = await this.f('./api/profiles', {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ profiles: this.store.list, tombstones: this.store.deleted }),
-      })
-      if (r.status === 401) return this.set({ signedIn: false, syncing: false, vip: false }), false
-      if (!r.ok) throw new Error(String(r.status))
-      const body = (await r.json()) as { profiles: Profile[] }
-      this.store.replace(body.profiles)
+      const sent = { names: this.store.list.map((p) => p.name), deleted: { ...this.store.deleted } }
+      const head = new TextEncoder().encode(JSON.stringify(sent.deleted)).length + 40
+      const parts = syncParts(this.store.list.filter((p) => this.known.get(p.name) !== p.updated), head).map((profiles, i) => JSON.stringify({ profiles, tombstones: i === 0 ? sent.deleted : {} }))
+      let reply: Profile[] = []
+      for (const part of parts) {
+        const r = await this.f('./api/profiles', { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: part })
+        if (r.status === 401) return this.set({ signedIn: false, syncing: false, vip: false }), false
+        if (!r.ok) throw new Error(String(r.status))
+        // the last reply carries all of the account
+        reply = ((await r.json()) as { profiles: Profile[] }).profiles
+      }
+      this.known = new Map(reply.map((p) => [p.name, p.updated]))
+      this.store.replace(reply, sent)
       this.set({ syncing: false, error: false })
       return true
     } catch {

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AccountStore, cleanTombs, cookieNames, createApi, googleClaims, googleSub, MAX_DEVICES, mergeSync, type GoogleConfig } from '../../server/accounts.ts'
 import { start, type Running } from '../../server/index.ts'
-import { newProfile, type Profile } from '../../client/src/achievements/profiles.ts'
+import { cleanProfiles, newProfile, type Profile } from '../../client/src/achievements/profiles.ts'
 
 const CLIENT = 'test-client.apps.googleusercontent.com'
 const idToken = (p: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(p)).toString('base64url')}.y`
@@ -51,6 +51,16 @@ describe('account store', () => {
     // an older copy of the deleted profile does not come back, a newer one does
     expect(st.sync(account, [prof('Bo', { updated: 40 })], {}, 300).profiles.some((p) => p.name === 'Bo')).toBe(false)
     expect(st.sync(account, [prof('Bo', { updated: 60 })], {}, 400).profiles.some((p) => p.name === 'Bo')).toBe(true)
+  })
+  it('an older page uploads a profile without games: the account keeps them; two devices join theirs', () => {
+    const st = new AccountStore(':memory:')
+    const { account } = st.signIn('s', 1)
+    const g = (id: string, at: number) => [id, at, 0, 1, 1, 7, 20, 1, 4, 300] as const
+    st.sync(account, [prof('Ana', { updated: 10, history: [g('game-a', 1_796_000_000)] })], {}, 100)
+    const { history: _h, since: _s, ...old } = prof('Ana', { updated: 20 })
+    expect(st.sync(account, cleanProfiles([old]), {}, 200).profiles[0]!.history).toEqual([g('game-a', 1_796_000_000)])
+    const both = st.sync(account, [prof('Ana', { updated: 30, history: [g('game-b', 1_796_000_100)] })], {}, 300).profiles[0]!
+    expect(both.history.map((r) => r[0])).toEqual(['game-b', 'game-a'])
   })
   it('mergeSync / cleanTombs drop junk', () => {
     expect(cleanTombs({ ok: 3, '': 1, bad: 'x', ['x'.repeat(30)]: 1 })).toEqual({ ok: 3 })
@@ -131,12 +141,16 @@ describe('account API', () => {
     expect(cb.headers.getSetCookie().find((c) => c.startsWith('billard_acct='))).toMatch(/HttpOnly; SameSite=Lax/)
     expect(seen.at(-1)!.body).toMatch(/code_verifier=/)
     expect(await (await fetch(`${base(s)}/api/me`, { headers: { cookie } })).json()).toMatchObject({ signedIn: true, profiles: [] })
-    const put = await write(s, 'PUT', '/api/profiles', cookie, { profiles: [prof('Ana', { stats: { ...prof('x').stats, pots: 3 } })], tombstones: {} })
+    const put = await write(s, 'PUT', '/api/profiles', cookie, { profiles: [prof('Ana', { stats: { ...prof('x').stats, pots: 3 }, history: [['game-a', 1_796_000_000, 1, 5, 1, 7, 20, 1, 44, 300], 'junk'] as unknown as Profile['history'] })], tombstones: {} })
     expect(put.status).toBe(200)
     expect(((await put.json()) as { profiles: Profile[] }).profiles[0]!.stats.pots).toBe(3)
     const ex = await fetch(`${base(s)}/api/me/export`, { headers: { cookie } })
     expect(ex.headers.get('content-disposition')).toMatch(/attachment/)
-    expect(JSON.stringify(await ex.json())).not.toMatch(/sub-a/)
+    const exported = JSON.stringify(await ex.json())
+    expect(exported).not.toMatch(/sub-a/)
+    // the games in words, not as rows; the junk row did not get in
+    expect(exported).toMatch(/"games":\[\{[^\]]*"snooker"/)
+    expect(exported).not.toMatch(/junk|"history"/)
     expect((await write(s, 'POST', '/api/logout', cookie, {})).status).toBe(200)
     expect(await (await fetch(`${base(s)}/api/me`, { headers: { cookie } })).json()).toEqual({ signedIn: false })
   })

@@ -16,6 +16,12 @@ export const STAT_KEYS = [
   'onlineFrames', 'onlineWins', 'rematches',
   'trainingStrokes', 'trainingPots',
   'replays', 'cameras', 'days', 'nightOwl',
+  // counted since the statistics view exists (older profiles: `statsGap` says what is missing). Frames and wins come in
+  // pairs that began together, so a rate never sets old wins against new frames.
+  'aiPlayed0', 'aiPlayed1', 'aiPlayed2', 'aiPlayed3', 'aiBeat0', 'aiBeat1', 'aiBeat2', 'aiBeat3',
+  'duelFrames', 'duelWins',
+  'poolStrokes', 'poolPots', 'snookerStrokes', 'snookerPots',
+  'wholeFrames', 'wholeFouls', 'breaks50', 'playSeconds',
 ] as const
 export type StatKey = (typeof STAT_KEYS)[number]
 export type Stats = Record<StatKey, number>

@@ -1,6 +1,6 @@
 import { dz, pollGamepads, type PadLike } from '../input/gamepad.ts'
 import { NO_INTENTS, type Intents } from '../input/intents.ts'
-import { leftStick, PadEdges, padVendor, pickFocus, type Dir, type PadButton, type PadVendor, type Rect } from '../input/pad-nav.ts'
+import { besideGroup, leftStick, PadEdges, padVendor, pickFocus, type Dir, type PadButton, type PadVendor, type Rect } from '../input/pad-nav.ts'
 import { rumblePads, StealthComboDetector, triggerPressed, type RumbleEffect } from '../input/stealth-cheat.ts'
 import { dismissTop, topModal } from '../ui/dialogs.ts'
 
@@ -138,7 +138,7 @@ export class PadRouter {
     this.strikeNow = false
     this.resetNow = false
     const hold = this.opts.hold === true
-    // D-pad ↑/↓ at the table zooms directly (when no table button/nomination has focus); power stays on left stick ↑/↓
+    // D-pad ↑/↓ at the table zooms directly (when no table button/nomination has focus); the power stays on the right stick
     this.steps = 0
     this.powerDir = 0
     this.powerNext = Infinity
@@ -408,7 +408,8 @@ const rectOf = (el: HTMLElement): Rect => {
   return { left: r.left, top: r.top, width: r.width, height: r.height }
 }
 
-/** ←/→ on a focused radio or slider: what the keyboard does (the next radio of the group is chosen, the slider steps). */
+/** ←/→ on a focused radio or slider: what the keyboard does (the next radio of the group is chosen, the slider steps); past a
+ * group's last radio on to what lies beside the group. */
 function sideways(el: HTMLElement, dir: Dir, scope: HTMLElement[]): boolean {
   if (!(el instanceof HTMLInputElement) || (dir !== 'left' && dir !== 'right')) return false
   const step = dir === 'right' ? 1 : -1
@@ -419,10 +420,17 @@ function sideways(el: HTMLElement, dir: Dir, scope: HTMLElement[]): boolean {
     el.dispatchEvent(new Event('change', { bubbles: true }))
     return true
   }
+  // cards (the start menu's game, room and opponents) are walked freely in all directions, A chooses: passing over a
+  // room must not change it
+  if (el.type === 'radio' && el.closest('.cards')) return false
   if (el.type === 'radio' && el.name) {
     const group = scope.filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && x.type === 'radio' && x.name === el.name)
     const i = group.indexOf(el)
     if (group.length < 2 || i < 0) return false
+    if (i + step < 0 || i + step >= group.length) {
+      const out = besideGroup(rectOf(el), group.map(rectOf), dir, scope.filter((x) => !group.includes(x as HTMLInputElement)).map((x) => ({ el: x, r: rectOf(x) })))
+      if (out) return focusEl(out), true
+    }
     const next = group[(i + step + group.length) % group.length]!
     focusEl(next)
     next.click()

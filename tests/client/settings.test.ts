@@ -23,7 +23,7 @@ describe('settings', () => {
   })
   it('round-trips what was saved', () => {
     const s = store()
-    const v: Settings = { quality: 'ultra', guides: 'line', location: 'miami', volume: 0.35, sound: false, ambience: false, lang: 'en', names: ['Ada', ''], mode: 'ai', aiLevel: 3, eightRules: 'pub' }
+    const v: Settings = { quality: 'ultra', guides: 'line', location: 'miami', volume: 0.35, sound: false, ambience: false, lang: 'en', names: ['Ada', ''], mode: 'ai', aiLevel: 3, eightRules: 'pub', last: { kind: 'snooker', mode: 'online', level: 2, eightRules: 'wpa', location: 'dive' } }
     saveSettings(v, s)
     expect(JSON.parse(s.map.get(SETTINGS_KEY)!)).toEqual(v)
     expect(loadSettings(s, 'de')).toEqual(v)
@@ -41,6 +41,12 @@ describe('settings', () => {
       // the other fields keep what was stored
       if (k !== 'guides') expect(got.guides).toBe('off')
     }
+  })
+  it('the last game is kept whole or not at all', () => {
+    const last = { kind: 'snooker', mode: 'match', level: 0, eightRules: 'pub', location: 'dive' }
+    const v = (x: unknown) => validSettings({ last: x }, 'de').last
+    expect(v({ ...last, more: 1 })).toEqual(last)
+    for (const bad of [null, 'x', [], {}, { ...last, kind: 'pool' }, { ...last, mode: 'cpu' }, { ...last, level: 4 }, { ...last, eightRules: '' }, { ...last, location: 'mars' }]) expect(v(bad)).toBeNull()
   })
   it('garbage and throwing storage give the defaults, never an exception', () => {
     expect(loadSettings(store({ [SETTINGS_KEY]: '{not json' }), 'de')).toEqual(defaults('de'))

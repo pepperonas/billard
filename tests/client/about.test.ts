@@ -83,8 +83,9 @@ describe('version and CHANGELOG.md', () => {
 
 describe('start menu: guide and about', () => {
   const f = () => {}
-  it('both buttons, guide first, under the settings; none without their actions (debug &noguide=1)', () => {
-    expect(menuExtras({ guide: f, about: f }).map(([id, key]) => [id, key])).toEqual([['menu-guide', 'menu.guide'], ['menu-about', 'menu.about']])
+  it('the doors under the choices, about last; none without their actions (debug &noguide=1)', () => {
+    expect(menuExtras({ about: f, settings: f, guide: f, achievements: f, stats: f }).map((x) => x.id)).toEqual(['menu-stats', 'menu-achievements', 'menu-guide', 'menu-settings', 'menu-about'])
+    expect(menuExtras({ guide: f, about: f }).map((x) => [x.id, x.key])).toEqual([['menu-guide', 'menu.guide'], ['menu-about', 'menu.about']])
     expect(menuExtras({})).toEqual([])
   })
 })

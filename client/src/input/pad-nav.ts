@@ -153,14 +153,28 @@ export function pickFocus<T>(from: Rect | null, dir: Dir, candidates: readonly {
     const dx = c.r.left + c.r.width / 2 - fx
     const dy = c.r.top + c.r.height / 2 - fy
     const along = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy
-    const across = Math.abs(dir === 'left' || dir === 'right' ? dy : dx)
+    // targets that face each other (their sides overlap) are in the way however far their centres are apart: a wide
+    // field under a narrow button comes before a narrow one much further down
+    const side = dir === 'left' || dir === 'right'
+    const facing = side ? c.r.top < from.top + from.height && from.top < c.r.top + c.r.height : c.r.left < from.left + from.width && from.left < c.r.left + c.r.width
+    const across = Math.abs(side ? dy : dx) * (facing ? 0.25 : 1)
     if (along <= 0) continue
-    const s = Math.hypot(dx, dy) + across * 2
+    const s = Math.hypot(along, across) + across * 2
     if (across <= along) {
       if (!cone || s < cone.s) cone = { el: c.el, s }
     } else if (!half || s < half.s) half = { el: c.el, s }
   }
   return (cone ?? half)?.el ?? null
+}
+
+/**
+ * Where ←/→ leads past the last option of a radio group: the best target that lies wholly beside the group (the start
+ * menu's other column). Null when nothing is there — a group over the whole width —, then the choice wraps round.
+ */
+export function besideGroup<T>(from: Rect, group: readonly Rect[], dir: 'left' | 'right', candidates: readonly { el: T; r: Rect }[]): T | null {
+  const left = Math.min(...group.map((r) => r.left))
+  const right = Math.max(...group.map((r) => r.left + r.width))
+  return pickFocus(from, dir, candidates.filter(({ r }) => (dir === 'left' ? r.left + r.width <= left : r.left >= right)))
 }
 
 /**

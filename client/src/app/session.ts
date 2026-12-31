@@ -155,6 +155,8 @@ export type StrokeDone = {
   foul: boolean
   cueStart: { x: number; y: number }
   posOf: (id: number) => { x: number; y: number } | null
+  /** Which game it belongs to, and the number of strokes played in it with this one. */
+  game?: { seed: number; shotNo: number }
 }
 
 type Ctl = ShotController | TrainingController
@@ -491,7 +493,7 @@ export function createSession(d: SessionDeps) {
           return failed()
         }
         pendingResult = r
-        pendingStroke = { input, before: rulesBefore, after: structuredClone(shots.game.rules), events: r.events, foul: r.verdict.foul !== null, cueStart, posOf: (id) => startPos.get(id) ?? null }
+        pendingStroke = { input, before: rulesBefore, after: structuredClone(shots.game.rules), events: r.events, foul: r.verdict.foul !== null, cueStart, posOf: (id) => startPos.get(id) ?? null, game: { seed: shots.game.seed, shotNo: shots.game.shotNo } }
         if (shots.playback) strokeReturn.set(shots.playback, before)
         if (strike) strike.ready = true
         if (!byAi) d.ownStroke?.()

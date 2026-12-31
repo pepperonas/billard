@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import Database from 'better-sqlite3'
+import { readRow } from '../client/src/achievements/history.ts'
 import { cleanProfiles, mergeProfile, same, type Profile } from '../client/src/achievements/profiles.ts'
 
 /**
  * Accounts: a Google sign-in (only the `sub` is kept) owning the player profiles of the devices it signed in on. Each
  * device holds a random key in an HttpOnly cookie; the server stores only its hash. Profiles are merged by name
- * (counters per field the larger, achievements the union with the earlier date); deleting a profile leaves a
+ * (counters per field the larger, achievements the union with the earlier date, the last finished games the union); deleting a profile leaves a
  * tombstone, so another device's older copy does not bring it back.
  */
 /**
@@ -18,7 +19,7 @@ export const COOKIE = 'billard_acct'
 const STATE_COOKIE = 'billard_gstate'
 export const cookieNames = (secure: boolean) => (secure ? { acct: `__Host-${COOKIE}`, state: `__Host-${STATE_COOKIE}` } : { acct: COOKIE, state: STATE_COOKIE })
 const COOKIE_AGE = 2 * 365 * 24 * 3600
-/** A sync carries every profile of a device (24 at most, a few KB each). */
+/** A sync carries profiles of a device (24 at most, up to about 11 KB each); this app sends them in parts of 15 KB. */
 export const MAX_BODY = 96 * 1024
 export const MAX_WRITES = 60
 export const MAX_DEVICES = 10
@@ -282,7 +283,7 @@ export function createApi(o: ApiOptions) {
           const acc = st?.byKey(key) ?? null
           const data = acc !== null ? st!.get(acc) : null
           if (!data) return send(res, 401, { error: 'signed out' }), true
-          return send(res, 200, { exported: new Date(t).toISOString(), created: new Date(data.created).toISOString(), profiles: data.profiles }, { 'content-disposition': 'attachment; filename="billard-konto.json"' }), true
+          return send(res, 200, { exported: new Date(t).toISOString(), created: new Date(data.created).toISOString(), profiles: data.profiles.map(({ history, ...p }) => ({ ...p, games: history.map(readRow).map(({ whole, ...g }) => (whole ? g : { id: g.id, at: g.at, kind: g.kind, opponent: g.opponent, won: g.won })) })) }, { 'content-disposition': 'attachment; filename="billard-konto.json"' }), true
         }
         case 'GET /api/google/start': {
           if (!o.google || !st) return send(res, 404, { error: 'off' }), true

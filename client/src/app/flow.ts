@@ -10,7 +10,9 @@ import { createAnnouncer, createBanner } from '../ui/announce.ts'
 import { closeAll, decisionDialog, gameOverDialog, lobbyDialog, messageDialog, modalOpen, openModal, type Modal } from '../ui/dialogs.ts'
 import { ballIcon, breakNote, createScoreboard, groupPl, hudModel, playerNames, turnChange, type HudModel } from '../ui/hud.ts'
 import type { PadVendor } from '../input/pad-nav.ts'
-import { controlsHelp, displayName, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
+import { controlsHelp, displayName, gameLine, lastOf, pauseMenu, startMenu, type MenuChoice, type Mode } from '../ui/menu.ts'
+import { statsDialog } from '../ui/stats.ts'
+import { firstPlayer, type PlayerPick } from '../ui/player-pick.ts'
 import { cleanName, saveSettings, settingsPanel, type Settings } from '../ui/settings.ts'
 import { createTableUi, promptFor } from '../ui/table-ui.ts'
 import type { Session } from './session.ts'
@@ -29,9 +31,9 @@ import { achName, achievementsDialog, createAchToast, endAchievementsGrid, type 
 import type { StrokeDone } from './session.ts'
 import type { CamMode } from '../render/camera.ts'
 
-const profileStorage = (): Storage | null => {
+const storage = (kind: 'localStorage' | 'sessionStorage'): Storage | null => {
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage
+    return typeof window === 'undefined' ? null : window[kind]
   } catch {
     return null
   }
@@ -92,8 +94,8 @@ export function createFlow(d: FlowDeps) {
   let choice: MenuChoice = { kind: '8ball', mode: settings.mode, names: [...settings.names], level: settings.aiLevel, eightRules: settings.eightRules }
   const announcer = createAnnouncer(document.getElementById('live')!)
   // the achievements: profiles by the names on this device, fed by every finished stroke (achievements/)
-  const profiles = new ProfileStore(profileStorage())
-  const achiever = new Achiever(profiles)
+  const profiles = new ProfileStore(storage('localStorage'))
+  const achiever = new Achiever(profiles, () => new Date(), storage('sessionStorage'))
   /** Who plays on each seat at this page: a profile name, null for the computer, the online opponent or nobody. */
   const seats = (): Seats => {
     const s = d.session()
@@ -126,7 +128,28 @@ export function createFlow(d: FlowDeps) {
       } else achToast?.(us)
     })
   }
-  const openAchievements = () => void achievementsDialog(profiles, seats().filter((n): n is string => !!n).concat(settings.names.map((n, i) => displayName(n, i as 0 | 1))), account)
+  /** Whose statistics and achievements are open: going from one to the other keeps the player. */
+  const pick: PlayerPick = { name: null }
+  const quiet = () => !d.session().striking && !d.session().playing()
+  /** `name`: as typed in the start menu; without it who plays at this page. */
+  const choosePlayer = (name?: string) => {
+    pick.name = firstPlayer(profiles, [...(name === undefined ? seats() : [displayName(name, 0)]), ...settings.names.map((n, i) => displayName(n, i as 0 | 1))])
+  }
+  const showStats = (): void =>
+    void statsDialog({
+      store: profiles,
+      pick,
+      quiet,
+      toAchievements: showAchievements,
+      // an empty view's way on: back to „Spielen“, or on with the game under the pause menu
+      play: () => {
+        if (d.menuOpen()) document.getElementById('menu-play')?.focus()
+        else closeAll()
+      },
+    })
+  const showAchievements = (): void => void achievementsDialog(profiles, pick, account, showStats)
+  const openStats = (name?: string) => (choosePlayer(name), showStats())
+  const openAchievements = (name?: string) => (choosePlayer(name), showAchievements())
   const banner = createBanner(document.getElementById('banner')!, announcer.say)
   // back from Google (`?account=signedin|error`): the address is cleaned, the profiles synced, the result said once
   {
@@ -211,13 +234,15 @@ export function createFlow(d: FlowDeps) {
       },
       play: (c) => {
         choice = c
-        setSettings({ ...settings, names: c.names, mode: c.mode, aiLevel: c.level, eightRules: c.eightRules ?? settings.eightRules })
+        setSettings({ ...settings, names: c.names, mode: c.mode, aiLevel: c.level, eightRules: c.eightRules ?? settings.eightRules, last: c.online?.action === 'join' && c.mode === 'online' ? settings.last : lastOf(c, settings.location) })
         lastModel = null
         d.start(c)
       },
       settings: openSettings,
       ...(d.noGuide ? {} : { guide: () => void guideDialog(d.padVendor, undefined, d.tour), about: () => void aboutDialog() }),
+      stats: openStats,
       achievements: openAchievements,
+      last: settings.last,
       account,
       profiles,
     })
@@ -230,11 +255,13 @@ export function createFlow(d: FlowDeps) {
     const r = s.mode !== 'training' && s.shots.game.rules.kind === '8ball' ? eightRulesOf(s.shots.game.rules) : null
     pauseMenu({
       online: room !== null,
+      line: () => gameLine({ kind: s.kind, mode: s.mode === 'training' ? 'training' : room ? 'online' : s.aiState() ? 'ai' : 'match', level: s.aiState()?.level ?? 0, eightRules: 'wpa', location: settings.location }),
       ...(r ? { rules: () => rulesLine(r) } : {}),
       resume: () => {},
       settings: openSettings,
       controls: d.tour ?? (() => void controlsHelp(d.padVendor)),
-      achievements: openAchievements,
+      stats: () => openStats(),
+      achievements: () => openAchievements(),
       newGame: () => {
         lastModel = null
         d.restart()
@@ -373,7 +400,8 @@ export function createFlow(d: FlowDeps) {
       pendingEndUnlocks = []
       achiever.frameStart()
     },
-    achievements: { store: profiles, open: openAchievements },
+    achievements: { store: profiles, open: () => openAchievements() },
+    stats: { open: () => openStats() },
     names: shownNames,
     /** Whether a prompt line or the nomination bar is shown (the aiming hint gives way to it). */
     promptShown: () => promptShown,

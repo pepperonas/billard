@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pollGamepads, type PadLike } from '../../client/src/input/gamepad.ts'
-import { PadEdges, padVendor, pickFocus, type PadButton } from '../../client/src/input/pad-nav.ts'
+import { besideGroup, PadEdges, padVendor, pickFocus, type PadButton } from '../../client/src/input/pad-nav.ts'
 import { PadRouter, PLACE_FINE, PLACE_STEP, type PadContext, type PadEnv } from '../../client/src/app/pad-ui.ts'
 import { NO_INTENTS } from '../../client/src/input/intents.ts'
 
@@ -386,5 +386,22 @@ describe('PadRouter', () => {
     r.frame(20)
     expect(r.state()).not.toBe(before)
     expect(r.state().lastButton).toBe('x')
+  })
+})
+
+describe('besideGroup', () => {
+  const r = (left: number, top: number, width = 40, height = 20) => ({ left, top, width, height })
+  const group = [r(200, 0), r(250, 0), r(300, 0)]
+  it('leads past the group to what lies wholly beside it, else nowhere', () => {
+    const cards = [{ el: 'near', r: r(100, 5) }, { el: 'far', r: r(0, 5) }, { el: 'below', r: r(180, 40, 200) }]
+    expect(besideGroup(group[0]!, group, 'left', cards)).toBe('near')
+    expect(besideGroup(group[2]!, group, 'right', cards)).toBeNull()
+    expect(besideGroup(group[0]!, group, 'left', [cards[2]!])).toBeNull()
+  })
+})
+describe('pickFocus: facing targets', () => {
+  it('a wide field right below comes before a narrow button far below', () => {
+    const from = { left: 727, top: 297, width: 175, height: 44 }
+    expect(pickFocus(from, 'down', [{ el: 'name', r: { left: 727, top: 350, width: 354, height: 44 } }, { el: 'settings', r: { left: 750, top: 590, width: 170, height: 48 } }])).toBe('name')
   })
 })

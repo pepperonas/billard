@@ -6,7 +6,7 @@ import { LEVELS, type Quality } from '../render/quality.ts'
 import { LOCATIONS, type Location } from '../render/room.ts'
 export { LOCATIONS, type Location }
 import type { AiLevel } from '../../../shared/ai/index.ts'
-import type { EightRules } from '../../../shared/game/index.ts'
+import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 
 /**
  * The player's settings, kept in `localStorage['billard-settings']`: graphics quality (automatic or a fixed level —
@@ -27,14 +27,24 @@ export const EIGHT_RULES: readonly EightRules[] = ['wpa', 'pub']
  * `names`: the players' names as typed ("" = the default "Spieler n"), trimmed, at most NAME_MAX characters;
  * `mode`, `aiLevel` and `eightRules` (the 8-ball rules): the start menu's last choice (it opens with them again).
  */
-export type Settings = { quality: QualitySetting; guides: GuideLevel; location: Location; volume: number; sound: boolean; ambience: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules }
+export type LastGame = { kind: GameKind; mode: MenuMode; level: AiLevel; eightRules: EightRules; location: Location }
+export type Settings = { quality: QualitySetting; guides: GuideLevel; location: Location; volume: number; sound: boolean; ambience: boolean; lang: Lang; names: [string, string]; mode: MenuMode; aiLevel: AiLevel; eightRules: EightRules; /** The game started last from the start menu („Wie zuletzt“), null before the first. */ last: LastGame | null }
 export const NAME_MAX = 16
 export const SETTINGS_KEY = 'billard-settings'
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...LEVELS]
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', location: 'club', volume: 0.7, sound: true, ambience: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa' }
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', guides: 'ghost', location: 'club', volume: 0.7, sound: true, ambience: true, lang: 'de', names: ['', ''], mode: 'match', aiLevel: 1, eightRules: 'wpa', last: null }
 
 /** A typed name, cleaned: whitespace collapsed, trimmed, at most NAME_MAX characters ("" stays ""). */
 export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
+
+/** The last game from anything: complete and valid, or null. */
+function cleanLast(x: unknown): LastGame | null {
+  if (typeof x !== 'object' || x === null) return null
+  const o = x as Record<string, unknown>
+  const has = <T>(v: unknown, ok: readonly T[]): v is T => ok.includes(v as T)
+  const { kind, mode, level, eightRules, location } = o
+  return has(kind, ['8ball', 'snooker'] as const) && has(mode, MENU_MODES) && has(level, AI_LEVELS) && has(eightRules, EIGHT_RULES) && has(location, LOCATIONS) ? { kind, mode, level, eightRules, location } : null
+}
 
 /** The defaults, the language from the browser. */
 export const defaults = (nav: string | undefined): Settings => ({ ...DEFAULT_SETTINGS, names: ['', ''], lang: langFrom(nav) })
@@ -57,6 +67,7 @@ export function validSettings(raw: unknown, nav: string | undefined): Settings {
     mode: pick(o.mode, MENU_MODES, d.mode),
     aiLevel: pick(o.aiLevel, AI_LEVELS, d.aiLevel),
     eightRules: pick(o.eightRules, EIGHT_RULES, d.eightRules),
+    last: cleanLast(o.last),
   }
 }
 
@@ -121,10 +132,18 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
       seg.append(lab)
     }
     addGlide(seg)
-    row.append(lg, seg)
+    lg.className = 'sr-only'
+    row.append(lg, rowName(() => t(label)), seg)
     return row
   }
-  // the volume: a row like the segments — the legend above, the slider in the same track
+  /** The visible name beside a row (a legend cannot sit in its fieldset's grid). */
+  function rowName(text: () => string): HTMLElement {
+    const s = txt(document.createElement('span'), text)
+    s.className = 'row-label'
+    s.setAttribute('aria-hidden', 'true')
+    return s
+  }
+  // the volume: a row like the segments — its name beside it, the slider in the same track
   const vol = document.createElement('fieldset')
   vol.className = 'seg-row vol-row'
   const track = document.createElement('label')
@@ -142,20 +161,31 @@ export function settingsPanel(get: () => Settings, change: (s: Settings, persist
   })
   range.addEventListener('change', () => change({ ...get(), volume: Number(range.value) / 100 }, true))
   track.append(range, out)
-  vol.append(txt(document.createElement('legend'), () => t('settings.volume')), track)
+  const volLegend = txt(document.createElement('legend'), () => t('settings.volume'))
+  volLegend.className = 'sr-only'
+  vol.append(volLegend, rowName(() => t('settings.volume')), track)
   const ambRow = segment('settings.ambience', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().ambience ? 'on' : 'off'), (v) => change({ ...get(), ambience: v === 'on' }, true))
   ambRow.id = 'settings-ambience'
-  el.append(
-    segment('settings.quality', QUALITY_SETTINGS, (v) => t(QUALITY_KEY[v]), () => get().quality, (quality) => change({ ...get(), quality }, true)),
-    segment('settings.location', LOCATIONS, (v) => t(LOCATION_KEY[v]), () => get().location, (location) => change({ ...get(), location }, true)),
-    segment('settings.guides', GUIDE_LEVELS, (v) => t(GUIDE_KEY[v]), () => get().guides, (guides) => change({ ...get(), guides }, true)),
-    segment('settings.sound', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().sound ? 'on' : 'off'), (v) => {
+  const group = (title: Key, ...rows: HTMLElement[]) => {
+    const s = document.createElement('section')
+    s.className = 'set-group'
+    s.append(txt(document.createElement('h3'), () => t(title)), ...rows)
+    return s
+  }
+  const sections = {
+    quality: segment('settings.quality', QUALITY_SETTINGS, (v) => t(QUALITY_KEY[v]), () => get().quality, (quality) => change({ ...get(), quality }, true)),
+    location: segment('settings.location', LOCATIONS, (v) => t(LOCATION_KEY[v]), () => get().location, (location) => change({ ...get(), location }, true)),
+    guides: segment('settings.guides', GUIDE_LEVELS, (v) => t(GUIDE_KEY[v]), () => get().guides, (guides) => change({ ...get(), guides }, true)),
+    sound: segment('settings.sound', ['on', 'off'] as const, (v) => t(v === 'on' ? 'settings.on' : 'settings.off'), () => (get().sound ? 'on' : 'off'), (v) => {
       change({ ...get(), sound: v === 'on' }, true)
       sync()
     }),
-    ambRow,
-    vol,
-    segment('settings.lang', LANGS, (v) => t(v === 'de' ? 'lang.de' : 'lang.en'), () => get().lang, (lang) => change({ ...get(), lang }, true)),
+    lang: segment('settings.lang', LANGS, (v) => t(v === 'de' ? 'lang.de' : 'lang.en'), () => get().lang, (lang) => change({ ...get(), lang }, true)),
+  }
+  el.append(
+    group('settings.groupPicture', sections.location, sections.quality),
+    group('settings.groupSound', sections.sound, ambRow, vol),
+    group('settings.groupPlay', sections.guides, sections.lang),
   )
   function sync(): void {
     const s = get()
