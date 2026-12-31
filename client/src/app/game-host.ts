@@ -20,6 +20,8 @@ export function createGameHost(o: {
   /** After a new session went live (balls reset, camera and sizes). */
   started: (tableChanged: boolean) => void
   locationChanged: () => void
+  /** Nothing is on screen yet (the loading screen covers it). */
+  hidden: () => boolean
 }) {
   let loc: Location = o.location ?? 'club'
   let ts = buildTableScene(o.scene, o.kind, o.level, loc)
@@ -49,7 +51,7 @@ export function createGameHost(o: {
       const changed = kind !== ts.kind || loc !== ts.location
       if (changed) {
         const old = ts
-        ts = buildTableScene(o.scene, kind, ts.levels.preparing?.q ?? ts.levels.level, loc)
+        ts = buildTableScene(o.scene, kind, ts.levels.preparing?.q ?? ts.levels.level, loc, true, !o.hidden())
         disposeTableScene(old, ts)
       }
       refillPint(ts.table)

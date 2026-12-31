@@ -2,7 +2,6 @@ import type { DecideReason, EightOption, FoulCode, NoteCode, PlayReason, Snooker
 import type { ClientReason } from './game/controller.ts'
 const de = {
   'page.table': 'Billardtisch',
-  'loading': 'Tisch wird aufgebaut …',
   'hud.camera': 'Kamera',
   'hud.cameraKey': 'Kamera wechseln (Taste C)',
   'cam.aim': 'Zielen',
@@ -522,7 +521,6 @@ const de = {
 }
 const en: Record<keyof typeof de, string> = {
   'page.table': 'Billiard table',
-  'loading': 'Setting up the table …',
   'hud.camera': 'Camera',
   'hud.cameraKey': 'Switch camera (key C)',
   'cam.aim': 'Aim',

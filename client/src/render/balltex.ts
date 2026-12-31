@@ -90,7 +90,8 @@ export function numberGlyph(n: number): Glyph {
   const S = 160
   const c = document.createElement('canvas')
   c.width = c.height = S
-  const g = c.getContext('2d')!
+  // read back at once: kept out of the graphics card, which would first finish everything else it was given
+  const g = c.getContext('2d', { willReadFrequently: true })!
   g.fillStyle = '#fff'
   g.textAlign = 'center'
   g.textBaseline = 'middle'

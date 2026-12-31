@@ -24,7 +24,12 @@ const POLL_MS = 500
 /** The update reloads the page at the latest this long (ms) after the click, controller change or not. */
 export const RELOAD_AFTER = 3000
 
-export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () => void; register?: boolean }): Pwa {
+/**
+ * `after`: the worker is registered then and not before: it installs the whole game for offline play, which on a first
+ * visit would share the line with everything the page itself is waiting for. What the page loaded meanwhile (`media`)
+ * the worker is asked to store as well, else a room would only be there offline after the second visit.
+ */
+export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () => void; register?: boolean; after?: Promise<unknown>; media?: () => string[] }): Pwa {
   const { win } = o
   const nav = win.navigator
   let offline = nav.onLine === false
@@ -70,9 +75,12 @@ export function createPwa(o: { win: Window; quiet: () => boolean; onUpdate: () =
     sw.addEventListener('controllerchange', () => {
       if (wantReload) reloadOnce()
     })
-    sw.register('./sw.js').then(
+    void (o.after ?? Promise.resolve())
+      .then(() => sw.register('./sw.js'))
+      .then(
       (reg) => {
         if (disposed) return
+        if (o.media) void sw.ready.then((r) => r.active?.postMessage({ t: 'store', urls: o.media!() }))
         if (reg.waiting) found(reg.waiting)
         reg.addEventListener('updatefound', () => {
           const w = reg.installing

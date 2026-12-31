@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { canDecodeAside, file, picture, preload } from './fetch-media.ts'
+import { halfSize, propFiles, type PropName } from './prop-files.ts'
 import type { Quality } from './quality.ts'
+import { releaseAfterUpload } from './textures.ts'
 
 /**
  * Furniture modelled by hand (Poly Haven, CC0; made by tools/assets/props.mjs): loaded when a room asks for it and kept
@@ -10,33 +13,74 @@ export interface PropPart {
   geometry: THREE.BufferGeometry
   material: THREE.MeshStandardMaterial
 }
-export type PropLoader = (name: string, q: Quality) => Promise<PropPart[]>
+export type PropLoader = ((name: string, q: Quality) => Promise<PropPart[]>) & {
+  /** The model if it is here already. A room takes it at once: the room it replaces frees whatever the new one does not hold. */
+  now?: (name: string, q: Quality) => PropPart[] | undefined
+}
 
 const cache = new Map<string, Promise<PropPart[]>>()
+const here = new Map<string, PropPart[]>()
+const keyOf = (name: string, q: Quality) => `${name}@${halfSize(q) ? 'half' : 'full'}`
 
-export const loadProp: PropLoader = (name, q) => {
+export const loadProp: PropLoader = (name: string, q: Quality) => {
   // medium (phones) takes the textures at half their size
-  const half = q === 'low' || q === 'medium'
-  const key = `${name}@${half ? 'half' : 'full'}`
+  const half = halfSize(q)
+  const key = keyOf(name, q)
   let p = cache.get(key)
   if (!p) {
-    p = read(name, half)
+    const mine: Promise<PropPart[]> = (p = read(name, half, () => {
+      if (cache.get(key) !== mine) return
+      cache.delete(key)
+      here.delete(key)
+    }))
     cache.set(key, p)
+    p.then((parts) => {
+      if (cache.get(key) === mine) here.set(key, parts)
+    }, () => undefined)
     // a failed load (offline) is tried again on the next visit
     p.catch(() => cache.delete(key))
   }
   return p
 }
 
-async function read(name: string, half: boolean): Promise<PropPart[]> {
-  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
-  const manager = new THREE.LoadingManager()
-  manager.setURLModifier((url) => (half ? url.replace(/-(\d+)\.webp$/, (_, s: string) => `-${Number(s) / 2}.webp`) : url))
+loadProp.now = (name, q) => here.get(keyOf(name, q))
+
+/** After a lost context (see textures.ts): the models' pictures are gone, they are read again. */
+export const forgetProps = (): void => {
+  cache.clear()
+  here.clear()
+}
+
+async function read(name: string, half: boolean, forget: () => void): Promise<PropPart[]> {
+  const dir = `assets/prop/${name}/`
+  // all at once: read one after the other, each file would only be asked for when the last one had named it
+  preload(propFiles(name as PropName, half))
+  const [{ GLTFLoader }, text, aside] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), file(`${dir}${name}.gltf`).then((b) => b.text()), canDecodeAside()])
   let failed = false
-  manager.onError = () => {
-    failed = true
+  const loader = new GLTFLoader()
+  loader.register((parser) => {
+    // the loader's own fetching replaced by the files on their way here
+    const p = parser as unknown as { fileLoader: unknown; textureLoader: unknown }
+    p.fileLoader = { load: (url: string, ok: (b: ArrayBuffer) => void, _: unknown, bad: (e: unknown) => void) => void file(url).then((b) => b.arrayBuffer()).then(ok, bad) }
+    if (aside)
+      p.textureLoader = {
+        isImageBitmapLoader: true,
+        load: (url: string, ok: (b: ImageBitmap) => void, _: unknown, bad: (e: unknown) => void) =>
+          void picture(half ? url.replace(/-(\d+)\.webp$/, (_m, s: string) => `-${Number(s) / 2}.webp`) : url, false).then(ok, (e) => {
+            failed = true
+            bad(e)
+          }),
+      }
+    return { name: 'files' }
+  })
+  if (!aside) {
+    loader.manager = new THREE.LoadingManager()
+    loader.manager.setURLModifier((url) => (half ? url.replace(/-(\d+)\.webp$/, (_, s: string) => `-${Number(s) / 2}.webp`) : url))
+    loader.manager.onError = () => {
+      failed = true
+    }
   }
-  const gltf = await new GLTFLoader(manager).loadAsync(`assets/prop/${name}/${name}.gltf`)
+  const gltf = await loader.parseAsync(text, dir)
   if (failed) throw new Error(`prop ${name}: a texture is missing`)
   gltf.scene.updateMatrixWorld(true)
   const by = new Map<THREE.MeshStandardMaterial, THREE.BufferGeometry[]>()
@@ -48,6 +92,13 @@ async function read(name: string, half: boolean): Promise<PropPart[]> {
     list.push(plain(m.geometry).applyMatrix4(m.matrixWorld))
     by.set(mat, list)
   })
+  // the pictures are let go once the graphics card has them: a model whose textures were freed is read anew next time
+  for (const m of by.keys())
+    for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap, m.emissiveMap])
+      if (t) {
+        releaseAfterUpload(t)
+        t.addEventListener('dispose', forget)
+      }
   return [...by].map(([material, geos]) => ({ geometry: geos.length > 1 ? mergeGeometries(geos)! : geos[0]!, material: opaqueGlass(material) }))
 }
 

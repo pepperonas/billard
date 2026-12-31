@@ -1,5 +1,5 @@
 // Browser checks (scene, cameras, the cue's pull-back stroke, robustness): builds the client, serves dist/ and drives
-// real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>] [-- --shard=1/3].
+// real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>[|<part>…]] [-- --shard=1/3].
 // `--base=<url>` runs the checks against a live site instead (no build, no local server; e.g.
 // `node e2e/run.mjs --base=https://billard.celox.io/play/ --only=online`; the root is the landing page): a check that needs a debug flag of the game server
 // (`--desync`, `--clock-ms`) or a local build is skipped with a note, an assertion that only the debug server can make
@@ -80,7 +80,7 @@ const results = []
  * variant only counts as caught when the assertion it targets fires (not some other one, not a timeout).
  */
 async function check(name, caught, fn, viewport = { width: 1280, height: 800 }, extra = {}) {
-  if (ONLY && !name.includes(ONLY)) return
+  if (ONLY && !ONLY.split('|').some((part) => name.includes(part))) return
   if (SHARD && index++ % SHARD[1] !== SHARD[0] - 1) return
   const ctx = await browser.newContext({ viewport, ...extra })
   const t0 = Date.now()
@@ -3907,6 +3907,50 @@ await check('phone preset: automatic quality picks medium, without ambient occlu
 // starts at medium (not the M1's high) and its ceiling is high. Counter: the detection forced to desktop (one touch point).
 const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
 const IPAD = [{ width: 834, height: 1194 }, { deviceScaleFactor: 2, hasTouch: true, isMobile: true, userAgent: IPAD_UA }]
+
+// The loading screen (client/src/loading): the game's own code is held back for a moment, as on a slow line.
+for (const [name, viewport, extra] of [['1280', { width: 1280, height: 800 }, {}], ['390, touch', { width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: PHONE_UA }]])
+  await check(`loading (${name}): the chalk drawing and the rolling ball while the game is on its way, then a complete picture at once`, 'loading: ', async (ctx) => {
+    const page = await ctx.newPage()
+    let go = () => {}
+    const held = new Promise((ok) => (go = ok))
+    await page.route(/assets\/main-.*\.js$/, async (r) => { await held; await r.continue() })
+    if (COUNTER) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.querySelector('.ld-board').style.visibility = 'hidden' }))
+    await page.goto(`${BASE}?debug=1`, { waitUntil: 'commit' })
+    await page.waitForSelector('#loading .ld-ball')
+    await page.waitForTimeout(3200)
+    const box = await page.evaluate(() => {
+      const at = (c) => { const r = document.querySelector(`#loading ${c}`).getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom } }
+      return { foot: at('.ld-foot'), ball: at('.ld-ball'), now: Number(document.getElementById('loading').getAttribute('aria-valuenow')), status: document.querySelector('.ld-status').textContent, caption: document.querySelector('.ld-caption').textContent, w: innerWidth, h: innerHeight, wide: document.documentElement.scrollWidth }
+    })
+    assert(box.now > 5 && box.now < 30 && box.ball.x > box.foot.x + 5, `loading: the ball does not roll ${JSON.stringify(box)}`)
+    assert(box.status && /km\/h/.test(box.caption), `loading: no words ${JSON.stringify(box)}`)
+    assert(box.foot.x >= 0 && box.foot.r <= box.w && box.foot.b <= box.h && box.wide <= box.w, `loading: outside the window ${JSON.stringify(box)}`)
+    // chalk on the slate: bright pixels in the upper part
+    const grid = Array.from({ length: 24_000 }, (_, i) => [((i % 200) + 0.5) / 200, ((Math.floor(i / 200) + 0.5) / 120) * 0.6])
+    const bright = (await pixels(page, grid)).filter(([r, g, b]) => r > 140 && g > 140 && b > 115).length
+    assert(bright > 120, `loading: nothing drawn (${bright} bright pixels)`)
+    await page.evaluate(() => {
+      const el = document.getElementById('loading')
+      new MutationObserver(() => {
+        if (el.classList.contains('done') && !window.__shown) window.__shown = { warmed: window.__billard.state().warmed, frames: window.__billard.state().frames, programs: window.__quality.programsList().length }
+      }).observe(el, { attributes: true })
+    })
+    go()
+    await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 60_000 })
+    const shown = await page.evaluate(() => window.__shown)
+    assert(shown?.warmed && shown.frames <= 2, `loading: gone before the picture was complete ${JSON.stringify(shown)}`)
+    await page.waitForTimeout(700)
+    const after = await page.evaluate(() => window.__quality.programsList().length)
+    assert(after <= shown.programs, `loading: ${after - shown.programs} shader programs built after the picture was shown`)
+  }, viewport, extra)
+
+await check('loading: a download that fails says so instead of rolling on', 'loading: no message', async (ctx) => {
+  const page = await ctx.newPage()
+  if (!COUNTER) await page.route(/assets\/main-.*\.js$/, (r) => r.abort())
+  await page.goto(`${BASE}?debug=1`)
+  await page.waitForFunction(() => document.getElementById('loading').classList.contains('error') && document.querySelector('.ld-message').getClientRects().length > 0, null, { timeout: 15_000 }).catch(() => { throw new Error('loading: no message') })
+})
 await check('iPad (Mac user agent, 5 touch points): automatic quality starts at medium with a ceiling of high, the touch hint applies', 'ipad:', async (ctx) => {
   const touch = COUNTER ? 1 : 5
   const { page } = await open(ctx, 'table=pool', `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => ${touch} })`)

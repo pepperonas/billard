@@ -13,7 +13,8 @@ export class LevelSwap<S> {
 
   constructor(
     start: Quality,
-    private readonly build: (q: Quality) => S,
+    /** `atOnce`: it goes on screen without waiting for `ready`. */
+    private readonly build: (q: Quality, atOnce?: boolean) => S,
     private readonly ready: (s: S) => boolean,
     private readonly dispose: (old: S, keep: S | null, alsoKeep?: S | null) => void,
   ) {
@@ -51,7 +52,7 @@ export class LevelSwap<S> {
       this.next = null
     }
     const old = this.current
-    this.current = this.build(this.level)
+    this.current = this.build(this.level, true)
     this.dispose(old, this.current)
     return this.current
   }

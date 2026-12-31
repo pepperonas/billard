@@ -1,11 +1,10 @@
 import * as THREE from 'three'
+import { canDecodeAside, picture } from './fetch-media.ts'
 import type { Quality } from './quality.ts'
 
 export { texFiles, texSpec, type TexName } from './media.ts'
 import type { TexName } from './media.ts'
 import { texFiles, texSpec } from './media.ts'
-
-const loader = new THREE.TextureLoader()
 
 /**
  * Textures are shared between tables of the same kind and level (a rebuild after a quality change or a context loss
@@ -22,6 +21,139 @@ function cached<T extends THREE.Texture>(key: string, make: () => T): T {
 /** Forget a texture (after it was disposed). */
 export function forgetTexture(t: THREE.Texture): void {
   for (const [k, v] of cache) if (v === t) cache.delete(k)
+  for (const [k, f] of loaded) if (f.users.delete(t) && !f.users.size) loaded.delete(k)
+}
+/** After a lost context: nothing on the graphics card is left, and the pictures were let go once they were there. */
+export function forgetAllTextures(): void {
+  cache.clear()
+  loaded.clear()
+}
+
+/** One picture and the textures that show it (the same boards at two scales share it, also on the graphics card). */
+interface Loaded {
+  /** A larger picture that takes this one's place later (see `sharpenNext`). */
+  later: string | null
+  source: THREE.TextureSource<unknown>
+  users: Set<THREE.Texture>
+  here: boolean
+  /** Its textures that are on the graphics card. When the last one goes, the picture (let go long since) must be loaded again. */
+  live: Set<THREE.Texture>
+}
+const loaded = new Map<string, Loaded>()
+
+/** A texture of a picture file; one that cannot be had (offline) becomes one plain pixel, so nobody waits for it forever. */
+function fromFile(url: string, plain: string): THREE.Texture {
+  let f = loaded.get(url)
+  if (!f) {
+    const first = firstSize(url)
+    const mine: Loaded = (f = { source: new THREE.TextureSource<unknown>(null), users: new Set(), here: false, live: new Set(), later: first === url ? null : url })
+    loaded.set(url, mine)
+    read(first).then(
+      (image) => show(mine, image),
+      () => {
+        mine.later = null
+        const [c, g] = canvas(1, 1)
+        g.fillStyle = plain
+        g.fillRect(0, 0, 1, 1)
+        show(mine, c)
+      },
+    )
+  }
+  const t = new THREE.Texture()
+  t.source = f.source as THREE.TextureSource<never>
+  f.users.add(t)
+  if (f.here) {
+    // it joins the texture that is on the graphics card: every setting alike (three.js would make another one of a
+    // picture that has been let go), and not `needsUpdate`, which marks the shared picture itself as changed
+    t.flipY = turned(f.source.data)
+    t.version++
+  }
+  const mine = f
+  releaseAfterUpload(t, () => mine.live.add(t))
+  t.addEventListener('dispose', () => {
+    if (!mine.live.delete(t) || mine.live.size || sizing) return
+    // the last copy on the graphics card is gone: whoever comes next starts anew, whoever still waits gets it again
+    if (loaded.get(url) === mine) loaded.delete(url)
+    mine.users.delete(t)
+    if (mine.users.size) read(url).then((image) => show(mine, image), () => undefined)
+  })
+  return t
+}
+/** A picture is being exchanged for a larger one: its textures are freed for that alone. */
+let sizing = false
+
+/** Whether WebGL still has to turn the picture over (a bitmap was, when it was decoded). */
+const turned = (image: unknown): boolean => !(typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)
+
+function show(f: Loaded, image: unknown): void {
+  f.source.data = image
+  f.here = true
+  for (const t of f.users) {
+    t.flipY = turned(image)
+    t.needsUpdate = true
+  }
+}
+
+/**
+ * A first visit over the network: the rooms' largest surfaces (2048, up to 1.5 MB each) start at half their size, and the
+ * full one follows once the game is on screen — on a table seen from two metres nobody can tell in the meantime. Where
+ * the files are at hand (stored by the service worker, inside the app) they come in full at once.
+ */
+let halfFirst = false
+export const startSmall = (on: boolean): void => {
+  halfFirst = on
+}
+export const firstSize = (url: string): string => (halfFirst ? url.replace(/-2048(-[nr])?\.webp$/, '-1024$1.webp') : url)
+
+let sharpening = false
+/**
+ * Brings the next surface to its full size: fetched and decoded aside, then handed to `upload` when `calm` says a few
+ * milliseconds do not matter. Call it now and then; false when there is nothing (more) to do.
+ */
+export function sharpenNext(calm: () => boolean, upload: (t: THREE.Texture) => void): boolean {
+  if (sharpening) return true
+  const next = [...loaded.values()].find((f) => f.later && f.here)
+  if (!next) return false
+  const url = next.later!
+  next.later = null
+  sharpening = true
+  const put = (image: ImageBitmap | HTMLImageElement) => {
+    // freed meanwhile (another room)
+    if (!next.users.size) {
+      sharpening = false
+      if ('close' in image) image.close()
+    } else if (!calm()) setTimeout(() => put(image), 250)
+    else {
+      sharpening = false
+      // another size needs its own room on the graphics card
+      sizing = true
+      for (const t of next.users) t.dispose()
+      sizing = false
+      show(next, image)
+      for (const t of next.users) upload(t)
+    }
+  }
+  read(url).then(put, () => {
+    sharpening = false
+  })
+  return true
+}
+
+/** The decoded picture (up to 16 MB) is let go once the graphics card has it. */
+export function releaseAfterUpload(t: THREE.Texture, there?: () => void): void {
+  t.onUpdate = () => {
+    there?.()
+    const image = t.image as unknown
+    if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) image.close()
+  }
+}
+
+async function read(url: string): Promise<ImageBitmap | HTMLImageElement> {
+  if (await canDecodeAside()) return picture(url, true)
+  const img = new Image()
+  img.src = url
+  await img.decode()
+  return img
 }
 /** Number of cached textures (for tests). */
 export const cachedTextureCount = (): number => cache.size
@@ -34,20 +166,10 @@ export function loadSurface(
   name: TexName,
   q: Quality,
   perMetre: number,
-): { map: THREE.Texture | null; normalMap: THREE.Texture | null; roughnessMap?: THREE.Texture | null } {
+): { readonly map: THREE.Texture | null; readonly normalMap: THREE.Texture | null; readonly roughnessMap?: THREE.Texture | null } {
   const f = texFiles(name, q)
   const s = texSpec(q)
-  /** Loads; a file that cannot be had (offline) becomes one plain pixel, so nobody waits for it forever. */
-  const load = (url: string, plain: string) => {
-    const t: THREE.Texture = loader.load(url, undefined, undefined, () => {
-      const [c, g] = canvas(1, 1)
-      g.fillStyle = plain
-      g.fillRect(0, 0, 1, 1)
-      ;(t as THREE.Texture<unknown>).image = c
-      t.needsUpdate = true
-    })
-    return t
-  }
+  const load = fromFile
   const setup = (t: THREE.Texture, color: boolean) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.repeat.set(perMetre, perMetre)
@@ -55,10 +177,17 @@ export function loadSurface(
     if (color) t.colorSpace = THREE.SRGBColorSpace
     return t
   }
+  // made when asked for: a ceiling that takes only the colour loads no relief
   return {
-    map: f.map ? cached(`${f.map}@${perMetre}`, () => setup(load(f.map!, '#808080'), true)) : null,
-    normalMap: f.normal ? cached(`${f.normal}@${perMetre}`, () => setup(load(f.normal!, '#8080ff'), false)) : null,
-    roughnessMap: f.rough ? cached(`${f.rough}@${perMetre}`, () => setup(load(f.rough!, '#b0b0b0'), false)) : null,
+    get map() {
+      return f.map ? cached(`${f.map}@${perMetre}`, () => setup(load(f.map!, '#808080'), true)) : null
+    },
+    get normalMap() {
+      return f.normal ? cached(`${f.normal}@${perMetre}`, () => setup(load(f.normal!, '#8080ff'), false)) : null
+    },
+    get roughnessMap() {
+      return f.rough ? cached(`${f.rough}@${perMetre}`, () => setup(load(f.rough!, '#b0b0b0'), false)) : null
+    },
   }
 }
 

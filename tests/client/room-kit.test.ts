@@ -190,3 +190,20 @@ describe('the three rooms', () => {
     expect(LOCATIONS.map((l) => count(l, 'high'))).toEqual([1, 3, expect.any(Number)])
   })
 })
+
+describe('a model that is loaded already', () => {
+  it('stands in the room the moment it is built (the room it replaces frees what the new one does not hold), lit like the others', () => {
+    const map = new THREE.Texture()
+    const parts = [{ geometry: new THREE.BoxGeometry(1, 1, 1), material: new THREE.MeshStandardMaterial({ map }) }]
+    const prop: PropLoader = Object.assign(() => Promise.reject(new Error('not asked')), { now: () => parts })
+    const kit = roomKit(table, 'high', 2.6, prop)
+    kit.lights.push({ at: [0, 1, 0], color: new THREE.Color(1, 1, 1), power: 3 })
+    kit.place('chair', 'chair-model', [{ at: [1, 0, 1] }])
+    const g = kit.finish()
+    expect((g.userData.props as PropState).pending).toBe(0)
+    const chair = g.getObjectByName('chair-model') as THREE.Mesh
+    expect((chair.material as THREE.MeshStandardMaterial).map).toBe(map)
+    expect(chair.geometry.attributes.bakeD!.count).toBe(chair.geometry.attributes.position!.count)
+    expect(chair.geometry.index).not.toBeNull()
+  })
+})

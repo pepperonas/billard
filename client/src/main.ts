@@ -4,7 +4,8 @@ import { setLang, t } from './i18n.ts'
 import { CAM_MODES, isSpectator } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
-import { roomReady } from './render/room-env.ts'
+import type { PropState } from './render/room-kit.ts'
+import { roomMirrored, roomReady } from './render/room-env.ts'
 import { roomFadeMaterials, updateRoomOccluders } from './render/room-fade.ts'
 import { useOldPockets } from './render/table-geom.ts'
 import { useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
@@ -15,13 +16,17 @@ import { useLoosePockets } from './render/pocket-world.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindCheatKey, bindCheatSwipe, bindGuideKey, bindHelpKey, createHud } from './app/hud.ts'
-import { loadingScreen } from './app/loading.ts'
+import { arrived, loadedFiles, preload } from './render/fetch-media.ts'
+import { firstSize, sharpenNext, startSmall } from './render/textures.ts'
+import { stageFiles } from './render/media.ts'
+import { loading } from './loading/loading.ts'
 import { createRenderer } from './app/renderer.ts'
 import { createFlow } from './app/flow.ts'
 import { createGameHost } from './app/game-host.ts'
 import { createView } from './app/view.ts'
 import { frameUi } from './app/frame-ui.ts'
 import { createPocketMask } from './app/pocket-mask.ts'
+import { wakeBake } from './render/bake-pool.ts'
 import { createWarmer } from './app/warm.ts'
 import { noteBar } from './app/notes.ts'
 import { SyncRunner } from './game/controller.ts'
@@ -67,10 +72,10 @@ const syncTheme = (loc: typeof settings.location) => {
   document.documentElement.dataset.location = loc
 }
 syncTheme(settings.location)
+wakeBake()
 document.documentElement.lang = settings.lang
 const canvas = document.getElementById('view') as HTMLCanvasElement
 canvas.setAttribute('aria-label', t('page.table'))
-const loading = loadingScreen(document.getElementById('loading')!)
 const params = new URLSearchParams(location.search)
 const isNativeApp = params.get('native') === '1'
 if (isNativeApp) document.documentElement.classList.add('native-app')
@@ -90,7 +95,7 @@ useLoosePockets(params.get('debug') === '1' && params.get('flatnet') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto, sharpness } = createRenderer(canvas, params, () => {
-  loading.fail('error.webgl')
+  loading.fail(t('error.webgl'))
   window.AndroidBillard?.onError?.('WebGL not available')
 })
 if (!params.has('q') && settings.quality !== 'auto') auto.pin(settings.quality)
@@ -217,6 +222,8 @@ function dropOnline(): void {
 }
 /** Online and the frame not started yet (waiting for the second player): the table takes no input. */
 const onlineWaiting = () => online !== null && host.session.mode !== 'online'
+/** Pictures drawn since the page began. */
+let frames = 0
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
@@ -234,7 +241,16 @@ const showToast = () => {
 }
 /** Debug `&padhold=1`: the controller's old control, A held draws the cue back (the counter of the pad power checks). */
 const padHold = params.get('debug') === '1' && params.get('padhold') === '1'
+/** Over once the first picture is on the canvas and a moment has passed: work that can wait starts then. */
+let startOver = () => {}
+const started = new Promise<void>((ok) => {
+  startOver = () => setTimeout(ok, 1200)
+})
+/** Every surface has its full size. */
+let sharp = false
 const pwa = createPwa({
+  after: started,
+  media: loadedFiles,
   win: window,
   register: !isNativeApp && import.meta.env.PROD && !(params.get('debug') === '1' && params.get('nosw') === '1'),
   quiet: () =>
@@ -279,6 +295,9 @@ const stealthPlayerKey = (): string | null => {
 }
 /** The table at the start: the one asked for in the address, else (the start menu) the game played last. */
 const firstKind: GameKind = menuUp && !params.has('table') && settings.last ? settings.last.kind : tableParam === 'pool' ? '8ball' : 'snooker'
+// everything the first table needs, side by side from now on: what is built below takes it from there
+startSmall(!isNativeApp && !navigator.serviceWorker?.controller && !(params.get('debug') === '1' && params.get('small') === '0'))
+preload(stageFiles(settings.location, firstKind === 'snooker' ? 'snooker' : 'pool', auto.level).map(firstSize))
 const host = createGameHost({
   scene: { renderer, scene, camera },
   kind: firstKind,
@@ -324,6 +343,7 @@ const host = createGameHost({
     aimShare: params.get('debug') === '1' && params.get('aimshare') === '1',
     elevFromShown: params.get('debug') === '1' && params.get('elevfromshown') === '1',
   }),
+  hidden: () => frames === 0,
   locationChanged() {
     debug.swapped()
     warmer.again()
@@ -350,6 +370,8 @@ const host = createGameHost({
 })
 // every shader program and texture that can appear in play, made ready before it is first seen (app/warm.ts)
 const warmer = createWarmer({ renderer, scene, camera, post, level: () => host.ts.levels.level, poses: () => rig.poses(), aspect: () => rig.aspectRatio, fadeable: () => roomFadeMaterials(stage().room),
+  boot: !(params.get('debug') === '1' && params.get('warm') === '0'),
+  mirrored: () => roomMirrored(renderer, stage().room, stage().balls.group),
   // the furniture appears between strokes: its reflections and shaders cost a few frames
   furnished: () => !host.session.striking && !host.session.playing() && roomReady(renderer, stage().room, stage().balls.group),
 })
@@ -560,12 +582,11 @@ const pad = createPadUi({
 padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
 if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.pulling || host.session.watchingOpponent() })
-let frames = 0
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
-  play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done, hint: hud.hintState() }),
+  play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done, sharp, hint: hud.hintState() }),
   lost: () => context.lost, settled: () => view !== null || rig.settled,
   sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
@@ -592,7 +613,7 @@ configure(host.ts.levels.level)
 // --- stage swaps: a new quality level, or a lost WebGL context rebuilt -----------------------------------------------
 const context = createStageLife({
   canvas, renderer, scene, post, auto, sharpness, calm: () => pointersDown === 0 && !host.session.striking && !host.session.playing(), ts: () => host.ts, refresh: (s) => showBalls(s.balls, 0), configure, resize,
-  swapped: () => (debug.swapped(), warmer.again()), hideAgain: () => debug.applyHide(), restored: () => loading.clearError(), giveUp: () => loading.fail('error.contextLost'),
+  swapped: () => (debug.swapped(), warmer.again()), hideAgain: () => debug.applyHide(), restored: () => loading.clearError(), giveUp: () => loading.fail(t('error.contextLost')),
 })
 
 const clock: Clock = { last: null }
@@ -616,6 +637,10 @@ const uiDeps = {
     if (!hudHidden) sbMask.update()
   },
 }
+/** A slow line: this long (ms) after the page began, the game shows with its plain furniture and finishes while it runs. */
+const BOOT_LIMIT = 15_000
+/** The least the first picture needs: the room's light (without it the walls are black). */
+const drawable = () => ((stage().room.userData.props as PropState | undefined)?.baking ?? 0) === 0
 function frame(now: number): void {
   const raw = lastNow === null ? 0 : (now - lastNow) / 1000
   lastNow = now
@@ -682,7 +707,16 @@ function frame(now: number): void {
   }
   if (!context.lost) {
     context.tick(raw)
-    if (frames > 0 && !noWarm) warmer.tick()
+    if (!noWarm && (frames > 0 || warmer.booting)) warmer.tick()
+    // behind the loading screen: the first picture is drawn when nothing in it can stall or pop up any more
+    if (warmer.booting && !noWarm) {
+      if (now < BOOT_LIMIT || !drawable()) {
+        loading.report({ files: arrived(), built: warmer.built })
+        nativeBridge?.tick(now)
+        return void requestAnimationFrame(frame)
+      }
+      warmer.showAnyway()
+    }
     const reduced = vw.reducedMotion.matches
     updateLamp(stage().lamp, host.ts.table, camera, dt, !reduced)
     const occBall = cv ? cv.ball : session.cueBallPos()
@@ -707,7 +741,10 @@ function frame(now: number): void {
     post.render()
     frames++
   }
-  if (frames > 0) loading.firstFrame()
+  if (frames === 1) {
+    loading.firstFrame()
+    startOver()
+  }
   nativeBridge?.tick(now)
   requestAnimationFrame(frame)
 }
@@ -726,8 +763,19 @@ function knockPint(dt: number, cv: CueView | null): void {
     if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(e.kind === 'smash' ? [180, 40, 320] : felt.duration)
   }
 }
+// the surfaces that started at half their size (a first visit) get their full one, one after the other, never mid-stroke
+void started.then(() => {
+  startSmall(false)
+  const calm = () => pointersDown === 0 && !host.session.striking && !host.session.playing() && !host.session.pulling && !context.lost
+  const next = () => {
+    sharp = !sharpenNext(calm, (t) => renderer.initTexture(t))
+    if (!sharp) setTimeout(next, 120)
+  }
+  next()
+})
 const nativeBridge = isNativeApp
   ? installNativeBridge({
+      shown: () => frames > 0,
       session: () => host.session,
       kind: () => host.ts.kind,
       location: () => loadSettings().location,

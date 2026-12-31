@@ -127,7 +127,7 @@ describe('deploy: nginx vHost', () => {
     expect(server443).toMatch(/^\s*gzip on;$/m)
     expect(server443).toMatch(/^\s*gzip_proxied any;$/m)
     const types = /gzip_types ([^;]+);/.exec(server443)?.[1]?.split(/\s+/) ?? []
-    for (const t of ['text/javascript', 'text/css', 'application/json', 'application/manifest+json', 'image/svg+xml', 'application/xml', 'text/plain'])
+    for (const t of ['text/javascript', 'text/css', 'application/json', 'application/manifest+json', 'image/svg+xml', 'application/xml', 'text/plain', 'application/octet-stream'])
       expect(types, t).toContain(t)
     // already compressed: never worth the CPU
     for (const t of ['image/webp', 'image/png', 'image/ktx2']) expect(types).not.toContain(t)

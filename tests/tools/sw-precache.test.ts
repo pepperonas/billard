@@ -53,7 +53,7 @@ describe('precachePlan', () => {
       return /VERSION = '([0-9a-f]+)'/.exec(injectPrecache(sw, p.list, p.content))![1]
     }
     const base = version()
-    for (const f of ['index.html', 'manifest.webmanifest', 'icon-192.png', 'assets/tex/wood-256.webp', 'assets/tex/wood-1024.webp', 'assets/env/warm_bar-512.hdr', 'assets/LICENSES.md']) {
+    for (const f of ['index.html', 'manifest.webmanifest', 'icon-192.png', 'assets/tex/wood-256.webp', 'assets/tex/wood-1024.webp', 'assets/env/warm_bar-512.webp', 'assets/LICENSES.md']) {
       expect(version(bytes({ [f]: 'changed' })), f).not.toBe(base)
     }
     // a hashed name carries its content: the name changes when the content does (covered by the list)

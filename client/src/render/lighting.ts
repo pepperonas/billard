@@ -1,6 +1,6 @@
 import { lampAtmosphere } from './atmosphere.ts'
 import * as THREE from 'three'
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+import { develop, envPicture } from './env-picture.ts'
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
@@ -28,6 +28,8 @@ export const PRACTICAL_KELVIN = 2700
 import { ENV_FILE } from './media.ts'
 export { ENV_FILE }
 export const ENV_INTENSITY = 0.16
+/** The brightest lamp in it (tools/assets/env.mjs prints it). */
+const ENV_TOP = 4787
 /** Tone mapping exposure for the whole scene (ACES Filmic). */
 export const EXPOSURE = 1.0
 
@@ -416,18 +418,17 @@ function buildLamp(t: Table, location: Location = 'club'): THREE.Group {
  * that frees it.
  */
 export function loadEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): () => void {
-  const pmrem = new THREE.PMREMGenerator(renderer)
   let target: THREE.WebGLRenderTarget | null = null
   let disposed = false
-  new HDRLoader().load(ENV_FILE, (tex) => {
-    if (!disposed) {
-      target = pmrem.fromEquirectangular(tex)
+  envPicture(ENV_FILE).then(
+    (b) => {
+      if (disposed) return b.bitmap.close()
+      target = develop(renderer, b, ENV_TOP, 128)
       scene.environment = target.texture
       scene.environmentIntensity = ENV_INTENSITY
-    }
-    tex.dispose()
-    pmrem.dispose()
-  })
+    },
+    (e: unknown) => console.warn('no light map', e),
+  )
   return () => {
     disposed = true
     if (scene.environment === target?.texture) scene.environment = null

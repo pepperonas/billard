@@ -24,6 +24,8 @@ export interface NativeStartPayload {
 }
 
 export interface NativeBridgeDeps {
+  /** The first complete picture is on the canvas (the loading screen is going). */
+  shown: () => boolean
   session: () => Session
   kind: () => GameKind
   location: () => Location
@@ -222,7 +224,7 @@ export function installNativeBridge(d: NativeBridgeDeps) {
       : null
 
     return {
-      ready: true,
+      ready: d.shown(),
       screen,
       paused: d.paused(),
       kind: d.kind(),
@@ -411,7 +413,7 @@ export function installNativeBridge(d: NativeBridgeDeps) {
   }
 
   window.__billardNative = api
-  // Push initial ready state immediately so Compose reveals the 3D table & menu without delay
+  // The page shows its own loading screen until the first picture is there (`ready`); Compose's menu comes then
   pushNow()
   return {
     tick(now: number) {

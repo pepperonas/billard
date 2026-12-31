@@ -7,13 +7,16 @@ const CACHE = PREFIX + VERSION
 const COMPLETE = './__complete__'
 const MEDIA = /\/assets\/(tex|env|amb|prop)\//
 
+/** The build's own files carry their content in their name: the copy the page has just loaded is the right one. */
+const HASHED = /-[\w-]{8}\.(js|css)$/
+
 self.addEventListener('install', (event) => {
   // cache: 'reload' fetches past the HTTP cache, so a new version never stores old bytes. addAll is all or nothing:
   // a half-done deploy fails the install and the old version keeps running.
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(['./', ...FILES].map((f) => new Request(f, { cache: 'reload' }))).then(() => c.put(COMPLETE, new Response('1'))))
+      .then((c) => c.addAll(['./', ...FILES].map((f) => new Request(f, HASHED.test(f) ? {} : { cache: 'reload' }))).then(() => c.put(COMPLETE, new Response('1'))))
       // the first install takes over at once (no page runs an old version); an update waits for the page's word
       .then(() => (self.registration.active ? undefined : self.skipWaiting())),
   )
@@ -22,7 +25,23 @@ self.addEventListener('install', (event) => {
 // The page asks for the new version (its „neu laden“ toast): only then does the waiting worker take over.
 self.addEventListener('message', (event) => {
   if (event.data && event.data.t === 'skipWaiting') event.waitUntil(self.skipWaiting())
+  // what the page loaded before this worker was there (the first visit): stored too, so its room is there offline
+  if (event.data && event.data.t === 'store' && Array.isArray(event.data.urls)) event.waitUntil(store(event.data.urls))
 })
+
+async function store(urls) {
+  const c = await caches.open(CACHE)
+  for (const u of urls) {
+    const url = new URL(String(u), self.registration.scope ?? location.origin + '/')
+    if (url.origin !== location.origin || !MEDIA.test(url.pathname) || (await c.match(url.href, { ignoreVary: true }))) continue
+    try {
+      const res = await fetch(url.href)
+      if (res.ok) await c.put(url.href, res)
+    } catch {
+      return // offline again: the next visit goes on
+    }
+  }
+}
 
 self.addEventListener('activate', (event) => {
   // Keep this version and the newest complete one before it: a page still running the old version (another tab) can

@@ -2,9 +2,10 @@
 // them into what the game loads, per quality level: client/public/assets/tex/<name>-<size>.webp (colour maps) and
 // <name>-<size>-n.webp (normal maps, 512 up; `low` does without), <name>-<size>-r.webp (roughness, where
 // listed; `max` caps the sizes, `room` surfaces come in 512, 1024 and 2048 from the 2k source), and the room HDRI
-// client/public/assets/env/<name>-512.hdr (Radiance, downscaled from the 1k file). Needs ImageMagick with HDRI.
+// client/public/assets/env/<name>-512.webp (its brightness logarithmic, see env.mjs). Needs ImageMagick with HDRI.
 // Usage: node tools/assets/build.mjs [--pin]. Every source must have a pinned sum in sources.json; an unpinned or
 // changed file stops the build. `--pin` writes the sums of new sources into sources.json (review them first).
+import { writeEnv } from './env.mjs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -53,20 +54,22 @@ for (const t of cfg.textures) {
 for (const h of only.length ? [] : (cfg.hdris ?? [])) {
   const files = await api(h.id)
   const src = await fetchFile(files.hdri['1k'].hdr.url, join(SRC, `${h.id}_1k.hdr`))
-  magick(src, '-resize', h.size, join(OUT, 'env', `${h.name}-512.hdr`))
+  const small = join(SRC, `${h.name}-512.hdr`)
+  magick(src, '-resize', h.size, small)
+  console.log(`${h.name}: ENV_TOP (lighting.ts) ${writeEnv(small, h.name)}`)
 }
 // The licence list ships with the assets.
 const props = JSON.parse(readFileSync(join(ROOT, 'tools/assets/props.json'), 'utf8'))
 const lic = [
   '# Grafik-Quellen / Asset sources',
   '',
-  `Alle Dateien in \`tex/\`, \`env/\` und \`prop/\` sind aus Quellen unter ${cfg.license} erzeugt (Verkleinerung, WebP bzw. Radiance-HDR; Möbel vereinfacht).`,
+  `Alle Dateien in \`tex/\`, \`env/\` und \`prop/\` sind aus Quellen unter ${cfg.license} erzeugt (Verkleinerung, WebP; Möbel vereinfacht).`,
   'Alles Übrige am Tisch (Netze, Abnutzung des Tuchs, Messing, Markierungen) und der ganze Raum (Lampe, Wände, Bar) entsteht zur Laufzeit prozedural.',
   '',
   '| Datei | Quelle | Verwendung |',
   '|---|---|---|',
   ...cfg.textures.map((t) => `| tex/${t.name}-* | https://polyhaven.com/a/${t.id} | ${t.use} |`),
-  ...(cfg.hdris ?? []).map((h) => `| env/${h.name}-512.hdr | https://polyhaven.com/a/${h.id} | ${h.use} |`),
+  ...(cfg.hdris ?? []).map((h) => `| env/${h.name}-512.webp | https://polyhaven.com/a/${h.id} | ${h.use} |`),
   ...props.props.map((p) => `| prop/${p.name}/* | https://polyhaven.com/a/${p.id} | ${p.use} |`),
   '',
 ]

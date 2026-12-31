@@ -177,6 +177,8 @@ class MsaaRenderPass extends Pass {
 /** A built chain. */
 export interface Chain {
   render(): void
+  /** Hands the passes' own programs to the driver without waiting for them (three.js would build each when it first draws). */
+  prepare?(): Promise<unknown>
   setSize(width: number, height: number, pixelRatio: number): void
   /** Distance (m) from the camera to what should be sharp. */
   setFocus(distance: number): void
@@ -187,6 +189,17 @@ export interface Chain {
 
 /** `samples`: MSAA samples for the scene target (see `msaaSamples`). */
 export type ChainFactory = (passes: PassName[], q: QualitySettings, samples: number) => Chain
+
+/** The materials a pass draws with, wherever it keeps them. */
+function ownMaterials(pass: Pass): THREE.Material[] {
+  const out: THREE.Material[] = []
+  const look = (v: unknown) => {
+    if ((v as THREE.Material | null)?.isMaterial) out.push(v as THREE.Material)
+    else if (Array.isArray(v)) v.forEach(look)
+  }
+  for (const v of Object.values(pass)) look(v)
+  return out
+}
 
 /** Builds the three.js composer for a pass list. Every pass and target is freed by `dispose`. */
 export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): ChainFactory {
@@ -225,6 +238,31 @@ export function threeChain(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     }
     return {
       render: () => composer.render(),
+      prepare: () => {
+        const into = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+        const before = renderer.getRenderTarget()
+        // what the passes draw: a flat picture without normals, seen straight on (both are part of a program's identity)
+        const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal')
+        const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+        const shoot = (list: Set<THREE.Material>, target: THREE.WebGLRenderTarget | null) => {
+          if (!list.size) return
+          const s = new THREE.Scene()
+          for (const m of list) s.add(new THREE.Mesh(quad, m))
+          renderer.setRenderTarget(target)
+          return renderer.compileAsync(s, flat)
+        }
+        try {
+          return Promise.all([
+            shoot(new Set(all.slice(0, -1).flatMap(ownMaterials)), into),
+            // the last pass draws to the screen, whose programs differ
+            shoot(new Set(ownMaterials(all[all.length - 1]!)), null),
+          ])
+        } finally {
+          renderer.setRenderTarget(before)
+          into.dispose()
+          quad.dispose()
+        }
+      },
       setSize: (w, h, r) => {
         composer.setPixelRatio(r)
         composer.setSize(w, h)
@@ -334,6 +372,11 @@ export class Post {
       r.setScissor(sc)
       r.setScissorTest(scTest)
     }
+  }
+
+  /** See `Chain.prepare`. */
+  prepare(): Promise<unknown> {
+    return this.chain?.prepare?.() ?? Promise.resolve()
   }
 
   render(): void {

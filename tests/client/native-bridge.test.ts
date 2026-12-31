@@ -99,7 +99,7 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       toggleReplay: () => calls.push('toggleReplay'),
     } as unknown as Session
 
-    const deps: NativeBridgeDeps = {
+    const deps: NativeBridgeDeps = { shown: () => true,
       session: () => session,
       kind: () => kind,
       location: () => 'club',

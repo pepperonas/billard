@@ -37,7 +37,16 @@
   </head>
   <body>
     <canvas id="view" role="img" aria-label="Billardtisch" tabindex="-1"></canvas>
-    <div id="loading" role="status"></div>
+    <div id="loading" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <canvas class="ld-board" aria-hidden="true"></canvas>
+      <p class="ld-message"></p>
+      <div class="ld-foot" aria-hidden="true">
+        <p class="ld-caption"></p>
+        <p class="ld-name">Billard</p>
+        <div class="ld-bar"><i class="ld-line"></i><i class="ld-pocket"></i><i class="ld-run"><b class="ld-ball"></b></i></div>
+        <p class="ld-status"></p>
+      </div>
+    </div>
     <header id="hud" hidden>
       <button id="menu-btn" class="hud-btn" type="button"><span class="ico ico-menu" aria-hidden="true"></span><span class="label"></span></button>
       <div id="scoreboard" hidden></div>
@@ -69,6 +78,6 @@
     <div id="traj-verdict" aria-hidden="true"></div>
     <button id="update-toast" class="off" type="button" aria-hidden="true" tabindex="-1"></button>
     <div id="modal-root"></div>
-    <script type="module" src="./src/main.ts"></script>
+    <script type="module" src="./src/boot.ts"></script>
   </body>
 </html>

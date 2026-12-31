@@ -2,7 +2,10 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Table } from '../../../shared/sim/index.ts'
-import { BAKE_EDGE, bakeGeometry, bakeInstances, bakeMaterial, splitEdges, type BakeBox, type BakeLight, type BakeScene, type ReflectionBox } from './bake.ts'
+import { BAKE_EDGE, bakeInstances, bakeMaterial, fromArrays, toArrays, type BakeBox, type BakeLight, type BakeScene, type ReflectionBox } from './bake.ts'
+import { bakeAside, canBakeAside } from './bake-pool.ts'
+import { runBake, type BakeAnswer, type BakeJob } from './bake-worker.ts'
+import { disposeTree, texturesOf } from './dispose.ts'
 import type { PropLoader, PropPart } from './props.ts'
 import type { Quality } from './quality.ts'
 import { ROOM_GAP } from './room-space.ts'
@@ -36,6 +39,8 @@ export interface PropOptions {
 /** The state of a room's models; `reveal` puts them in the place of their stand-ins. */
 export interface PropState {
   pending: number
+  /** Batches of meshes whose light is still being worked out beside the page; until then the room must not be drawn. */
+  baking: number
   revealed: boolean
   reveal: () => void
 }
@@ -228,6 +233,21 @@ export function cushion(w: number, h: number, puff: number, cols = 0, rows = 0, 
 
 const outline = (g: THREE.BufferGeometry): THREE.Box3 => new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute)
 
+/**
+ * Rooms are lit beside the page (bake-pool.ts) while this is on: whoever builds one then waits for `PropState.baking`
+ * before showing it. Off: at once, on the page (a room that is shown the moment it is built).
+ */
+let aside = false
+export function lightAside<T>(on: boolean, build: () => T): T {
+  const before = aside
+  aside = on && canBakeAside()
+  try {
+    return build()
+  } finally {
+    aside = before
+  }
+}
+
 export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader) {
   fine = q === 'high' || q === 'ultra' ? 1 : q === 'medium' ? 0.7 : 0.5
   const g = new THREE.Group()
@@ -249,10 +269,11 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
   props.name = 'props'
   props.visible = false
   const standIns = new Set<string>()
-  const state: PropState = { pending: 0, revealed: false, reveal: () => undefined }
+  const state: PropState = { pending: 0, baking: 0, revealed: false, reveal: () => undefined }
   const box: ReflectionBox = { min: new THREE.Vector3(-hx, fy, -hz), max: new THREE.Vector3(hx, top, hz), eye: new THREE.Vector3(0, fy + 1.55, 0) }
   const scene: BakeScene = { lights, boxes, ambient, hx, hz, floor: fy, ceiling: top }
   let finished = false
+  const beside = aside
 
   const add = (name: string, geo: THREE.BufferGeometry | THREE.BufferGeometry[], mat: THREE.Material, shadow = { cast: false, receive: true }) => {
     // the outlines of the pieces tell whether something stands in the way (room-fade.ts); asking every triangle does not pay
@@ -273,16 +294,34 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
     // tubes and screens have a shader of their own; what only glows needs no light
     return !!s.isMeshStandardMaterial && !(s.customProgramCacheKey() as string).startsWith('room-light') && s.color.r + s.color.g + s.color.b > 0
   }
-  const light = (m: THREE.Mesh) => {
-    const mats = Array.isArray(m.material) ? m.material : [m.material]
-    if (!mats.every(bakes)) return
-    if ((m as THREE.InstancedMesh).isInstancedMesh) bakeInstances(m as THREE.InstancedMesh, scene)
-    else {
-      const long = m.name === 'floor' || m.name === 'walls' || m.name === 'ceiling' || m.name === 'floor-rug' ? (detailed ? 0.2 : 0.35) : detailed ? BAKE_EDGE : 0.55
-      if (m.parent !== props) m.geometry = splitEdges(m.geometry, long)
-      bakeGeometry(m.geometry, scene)
+  /** Works out the light of meshes: the instanced ones at once (few points), the rest together, in the workers if it may. */
+  const light = (meshes: THREE.Mesh[]) => {
+    const list: THREE.Mesh[] = []
+    const jobs: BakeJob[] = []
+    for (const m of meshes) {
+      const mats = Array.isArray(m.material) ? m.material : [m.material]
+      if (!mats.every(bakes)) continue
+      if ((m as THREE.InstancedMesh).isInstancedMesh) bakeInstances(m as THREE.InstancedMesh, scene)
+      else {
+        const long = m.name === 'floor' || m.name === 'walls' || m.name === 'ceiling' || m.name === 'floor-rug' ? (detailed ? 0.2 : 0.35) : detailed ? BAKE_EDGE : 0.55
+        list.push(m)
+        // a model keeps its shared vertices, what is built here becomes a triangle list
+        const model = m.parent === props
+        jobs.push({ arrays: toArrays(m.geometry, model), max: model ? null : long })
+      }
+      for (const x of mats) bakeMaterial(x, box)
     }
-    for (const x of mats) bakeMaterial(x, box)
+    if (!jobs.length) return
+    const put = (done: BakeAnswer['done']) => done.forEach((d, k) => {
+      const m = list[k]!
+      const old = m.geometry
+      m.geometry = fromArrays(d.arrays, d.light)
+      if (m.parent === props && old.index) m.geometry.setIndex(old.index)
+      old.dispose()
+    })
+    if (!beside) return put(runBake(scene, jobs))
+    state.baking++
+    void bakeAside(scene, jobs).then(put).finally(() => state.baking--)
   }
 
   return {
@@ -290,12 +329,17 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
     /** Stand a model in the room (from medium up); it appears once every model of the room is there. */
     place(name: string, meshName: string, spots: Spot[], o: PropOptions = {}): void {
       if (!prop || !rich || (o.heavy && !detailed)) return
+      const stand = (parts: PropPart[]) => {
+        put(parts, meshName, spots, o)
+        for (const s of o.standIn ?? []) standIns.add(s)
+      }
+      const parts = prop.now?.(name, q)
+      if (parts) return stand(parts)
       state.pending++
       prop(name, q).then(
         (parts) => {
           state.pending--
-          put(parts, meshName, spots, o)
-          for (const s of o.standIn ?? []) standIns.add(s)
+          stand(parts)
         },
         () => {
           state.pending--
@@ -323,9 +367,11 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
       g.traverse((o) => {
         if ((o as THREE.Mesh).isMesh && o.parent !== props && !o.userData.moves) all.push(o as THREE.Mesh)
       })
-      for (const m of all) if (m.matrixWorld.equals(IDENTITY)) light(m)
+      light(all.filter((m) => m.matrixWorld.equals(IDENTITY)))
       g.add(props)
       g.userData.props = state
+      // models that were here from the start
+      light(props.children as THREE.Mesh[])
       // from here up the camera is among the beams (room-fade.ts)
       g.userData.overhead = top - 0.62
       return g
@@ -334,6 +380,7 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
 
   function put(parts: PropPart[], meshName: string, spots: Spot[], o: PropOptions): void {
     const pose = new THREE.Object3D()
+    const made: THREE.Mesh[] = []
     for (const part of parts) {
       const geos = spots.map((s) => {
         pose.position.set(...s.at)
@@ -356,9 +403,10 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
         else
           m.userData.outlines = list.map(outline)
         props.add(m)
-        if (finished) light(m)
+        made.push(m)
       })
     }
+    if (finished) light(made)
     state.reveal = () => {
       if (state.revealed) return
       state.revealed = true
@@ -367,9 +415,19 @@ export function roomKit(t: Table, q: Quality, height: number, prop?: PropLoader)
       g.traverse((x) => {
         if (x.parent === g && standIns.has(x.name)) gone.push(x)
       })
+      for (const x of gone) x.removeFromParent()
+      // with what only they showed (the painted picture that stood in for the framed one)
+      const kept = texturesOf(g)
+      const used = new Set<THREE.Material>()
+      g.traverse((x) => {
+        const m = (x as THREE.Mesh).material
+        for (const y of m ? [m].flat() : []) used.add(y)
+      })
       for (const x of gone) {
-        x.removeFromParent()
-        ;(x as THREE.Mesh).geometry.dispose()
+        const m = (x as THREE.Mesh).material
+        // a material the room still wears stays as it is (freeing it would build its program again)
+        if (m && [m].flat().some((y) => used.has(y))) (x as THREE.Mesh).geometry.dispose()
+        else disposeTree(x, kept)
       }
     }
   }

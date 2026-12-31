@@ -11,7 +11,7 @@ export const LOCATIONS = ['club', 'miami', 'dive'] as const
 export type Location = (typeof LOCATIONS)[number]
 
 /** The venues round the table. Three.js space, cloth at y = 0, the floor at the table's floor height. */
-type Surface = (name: TexName, q: Quality, perMetre: number) => { map: THREE.Texture | null; normalMap: THREE.Texture | null; roughnessMap?: THREE.Texture | null }
+type Surface = (name: TexName, q: Quality, perMetre: number) => { readonly map: THREE.Texture | null; readonly normalMap: THREE.Texture | null; readonly roughnessMap?: THREE.Texture | null }
 export interface RoomDeps {
   surface: Surface
   /** Emission map of the shelf back panel (bright line above each shelf, darker towards the next). */

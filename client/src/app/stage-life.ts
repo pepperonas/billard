@@ -1,5 +1,7 @@
 import type { Scene, WebGLRenderer } from 'three'
 import { loadEnvironment } from '../render/lighting.ts'
+import { forgetProps } from '../render/props.ts'
+import { forgetAllTextures } from '../render/textures.ts'
 import type { Post } from '../render/post.ts'
 import type { AutoQuality, Quality } from '../render/quality.ts'
 import type { Sharpness } from '../render/sharpness.ts'
@@ -50,6 +52,8 @@ export function createStageLife(o: {
     lost() {
       // the GL calls are no-ops now: free what lived on the GPU, build the stage anew on the CPU side
       disposeEnvironment()
+      forgetAllTextures()
+      forgetProps()
       o.post.dispose()
       const old = o.ts().levels.current
       swapIn(o.ts().levels.reset(), old)

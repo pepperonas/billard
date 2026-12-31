@@ -1,6 +1,7 @@
 import type { PintView } from '../render/pint.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
-import { DefaultLoadingManager, Vector3, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
+import { texturesOf } from '../render/dispose.ts'
+import { Vector3, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Snapshot } from '../playback.ts'
 import { tableCorners, type CameraRig, type CamMode } from '../render/camera.ts'
@@ -38,7 +39,7 @@ export interface DebugDeps {
   playing: () => boolean
   session: () => { debugShoot(pull: number): boolean; toggleReplay(): void; debugMove(id: number, p: { x: number; y: number }): boolean; marker(): unknown }
   /** Replay, slow motion, the zoom of the camera on now (step 5 / task 6). */
-  play: () => { stroking: boolean; replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean; hint: { strokes: number; coarse: boolean; on: boolean; repick: { seen: number; on: boolean } } }
+  play: () => { stroking: boolean; replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean; sharp: boolean; hint: { strokes: number; coarse: boolean; on: boolean; repick: { seen: number; on: boolean } } }
   frames: () => number
   lost: () => boolean
   settled: () => boolean
@@ -123,9 +124,11 @@ export function installDebug(d: DebugDeps): Debug {
       const dx = Number(shift[2])
       d.rig.poseHook = (mode, p) => (mode === m ? { ...p, pos: p.pos.clone().add(new Vector3(dx, 0, 0)), look: p.look.clone().add(new Vector3(dx, 0, 0)) } : p)
     }
-    w.__table = { ready: false, stats: tableStats(d.stage().table) }
-    DefaultLoadingManager.onLoad = () => {
-      if (w.__table) w.__table.ready = true
+    w.__table = {
+      get ready() {
+        return d.scene.environment !== null && [...texturesOf(d.stage().root)].every((t) => t.image != null)
+      },
+      stats: tableStats(d.stage().table),
     }
   }
   const info = { buildMs: d.stage().buildMs, paintMs: () => d.stage().balls.paintMs, unpainted: () => d.stage().balls.unpainted }
@@ -152,7 +155,7 @@ export function installDebug(d: DebugDeps): Debug {
         settled: d.settled(),
         sbHoles: d.sbHoles(),
         settledMode: d.rigActive ? d.rig.settledMode : null,
-        ready: w.__table?.ready === true && d.stage().balls.unpainted === 0,
+        ready: d.frames() > 0 && document.getElementById('loading')?.hidden === true && w.__table?.ready === true && d.stage().balls.unpainted === 0,
         cue: d.cue(),
         aim: d.aim(),
         ai: d.ai(),
@@ -178,6 +181,8 @@ export function installDebug(d: DebugDeps): Debug {
        * Screenshots only: every camera mode looks from `pos` at `look` (sim: x, y on the cloth, z up; `fov` degrees);
        * null gives the modes their own poses back.
        */
+      /** The picture the room mirrors, taken anew (tools/room-env.mjs). */
+      roomPicture: async () => (await import('../render/room-picture.ts')).roomPicture(d.renderer, d.stage().room),
       lookFrom: (pos: { x: number; y: number; z: number } | null, look?: { x: number; y: number; z: number }, fov = 40) => {
         d.rig.poseHook = pos && look ? (_m, p) => ({ ...p, pos: new Vector3(pos.x, pos.z, -pos.y), look: new Vector3(look.x, look.z, -look.y), fov }) : null
       },

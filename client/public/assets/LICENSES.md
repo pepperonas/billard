@@ -1,6 +1,6 @@
 # Grafik-Quellen / Asset sources
 
-Alle Dateien in `tex/`, `env/` und `prop/` sind aus Quellen unter CC0 1.0 (Poly Haven, https://polyhaven.com/license) erzeugt (Verkleinerung, WebP bzw. Radiance-HDR; Möbel vereinfacht).
+Alle Dateien in `tex/`, `env/` und `prop/` sind aus Quellen unter CC0 1.0 (Poly Haven, https://polyhaven.com/license) erzeugt (Verkleinerung, WebP; Möbel vereinfacht).
 Alles Übrige am Tisch (Netze, Abnutzung des Tuchs, Messing, Markierungen) und der ganze Raum (Lampe, Wände, Bar) entsteht zur Laufzeit prozedural.
 
 | Datei | Quelle | Verwendung |
@@ -18,7 +18,7 @@ Alles Übrige am Tisch (Netze, Abnutzung des Tuchs, Messing, Markierungen) und d
 | tex/plaster-* | https://polyhaven.com/a/painted_plaster_wall | Club, Miami: Putz |
 | tex/rust-* | https://polyhaven.com/a/rusty_metal_02 | Dive: Rost |
 | tex/velvet-* | https://polyhaven.com/a/quatrefoil_jacquard_fabric | Miami, Club: Polsterstoff |
-| env/warm_bar-512.hdr | https://polyhaven.com/a/warm_bar | Umgebung (nur Spiegelungen, geringe Stärke): nächtliche Bar |
+| env/warm_bar-512.webp | https://polyhaven.com/a/warm_bar | Umgebung (nur Spiegelungen, geringe Stärke): nächtliche Bar |
 | prop/chesterfield/* | https://polyhaven.com/a/sofa_02 | Club: Chesterfield-Sofa |
 | prop/bergere/* | https://polyhaven.com/a/ArmChair_01 | Club: Polstersessel |
 | prop/chandelier/* | https://polyhaven.com/a/Chandelier_03 | Club: Kronleuchter |

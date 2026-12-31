@@ -9,7 +9,8 @@ import { buildLighting } from '../render/lighting.ts'
 import { passesFor } from '../render/post.ts'
 import { QUALITY, type Quality } from '../render/quality.ts'
 import { buildRoom, type Location } from '../render/room.ts'
-import { roomReady } from '../render/room-env.ts'
+import { askRoomPicture, roomReady } from '../render/room-env.ts'
+import { lightAside } from '../render/room-kit.ts'
 import { buildTable } from '../render/table.ts'
 
 /** One stage per quality level: table, the dark club's lighting, the room, the balls, the cue. */
@@ -23,6 +24,8 @@ export interface StageDeps {
   table: Table
   kind: GameKind
   location?: Location
+  /** The stage is shown the moment it is built: its light is worked out at once instead of beside the page. */
+  atOnce?: boolean
 }
 
 export function buildStage(d: StageDeps, q: Quality): Stage {
@@ -35,7 +38,8 @@ export function buildStage(d: StageDeps, q: Quality): Stage {
   const balls = new BallSet(d.kind, d.table.R, q, d.table)
   const buildMs = performance.now() - t0
   const cue = new CueModel(q, d.table.R)
-  const room = buildRoom(d.table, q, undefined, loc)
+  const room = lightAside(!d.atOnce, () => buildRoom(d.table, q, undefined, loc))
+  if (typeof document !== 'undefined') askRoomPicture(room, loc, d.table.kind)
   root.add(tableGroup, lighting.group, room, balls.group, cue.group)
   return { q, root, table: tableGroup, lamp: lighting.lamp, room, balls, cue, buildMs, compiled: 'no', upload: null }
 }
@@ -103,5 +107,10 @@ export function disposeStage(s: Stage, keep: Stage | null, alsoKeep?: Stage | nu
 
 /** The level switcher over stages, starting at `start` (see `LevelSwap`). */
 export function createLevels(d: StageDeps, start: Quality): LevelSwap<Stage> {
-  return new LevelSwap<Stage>(start, (q) => buildStage(d, q), (s) => stageReady(d, s), disposeStage)
+  let first = !!d.atOnce
+  return new LevelSwap<Stage>(start, (q, atOnce) => {
+    const now = first || !!atOnce
+    first = false
+    return buildStage({ ...d, atOnce: now }, q)
+  }, (s) => stageReady(d, s), disposeStage)
 }

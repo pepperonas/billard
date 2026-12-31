@@ -2,6 +2,26 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.33.0] - 2026-12-31
+
+### Added
+- Loading screen: a billiard table drawn with chalk, then a real break on it, worked out by the game's own physics and
+  different every time. The cue ball rolls along the cushion as the progress and drops when the game is ready. Also in
+  the Android app.
+
+### Changed
+- The game loads much faster and starts complete: no furniture popping in, no stutter in the first seconds. The picture
+  is the same.
+- A first visit downloads less before the start; the largest surfaces reach their full sharpness a moment later.
+- After the first visit the room is available offline as well, not only the table.
+- The tavern's pint, built again: the beer pours out of the falling glass as a stream, spreads over the rail with its
+  head on top, runs over the edge, trickles down the cabinet and soaks into the cloth. The glass takes the cube of chalk
+  along and breaks into large pieces, small ones and splinters.
+
+### Fixed
+- The taped spot on the tavern's cushions looked like a wooden board; it is cloth tape round the cushion now.
+- The aiming lines end at the cushion or the pocket instead of running through the rail onto the floor.
+
 ## [1.32.0] - 2026-12-31
 
 ### Added

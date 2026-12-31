@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -263,8 +262,9 @@ private fun BillardApp(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // 2. Startup loading indicator / error fallback while 3D shaders initialize (< 1 s)
-            if (!state.ready) {
+            // 2. The page shows its own loading screen (client/src/loading) until it reports `ready`; here only a failure
+            val err = state.bootError
+            if (!state.ready && err != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -273,22 +273,17 @@ private fun BillardApp(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val err = state.bootError
-                    if (err != null) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text(err, color = p.ink, fontSize = 14.sp, textAlign = TextAlign.Center)
+                        Button(
+                            onClick = { engine.reload() },
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
                         ) {
-                            Text(err, color = p.ink, fontSize = 14.sp, textAlign = TextAlign.Center)
-                            Button(
-                                onClick = { engine.reload() },
-                                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent),
-                            ) {
-                                Text(if (de) "Erneut laden" else "Retry")
-                            }
+                            Text(if (de) "Erneut laden" else "Retry")
                         }
-                    } else {
-                        CircularProgressIndicator(color = p.accent)
                     }
                 }
             }

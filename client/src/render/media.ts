@@ -1,3 +1,4 @@
+import { HEAVY_PROPS, halfSize, propFiles, ROOM_PROPS } from './prop-files.ts'
 import type { Quality } from './quality.ts'
 
 /**
@@ -6,7 +7,7 @@ import type { Quality } from './quality.ts'
  */
 
 /** The room's light map (every level). */
-export const ENV_FILE = 'assets/env/warm_bar-512.hdr'
+export const ENV_FILE = 'assets/env/warm_bar-512.webp'
 
 /**
  * Surface textures made by tools/assets/build.mjs from CC0 sources (Poly Haven). `cloth` ships only a normal map
@@ -61,4 +62,29 @@ export function levelMedia(q: Quality): string[] {
   const out = new Set<string>([ENV_FILE])
   for (const n of TEX_NAMES) for (const f of Object.values(texFiles(n, q))) if (f) out.add(f)
   return [...out].sort()
+}
+
+type Place = 'club' | 'miami' | 'dive'
+/**
+ * The surfaces each room is made of and what it takes of them (m colour, n relief, r roughness), so they can be fetched
+ * before it is built (a test compares it with the rooms).
+ */
+export const ROOM_SURFACES: Record<Place, Partial<Record<TexName, string>>> = {
+  club: { brick: 'mn', herringbone: 'mnr', hide: 'mn', planks: 'mn', plaster: 'm', veneer: 'mnr' },
+  miami: { plaster: 'm', velvet: 'n', veneer: 'mn' },
+  dive: { brick: 'mnr', hide: 'mn', oldboards: 'mnr', planks: 'mn', rust: 'mn' },
+}
+
+/** What the room mirrors in brass, lacquer and balls: a picture from its middle (tools/room-env.mjs). */
+export const roomEnvFile = (room: Place, table: 'pool' | 'snooker'): string => `assets/env/${room}-${table}.webp`
+
+/** Every media file one table in one room needs: fetched side by side the moment the page knows which. */
+export function stageFiles(room: Place, table: 'pool' | 'snooker', q: Quality): string[] {
+  const out = new Set<string>([...levelMedia(q), roomEnvFile(room, table)])
+  for (const [n, takes] of Object.entries(ROOM_SURFACES[room]) as [TexName, string][]) {
+    const f = texFiles(n, q)
+    for (const [k, url] of [['m', f.map], ['n', f.normal], ['r', f.rough]] as const) if (url && takes.includes(k)) out.add(url)
+  }
+  if (q !== 'low') for (const n of ROOM_PROPS[room]) if (!HEAVY_PROPS.includes(n) || !halfSize(q)) for (const f of propFiles(n, halfSize(q))) out.add(f)
+  return [...out]
 }

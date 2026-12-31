@@ -1,10 +1,47 @@
 html, body { margin: 0; height: 100%; background: #0d1a14; color: #e8efe9; font-family: system-ui, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 input, textarea { user-select: text; -webkit-user-select: text; }
 #view { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-#loading { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; transition: opacity .3s; }
-#loading.done { opacity: 0; }
+/* the loading screen (loading/loading.ts): a slate in the cloth's colour, the chalk drawing on it, a cushion with the cue ball below */
+#loading {
+  --board: #12291d; --board-lit: #21493a; --board-dark: #060d0a; --chalk: #f4f0e4; --at: 0;
+  position: fixed; inset: 0; z-index: 1000; overflow: hidden; color: var(--chalk);
+  background: radial-gradient(120% 90% at 50% 34%, var(--board-lit), var(--board) 46%, var(--board-dark) 100%);
+  transition: opacity .36s cubic-bezier(.4, 0, 1, 1), transform .42s cubic-bezier(.4, 0, 1, 1);
+}
+:root[data-location='miami'] #loading { --board: #0c2c3d; --board-lit: #164f66; --board-dark: #050d16; }
+:root[data-location='dive'] #loading { --board: #22291a; --board-lit: #3c4529; --board-dark: #0b0d08; }
+#loading p { margin: 0; }
+#loading .ld-board { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#loading .ld-foot { position: absolute; left: 50%; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 2.4vh); width: min(440px, 82vw); transform: translateX(-50%); display: grid; justify-items: center; gap: 12px; text-align: center; font: 500 14px/1.3 system-ui, sans-serif; }
+#loading .ld-caption { min-height: 1.3em; opacity: .74; font-variant-numeric: tabular-nums; }
+#loading .ld-name { font: 700 clamp(34px, 6vw, 54px)/1 Georgia, 'Times New Roman', serif; letter-spacing: .02em; }
+#loading .ld-status { min-height: 1.3em; opacity: .74; }
+#loading .ld-bar { position: relative; width: 100%; height: 26px; }
+#loading .ld-line { position: absolute; left: 0; right: 24px; bottom: 3px; height: 2px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--chalk) 0 5px, rgb(244 240 228 / .55) 5px 7px, var(--chalk) 7px 12px); opacity: .5; }
+#loading .ld-pocket { position: absolute; right: 0; bottom: -3px; width: 28px; height: 12px; border: 2px solid var(--chalk); border-radius: 50%; background: rgb(0 0 0 / .5); opacity: .8; }
+/* moved by transform alone, so the ball rolls on while the page is busy */
+#loading .ld-run { position: absolute; inset: 0 34px 4px 0; transform: translateX(calc(var(--at) * 100%)); transition: transform .5s cubic-bezier(.25, .6, .35, 1); }
+#loading .ld-ball { position: absolute; left: 0; bottom: 0; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff, #f1ead9 46%, #b9b09a 100%); transform: rotate(calc(var(--at) * 2300deg)); transition: transform .5s cubic-bezier(.25, .6, .35, 1); }
+#loading .ld-ball::after { content: ''; position: absolute; left: 12px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: #c2413a; }
+#loading .ld-message { display: none; }
+#loading.done { opacity: 0; transform: scale(1.03); pointer-events: none; }
+#loading.done .ld-ball { animation: ld-drop .22s cubic-bezier(.5, 0, 1, .7) both; }
+@keyframes ld-drop { to { transform: translate(12px, 14px) scale(.5) rotate(2500deg); opacity: 0; } }
 #loading[hidden] { display: none; }
-#loading.error { opacity: 1; padding: 24px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f1ece2; background: #0d1a14; }
+#loading.error { opacity: 1; transform: none; display: grid; place-items: center; padding: 24px; background: #0d1a14; }
+#loading.error > :not(.ld-message) { display: none; }
+#loading.error .ld-message { display: block; max-width: 30em; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f1ece2; }
+/* a phone on its side: the drawing takes the height, name and bar share its foot */
+@media (max-height: 520px) {
+  #loading .ld-foot { width: min(560px, 74vw); gap: 6px; }
+  #loading .ld-name { font-size: 26px; }
+  #loading .ld-caption { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading, #loading .ld-run, #loading .ld-ball { transition-duration: .01s; }
+  #loading.done { transform: none; }
+  #loading.done .ld-ball { animation: none; }
+}
 /* --- adaptive dark-glass theme: neutral obsidian base + live location accent (club / miami / dive) --- */
 :root {
   --ink: #f3efe8; --ink-soft: #d8d1c5; --ink-mute: #aba396;
@@ -931,7 +968,6 @@ html.native-app #hint,
 html.native-app #repick-hint,
 html.native-app #banner,
 html.native-app #prompt,
-html.native-app #loading,
 html.native-app #update-toast,
 html.native-app #online-line,
 html.native-app #play-badges,
