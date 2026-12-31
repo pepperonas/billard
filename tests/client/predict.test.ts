@@ -117,3 +117,33 @@ function distToSeg(p: Vec2, a: Vec2, b: Vec2): number {
   const k = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / (abx * abx + aby * aby)))
   return Math.hypot(p.x - (a.x + abx * k), p.y - (a.y + aby * k))
 }
+
+describe('no line is drawn through a rail', () => {
+  const inside = (p: { x: number; y: number }) => Math.abs(p.x) <= table.length / 2 - table.R + 1e-6 && Math.abs(p.y) <= table.width / 2 - table.R + 1e-6
+  it('the lines after a hit end where the ball would meet the cushion', () => {
+    // the object ball near the long rail, cut towards it (field report: a white dash on the floor beside the table)
+    const y = table.width / 2 - 0.09
+    const world = { balls: [{ id: 0, p: { x: 0.2, y: y - 0.01 }, potted: false }, { id: 1, p: { x: 0.5, y: y - 0.035 }, potted: false }] }
+    const from = world.balls[0]!.p
+    const c = firstContact(world, table, 0, { x: 1, y: 0 })!
+    const g = guideLines(from, c, { x: 1, y: 0 }, 3, table)
+    expect(c.kind).toBe('ball')
+    const end = (p: { x: number; y: number }, v?: { x: number; y: number }) => ({ x: p.x + (v?.x ?? 0), y: p.y + (v?.y ?? 0) })
+    expect(inside(end(c.ghost, g.cueAfter))).toBe(true)
+    expect(inside(end(world.balls[1]!.p, g.objectDir))).toBe(true)
+    const free = guideLines(from, c, { x: 1, y: 0 })
+    expect(inside(end(c.ghost, free.cueAfter))).toBe(false)
+  })
+  it('nor the bounce in a corner', () => {
+    const from = { x: 0.9, y: 0.3 }
+    const world = { balls: [{ id: 0, p: from, potted: false }] }
+    for (let a = 0.1; a < 1.5; a += 0.1) {
+      const dir = { x: Math.cos(a), y: Math.sin(a) }
+      const c = firstContact(world, table, 0, dir)
+      if (c?.kind !== 'cushion' || table.cushions[c.seg]?.kind !== 'cushion') continue
+      const last = guideLines(from, c, dir, 3, table).cuePath.at(-1)!
+      expect(Math.abs(last.x), `${a}`).toBeLessThan(table.length / 2 + 0.05)
+      expect(Math.abs(last.y), `${a}`).toBeLessThan(table.width / 2 + 0.05)
+    }
+  })
+})

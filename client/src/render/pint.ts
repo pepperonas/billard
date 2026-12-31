@@ -3,44 +3,11 @@ import * as THREE from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import type { Quality } from './quality.ts'
 import { SKIP_OVERRIDE } from './post.ts'
-import { inner, MAX_SPLATS, outer, PINT, pintOf, SHARDS, type PintWorld } from './pint-world.ts'
+import { clear, FilmView, GlassBeer, placeBeads, StreamView } from './beer-look.ts'
+import { tableDims } from './table-geom.ts'
+import { FLOOR_FILM, MAX_BEADS, outer, PINT, pintOf, RAIL_FILM, railHeight, SHARDS, type PintWorld } from './pint-world.ts'
 
-const RINGS = 5
-const MAX_DROPS = 340
-/** The lining of beer drawn a hair inside the glass, so the two surfaces never fight. */
-const GAP = 0.0004
-
-/** A soft-edged, irregular blot (alpha in the green channel): spilled beer. */
-function blotTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const g = c.getContext('2d')!
-  g.fillStyle = '#000'
-  g.fillRect(0, 0, 256, 256)
-  let s = 4711
-  const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296
-  g.fillStyle = '#fff'
-  g.filter = 'blur(2px)'
-  const ph = [r() * 6, r() * 6, r() * 6, r() * 6]
-  g.beginPath()
-  for (let k = 0; k <= 160; k++) {
-    const a = (k / 160) * 2 * Math.PI
-    const d = 88 + 13 * Math.sin(2 * a + ph[0]!) + 9 * Math.sin(3 * a + ph[1]!) + 5 * Math.sin(7 * a + ph[2]!) + 3 * Math.sin(13 * a + ph[3]!)
-    g.lineTo(128 + d * Math.cos(a), 128 + d * Math.sin(a))
-  }
-  g.fill()
-  for (let k = 0; k < 16; k++) {
-    const a = r() * 6.283
-    const d = 104 + r() * 18
-    g.beginPath()
-    g.ellipse(128 + d * Math.cos(a), 128 + d * Math.sin(a), 2 + r() * 5, 1.5 + r() * 3, a, 0, 6.283)
-    g.fill()
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.NoColorSpace
-  return t
-}
+const MAX_DROPS = 420
 
 /** A piece of the glass's wall: a curved, ragged patch round +x, its middle at the origin. */
 function shardGeometry(seed: number): THREE.BufferGeometry {
@@ -74,64 +41,6 @@ function shardGeometry(seed: number): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.computeVertexNormals()
   return g
-}
-
-/** A lid-and-wall mesh of the beer (or the head on it): its vertices are written per frame. */
-class Liquid {
-  readonly geo = new THREE.BufferGeometry()
-  private readonly pos: Float32Array
-  constructor(private readonly seg: number) {
-    // wall: 2 rings; lid: RINGS rings + centre
-    const n = seg * (2 + RINGS) + 1
-    this.pos = new Float32Array(3 * n)
-    const idx: number[] = []
-    const wrap = (k: number) => k % seg
-    for (let k = 0; k < seg; k++) {
-      const a = k
-      const b = wrap(k + 1)
-      idx.push(a, seg + a, b, b, seg + a, seg + b)
-    }
-    for (let i = 0; i < RINGS; i++)
-      for (let k = 0; k < seg; k++) {
-        const o = seg * (2 + i)
-        const a = o + k
-        const b = o + wrap(k + 1)
-        if (i + 1 < RINGS) idx.push(a, a + seg, b, b, a + seg, b + seg)
-        else idx.push(a, seg * (2 + RINGS), b)
-      }
-    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
-    this.geo.setIndex(idx)
-    this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, PINT.height / 2, 0), PINT.height)
-  }
-
-  /** `low(x, z)` / `high(x, z)`: heights above the foot; `bump`: relief of the lid. */
-  write(low: (x: number, z: number) => number, high: (x: number, z: number) => number, bump: (a: number, f: number) => number): void {
-    const { pos, seg } = this
-    const put = (i: number, x: number, y: number, z: number) => {
-      pos[3 * i] = x
-      pos[3 * i + 1] = y
-      pos[3 * i + 2] = z
-    }
-    const r0 = inner(PINT.inside + 0.05) - GAP
-    for (let k = 0; k < seg; k++) {
-      const a = (2 * Math.PI * k) / seg
-      const c = Math.cos(a)
-      const s = Math.sin(a)
-      const yl = low(r0 * c, r0 * s)
-      const yh = high(r0 * c, r0 * s)
-      const rl = inner(yl) - GAP
-      const rh = inner(yh) - GAP
-      put(k, rl * c, yl, rl * s)
-      put(seg + k, rh * c, yh, rh * s)
-      for (let i = 0; i < RINGS; i++) {
-        const f = 1 - i / RINGS
-        put(seg * (2 + i) + k, rh * f * c, i === 0 ? yh : high(r0 * f * c, r0 * f * s) + bump(a, f), rh * f * s)
-      }
-    }
-    put(seg * (2 + RINGS), 0, high(0, 0) + bump(0, 0), 0)
-    this.geo.attributes.position!.needsUpdate = true
-    this.geo.computeVertexNormals()
-  }
 }
 
 export type PintView = { world: PintWorld; update: (dt: number) => void }
@@ -187,38 +96,35 @@ export function buildPint(props: THREE.Group, table: Table, q: Quality, tex: { w
   rim.renderOrder = 3
   glass.add(foot, wall, rim)
 
-  // beer and head
-  const beerMat = new THREE.MeshPhysicalMaterial({ name: 'rail-beer', color: 0xa56a14, roughness: 0.07, clearcoat: 1, emissive: 0x3a2002, emissiveIntensity: 0.2, side: THREE.DoubleSide })
-  const foamMat = new THREE.MeshStandardMaterial({ name: 'rail-foam', color: 0xeadfc6, roughness: 0.94, side: THREE.DoubleSide })
-  const beer = new Liquid(seg)
-  const foam = new Liquid(seg)
-  const beerMesh = new THREE.Mesh(beer.geo, beerMat)
-  const foamMesh = new THREE.Mesh(foam.geo, foamMat)
-  beerMesh.name = 'rail-beer'
-  foamMesh.name = 'rail-foam'
-  beerMesh.castShadow = foamMesh.castShadow = q !== 'low'
-  glass.add(beerMesh, foamMesh)
-
-  // spilled: single splashes, the puddle on the floor, drops in the air
-  const blot = blotTexture()
-  const wetMat = new THREE.MeshPhysicalMaterial({
-    name: 'beer-wet', color: 0x4a2a0c, transparent: true, opacity: 0.55, alphaMap: blot, roughness: 0.2, clearcoat: 0.25,
-    clearcoatRoughness: 0.12, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  // the beer in it, and on its way out
+  const inGlass = new GlassBeer(seg, q !== 'low')
+  glass.add(inGlass.group)
+  const streamMat = new THREE.MeshPhysicalMaterial({
+    name: 'beer-stream', color: 0xffffff, vertexColors: true, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.86, emissive: 0x6a3a08, emissiveIntensity: 0.14,
   })
-  const disc = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2)
-  const splats = new THREE.InstancedMesh(disc, wetMat, MAX_SPLATS)
-  splats.name = 'beer-splats'
-  const puddle = new THREE.Mesh(disc, wetMat)
-  puddle.name = 'beer-puddle'
-  const froth = new THREE.Mesh(disc, new THREE.MeshStandardMaterial({
-    name: 'beer-froth', color: 0xe8dcc0, transparent: true, opacity: 0.34, alphaMap: blot, roughness: 0.96, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-  }))
-  froth.name = 'beer-froth'
-  const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, fine ? 10 : 7, fine ? 7 : 5), beerMat, MAX_DROPS)
-  drops.name = 'beer-drops'
+  const dropMat = clear(new THREE.MeshPhysicalMaterial({ name: 'beer-drop', color: 0xffffff, opacity: 0.72, roughness: 0.05, clearcoat: 1 }))
+  const stream = new StreamView(streamMat, dropMat, fine, MAX_DROPS)
+  // where it lands: on the rail and the cloth, down the cabinet's side, on the floor
+  const d = tableDims(table)
+  const outZ = -(table.width / 2 + d.rail)
+  const X = new THREE.Vector3(1, 0, 0)
+  const height = railHeight(table)
+  const lie = 0.0007
+  const railFilm = new FilmView('beer-rail', world.rail, world.rail.ny, (v) => new THREE.Vector3(RAIL_FILM.x0, height(v) + lie, outZ + v - (v < 0.002 ? lie : v > d.rail - 0.001 && v < d.rail + 0.003 ? -lie : 0)), X, new THREE.Vector3(0, 0, 1))
+  const top = table.railH - d.edge
+  const sideFilm = new FilmView('beer-side', world.side, 1, (v) => new THREE.Vector3(RAIL_FILM.x0, top - v, outZ - lie), X, new THREE.Vector3(0, -1, 0))
+  const floorFilm = new FilmView('beer-floor', world.floor, 1, (v) => new THREE.Vector3(FLOOR_FILM.x0, world.floorY + 0.0012, outZ - FLOOR_FILM.out + v), X, new THREE.Vector3(0, 0, 1))
+  const films = [railFilm, sideFilm, floorFilm]
+  const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), clear(new THREE.MeshPhysicalMaterial({
+    name: 'beer-bead', color: 0x5a3208, roughness: 0.05, clearcoat: 1, opacity: 0.45, depthWrite: false,
+  })), MAX_BEADS)
+  beads.name = 'beer-beads'
+  // the cube of chalk beside it
+  const chalk = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.017, 0.023), new THREE.MeshStandardMaterial({ name: 'rail-chalk-loose', color: 0x9a8b61, roughness: 0.91 }))
+  chalk.name = 'rail-chalk-loose'
+  chalk.castShadow = q !== 'low'
   // the pieces: thicker to the eye than the whole wall, their broken edges catch the light
-  const shardMat = new THREE.MeshPhysicalMaterial({ name: 'pint-shard', color: 0xaebbb2, transparent: true, opacity: 0.36, roughness: 0.05, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide, flatShading: true })
+  const shardMat = clear(new THREE.MeshPhysicalMaterial({ name: 'pint-shard', color: 0x93a59c, opacity: 0.15, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.7, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide, flatShading: true }))
   const per = Math.ceil(SHARDS / 3)
   const shards = [11, 77, 353].map((s, i) => {
     const m = new THREE.InstancedMesh(shardGeometry(s), shardMat, per)
@@ -226,17 +132,16 @@ export function buildPint(props: THREE.Group, table: Table, q: Quality, tex: { w
     m.castShadow = fine
     return m
   })
-  const wet: THREE.Object3D[] = [splats, puddle, froth]
-  for (const m of [splats, drops, ...shards]) m.frustumCulled = false
-  for (const m of [...wet, drops, ...shards]) m.userData[SKIP_OVERRIDE] = true
-  for (const m of wet) m.renderOrder = 1
-  group.add(splats, puddle, froth, drops, ...shards)
+  for (const m of [beads, ...shards]) {
+    m.frustumCulled = false
+    m.userData[SKIP_OVERRIDE] = true
+  }
+  beads.renderOrder = 1
+  group.add(...films.map((f) => f.mesh), beads, stream.mesh, stream.drops, chalk, ...shards)
 
   const m4 = new THREE.Matrix4()
   const none = new THREE.Matrix4().makeScale(0, 0, 0)
   const up = new THREE.Vector3(0, 1, 0)
-  const pos = new THREE.Vector3()
-  const quat = new THREE.Quaternion()
   const scale = new THREE.Vector3()
   const fill = (m: THREE.InstancedMesh, from: number) => {
     for (let i = from; i < m.instanceMatrix.count; i++) m.setMatrixAt(i, none)
@@ -245,19 +150,7 @@ export function buildPint(props: THREE.Group, table: Table, q: Quality, tex: { w
   let laid = -1
   let served = -1
   let time = 0
-  const bottom = PINT.inside
-
-  function level(): void {
-    const w = world
-    const head = 0.0135 * w.foam
-    const top = (x: number, z: number) => bottom + w.surfaceHeight(x, z)
-    beer.write(() => bottom, top, () => 0)
-    // the head: uneven, thinner where the glass leans over it
-    foam.write((x, z) => Math.min(H - 0.0006, top(x, z) - 0.0002), (x, z) => Math.min(H + 0.0035, top(x, z) + head),
-      (a, f) => head * 0.16 * (Math.sin(3 * a + 1.1) * f + 0.8 * Math.cos(5 * a * f + 6 * f) + 0.5 * (1 - f)))
-    beerMesh.visible = w.volume > 0
-    foamMesh.visible = w.volume > 0 && w.foam > 0.03
-  }
+  let still = false
 
   function update(dt: number): void {
     time += dt
@@ -270,42 +163,23 @@ export function buildPint(props: THREE.Group, table: Table, q: Quality, tex: { w
       up.set(0, 1, 0).applyQuaternion(w.glass.q)
       glass.position.copy(w.glass.p).addScaledVector(up, -w.com)
       glass.quaternion.copy(w.glass.q)
-      level()
+      inGlass.update(w.level.n, w.level.c, w.volume, w.foam, time)
     } else {
-      beerMesh.visible = foamMesh.visible = false
+      inGlass.group.visible = false
       up.set(0, 1, 0).applyQuaternion(w.foot.q)
       glass.position.copy(w.foot.p).addScaledVector(up, -0.01)
       glass.quaternion.copy(w.foot.q)
     }
-    if (!fresh && !w.busy && laid === w.splats.length) return
-    // splashes
-    if (fresh || laid !== w.splats.length) {
-      laid = w.splats.length
-      w.splats.forEach((s, i) => {
-        quat.setFromAxisAngle(UP, s.turn)
-        const k = s.r / 0.9
-        splats.setMatrixAt(i, m4.compose(pos.set(s.p.x, s.p.y + 0.0004 + (i % 40) * 0.000012, s.p.z), quat, scale.set(k, 1, k * (0.7 + 0.3 * ((i * 7) % 5) / 4))))
-      })
-      fill(splats, laid)
-      // a film about a millimetre and a half deep
-      const r = Math.sqrt(w.puddle.volume / (Math.PI * 0.0015)) * 1.15
-      puddle.position.copy(w.puddle.p).setY(w.floorY + 0.0011)
-      puddle.scale.setScalar(Math.max(1e-6, r))
-      puddle.scale.y = 1
-      froth.position.copy(puddle.position).setY(w.floorY + 0.0014)
-      froth.position.x += r * 0.12
-      froth.rotation.y = 1.9
-      froth.scale.set(Math.max(1e-6, r * 0.62), 1, Math.max(1e-6, r * 0.5))
+    if (!fresh && !w.busy && still) return
+    still = !w.busy
+    for (const f of films) f.update()
+    if (fresh || laid !== w.beads.length) {
+      laid = w.beads.length
+      placeBeads(beads, w.beads)
     }
-    let n = 0
-    for (const d of w.drops) {
-      if (!d.alive || n >= MAX_DROPS) continue
-      // a falling drop is drawn out along its way
-      const v = d.v.length()
-      quat.setFromUnitVectors(UP, v > 0.05 ? pos.copy(d.v).divideScalar(v) : UP)
-      drops.setMatrixAt(n++, m4.compose(d.p, quat, scale.set(d.r * 0.8, d.r * (1 + Math.min(2.6, v * 0.9)), d.r * 0.8)))
-    }
-    fill(drops, n)
+    stream.update(w.drops, w.pouring, w.landed)
+    chalk.position.copy(w.chalk.p)
+    chalk.quaternion.copy(w.chalk.q)
     const c = [0, 0, 0]
     for (const s of w.shards) {
       const i = c[s.shape]!++
@@ -316,4 +190,3 @@ export function buildPint(props: THREE.Group, table: Table, q: Quality, tex: { w
   update(0)
   return { world, update }
 }
-const UP = new THREE.Vector3(0, 1, 0)

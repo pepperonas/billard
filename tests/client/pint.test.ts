@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { PINT, pintOf, PintWorld, refillPint, type CueRod, type PintEvent } from '../../client/src/render/pint-world.ts'
+import { inner, PINT, pintOf, PintWorld, refillPint, type CueRod, type PintEvent } from '../../client/src/render/pint-world.ts'
+import { lidOutline } from '../../client/src/render/beer-look.ts'
 import { buildPint } from '../../client/src/render/pint.ts'
 import { tableDims } from '../../client/src/render/table-geom.ts'
 
@@ -86,12 +87,43 @@ describe('the pint on the rail', () => {
     expect(w.volume).toBeCloseTo(1.75e-4, 9)
   })
 
-  it('no beer is lost: what left the glass is on the rail, on the floor or in the air', () => {
+  it('no beer is lost: it is in the glass, in the air, on the rail, the cabinet, the floor or in the cloth', () => {
     const w = new PintWorld(table)
-    sweep(w, 0.8, 0.07, 9)
-    expect(w.drops.filter((d) => d.alive).length).toBeLessThan(15)
-    expect(w.puddle.volume).toBeGreaterThan(0)
-    expect(w.puddle.volume).toBeLessThanOrEqual(1.76e-4)
+    for (let t = 0; t < 9; t += DT) {
+      w.update(DT, rod(w, Math.min(0.1, -0.09 + 0.8 * t), 0.07))
+      expect(w.books).toBeCloseTo(1.75e-4, 8)
+    }
+    expect(w.volume).toBe(0)
+    expect(w.rail.volume).toBeGreaterThan(1e-5)
+    expect(w.floor.volume).toBeGreaterThan(2e-5)
+    expect(w.side.volume).toBeGreaterThan(1e-7)
+    expect(Math.abs(w.lost)).toBeLessThan(1e-5)
+  })
+
+  it('runs out as a stream one can see: some tenths of a second, most of it over the rim of the lying glass', () => {
+    const w = new PintWorld(table)
+    let first = 0
+    let half = 0
+    let most = 0
+    for (let t = 0; t < 4; t += DT) {
+      w.update(DT, rod(w, Math.min(0.1, -0.09 + 0.8 * t), 0.07))
+      if (!first && w.volume < 1.74e-4) first = t
+      if (!half && w.volume < 0.875e-4) half = t
+      most = Math.max(most, w.drops.filter((d) => d.alive && d.chain > 0).length)
+    }
+    expect(half - first).toBeGreaterThan(0.08)
+    expect(half - first).toBeLessThan(1)
+    expect(most).toBeGreaterThan(25)
+  })
+
+  it('takes the cube of chalk along instead of rolling through it', () => {
+    const w = new PintWorld(table)
+    const from = w.chalk.p.clone()
+    w.glass.v.x = -0.8
+    w.glass.asleep = false
+    w.phase = 'loose'
+    for (let t = 0; t < 4; t += DT) w.update(DT, null)
+    expect(w.chalk.p.distanceTo(from)).toBeGreaterThan(0.01)
   })
 
   it('never falls onto the cloth', () => {
@@ -113,8 +145,27 @@ describe('the pint on the rail', () => {
     expect(w.phase).toBe('broken')
     refillPint(t)
     expect(w.phase).toBe('standing')
-    expect(w.shards.length + w.splats.length + w.drops.length).toBe(0)
+    expect(w.shards.length + w.beads.length + w.drops.length + w.rail.volume + w.floor.volume).toBe(0)
     expect(w.volume).toBeCloseTo(1.75e-4, 9)
+  })
+})
+
+describe('the surface in the leaning glass', () => {
+  it('is cut out level and within the glass, however it lies', () => {
+    for (const a of [0, 0.4, 1.2, 1.5, 1.9]) {
+      const n = new V(Math.sin(a), Math.cos(a), 0)
+      const mid = new V(0, 0.07, 0).dot(n)
+      const lid = lidOutline(n, mid, 24)!
+      expect(lid, `${a}`).not.toBeNull()
+      for (const p of lid.pts) {
+        expect(p.dot(n)).toBeCloseTo(mid, 6)
+        expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(inner(p.y))
+      }
+      // across a lying glass it is long, across a standing one round
+      const far = Math.max(...lid.pts.map((p) => p.distanceTo(lid.middle)))
+      if (a === 0) expect(far).toBeLessThan(0.034)
+      if (a > 1.4) expect(far).toBeGreaterThan(0.05)
+    }
   })
 })
 

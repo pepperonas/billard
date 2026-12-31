@@ -925,7 +925,9 @@ export function buildTable(t: Table, q: Quality, location: Location = 'club'): T
       new THREE.MeshStandardMaterial({ roughness: .91 }),
       [-.54, .45].map((x, i) => ({ x: x * t.length / 2, y: chalkY, z: t.railH + .0085,
         turn: i * .38, scale: [1, 1, i ? .72 : 1] as const,
-        color: location === 'dive' ? 0x9a8b61 : 0x587a91 })))
+        color: location === 'dive' ? 0x9a8b61 : 0x587a91 }))
+        // (the tavern's cube beside the pint can be knocked down: pint-world.ts)
+        .slice(location === 'dive' ? 1 : 0))
     if (location === 'club' && (q === 'high' || q === 'ultra')) {
       const strip = new THREE.BoxGeometry(t.length * .32, .003, .0006)
       const inlay = new THREE.MeshStandardMaterial({ color: 0x95764a, metalness: .45, roughness: .46 })
@@ -1219,6 +1221,127 @@ function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeo
 }
 
 /**
+ * Tape wound round the cushion at each dead spot, in two overlapping strips: it lies on the cushion's own profile, from
+ * under the nose over the top to the wood, half a millimetre thick, a little askew, with a few creases and lifted ends.
+ */
+export function tapeGeometry(t: Table): THREE.BufferGeometry {
+  const prof = cushionProfile(t).pts
+  // finer than the profile's own points: evenly along its length
+  const way = [0]
+  for (let k = 1; k < prof.length; k++) way.push(way[k - 1]! + Math.hypot(prof[k]![0] - prof[k - 1]![0], prof[k]![1] - prof[k - 1]![1]))
+  const total = way[way.length - 1]!
+  const at = (u: number): [number, number, number, number] => {
+    let k = 1
+    while (k < prof.length - 1 && way[k]! < u) k++
+    const f = (u - way[k - 1]!) / (way[k]! - way[k - 1]!)
+    const [a, ha] = prof[k - 1]!
+    const [b, hb] = prof[k]!
+    const l = Math.hypot(b - a, hb - ha)
+    // outwards of the rubber: over it and towards the cloth
+    return [a + (b - a) * f, ha + (hb - ha) * f, -(hb - ha) / l, (b - a) / l]
+  }
+  const pos: number[] = []
+  const uv: number[] = []
+  const idx: number[] = []
+  const ROWS = 30
+  const COLS = 16
+  for (const [s, ds] of t.defects!.deadSpots.entries()) {
+    const seg = t.cushions[ds.seg]
+    if (!seg) continue
+    const long = ds.seg < 4
+    const base = long ? seg.a.y : seg.a.x
+    const out = Math.sign(base)
+    const wide = 2 * ds.half
+    // strips about as wide as real tape, each a little over the one before
+    const n = Math.max(1, Math.round(wide / 0.046))
+    for (let i = 0; i < n; i++) {
+      const w = wide / n + 0.007
+      const mid = ds.pos - ds.half + (wide * (i + 0.5)) / n
+      const skew = (((s * 7 + i * 5) % 9) - 4) * 0.0009
+      const from = 0.005 + 0.004 * ((i * 3 + s) % 3)
+      const to = total - 0.0045 - 0.0035 * ((i * 5 + s) % 3)
+      const o = pos.length / 3
+      for (let r = 0; r <= ROWS; r++) {
+        const u = from + ((to - from) * r) / ROWS
+        const [d, h, nx, nz] = at(u)
+        for (let c = 0; c <= COLS; c++) {
+          const f = c / COLS
+          const crease = 0.0005 * Math.max(0, Math.sin(9.1 * f + 3 * s + i + 5 * (r / ROWS))) ** 8 + (r > ROWS - 3 && f > 0.72 ? 0.0011 * (f - 0.72) * (r - ROWS + 3) : 0)
+          const lift = 0.0005 + 0.00022 * (i % 2) + crease
+          const a = mid + (f - 0.5) * w + skew * (2 * (r / ROWS) - 1) * 2
+          const y = base + out * (d + nx * lift)
+          pos.push(long ? a : y, long ? y : a, h + nz * lift)
+          uv.push((f + ((i * 3 + s) % 5)) / 5, r / ROWS)
+          if (r && c) {
+            const k = o + r * (COLS + 1) + c
+            idx.push(k, k - 1, k - COLS - 1, k - 1, k - COLS - 2, k - COLS - 1)
+          }
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+/** Black cloth tape after years of balls: woven, rubbed grey over the nose, chalk in it, its ends torn by hand. */
+function tapeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 640
+  c.height = 256
+  const g = c.getContext('2d')!
+  let s = 90210
+  const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296
+  for (let k = 0; k < 5; k++) {
+    const x0 = k * 128
+    g.save()
+    g.beginPath()
+    // torn across: the ends run in threads
+    g.moveTo(x0, 8)
+    for (let x = 0; x <= 128; x += 3) g.lineTo(x0 + x, 2 + r() * 7 + 3 * Math.sin(x * 0.09 + k))
+    for (let x = 128; x >= 0; x -= 3) g.lineTo(x0 + x, 253 - r() * 8 - 3 * Math.sin(x * 0.07 + 2 * k))
+    g.closePath()
+    g.clip()
+    g.fillStyle = `rgb(${17 + 4 * r()},${18 + 4 * r()},${17 + 4 * r()})`
+    g.fillRect(x0, 0, 128, 256)
+    for (let y = 0; y < 256; y += 2) {
+      g.fillStyle = `rgba(${r() > 0.5 ? '255,255,250' : '0,0,0'},${0.015 + 0.025 * r()})`
+      g.fillRect(x0, y, 128, 1)
+    }
+    for (let x = 0; x < 128; x += 2) {
+      g.fillStyle = `rgba(${r() > 0.5 ? '255,255,250' : '0,0,0'},${0.01 + 0.02 * r()})`
+      g.fillRect(x0 + x, 0, 1, 256)
+    }
+    // rubbed over the nose (a quarter of the way up), dusty on top
+    const worn = g.createLinearGradient(0, 40, 0, 130)
+    worn.addColorStop(0, 'rgba(150,146,132,0)')
+    worn.addColorStop(0.5, 'rgba(150,146,132,.17)')
+    worn.addColorStop(1, 'rgba(150,146,132,.05)')
+    g.fillStyle = worn
+    g.fillRect(x0, 40, 128, 90)
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle = `rgba(${r() > 0.7 ? '120,150,170' : '165,158,140'},${0.03 + 0.06 * r()})`
+      g.beginPath()
+      g.ellipse(x0 + r() * 128, r() * 256, 1 + r() * 9, 0.6 + r() * 2.4, r() * 3.1, 0, 6.3)
+      g.fill()
+    }
+    g.fillStyle = 'rgba(0,0,0,.4)'
+    g.fillRect(x0, 0, 2, 256)
+    g.fillRect(x0 + 126, 0, 2, 256)
+    g.restore()
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 8
+  return t
+}
+
+/**
  * Triple-A Rocker-Kneipe coin-op tavern table hardware (in simulation space: x length, y width, z height):
  * - Dome-head aged-brass rivets flanking all 6 pocket castings
  * - Heavy forged-iron riveted corner L-brackets wrapping the outer cabinet frieze
@@ -1323,56 +1446,14 @@ function addDiveTableDetails(group: THREE.Group, t: Table, d: ReturnType<typeof 
     }
   }
 
-  // 6. Visible worn gaffer-tape / patched cushion wraps at the EXACT coordinates of `t.defects.deadSpots`
+  // 6. Old gaffer tape round the cushion where its rubber is dead (exactly at `t.defects.deadSpots`)
   if (t.defects?.deadSpots.length) {
-    const tapeMat = new THREE.MeshStandardMaterial({ name: 'dive-cushion-patch', color: 0x262624, roughness: 0.78, metalness: 0.05 })
-    const tapeGeos: THREE.BufferGeometry[] = []
-    for (const ds of t.defects.deadSpots) {
-      const seg = t.cushions[ds.seg]
-      if (!seg) continue
-      const len = ds.half * 2
-      if (ds.seg < 4) {
-        // long rail along x, cushion face at y = seg.a.y, outward is -seg.n.y
-        const sy = Math.sign(seg.a.y)
-        tapeGeos.push(
-          // worn gaffer-tape strip wrapping over the cushion nose & top bevel
-          new THREE.BoxGeometry(len, d.cushion * 0.72, 0.005).translate(ds.pos, seg.a.y + sy * d.cushion * 0.36, t.railH - 0.001),
-          new THREE.BoxGeometry(len, 0.005, t.physics.noseH * 0.65).translate(ds.pos, seg.a.y + sy * 0.001, t.physics.noseH * 0.72),
-        )
-      } else {
-        // short rail along y
-        const sx = Math.sign(seg.a.x)
-        tapeGeos.push(
-          new THREE.BoxGeometry(d.cushion * 0.72, len, 0.005).translate(seg.a.x + sx * d.cushion * 0.36, ds.pos, t.railH - 0.001),
-          new THREE.BoxGeometry(0.005, len, t.physics.noseH * 0.65).translate(seg.a.x + sx * 0.001, ds.pos, t.physics.noseH * 0.72),
-        )
-      }
-    }
-    if (tapeGeos.length) {
-      const patch = new THREE.Mesh(
-        tapeGeos.reduce((acc, g) => {
-          const clean = g.index ? g.toNonIndexed() : g
-          const p = clean.attributes.position!
-          const n = clean.attributes.normal!
-          const curP = (acc.attributes.position?.array as Float32Array | undefined) ?? new Float32Array(0)
-          const curN = (acc.attributes.normal?.array as Float32Array | undefined) ?? new Float32Array(0)
-          const nextP = new Float32Array(curP.length + p.array.length)
-          const nextN = new Float32Array(curN.length + n.array.length)
-          nextP.set(curP)
-          nextP.set(p.array as Float32Array, curP.length)
-          nextN.set(curN)
-          nextN.set(n.array as Float32Array, curN.length)
-          acc.setAttribute('position', new THREE.BufferAttribute(nextP, 3))
-          acc.setAttribute('normal', new THREE.BufferAttribute(nextN, 3))
-          g.dispose()
-          return acc
-        }, new THREE.BufferGeometry()),
-        tapeMat,
-      )
-      patch.name = 'dive-cushion-patches'
-      patch.receiveShadow = true
-      group.add(patch)
-    }
+    const tape = tapeGeometry(t)
+    const map = tapeTexture()
+    const m = new THREE.Mesh(tape, new THREE.MeshStandardMaterial({ name: 'dive-cushion-patch', color: map ? 0xffffff : 0x1d1e1c, map, roughness: 0.74, alphaTest: map ? 0.5 : 0, side: THREE.DoubleSide }))
+    m.name = 'dive-cushion-patches'
+    m.receiveShadow = true
+    group.add(m)
   }
 
   const addMerged = (name: string, list: THREE.BufferGeometry[], mat: THREE.Material) => {

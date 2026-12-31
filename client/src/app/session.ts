@@ -367,7 +367,7 @@ export function createSession(d: SessionDeps) {
     aim.setMin(minElevation({ ...w, balls }, 0, s.dir, undefined, { a: s.a, b: s.b }))
     const c = firstContact({ balls }, table, 0, s.dir, p)
     contact = c
-    guide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, s.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
+    guide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, s.dir, 3, table), ghost: c?.kind === 'ball' ? c.ghost : null }
     if (aim.blocked && !wasBlocked && canAim()) d.note('cueBlocked')
     // what the aim camera keeps clear of the HUD: the ghost ball and the object ball (debug &oldaim=1: the old fixed pose)
     rig.aim(p, s.dir, s.elev, d.oldAim ? undefined : c?.kind === 'ball' ? [c.ghost, c.ball] : [])
@@ -926,7 +926,7 @@ export function createSession(d: SessionDeps) {
       const w = shots.game.world
       const balls = w.balls.map((b) => (b.id === 0 ? { ...b, p: { x: p.x, y: p.y }, z: 0, potted: false } : b))
       const c = firstContact({ balls }, table, 0, remoteView.dir, p)
-      remoteGuide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, remoteView.dir), ghost: c?.kind === 'ball' ? c.ghost : null }
+      remoteGuide = { from: { x: p.x, y: p.y }, lines: guideLines(p, c, remoteView.dir, 3, table), ghost: c?.kind === 'ball' ? c.ghost : null }
       rig.aim(p, remoteView.dir, remoteView.elev, d.oldAim ? undefined : c?.kind === 'ball' ? [c.ghost, c.ball] : [])
     }
   }

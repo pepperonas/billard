@@ -110,9 +110,25 @@ export type GuideLines = {
 /**
  * The lines for a contact. After a ball hit the cue ball is shown going along the tangent (the stun approximation: no
  * follow or draw, which a guide cannot promise); a full-ball hit has none. After a cushion: the mirror reflection.
- * `contact` null (nothing hit): a straight line of `far` metres.
+ * `contact` null (nothing hit): a straight line of `far` metres. With `table` every line ends where its ball would meet
+ * a cushion (none is drawn through the rail).
  */
-export function guideLines(from: Vec2, contact: Contact | null, dir: Vec2, far = 3): GuideLines {
+export function guideLines(from: Vec2, contact: Contact | null, dir: Vec2, far = 3, table?: Table): GuideLines {
+  /** `v` from `p` on, no further than to the next cushion; null when the ball already lies against it. */
+  const upTo = (p: Vec2, v: Vec2): Vec2 | null => {
+    const want = Math.hypot(v.x, v.y)
+    let way = want
+    if (table && want > 0) {
+      way = Math.min(want, firstContact({ balls: [] }, table, -1, v, p)?.t ?? want)
+      // a pocket on the way ends it as well
+      for (const k of table.pockets) {
+        const b = ((k.c.x - p.x) * v.x + (k.c.y - p.y) * v.y) / want
+        const off = (k.c.x - p.x) ** 2 + (k.c.y - p.y) ** 2 - b * b
+        if (b > 0 && off < k.r * k.r) way = Math.min(way, b)
+      }
+    }
+    return way > 0.004 ? { x: (v.x / want) * way, y: (v.y / want) * way } : null
+  }
   const l = Math.hypot(dir.x, dir.y) || 1
   const d = { x: dir.x / l, y: dir.y / l }
   if (!contact) return { cuePath: [from, { x: from.x + d.x * far, y: from.y + d.y * far }] }
@@ -120,17 +136,21 @@ export function guideLines(from: Vec2, contact: Contact | null, dir: Vec2, far =
   if (contact.kind === 'cushion') {
     const k = 2 * (d.x * contact.normal.x + d.y * contact.normal.y)
     const r = { x: d.x - k * contact.normal.x, y: d.y - k * contact.normal.y }
-    return { cuePath: [from, g, { x: g.x + r.x * BOUNCE_LEN, y: g.y + r.y * BOUNCE_LEN }] }
+    const on = upTo({ x: g.x + contact.normal.x * 1e-5, y: g.y + contact.normal.y * 1e-5 }, { x: r.x * BOUNCE_LEN, y: r.y * BOUNCE_LEN })
+    return { cuePath: on ? [from, g, { x: g.x + on.x, y: g.y + on.y }] : [from, g] }
   }
   const nx = contact.ball.x - g.x
   const ny = contact.ball.y - g.y
   const nl = Math.hypot(nx, ny) || 1
   const n = { x: nx / nl, y: ny / nl }
-  const out: GuideLines = { cuePath: [from, g], objectDir: { x: n.x * OBJECT_LEN, y: n.y * OBJECT_LEN } }
+  const out: GuideLines = { cuePath: [from, g] }
+  const object = upTo(contact.ball, { x: n.x * OBJECT_LEN, y: n.y * OBJECT_LEN })
+  if (object) out.objectDir = object
   const k = d.x * n.x + d.y * n.y
   const tx = d.x - k * n.x
   const ty = d.y - k * n.y
   const tl = Math.hypot(tx, ty)
-  if (tl > MIN_TANGENT) out.cueAfter = { x: (tx / tl) * CUE_AFTER_LEN, y: (ty / tl) * CUE_AFTER_LEN }
+  const after = tl > MIN_TANGENT ? upTo(g, { x: (tx / tl) * CUE_AFTER_LEN, y: (ty / tl) * CUE_AFTER_LEN }) : null
+  if (after) out.cueAfter = after
   return out
 }
