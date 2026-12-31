@@ -1,0 +1,170 @@
+{
+ "total": 100,
+ "rack": [
+  {
+   "key": "firstStroke",
+   "de": [
+    "Angestoßen",
+    "Den ersten Stoß gespielt."
+   ],
+   "en": [
+    "Cue up",
+    "Played your first stroke."
+   ]
+  },
+  {
+   "key": "breakPot3",
+   "de": [
+    "Donnerschlag",
+    "Beim Anstoß drei Kugeln versenkt."
+   ],
+   "en": [
+    "Thunder break",
+    "Potted three balls on the break."
+   ]
+  },
+  {
+   "key": "soft10",
+   "de": [
+    "Samtpfote",
+    "10 Kugeln mit ganz sanftem Stoß versenkt."
+   ],
+   "en": [
+    "Velvet",
+    "Potted 10 balls with a very soft stroke."
+   ]
+  },
+  {
+   "key": "masse5",
+   "de": [
+    "Kurvenkünstler",
+    "5 Massé-Stöße versenkt."
+   ],
+   "en": [
+    "Curve artist",
+    "Potted 5 massé shots."
+   ]
+  },
+  {
+   "key": "maximum",
+   "de": [
+    "147",
+    "Das Maximum: ein Break von 147."
+   ],
+   "en": [
+    "147",
+    "The maximum: a break of 147."
+   ]
+  },
+  {
+   "key": "jump5",
+   "de": [
+    "Springer",
+    "5 Sprungstöße versenkt."
+   ],
+   "en": [
+    "Jumper",
+    "Potted 5 jump shots."
+   ]
+  },
+  {
+   "key": "bank10",
+   "de": [
+    "Bandenspieler",
+    "10 Kugeln über die Bande versenkt."
+   ],
+   "en": [
+    "Rail rider",
+    "Potted 10 bank shots."
+   ]
+  },
+  {
+   "key": "nightOwl",
+   "de": [
+    "Nachteule",
+    "Nach Mitternacht gespielt."
+   ],
+   "en": [
+    "Night owl",
+    "Played after midnight."
+   ]
+  },
+  {
+   "key": "combo10",
+   "de": [
+    "Kettenreaktion",
+    "10 Kombinationen versenkt."
+   ],
+   "en": [
+    "Chain reaction",
+    "Potted 10 combinations."
+   ]
+  },
+  {
+   "key": "draw10",
+   "de": [
+    "Rückläufer",
+    "10 Kugeln mit starkem Rückläufer versenkt."
+   ],
+   "en": [
+    "Draw",
+    "Potted 10 balls with strong draw."
+   ]
+  },
+  {
+   "key": "streak10",
+   "de": [
+    "Legende des Abends",
+    "10 Partien in Folge gewonnen."
+   ],
+   "en": [
+    "Legend of the night",
+    "Won 10 frames in a row."
+   ]
+  },
+  {
+   "key": "breakRun",
+   "de": [
+    "Break and Run",
+    "Vom Anstoß an die Partie ohne Unterbrechung gewonnen."
+   ],
+   "en": [
+    "Break and run",
+    "Won a frame from the break without leaving the table."
+   ]
+  },
+  {
+   "key": "century",
+   "de": [
+    "Century",
+    "Ein Break von 100 Punkten oder mehr."
+   ],
+   "en": [
+    "Century",
+    "A break of 100 or more."
+   ]
+  },
+  {
+   "key": "aiWins10",
+   "de": [
+    "Maschinenstürmer",
+    "10 Siege gegen den Computer."
+   ],
+   "en": [
+    "Machine breaker",
+    "Won 10 frames against the computer."
+   ]
+  },
+  {
+   "key": "ai3",
+   "de": [
+    "Profi geschlagen",
+    "Den Computer auf Profi besiegt."
+   ],
+   "en": [
+    "Pro beaten",
+    "Beat the computer on Pro."
+   ]
+  }
+ ]
+}

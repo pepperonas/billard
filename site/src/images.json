@@ -1,0 +1,581 @@
+{
+ "hero-wide": {
+  "w": 1600,
+  "h": 900,
+  "fallback": "hero-wide-1600.jpg",
+  "files": [
+   {
+    "file": "hero-wide-1280.avif",
+    "w": 1280,
+    "type": "image/avif"
+   },
+   {
+    "file": "hero-wide-1920.avif",
+    "w": 1920,
+    "type": "image/avif"
+   },
+   {
+    "file": "hero-wide-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "hero-tall": {
+  "w": 800,
+  "h": 880,
+  "fallback": "hero-tall-800.jpg",
+  "files": [
+   {
+    "file": "hero-tall-800.avif",
+    "w": 800,
+    "type": "image/avif"
+   },
+   {
+    "file": "hero-tall-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-0": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-0-256.webp",
+  "files": [
+   {
+    "file": "ball-0-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-0-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "foot": {
+  "w": 1600,
+  "h": 467,
+  "fallback": "foot-1600.jpg",
+  "files": [
+   {
+    "file": "foot-1280.avif",
+    "w": 1280,
+    "type": "image/avif"
+   },
+   {
+    "file": "foot-1920.avif",
+    "w": 1920,
+    "type": "image/avif"
+   },
+   {
+    "file": "foot-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "club-wide": {
+  "w": 1600,
+  "h": 800,
+  "fallback": "club-wide-1600.jpg",
+  "files": [
+   {
+    "file": "club-wide-900.avif",
+    "w": 900,
+    "type": "image/avif"
+   },
+   {
+    "file": "club-wide-1600.avif",
+    "w": 1600,
+    "type": "image/avif"
+   },
+   {
+    "file": "club-wide-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "miami-wide": {
+  "w": 1600,
+  "h": 800,
+  "fallback": "miami-wide-1600.jpg",
+  "files": [
+   {
+    "file": "miami-wide-900.avif",
+    "w": 900,
+    "type": "image/avif"
+   },
+   {
+    "file": "miami-wide-1600.avif",
+    "w": 1600,
+    "type": "image/avif"
+   },
+   {
+    "file": "miami-wide-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "dive-wide": {
+  "w": 1600,
+  "h": 800,
+  "fallback": "dive-wide-1600.jpg",
+  "files": [
+   {
+    "file": "dive-wide-900.avif",
+    "w": 900,
+    "type": "image/avif"
+   },
+   {
+    "file": "dive-wide-1600.avif",
+    "w": 1600,
+    "type": "image/avif"
+   },
+   {
+    "file": "dive-wide-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "club-fire": {
+  "w": 900,
+  "h": 720,
+  "fallback": "club-fire-900.jpg",
+  "files": [
+   {
+    "file": "club-fire-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "club-fire-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "club-chess": {
+  "w": 900,
+  "h": 720,
+  "fallback": "club-chess-900.jpg",
+  "files": [
+   {
+    "file": "club-chess-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "club-chess-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "miami-neon": {
+  "w": 900,
+  "h": 720,
+  "fallback": "miami-neon-900.jpg",
+  "files": [
+   {
+    "file": "miami-neon-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "miami-neon-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "miami-skyline": {
+  "w": 900,
+  "h": 720,
+  "fallback": "miami-skyline-900.jpg",
+  "files": [
+   {
+    "file": "miami-skyline-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "miami-skyline-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "dive-jukebox": {
+  "w": 900,
+  "h": 720,
+  "fallback": "dive-jukebox-900.jpg",
+  "files": [
+   {
+    "file": "dive-jukebox-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "dive-jukebox-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "dive-beer": {
+  "w": 900,
+  "h": 720,
+  "fallback": "dive-beer-900.jpg",
+  "files": [
+   {
+    "file": "dive-beer-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "dive-beer-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "snooker": {
+  "w": 1600,
+  "h": 800,
+  "fallback": "snooker-1600.jpg",
+  "files": [
+   {
+    "file": "snooker-900.avif",
+    "w": 900,
+    "type": "image/avif"
+   },
+   {
+    "file": "snooker-1600.avif",
+    "w": 1600,
+    "type": "image/avif"
+   },
+   {
+    "file": "snooker-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "strobe": {
+  "w": 1600,
+  "h": 600,
+  "fallback": "strobe-1600.jpg",
+  "files": [
+   {
+    "file": "strobe-900.avif",
+    "w": 900,
+    "type": "image/avif"
+   },
+   {
+    "file": "strobe-1600.avif",
+    "w": 1600,
+    "type": "image/avif"
+   },
+   {
+    "file": "strobe-2560.avif",
+    "w": 2560,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "return": {
+  "w": 900,
+  "h": 720,
+  "fallback": "return-900.jpg",
+  "files": [
+   {
+    "file": "return-600.avif",
+    "w": 600,
+    "type": "image/avif"
+   },
+   {
+    "file": "return-1200.avif",
+    "w": 1200,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "phone-de": {
+  "w": 780,
+  "h": 1600,
+  "fallback": "phone-de-780.jpg",
+  "files": [
+   {
+    "file": "phone-de-390.avif",
+    "w": 390,
+    "type": "image/avif"
+   },
+   {
+    "file": "phone-de-780.avif",
+    "w": 780,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "phone-en": {
+  "w": 780,
+  "h": 1600,
+  "fallback": "phone-en-780.jpg",
+  "files": [
+   {
+    "file": "phone-en-390.avif",
+    "w": 390,
+    "type": "image/avif"
+   },
+   {
+    "file": "phone-en-780.avif",
+    "w": 780,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "drop-1": {
+  "w": 480,
+  "h": 480,
+  "fallback": "drop-1-480.jpg",
+  "files": [
+   {
+    "file": "drop-1-320.avif",
+    "w": 320,
+    "type": "image/avif"
+   },
+   {
+    "file": "drop-1-640.avif",
+    "w": 640,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "drop-2": {
+  "w": 480,
+  "h": 480,
+  "fallback": "drop-2-480.jpg",
+  "files": [
+   {
+    "file": "drop-2-320.avif",
+    "w": 320,
+    "type": "image/avif"
+   },
+   {
+    "file": "drop-2-640.avif",
+    "w": 640,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "drop-3": {
+  "w": 480,
+  "h": 480,
+  "fallback": "drop-3-480.jpg",
+  "files": [
+   {
+    "file": "drop-3-320.avif",
+    "w": 320,
+    "type": "image/avif"
+   },
+   {
+    "file": "drop-3-640.avif",
+    "w": 640,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "drop-4": {
+  "w": 480,
+  "h": 480,
+  "fallback": "drop-4-480.jpg",
+  "files": [
+   {
+    "file": "drop-4-320.avif",
+    "w": 320,
+    "type": "image/avif"
+   },
+   {
+    "file": "drop-4-640.avif",
+    "w": 640,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "drop-5": {
+  "w": 480,
+  "h": 480,
+  "fallback": "drop-5-480.jpg",
+  "files": [
+   {
+    "file": "drop-5-320.avif",
+    "w": 320,
+    "type": "image/avif"
+   },
+   {
+    "file": "drop-5-640.avif",
+    "w": 640,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-1": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-1-256.webp",
+  "files": [
+   {
+    "file": "ball-1-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-1-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-3": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-3-256.webp",
+  "files": [
+   {
+    "file": "ball-3-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-3-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-6": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-6-256.webp",
+  "files": [
+   {
+    "file": "ball-6-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-6-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-8": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-8-256.webp",
+  "files": [
+   {
+    "file": "ball-8-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-8-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-10": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-10-256.webp",
+  "files": [
+   {
+    "file": "ball-10-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-10-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-13": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-13-256.webp",
+  "files": [
+   {
+    "file": "ball-13-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-13-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "ball-15": {
+  "w": 256,
+  "h": 256,
+  "fallback": "ball-15-256.webp",
+  "files": [
+   {
+    "file": "ball-15-128.avif",
+    "w": 128,
+    "type": "image/avif"
+   },
+   {
+    "file": "ball-15-256.avif",
+    "w": 256,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "face": {
+  "w": 800,
+  "h": 800,
+  "fallback": "face-800.jpg",
+  "files": [
+   {
+    "file": "face-560.avif",
+    "w": 560,
+    "type": "image/avif"
+   },
+   {
+    "file": "face-1120.avif",
+    "w": 1120,
+    "type": "image/avif"
+   }
+  ]
+ },
+ "break": {
+  "w": 1600,
+  "h": 800,
+  "fallback": "break-1600.jpg",
+  "files": [
+   {
+    "file": "break-800.avif",
+    "w": 800,
+    "type": "image/avif"
+   },
+   {
+    "file": "break-1600.avif",
+    "w": 1600,
+    "type": "image/avif"
+   }
+  ]
+ }
+}
