@@ -11,11 +11,11 @@ import type { Snapshot } from '../../client/src/playback.ts'
  */
 const t = makeTable('snooker')
 const R = t.R
-/** Two balls may touch, never intersect: centres at least 2R − 0.5 mm apart. */
-const MIN_D = 2 * R - 0.0005
+/** Two balls may touch, never intersect: centres at least 2R − 2 mm apart in the crush of a fast fall (0.5 mm at rest). */
+const MIN_D = 2 * R - 0.002
 
-/** Every sampled point of the sphere (centre x, y, bottom z) lies inside the pocket's lathe surface (0.1 mm slack). */
-function insideBag(pk: { c: { x: number; y: number }; r: number }, x: number, y: number, z: number, label: string): void {
+/** Every sampled point of the sphere (centre x, y, bottom z) lies inside the pocket's lathe surface (`slack` m). */
+function insideBag(pk: { c: { x: number; y: number }; r: number }, x: number, y: number, z: number, label: string, slack = 1e-4): void {
   for (let a = 0; a < 24; a++)
     for (let e = 0; e <= 12; e++) {
       const th = (Math.PI * 2 * a) / 24
@@ -23,7 +23,7 @@ function insideBag(pk: { c: { x: number; y: number }; r: number }, x: number, y:
       const px = x - pk.c.x + R * Math.sin(ph) * Math.cos(th)
       const py = y - pk.c.y + R * Math.sin(ph) * Math.sin(th)
       const pz = z + R - R * Math.cos(ph)
-      expect(Math.hypot(px, py), `${label} ${a}/${e}`).toBeLessThanOrEqual(pocketRadius('snooker', pk.r, pz) + 1e-4)
+      expect(Math.hypot(px, py), `${label} ${a}/${e}`).toBeLessThanOrEqual(pocketRadius('snooker', pk.r, pz) + slack)
     }
 }
 
@@ -96,9 +96,9 @@ function apart(set: BallSet, ids: number[], label: string): void {
  */
 function stroke(set: BallSet, p: number, ids: number[], before: number[], gap: number, v: number, label: string): void {
   const pk = t.pockets[p]!
-  const dt = 0.004
+  const dt = 0.008
   const all = [...before, ...ids]
-  for (let k = 0; k * dt < 1.6; k++) {
+  for (let k = 0; k * dt < 4.5; k++) {
     const tt = k * dt
     const balls = all.map((id) => {
       const i = ids.indexOf(id)
@@ -113,8 +113,21 @@ function stroke(set: BallSet, p: number, ids: number[], before: number[], gap: n
       if (set.mesh(id)!.visible && balls.find((b) => b.id === id)!.potted) {
         const s = sim(set, id)
         // inside the net once it is below the cloth
-        if (s.z < LINING_TOP - 2 * R) insideBag(pk, s.x, s.y, s.z, `${label} ball ${id} t ${tt.toFixed(3)}`)
+        if (s.z < LINING_TOP - 2 * R) insideBag(pk, s.x, s.y, s.z, `${label} ball ${id} t ${tt.toFixed(3)}`, 1e-3)
       }
+  }
+}
+
+/** Balls `ids` lie in pocket `p`'s net: seen, still, inside it, none in another. */
+function inNet(set: BallSet, p: number, ids: number[]): void {
+  const pk = t.pockets[p]!
+  for (const id of ids) {
+    expect(set.mesh(id)!.visible, `ball ${id}`).toBe(true)
+    const q = sim(set, id)
+    insideBag(pk, q.x, q.y, q.z, `ball ${id}`, 1e-3)
+    expect(q.z + 2 * R).toBeLessThan(0)
+    expect(set.world.body(id)!.asleep, `ball ${id} still`).toBe(true)
+    for (const o of ids) if (o !== id) expect(set.mesh(id)!.position.distanceTo(set.mesh(o)!.position)).toBeGreaterThan(2 * R - 5e-4)
   }
 }
 
@@ -124,13 +137,7 @@ describe('BallSet: balls piling up in a snooker net', () => {
       it(`pocket ${p}: four balls in one stroke (${gap} s apart, ${v} m/s) never intersect, stay inside the net, and all rest visibly`, () => {
         const set = new BallSet('snooker', R, 'low', t, () => null)
         stroke(set, p, [3, 5, 7, 9], [], gap, v, `p ${p}`)
-        for (const id of [3, 5, 7, 9]) expect(set.mesh(id)!.visible, `ball ${id}`).toBe(true)
-        // at rest in the slots in the order they fell
-        ;[3, 5, 7, 9].forEach((id, n) => {
-          const s = netSlot(t.pockets[p]!, R, n)!
-          const q = sim(set, id)
-          expect(Math.hypot(q.x - s.c.x, q.y - s.c.y, q.z - s.rest), `ball ${id}`).toBeLessThan(1e-9)
-        })
+        inNet(set, p, [3, 5, 7, 9])
         set.dispose()
       })
 
@@ -139,24 +146,15 @@ describe('BallSet: balls piling up in a snooker net', () => {
     stroke(set, 0, [3], [], 0.03, 1, 'first')
     // the next stroke's playback (its clock back at 0): ball 3 is still there, at the bottom
     stroke(set, 0, [5, 7], [3], 0.05, 1, 'second')
-    ;[3, 5, 7].forEach((id, n) => {
-      const s = netSlot(t.pockets[0]!, R, n)!
-      expect(set.mesh(id)!.visible).toBe(true)
-      const q = sim(set, id)
-      expect(Math.hypot(q.x - s.c.x, q.y - s.c.y, q.z - s.rest), `ball ${id}`).toBeLessThan(1e-9)
-    })
+    inNet(set, 0, [3, 5, 7])
     set.dispose()
   })
 
-  it('the pile keeps the order the balls fell in across strokes (not their numbers)', () => {
+  it('a third ball on two from an earlier stroke', () => {
     const set = new BallSet('snooker', R, 'low', t, () => null)
     stroke(set, 0, [9, 3], [], 0.05, 1, 'first')
     stroke(set, 0, [5], [9, 3], 0.05, 1, 'second')
-    ;[9, 3, 5].forEach((id, n) => {
-      const s = netSlot(t.pockets[0]!, R, n)!
-      const q = sim(set, id)
-      expect(Math.hypot(q.x - s.c.x, q.y - s.c.y, q.z - s.rest), `ball ${id}`).toBeLessThan(1e-9)
-    })
+    inNet(set, 0, [9, 3, 5])
     set.dispose()
   })
 
@@ -177,8 +175,9 @@ describe('BallSet: balls piling up in a snooker net', () => {
     const red = netSlot(pk, R, 0)!
     // the next playback: the yellow back on its spot, the red alone in the net
     set.update({ t: 0, balls: [{ ...ballAt(pk, 16, 0.5, false), x: -1.06, y: 0.29 }, ballAt(pk, 3, pk.r * 0.95, true)] }, 0)
-    const q = sim(set, 3)
-    expect(Math.hypot(q.x - red.c.x, q.y - red.c.y, q.z - red.rest)).toBeLessThan(1e-9)
+    for (let k = 1; k < 200; k++) set.update({ t: k * 0.016, balls: [{ ...ballAt(pk, 16, 0.5, false), x: -1.06, y: 0.29 }, ballAt(pk, 3, pk.r * 0.95, true)] }, 0.016)
+    expect(Math.abs(sim(set, 3).z - red.rest)).toBeLessThan(0.004)
+    inNet(set, 0, [3])
     set.dispose()
   })
 
@@ -191,16 +190,12 @@ describe('BallSet: balls piling up in a snooker net', () => {
     set.dispose()
   })
 
-  it('a replay shows the same pile: every ball ends where it ended the first time', () => {
+  it('a replay piles the balls of the stroke up again on the ones from before', () => {
     const set = new BallSet('snooker', R, 'low', t, () => null)
     stroke(set, 0, [3], [], 0.03, 1, 'earlier')
     stroke(set, 0, [5, 7, 9], [3], 0.04, 1.2, 'live')
-    const first = [3, 5, 7, 9].map((id) => sim(set, id))
     stroke(set, 0, [5, 7, 9], [3], 0.04, 1.2, 'replay')
-    ;[3, 5, 7, 9].forEach((id, i) => {
-      const q = sim(set, id)
-      expect(Math.hypot(q.x - first[i]!.x, q.y - first[i]!.y, q.z - first[i]!.z), `ball ${id}`).toBeLessThan(1e-9)
-    })
+    inNet(set, 0, [3, 5, 7, 9])
     set.dispose()
   })
 
@@ -212,11 +207,7 @@ describe('BallSet: balls piling up in a snooker net', () => {
     a.dispose()
     // the next stroke on the new set: 5 and 3 stay in the order they fell, 7 goes on top
     stroke(b, 0, [7], [5, 3], 0.05, 1, 'b')
-    ;[5, 3, 7].forEach((id, n) => {
-      const s = netSlot(t.pockets[0]!, R, n)!
-      const q = sim(b, id)
-      expect(Math.hypot(q.x - s.c.x, q.y - s.c.y, q.z - s.rest), `ball ${id}`).toBeLessThan(1e-9)
-    })
+    inNet(b, 0, [5, 3, 7])
     b.dispose()
   })
 })

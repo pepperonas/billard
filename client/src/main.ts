@@ -7,7 +7,11 @@ import { updateLamp } from './render/lighting.ts'
 import { roomReady } from './render/room-env.ts'
 import { roomFadeMaterials, updateRoomOccluders } from './render/room-fade.ts'
 import { useOldPockets } from './render/table-geom.ts'
-import { useFlatNet, useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
+import { useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
+import { cueAxis, type CueView } from './render/cue.ts'
+import type { PintView } from './render/pint.ts'
+import { BUTT_D, CUE_LENGTH, TIP_D } from './input/aim.ts'
+import { useLoosePockets } from './render/pocket-world.ts'
 import { createStageLife } from './app/stage-life.ts'
 import { installDebug } from './app/debug.ts'
 import { bindCameraKey, bindCheatKey, bindCheatSwipe, bindGuideKey, bindHelpKey, createHud } from './app/hud.ts'
@@ -46,7 +50,7 @@ import { txt } from './ui/retext.ts'
 import { createPadUi } from './app/pad-ui.ts'
 import type { PadVendor } from './input/pad-nav.ts'
 import { NO_INTENTS } from './input/intents.ts'
-import { RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthConfig, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
+import { PINT_RUMBLE, RUMBLE_ACTIVATE, scaleRumble, StealthCheat, stealthConfig, stealthLensEnabled, stealthRumbleEnabled } from './input/stealth-cheat.ts'
 import { bindSettingsHold } from './ui/stealth-settings.ts'
 import { clearLiveState, loadLiveState, saveLiveState } from './app/persist.ts'
 import { installNativeBridge } from './app/native-bridge.ts'
@@ -80,7 +84,9 @@ useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
 useNoReturn(params.get('debug') === '1' && params.get('noreturn') === '1')
 // debug `&oldfade=1`: a potted pool ball fades out in the hole instead of darkening (the e2e check's broken variant)
 useOldFade(params.get('debug') === '1' && params.get('oldfade') === '1')
-useFlatNet(params.get('debug') === '1' && params.get('flatnet') === '1')
+/** Debug `&stillpint=1` (the e2e check's broken variant): the cue passes through the tavern's pint. */
+const stillPint = params.get('debug') === '1' && params.get('stillpint') === '1'
+useLoosePockets(params.get('debug') === '1' && params.get('flatnet') === '1')
 placementDebug.floatCue = params.get('debug') === '1' && params.get('floatcue') === '1'
 const { kind: tableParam, freezeAt, view, demo, guides: guidesParam, guidesGiven, direct, ai: aiParam, online: onlineParam, room: roomParam } = readParams(params)
 const { renderer, auto, sharpness } = createRenderer(canvas, params, () => {
@@ -271,9 +277,11 @@ const stealthPlayerKey = (): string | null => {
   if (s.shots.game.rules.phase === 'over') return null
   return `p${s.shots.game.rules.turn}`
 }
+/** The table at the start: the one asked for in the address, else (the start menu) the game played last. */
+const firstKind: GameKind = menuUp && !params.has('table') && settings.last ? settings.last.kind : tableParam === 'pool' ? '8ball' : 'snooker'
 const host = createGameHost({
   scene: { renderer, scene, camera },
-  kind: tableParam === 'pool' ? '8ball' : 'snooker',
+  kind: firstKind,
   location: settings.location,
   level: auto.level,
   session: (t, mode, seed, eightRules) => ({
@@ -489,7 +497,7 @@ if (held && (roomParam === null || roomParam === held)) {
   host.session.restoreState(restored.game, restored.pots, restored.trainPots, restored.aim)
   setCam(vw.chosen)
   hud.update()
-} else if (menuUp && !isNativeApp) flow.openStart(tableParam === 'snooker' ? 'snooker' : '8ball', roomParam ?? undefined)
+} else if (menuUp && !isNativeApp) flow.openStart(firstKind, roomParam ?? undefined)
 if (canPersist) {
   window.addEventListener('pagehide', persistNow)
   window.addEventListener('beforeunload', persistNow)
@@ -621,10 +629,9 @@ function frame(now: number): void {
   const st = stage()
   if (played || session.interactive) {
     showBalls(st.balls, step)
-    // a quiet roll for each ball that sets off into the ball return
-    for (let n = st.balls.takeStarts(); n > 0; n--) audio.sink.returnRoll()
-    // a dull knock where a potted ball hits the back of the pocket or lands (on the playback clock: slow motion, replays)
-    for (const th of st.balls.takeThuds()) audio.sink.thud(th.speed, th.soft)
+    // what the potted balls hit and roll over on their way (on the playback clock: slow motion, replays)
+    for (const k of st.balls.takeKnocks()) audio.sink.knock(k.kind, k.speed)
+    audio.sink.under(st.balls.world.gullySpeed(), st.balls.world.traySpeed())
   }
   const cv = view === null ? session.cueView() : null
   st.cue.pose(cv)
@@ -660,8 +667,7 @@ function frame(now: number): void {
   const prep = host.ts.levels.preparing
   if (prep) {
     showBalls(prep.balls, step)
-    prep.balls.takeStarts()
-    prep.balls.takeThuds()
+    prep.balls.takeKnocks()
   }
   if (view === null) {
     const a = host.session.action()
@@ -697,12 +703,28 @@ function frame(now: number): void {
     const sloshImpulse = curStrikes > lastStrikes ? 0.5 + Math.min(0.85, host.session.lastStroke()?.power ?? 0.6) : 0
     lastStrikes = curStrikes
     if (!reduced) (stage().table.userData.update as ((d: number, c: typeof camera, imp?: number) => void) | undefined)?.(dt, camera, sloshImpulse)
+    knockPint(dt, cv)
     post.render()
     frames++
   }
   if (frames > 0) loading.firstFrame()
   nativeBridge?.tick(now)
   requestAnimationFrame(frame)
+}
+/** The tavern's pint (easter egg): the cue can knock it over; what happens to it is heard and felt. */
+function knockPint(dt: number, cv: CueView | null): void {
+  const pint = stage().table.userData.pint as PintView | undefined
+  if (!pint) return
+  const at = cv && !stillPint ? cueAxis(cv, host.ts.table.R) : null
+  pint.world.update(dt, at && { tip: at.tip, axis: at.toButt, length: CUE_LENGTH, r0: TIP_D / 2, r1: BUTT_D / 2 })
+  pint.update(dt)
+  for (const e of pint.world.takeEvents()) {
+    audio.sink.glass(e.kind, e.speed)
+    const felt = PINT_RUMBLE[e.kind]
+    if (!felt) continue
+    pad.rumble(felt)
+    if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(e.kind === 'smash' ? [180, 40, 320] : felt.duration)
+  }
 }
 const nativeBridge = isNativeApp
   ? installNativeBridge({

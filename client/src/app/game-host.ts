@@ -1,3 +1,4 @@
+import { refillPint } from '../render/pint-world.ts'
 import { stageReady } from './stage.ts'
 import type { EightRules, GameKind } from '../../../shared/game/index.ts'
 import { createSession, type Mode, type Session, type SessionDeps } from './session.ts'
@@ -51,6 +52,7 @@ export function createGameHost(o: {
         ts = buildTableScene(o.scene, kind, ts.levels.preparing?.q ?? ts.levels.level, loc)
         disposeTableScene(old, ts)
       }
+      refillPint(ts.table)
       session.dispose()
       seed = (seed + 1) >>> 0
       session = createSession(o.session(ts, mode, seed, rules))

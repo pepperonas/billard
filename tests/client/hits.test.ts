@@ -71,7 +71,7 @@ describe('the same event always gets the same seed (offline renders compare two 
 describe('the built hits', () => {
   it('files.json lists clips for every kind it names, softest first, and every clip exists', () => {
     const f = JSON.parse(readFileSync('client/public/assets/hit/files.json', 'utf8')) as Record<string, { file: string; level: number }[]>
-    for (const k of ['cue', 'ball', 'cushion', 'pocket', 'pocketSnooker', 'returnRoll']) expect(f[k]?.length).toBeGreaterThan(0)
+    for (const k of ['cue', 'ball', 'cushion', 'pocket', 'pocketSnooker', 'returnRoll', 'smash']) expect(f[k]?.length).toBeGreaterThan(0)
     for (const [k, list] of Object.entries(f)) {
       expect(HIT_KINDS).toContain(k)
       for (let i = 1; i < list.length; i++) expect(list[i]!.level).toBeGreaterThanOrEqual(list[i - 1]!.level)

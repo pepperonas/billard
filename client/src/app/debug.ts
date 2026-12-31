@@ -1,3 +1,4 @@
+import type { PintView } from '../render/pint.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { DefaultLoadingManager, Vector3, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
@@ -214,6 +215,11 @@ export function installDebug(d: DebugDeps): Debug {
       },
       /** The table's pockets (sim: centre, capture radius) and, on pool, the ball return's slots (`troughFor`). */
       pockets: () => d.table().pockets.map((p) => ({ x: p.c.x, y: p.c.y, r: p.r })),
+      /** The tavern's pint: standing, loose or broken, the beer left in it (0–1), its pieces; null in the other rooms. */
+      pint: () => {
+        const w = (d.stage().table.userData.pint as PintView | undefined)?.world
+        return w ? { phase: w.phase, beer: w.volume / 1.75e-4, shards: w.shards.length } : null
+      },
       troughSlots: () => (d.table().kind === 'pool' ? troughFor(d.table(), d.table().R).slots.map((s) => ({ ...s })) : null),
       /**
        * Where ball `id`'s mesh is drawn now in sim space (x, y on the cloth, z = height of its bottom above the cloth),

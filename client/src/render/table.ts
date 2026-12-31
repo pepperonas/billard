@@ -28,6 +28,8 @@ import {
   tableSides,
 } from './table-geom.ts'
 import { brushedTexture, loadSurface, netTexture } from './textures.ts'
+import { buildPint } from './pint.ts'
+import { bootExit, bootFloor, doorHalf } from './pocket-world.ts'
 import { trayBuild, trayEnds, troughFloor, troughFor } from './ball-return.ts'
 import type { Location } from './room.ts'
 
@@ -612,7 +614,11 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net' | 'underside', Geo>, 
   }))
   geo.leather.grid(rollRows, { hint: { x: 0, y: 0, z: 1 } })
 
-  // the bag (pool: a deep, dark tube; see `pocketBag`)
+  if (pool && !oldPocketsOn()) {
+    addBoot(geo.net, t, c, r, bottom, dt.lathe)
+    return
+  }
+  // the bag (snooker's net; see `pocketBag`)
   const a0 = Math.atan2(cols[0]!.y - c.y, cols[0]!.x - c.x)
   const nrows = bag.map(([sc, z]) => {
     const ring: P3[] = []
@@ -623,6 +629,43 @@ function addPocket(geo: Record<'cloth' | 'leather' | 'net' | 'underside', Geo>, 
     return ring
   })
   geo.net.grid(nrows, { hint: { x: -Math.cos(a0), y: -Math.sin(a0), z: 0 } })
+}
+
+/**
+ * Pool: the boot under a pocket, as the solver has it (pocket-world.ts): a dark tube from the leather down to a floor
+ * that falls towards its opening, and there a short channel leading the ball in under the rail, out of the light.
+ */
+function addBoot(g: Geo, t: Table, c: Vec2, r: number, bottom: number, lathe: number): void {
+  const e = bootExit(c, t)
+  const half = 1.3 * t.R
+  const phi = doorHalf(r, t.R)
+  const aE = Math.atan2(e.y, e.x)
+  const at = (along: number, side: number, z: number): P3 => ({ x: c.x + along * e.x - side * e.y, y: c.y + along * e.y + side * e.x, z })
+  const down = { x: 0, y: 0, z: 1 }
+  // the tube, open where the channel begins
+  const wall: P3[][] = [[], []]
+  for (let k = 0; k <= lathe; k++) {
+    const a = phi + ((2 * Math.PI - 2 * phi) * k) / lathe
+    const along = r * Math.cos(a)
+    wall[0]!.push(at(along, r * Math.sin(a), bottom))
+    wall[1]!.push(at(along, r * Math.sin(a), bootFloor(along)))
+  }
+  g.grid(wall, { hint: { x: -Math.cos(aE + phi), y: -Math.sin(aE + phi), z: 0 } })
+  // its floor
+  g.grid([1, 0.5, 0.02].map((s) => {
+    const ring: P3[] = []
+    for (let k = 0; k <= lathe; k++) {
+      const a = (2 * Math.PI * k) / lathe
+      ring.push(at(s * r * Math.cos(a), s * r * Math.sin(a), bootFloor(s * r * Math.cos(a))))
+    }
+    return ring
+  }), { hint: down })
+  // the channel
+  const x0 = r * Math.cos(phi)
+  const x1 = r + 2.4 * t.R
+  const section = (x: number): P3[] => [at(x, -half, bottom), at(x, -half, bootFloor(x)), at(x, half, bootFloor(x)), at(x, half, bottom), at(x, -half, bottom)]
+  g.grid([section(x0), section(x1)], { hint: { x: -e.y, y: e.x, z: 0 }, sharpCols: [true, true, true, true, true] })
+  g.grid([[at(x1, -half, bottom), at(x1, half, bottom)], [at(x1, -half, bootFloor(x1)), at(x1, half, bootFloor(x1))]], { hint: { x: -e.x, y: -e.y, z: 0 } })
 }
 
 /**
@@ -1124,66 +1167,12 @@ function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeo
     }
   }
 
-  // --- 2. Grungy, foam-laced pint glass on stained coaster with sloshing beer (x = -0.50) -------------------
-  const px = -0.5
-  const pz = railZ
-  const pintGroup = new THREE.Group()
-  pintGroup.name = 'rail-pint'
-  pintGroup.position.set(px, railY, pz)
-  props.add(pintGroup)
+  // --- 2. The pint on its coaster: a real glass of real beer (pint-world.ts) ------------------------------------
+  const pint = buildPint(props, t, q, { wall: divePintGlassTexture(), coaster: diveCoasterTexture() })
+  tableGroup.userData.pint = pint
 
-  // stained cardboard coaster (slightly crooked)
-  const coaster = new THREE.Mesh(
-    new THREE.BoxGeometry(0.082, 0.0024, 0.082).rotateY(0.18).translate(0, 0.0012, 0),
-    new THREE.MeshStandardMaterial({ name: 'beer-coaster', color: 0xffffff, map: diveCoasterTexture(), roughness: 0.95 }),
-  )
-  pintGroup.add(coaster)
-
-  // heavy clear glass bottom + grungy foam-laced tapered glass wall
-  const glassBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.026, 0.025, 0.015, 20).translate(0, 0.0024 + 0.0075, 0),
-    new THREE.MeshPhysicalMaterial({ name: 'pint-base', color: 0xd6d2c6, transparent: true, opacity: 0.46, roughness: 0.1, clearcoat: 1, depthWrite: false }),
-  )
-  const glassWall = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0355, 0.0255, 0.132, 22, 1, true).translate(0, 0.0024 + 0.066, 0),
-    new THREE.MeshPhysicalMaterial({
-      name: 'pint-grunge-glass',
-      color: 0xffffff,
-      map: divePintGlassTexture(),
-      transparent: true,
-      opacity: 0.56,
-      roughness: 0.16,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.12,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  )
-  glassWall.renderOrder = 2
-
-  // golden-amber beer body filling ~58% of the glass
-  const beerMat = new THREE.MeshPhysicalMaterial({ name: 'rail-beer', color: 0xa4540c, roughness: 0.09, clearcoat: 0.95, emissive: 0x321402, emissiveIntensity: 0.12 })
-  const foamMat = new THREE.MeshStandardMaterial({ name: 'rail-foam', color: 0xe6dac0, roughness: 0.92 })
-  const beerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.0305, 0.0242, 0.064, 18).translate(0, 0.017 + 0.032, 0), beerMat)
-
-  // sloshing top liquid surface + uneven creamy foam head (pivoted at the liquid surface!)
-  const sloshPivot = new THREE.Group()
-  sloshPivot.name = 'beer-slosh'
-  sloshPivot.position.set(0, 0.017 + 0.064, 0)
-  const beerTop = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.0302, 0.006, 18), beerMat)
-  const foamHead = new THREE.Mesh(new THREE.CylinderGeometry(0.0314, 0.0308, 0.013, 18).translate(0, 0.0085, 0), foamMat)
-  // uneven organic foam crests on top
-  const foamCrest = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 6).scale(1.5, 0.28, 1.1).translate(0.006, 0.015, -0.004), foamMat)
-  sloshPivot.add(beerTop, foamHead, foamCrest)
-
-  pintGroup.add(glassBase, beerBody, sloshPivot, glassWall)
-
-  // --- Per-frame animation: cigarette burn-down, ember pulse, rising smoke & damped beer slosh --------------
+  // --- Per-frame animation: cigarette burn-down, ember pulse, rising smoke --------------
   let elapsed = 0
-  let sloshX = 0
-  let sloshZ = 0
-  let velX = 0
-  let velZ = 0
   const emberWorld = new THREE.Vector3()
   const localEmber = new THREE.Vector3()
   const coolSmoke = new THREE.Color(0xb8c8dc)
@@ -1191,25 +1180,8 @@ function addDiveRailProps(tableGroup: THREE.Group, t: Table, d: ReturnType<typeo
 
   const update = (dt: number, cam?: THREE.Camera, impulse = 0) => {
     elapsed += dt
-    // 1. Trigger beer slosh impulse on cue strike!
-    if (impulse > 0) {
-      const ang = elapsed * 7.3 + 0.6
-      const kick = Math.min(2.6, 0.9 + impulse * 1.4)
-      velX += Math.cos(ang) * kick
-      velZ += Math.sin(ang) * kick
-    }
-    // 2. Damped harmonic spring-pendulum slosh physics (realistic ~3 Hz pint slosh)
-    const step = Math.min(0.05, Math.max(0, dt))
-    const k = 340
-    const damp = 2.6
-    velX += (-k * sloshX - damp * velX) * step
-    velZ += (-k * sloshZ - damp * velZ) * step
-    sloshX = Math.max(-0.24, Math.min(0.24, sloshX + velX * step))
-    sloshZ = Math.max(-0.24, Math.min(0.24, sloshZ + velZ * step))
-    sloshPivot.rotation.x = sloshX
-    sloshPivot.rotation.z = sloshZ
-    sloshPivot.position.y = 0.081 + (Math.abs(sloshX) + Math.abs(sloshZ)) * 0.008
-
+    // the stroke shakes the table: the beer swings
+    if (impulse > 0) pint.world.shake(Math.min(2.6, 0.9 + impulse * 1.4))
     // 3. Slowly burning-down cigarette (~140s full burn cycle, then fresh)
     const burn = (elapsed * 0.0045) % 0.72
     const paperLen = Math.max(0.012, fullPaperLen * (1 - burn))

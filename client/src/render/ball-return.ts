@@ -14,14 +14,12 @@ export interface Trough {
   dir: Vec2
 }
 
-/** Upper bound in seconds for the full run including rebound. */
-export const RETURN_TIME = 1.0
 /** Slots every trough offers: 15 object balls + the cue ball. */
 export const MIN_SLOTS = 16
 /** Gap between neighbouring balls (m). */
 const GAP = 0.001
 /** Fall of the tray floor per metre of run, toward the far end. */
-const SLOPE = 0.01
+const SLOPE = 0.018
 /** A ball's top at the far end lies this far below the rail top: the tray hangs just under the rail. */
 const BELOW_RAIL = 0.03
 
@@ -93,41 +91,15 @@ export function troughBounds(tr: Trough, R: number): P3[] {
   ]
 }
 
-export interface ReturnPose {
-  x: number
-  y: number
-  z: number
-  roll: number
-  hit: number
-  impact: number
-  done: boolean
-}
-
-// A solid sphere rolls down the 1% grade. The lined channel dissipates
-// energy in both directions. Speeds in m/s, effective rolling resistance in m/s².
-export const ENTRY_SPEED = 1.06
-const DOWN = (5 / 7) * 9.81 * SLOPE / Math.hypot(1, SLOPE)
-const DRAG = 0.045
-
-export function returnPose(tr: Trough, n: number, t: number, reduced: boolean): ReturnPose {
-  const s = tr.slots[n]
-  if (!s) throw new RangeError(`ball return: no slot ${n}`)
-  const e = tr.entry
-  const dist = Math.hypot(s.x - e.x, s.y - e.y, s.z - e.z)
-  const a = DOWN - DRAG
-  const impact = Math.sqrt(ENTRY_SPEED ** 2 + 2 * a * dist)
-  const hit = 2 * dist / (impact + ENTRY_SPEED)
-  const age = Math.max(0, t)
-  let roll = ENTRY_SPEED * age + 0.5 * a * age ** 2
-  if (age >= hit || reduced) {
-    // The impact reverses translation while topspin persists. Sliding
-    // friction (mu ~0.18) brings the ball back into damped contact.
-    const back = impact * (n === 0 ? 0.09 : 0.065)
-    const grip = DOWN + 0.18 * 9.81
-    const u = age - hit
-    if (reduced || u >= 2 * back / grip) return { ...s, hit, impact, roll: dist, done: true }
-    roll = dist - back * u + 0.5 * grip * u * u
-  }
-  const f = roll / dist
-  return { hit, impact, x: e.x + (s.x - e.x) * f, y: e.y + (s.y - e.y) * f, z: e.z + (s.z - e.z) * f, roll, done: false }
+/**
+ * Where the n-th ball of a full row comes to rest (its centre's height is `z` + R): the tray is wider than a ball, so
+ * the row lies staggered, each ball leaning on the wall across from the one before — what the solver (pocket-world.ts)
+ * arrives at as well.
+ */
+export function trayRest(tr: Trough, R: number, n: number): P3 {
+  const lean = trayBuild(R).half - R
+  const end = tr.slots[0]!
+  const pitch = Math.sqrt(4 * R * R - 4 * lean * lean) + 0.0002
+  const y = trayEnds(tr, R).farIn - R - n * pitch
+  return { x: end.x + (n % 2 === 0 ? -lean : lean), y, z: troughFloor(tr, y) }
 }

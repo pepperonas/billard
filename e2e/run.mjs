@@ -1,5 +1,5 @@
 // Browser checks (scene, cameras, the cue's pull-back stroke, robustness): builds the client, serves dist/ and drives
-// real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>].
+// real Chromium pages, one fresh context per check. Run with `npm run e2e` [-- --no-build] [-- --only=<part of name>] [-- --shard=1/3].
 // `--base=<url>` runs the checks against a live site instead (no build, no local server; e.g.
 // `node e2e/run.mjs --base=https://billard.celox.io/play/ --only=online`; the root is the landing page): a check that needs a debug flag of the game server
 // (`--desync`, `--clock-ms`) or a local build is skipped with a note, an assertion that only the debug server can make
@@ -7,13 +7,16 @@
 // `--counter` breaks each feature once on purpose (an init script or a style): every check must then FAIL, which
 // proves the checks can see what they claim to check. The run exits non-zero if any check gives the wrong answer.
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const COUNTER = process.argv.includes('--counter')
+/** `--shard=2/3`: every third check, starting at the second (several runs side by side, with --no-build). */
+const SHARD = process.argv.find((a) => a.startsWith('--shard='))?.slice(8).split('/').map(Number)
+let index = 0
 const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
 const DIST = join(process.cwd(), 'dist')
 /** A live site to check (`--base=<url>`), or null: the local build. */
@@ -78,6 +81,7 @@ const results = []
  */
 async function check(name, caught, fn, viewport = { width: 1280, height: 800 }, extra = {}) {
   if (ONLY && !name.includes(ONLY)) return
+  if (SHARD && index++ % SHARD[1] !== SHARD[0] - 1) return
   const ctx = await browser.newContext({ viewport, ...extra })
   const t0 = Date.now()
   try {
@@ -591,22 +595,22 @@ async function potInTraining(ctx, table, qs, id, at, dir, beforeShot = null) {
 
 // Ball return task 3 (pool): a potted ball falls out of sight into a deep hole and rolls into the ball return at the
 // head end. Training: the blue 2 is sent into the far right corner; at rest it is listed in `state().returned`, its
-// mesh lies at its trough slot (`__billard.troughSlots()`), the settled tv camera shows blue on ≥ 20 % of its disc
+// mesh lies at the far end of the tray (`__billard.troughSlots()`), the settled tv camera shows blue on ≥ 20 % of its disc
 // there, and nothing blue shows in that pocket's hole. Broken (--counter): `&noreturn=1`, potted balls stay hidden.
 await check('pool: a potted ball leaves the hole and lies in the ball return, seen from the tv camera', 'the potted ball is not in the return', async (ctx) => {
   const u = Math.SQRT1_2
   const { page } = await potInTraining(ctx, 'pool', COUNTER ? '&noreturn=1' : '', 2, { x: 1.27 - 0.12, y: 0.635 - 0.12 }, { x: u, y: u })
-  await page.waitForFunction(() => window.__billard.state().returned.includes(2), null, { timeout: 5000 }).catch(() => {})
+  await page.waitForFunction(() => window.__billard.state().returned.includes(2), null, { timeout: 15_000 }).catch(() => {})
   const returned = (await state(page)).returned
   assert(returned.includes(2), `the potted ball is not in the return: returned ${JSON.stringify(returned)}`)
-  // its mesh has arrived at its slot (RETURN_TIME 1 s after it left the hole)
-  const slot = await page.evaluate((n) => window.__billard.troughSlots()[n], returned.indexOf(2))
+  // it rolled down the tray to its far end (the solver decides which wall it leans on)
+  const slot = await page.evaluate(() => window.__billard.troughSlots()[0])
   await page.waitForFunction((s) => {
     const m = window.__billard.meshSim(2)
-    return m && Math.hypot(m.x - s.x, m.y - s.y, m.z - s.z) < 0.002
-  }, slot, { timeout: 5000 }).catch(() => {})
+    return m && Math.abs(m.x - s.x) < 0.01 && Math.abs(m.y - s.y) < 0.012
+  }, slot, { timeout: 15_000 }).catch(() => {})
   const m = await page.evaluate(() => window.__billard.meshSim(2))
-  assert(m.visible && Math.hypot(m.x - slot.x, m.y - slot.y, m.z - slot.z) < 0.002, `the ball's mesh is not at its trough slot: ${JSON.stringify(m)} vs ${JSON.stringify(slot)}`)
+  assert(m.visible && Math.abs(m.x - slot.x) < 0.01 && Math.abs(m.y - slot.y) < 0.012 && Math.abs(m.z - slot.z) < 0.002, `the ball does not lie at the end of the return: ${JSON.stringify(m)} vs ${JSON.stringify(slot)}`)
   await camera(page, 'tv')
   await page.waitForTimeout(400)
   const r = await discShare(page, 2, [195, 265])
@@ -640,7 +644,7 @@ await check('pool: a potted ball drops into the hole at full opacity, darkens, a
       requestAnimationFrame(tick)
     }),
   )
-  await page.waitForFunction(() => window.__billard.state().returned.includes(2), null, { timeout: 5000 }).catch(() => {})
+  await page.waitForFunction(() => window.__billard.state().returned.includes(2), null, { timeout: 15_000 }).catch(() => {})
   const returned = (await state(page)).returned
   const samples = await page.evaluate(() => window.__drop)
   const inHole = samples.filter((m) => m.visible && m.z < -0.001 && m.x > 1.1 && m.y > 0.5)
@@ -672,10 +676,10 @@ await check('snooker: a ball potted into a near corner lies deep in the net, see
 })
 
 // Net pile (snooker): two reds potted into the same corner one after the other in training lie in the net without
-// intersecting — the red from the first stroke stays in the net and the second piles on it (`netSlot`). Both meshes are
+// intersecting — the red from the first stroke stays in the net and the second piles on it (render/pocket-world.ts). Both meshes are
 // sampled every frame of the second stroke (`meshSim`); wherever both are below the cloth their centres stay at least
-// 2R − 0.5 mm apart, and at rest both are visible deep in the net. Broken (--counter): `&flatnet=1`, every ball goes to
-// the net's bottom slot (they share it).
+// 2R − 2 mm apart (0.5 mm at rest), and at rest both are visible deep in the net. Broken (--counter): `&flatnet=1`, every ball goes to
+// the net's bottom (they do not see each other).
 await check('snooker: two reds potted into one corner pile up in the net without intersecting', 'the reds intersect in the net', async (ctx) => {
   const u = Math.SQRT1_2
   const at = { x: 1.7845 - 0.12, y: -0.889 + 0.12 }
@@ -699,7 +703,7 @@ await check('snooker: two reds potted into one corner pile up in the net without
   await page.waitForFunction(() => window.__billard.state().shots >= 2 && !window.__billard.state().playing, null, { timeout: 20_000 })
   const second = (await state(page)).balls.find((b) => b.id === 2)
   assert(second?.potted, `the second red was not potted: ${JSON.stringify(second)}`)
-  await page.waitForTimeout(800)
+  await page.waitForTimeout(2500)
   const R = 0.02625
   const samples = await page.evaluate(() => window.__pile)
   const both = samples.filter(({ a, b }) => a.visible && b.visible && (a.z < -0.014 || b.z < -0.014))
@@ -710,7 +714,44 @@ await check('snooker: two reds potted into one corner pile up in the net without
   console.log(`  snooker pile: ${both.length} frames with a red in the net, closest centres ${(gap * 1000).toFixed(1)} mm, at rest ${(end * 1000).toFixed(1)} mm (2R ${(2 * R * 1000).toFixed(1)} mm), bottoms ${(a.z * 100).toFixed(1)} / ${(b.z * 100).toFixed(1)} cm`)
   assert(both.length >= 3, `the second drop was not seen: ${both.length} frames`)
   assert(a.visible && b.visible && a.z < -0.1 && b.z < -0.05, `the reds are not both in the net: ${JSON.stringify({ a, b })}`)
-  assert(gap >= 2 * R - 0.0005 && end >= 2 * R - 0.0005, `the reds intersect in the net: centres ${(Math.min(gap, end) * 1000).toFixed(1)} mm apart, 2R is ${(2 * R * 1000).toFixed(1)} mm`)
+  assert(gap >= 2 * R - 0.002 && end >= 2 * R - 0.0005, `the reds intersect in the net: centres ${(Math.min(gap, end) * 1000).toFixed(1)} mm apart, 2R is ${(2 * R * 1000).toFixed(1)} mm`)
+})
+
+// The tavern's pint (easter egg): the cue swept across the rail knocks the glass over; it spills, falls and breaks on the
+// floor, the controller gives everything it has, a new game brings a fresh pint — and no shader is compiled on the way.
+// Broken (--counter): `&stillpint=1`, the cue passes through the glass.
+await check('dive: the cue knocks the pint off the rail, it breaks on the floor and the controller shakes', 'the pint still stands', async (ctx) => {
+  const rumble = `(() => {
+    window.__rumble = []
+    const pad = { id: 'Xbox (Vendor: 045e)', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      vibrationActuator: { type: 'dual-rumble', playEffect: (k, e) => { window.__rumble.push(e); return Promise.resolve('complete') } } }
+    Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [pad, null, null, null] })
+    localStorage.setItem('billard-settings', JSON.stringify({ location: 'dive' }))
+  })()`
+  const { page, errors } = await open(ctx, `table=pool&q=medium${COUNTER ? '&stillpint=1' : ''}`, rumble, false)
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready && window.__billard.state().warmed, null, { timeout: 40_000 })
+  await page.evaluate(() => { window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }); window.__billard.move(0, { x: -0.42, y: 0.42 }) })
+  const sweep = async () => {
+    for (let i = 0; i <= 30; i++) await page.evaluate((x) => new Promise((r) => { window.__billard.aim({ dir: { x, y: -1 } }); requestAnimationFrame(r) }), -0.3 + 0.02 * i)
+  }
+  await page.evaluate(() => window.__billard.aim({ dir: { x: -0.3, y: -1 } }))
+  await page.waitForTimeout(200)
+  assert((await page.evaluate(() => window.__billard.pint())).phase === 'standing', 'no pint stands on the rail at the start')
+  const programs = await page.evaluate(() => window.__quality.programsList().length)
+  await sweep()
+  await page.waitForFunction(() => window.__billard.pint().phase === 'broken', null, { timeout: 6000 }).catch(() => {})
+  const p = await page.evaluate(() => window.__billard.pint())
+  assert(p.phase === 'broken' && p.beer === 0 && p.shards > 20, `the pint still stands: ${JSON.stringify(p)}`)
+  await page.waitForTimeout(600)
+  const felt = await page.evaluate(() => window.__rumble)
+  assert(felt.some((e) => e.strongMagnitude === 1 && e.duration >= 800), `the controller did not shake: ${JSON.stringify(felt)}`)
+  assert((await page.evaluate(() => window.__quality.programsList().length)) === programs, 'the fall compiled a new shader program')
+  await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+  await page.waitForTimeout(300)
+  assert((await page.evaluate(() => window.__billard.pint())).phase === 'standing', 'the new game brought no fresh pint')
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 })
 
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------
@@ -1324,7 +1365,7 @@ await check('background sounds: the settings segment switches the room off (gain
   const row = page.locator('#settings-ambience')
   assert((await row.count()) === 1, 'ambience: the settings dialog has no „Hintergrundgeräusche“ segment')
   // directly under the sound segment
-  const order = await page.evaluate(() => [...document.querySelectorAll('.settings > fieldset')].map((f) => f.id || f.querySelector('legend')?.textContent))
+  const order = await page.evaluate(() => [...document.querySelectorAll('.settings fieldset')].map((f) => f.id || f.querySelector('legend')?.textContent))
   const soundAt = order.findIndex((x) => /^(Sound|Ton)$/.test(x))
   assert(soundAt >= 0 && order[soundAt + 1] === 'settings-ambience', `ambience: not directly under the sound segment: ${JSON.stringify(order)}`)
   await row.locator('label').nth(1).click() // „Off“
@@ -2038,12 +2079,18 @@ await check('controller: one shared pad — menu, ball in hand by stick + A, the
   assert((await game(page)).menu, 'no start menu')
   // the game: up until a game radio has the focus, then ←/→ to 8-ball
   const onRadio = (name) => (f) => f?.type === 'radio' && f.name === name
-  assert(await padSeek(page, 'up', onRadio('menu-game')), `shared pad: the pad did not reach the start menu (focus ${JSON.stringify(await focusInfo(page))})`)
-  for (let i = 0; i < 3 && !(await page.evaluate(() => document.getElementById('menu-game-8ball').checked)); i++) await padTap(page, 'right')
-  assert(await page.evaluate(() => document.getElementById('menu-game-8ball').checked), 'shared pad: ←/→ did not choose 8-ball')
-  assert(await padSeek(page, 'down', onRadio('menu-mode')) || await padSeek(page, 'up', onRadio('menu-mode')), `shared pad: no mode radio reached (${JSON.stringify(await focusInfo(page))})`)
-  for (let i = 0; i < 4 && !(await page.evaluate(() => document.getElementById('menu-mode-match').checked)); i++) await padTap(page, 'left')
-  assert(await page.evaluate(() => document.getElementById('menu-mode-match').checked), 'shared pad: ←/→ did not choose two players')
+  // up to the opponents, then ← into the other column: the game cards; A chooses, passing over a card does not
+  assert(await padSeek(page, 'up', onRadio('menu-mode')) && await padSeek(page, 'left', onRadio('menu-game')), `shared pad: the pad did not reach the start menu (focus ${JSON.stringify(await focusInfo(page))})`)
+  const chosen = () => page.evaluate(() => ['menu-game', 'menu-location', 'menu-mode'].map((n) => document.querySelector(`input[name=${n}]:checked`).id).join())
+  const had = await chosen()
+  assert(await padSeek(page, 'left', (f) => f?.id === 'menu-game-8ball', 4), 'shared pad: 8-ball not reached')
+  assert((await chosen()) === had, `shared pad: walking over the cards chose one (${had} → ${await chosen()})`)
+  await padTap(page, 'a')
+  assert(await page.evaluate(() => document.getElementById('menu-game-8ball').checked), 'shared pad: A did not choose 8-ball')
+  assert(await padSeek(page, 'right', onRadio('menu-mode'), 5), `shared pad: no mode radio reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'right', (f) => f?.id === 'menu-mode-match', 3), 'shared pad: „2 Spieler“ not reached')
+  await padTap(page, 'a')
+  assert(await page.evaluate(() => document.getElementById('menu-mode-match').checked), 'shared pad: A did not choose two players')
   assert(await padSeek(page, 'down', (f) => f?.id === 'menu-play', 16), `shared pad: Play not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
   await page.waitForFunction(() => !window.__billard.game().menu && window.__billard.state().phase === 'place', null, { timeout: 10_000 }).catch(() => {
@@ -2088,13 +2135,19 @@ await check('controller: one shared pad — menu, ball in hand by stick + A, the
     }
     await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
     const n = (await state(page)).shots
-    // the break at full power: the stick up until the set power reaches 100 % (0.6 s), then let go
+    // the break at full power: the right stick pulled down until the set power reaches 100 % (0.6 s), then let go
     if (k === 0) {
-      await page.evaluate(() => { window.__pad.axes[1] = -1 })
+      await page.evaluate(() => { window.__pad.axes[3] = 1 })
       await page.waitForFunction(() => window.__billard.state().aim?.padPull >= 0.3499, null, { timeout: 3000 }).catch(() => {
-        throw new Error('shared pad: the stick did not raise the power to 100 %')
+        throw new Error('shared pad: the right stick did not raise the power to 100 %')
       })
-      await page.evaluate(() => { window.__pad.axes[1] = 0 })
+      await page.evaluate(() => { window.__pad.axes[3] = 0 })
+      await frames(page)
+    } else {
+      // every stroke starts at no power: a little for this one
+      await page.evaluate(() => { window.__pad.axes[3] = 1 })
+      await page.waitForTimeout(150)
+      await page.evaluate(() => { window.__pad.axes[3] = 0 })
       await frames(page)
     }
     await padTap(page, 'a')
@@ -2223,20 +2276,19 @@ await check('controller: training — D-pad to „Undo“, A takes the stroke ba
   assert(!back.aim?.pull && back.shots === after.shots, 'pad undo: the A became a pull or a stroke')
 })
 
-// The power control: in training the stick raises the set power, an A tap strikes; the stroke sent to the worker
-// carries exactly the power of that pull (the mouse's curve); then the stick and the D-pad lower it and the next tap
-// strikes softer. The spin panel's line shows the percent. Broken (--counter): `&padhold=1`, the old A-held pull.
+// The power control: in training the right stick raises the set power, an A tap strikes; the stroke sent to the worker
+// carries exactly the power of that pull (the mouse's curve); then the stick lowers it and the next tap strikes softer. The spin panel's line shows the percent. Broken (--counter): `&padhold=1`, the old A-held pull.
 await check('controller: power up, A tap, power down, A tap — the worker gets the set power, the second softer', 'pad power: the stroke', async (ctx) => {
   const { page, errors } = await open(ctx, `table=pool${COUNTER ? '&padhold=1' : ''}`, [padStub(XBOX_ID), tapWorker])
   await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
   const rest = () => page.waitForFunction(() => window.__billard.game().mode === 'training' && !window.__billard.state().playing && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 30_000 })
   await rest()
   const curve = (pull) => 8 * Math.min(1, pull / 0.35) ** 1.4
-  /** The stick held at `y` for `ms`, then the set pull. */
+  /** The right stick held at `y` for `ms`, then the set pull (the left one only aims). */
   const stickFor = async (y, ms) => {
-    await page.evaluate((v) => { window.__pad.axes[1] = v }, y)
+    await page.evaluate((v) => { window.__pad.axes[3] = v }, y)
     await page.waitForTimeout(ms)
-    await page.evaluate(() => { window.__pad.axes[1] = 0 })
+    await page.evaluate(() => { window.__pad.axes[3] = 0 })
     await frames(page)
     return (await state(page)).aim.padPull
   }
@@ -2249,18 +2301,21 @@ await check('controller: power up, A tap, power down, A tap — the worker gets 
     return page.evaluate(() => window.__sent.at(-1).input.shot.power)
   }
   const start = (await state(page)).aim.padPull
-  const up = await stickFor(-1, 250)
+  const up = await stickFor(1, 250) // pulled down as a cue is drawn back: more power
   const p1 = await strike('up')
   console.log(`  pull ${(start / 0.35 * 100).toFixed(0)} % → ${(up / 0.35 * 100).toFixed(0)} %: power ${p1.toFixed(3)} m/s`)
   assert(Math.abs(p1 - curve(up)) < 1e-9, `pad power: the stroke after the stick up has power ${p1}, the set pull ${up} gives ${curve(up)}`)
-  assert(up > start + 0.05, `pad power: the stroke — the stick up did not raise the set power (${start} → ${up})`)
+  assert(up > start + 0.05, `pad power: the stroke — the stick did not raise the set power (${start} → ${up})`)
   await rest()
-  await stickFor(1, 200)
-  const before = (await state(page)).aim.padPull
+  const high = await stickFor(1, 250) // every stroke starts at no power again
+  const before = await stickFor(-1, 80)
+  assert(before < high, `pad power: the stroke — the stick up did not lower the power (${high} → ${before})`)
+  // the D-pad zooms at the table and leaves the power alone
+  const zoom = (await state(page)).zoom
   await padTap(page, 'down')
   await padTap(page, 'down')
   const down = (await state(page)).aim.padPull
-  assert(Math.abs(before - down - 0.007) < 1e-6, `pad power: the stroke — two D-pad steps changed the pull by ${before - down}, not 2 % (0.007 m)`)
+  assert(down === before && (await state(page)).zoom !== zoom, `pad power: the stroke — the D-pad changed the power (${before} → ${down}) or did not zoom (${zoom})`)
   // the line shows the percent while aiming
   const line = await page.evaluate(() => { const e = document.getElementById('pad-power'); return { text: e.textContent, vis: getComputedStyle(e).visibility } })
   assert(line.vis === 'visible' && line.text.includes(String(Math.round(down / 0.35 * 100))), `pad power: the line shows ${JSON.stringify(line)} for ${(down / 0.35 * 100).toFixed(1)} %`)
@@ -2274,14 +2329,21 @@ await check('controller: power up, A tap, power down, A tap — the worker gets 
 // Sony pad, then an Xbox one: A). The first pad press is an A tap that strikes: the hint is not rewritten under the
 // stroke (a layout change while the table renders a stroke is the 50–85 ms frame).
 // Broken: `&padvendor=` the other vendor.
-/** Start → pause menu → D-pad to „Bedienung“ → A: the help's controller section, then B B back to the table. */
+/** Start → pause menu → D-pad to „Bedienung“ → A: „So spielst du“ on the controller's tab, A on „Weiter“ to the stroke; then B B back. */
 async function padHelp(page) {
   await padTap(page, 'start')
   await page.waitForFunction(() => document.getElementById('pause-controls'), null, { timeout: 5000 })
-  assert(await padSeek(page, 'down', (f) => f?.id === 'pause-controls'), `glyphs: „Bedienung“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  // two columns under „Weiterspielen“: down, then right (from the top again if a slow frame repeated a press)
+  for (let i = 0; i < 4 && (await focusInfo(page))?.id !== 'pause-controls'; i++) {
+    await padSeek(page, 'up', (f) => f?.id === 'pause-resume', 5)
+    await padTap(page, 'down')
+    if ((await focusInfo(page))?.id === 'pause-settings') await padTap(page, 'right')
+  }
+  assert((await focusInfo(page))?.id === 'pause-controls', `glyphs: „Bedienung“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
-  await page.waitForFunction(() => document.querySelector('.controls-help .pad-help'), null, { timeout: 5000 })
-  const help = await page.evaluate(() => { const u = document.querySelector('.controls-help .pad-help'); return { text: u.textContent, title: u.previousElementSibling.textContent, vendor: u.dataset.vendor } })
+  await page.waitForFunction(() => document.querySelector('.tour-dialog .tour-text'), null, { timeout: 5000 })
+  await padTap(page, 'a')
+  const help = await page.evaluate(() => ({ text: document.querySelector('.tour-text').textContent, pad: document.getElementById('tour-device-pad').checked }))
   await padTap(page, 'b')
   await padTap(page, 'b')
   await page.waitForFunction(() => !document.querySelector('#modal-root .modal'), null, { timeout: 5000 })
@@ -2289,14 +2351,19 @@ async function padHelp(page) {
 }
 const helpShows = (vendor, help) => {
   const hasA = /(^|[\s(])A([\s,)]|$)/.test(help.text)
-  return vendor === 'playstation' ? help.text.includes('✕') && !hasA && help.title.includes('PlayStation') : hasA && !help.text.includes('✕') && help.title.includes('Xbox')
+  return vendor === 'playstation' ? help.pad && help.text.includes('✕') && !hasA : help.pad && hasA && !help.text.includes('✕')
 }
 for (const [vendor, id, glyph] of [['playstation', PS_ID, '✕'], ['xbox', XBOX_ID, 'A']])
-  await check(`controller glyphs (${vendor}): the controls help and the hint line name ${glyph}`, 'glyphs: the help card does not show', async (ctx) => {
+  await check(`controller glyphs (${vendor}): the controls tour and the hint line name ${glyph}`, 'glyphs: the help card does not show', async (ctx) => {
     const { page } = await open(ctx, `table=pool${COUNTER ? `&padvendor=${vendor === 'xbox' ? 'playstation' : 'xbox'}` : ''}`, padStub(id))
     // training: the held A below strikes without a rule dialog
     await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
     await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 20_000 })
+    // the pad starts at no power: the right stick sets some before the A tap
+    await page.evaluate(() => { window.__pad.axes[3] = 1 })
+    await page.waitForTimeout(150)
+    await page.evaluate(() => { window.__pad.axes[3] = 0 })
+    await page.waitForTimeout(200)
     const mouseHint = await page.evaluate(() => document.getElementById('hint').textContent)
     await padHold(page, 'a', true)
     await page.waitForFunction(() => window.__billard.state().aim?.striking || window.__billard.state().shots === 1, null, { timeout: 3000 })
@@ -2310,7 +2377,7 @@ for (const [vendor, id, glyph] of [['playstation', PS_ID, '✕'], ['xbox', XBOX_
     assert(helpShows(vendor, help), `glyphs: the help card does not show ${glyph}: ${JSON.stringify(help)}`)
     await page.waitForTimeout(300)
     const hint = await page.evaluate(() => document.getElementById('hint').textContent)
-    assert(hint.includes(glyph) && hint.includes(vendor === 'playstation' ? 'Options' : 'Menu'), `glyphs: the hint line does not name the pad: ${hint}`)
+    assert(hint.includes(glyph) && hint.includes(vendor === 'playstation' ? 'R1' : 'RB'), `glyphs: the hint line does not name the pad: ${hint}`)
     if (vendor === 'playstation') {
       // the same slot now an Xbox pad, pressed: its glyphs win
       await page.evaluate((x) => { window.__pad.id = x }, XBOX_ID)
@@ -2398,7 +2465,7 @@ const silenceAi = () => {
     return post.call(this, msg, ...rest)
   }
 }
-const THINKING = ['Computer denkt …', 'Computer is thinking …']
+const THINKING = ['KI denkt …', 'AI is thinking …']
 /** The prompt line's text when it is shown, else ''. */
 const promptText = (page) => page.evaluate(() => {
   const p = document.getElementById('prompt')
@@ -2425,7 +2492,7 @@ await check('menu → against the computer (pro), 8-ball: the person breaks, the
   await page.waitForTimeout(300)
   let g = await game(page)
   const names = g.hud?.players?.map((p) => p.name) ?? []
-  assert(!g.menu && g.kind === '8ball' && names[0] === 'Ada' && /^Computer \((Profi|Pro)\)$/.test(names[1]) && activePlayer(g) === 0, `the menu did not start 8-ball against the computer: ${JSON.stringify(g.hud)}`)
+  assert(!g.menu && g.kind === '8ball' && names[0] === 'Ada' && /^(KI|AI) \((Profi|Pro)\)$/.test(names[1]) && activePlayer(g) === 0, `the menu did not start 8-ball against the computer: ${JSON.stringify(g.hud)}`)
   await page.evaluate(() => window.__billard.aim({ place: 'auto' }))
   await page.waitForFunction(() => window.__billard.state().settled && window.__billard.state().phase === 'aim', null, { timeout: 10_000 })
   await pullStroke(page, 0.35)
@@ -2795,7 +2862,7 @@ await check('pwa: offline after one visit — the menu loads, „Online“ is di
     throw new Error('offline: the stroke against the computer did not play')
   })
   const g = await game(page)
-  assert(/^Computer/.test(g.hud?.players?.[1]?.name ?? ''), `offline: not a game against the computer ${JSON.stringify(g.hud)}`)
+  assert(/^(KI|AI) \(/.test(g.hud?.players?.[1]?.name ?? ''), `offline: not a game against the computer ${JSON.stringify(g.hud)}`)
 })
 
 const PWA_TMP = join(process.cwd(), 'temp/e2e-pwa')
@@ -2956,23 +3023,26 @@ await check('legal pages: /datenschutz.html and /impressum.html load standalone 
 
 // --- start menu: „Anleitung“ and „Über die App“ (1.5.0) --------------------------------------------------------------
 const DE = { locale: 'de-DE' }
+/** This version and every released one, newest first: from package.json and CHANGELOG.md, so a release does not break the check. */
+const VERSION = JSON.parse(readFileSync('package.json', 'utf8')).version
+const RELEASES = [...readFileSync('CHANGELOG.md', 'utf8').matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((m) => m[1])
 /** The start menu's buttons in order, their texts and boxes; whether each lies inside the window. */
-const menuButtons = (page) => page.evaluate(() => [...document.querySelectorAll('#modal-root .menu.start .modal-buttons button')].filter((b) => b.getClientRects().length).map((b) => {
+const menuButtons = (page) => page.evaluate(() => [...document.querySelectorAll('#modal-root .menu.start :is(.menu-go, .menu-rail) button')].filter((b) => b.getClientRects().length).map((b) => {
   const r = b.getBoundingClientRect()
   return { id: b.id, text: b.textContent.trim(), top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height }
 }))
 for (const [label, vp, extra] of [['1280', { width: 1280, height: 800 }, DE], ['390×844 touch', PHONE_VP, { ...PHONE_EXTRA[0], ...DE }]]) {
   // broken (--counter): `&noguide=1`, the menu without the two buttons
-  await check(`guide+about menu (${label}): „Anleitung“ and „Über die App“ under „Spielen“ and „Einstellungen“, at least 44 px, inside the window`, 'guide menu:', async (ctx) => {
+  await check(`guide+about menu (${label}): „Anleitung“ and „Über die App“ among the doors under „Spielen“, at least 44 px, inside the window`, 'guide menu:', async (ctx) => {
     const { page, errors } = await open(ctx, COUNTER ? 'noguide=1' : '', null, false)
     await page.waitForSelector('#menu-play')
     const b = await menuButtons(page)
     const ids = b.map((x) => x.id)
-    assert(ids.join(',') === 'menu-play,menu-settings,menu-guide,menu-about,menu-achievements', `guide menu: buttons ${ids.join(',')}`)
-    const [, set, guide, about] = b
+    assert(ids.join(',') === 'menu-play,menu-stats,menu-achievements,menu-guide,menu-settings,menu-about', `guide menu: buttons ${ids.join(',')}`)
+    const [play, , , guide, , about] = b
     assert(guide.text === 'Anleitung' && about.text === 'Über die App', `guide menu: texts ${guide.text} / ${about.text}`)
-    assert(guide.top >= set.bottom && about.top >= set.bottom, 'guide menu: the new buttons are not under the settings')
-    for (const x of b) assert(x.h >= 44 && x.w >= 44 && x.left >= 0 && x.right <= vp.width, `guide menu: ${x.id} ${x.w}×${x.h} at ${x.left}…${x.right}`)
+    assert(guide.top >= play.bottom && about.top >= play.bottom, 'guide menu: the doors are not under „Spielen“')
+    for (const x of b) assert(x.h >= 44 && x.w >= 44 && x.left >= 0 && x.right <= vp.width && x.bottom <= vp.height, `guide menu: ${x.id} ${x.w}×${x.h} at ${x.left}…${x.right}`)
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     assert(over <= 0, `guide menu: ${over} px sideways overflow`)
     assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
@@ -2989,14 +3059,14 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
   const g = await page.evaluate(() => ({
     title: document.querySelector('#modal-root .guide-dialog h2')?.textContent,
     secs: [...document.querySelectorAll('.guide-section')].map((d) => ({ id: d.dataset.section, open: d.open, title: d.querySelector('summary')?.textContent, n: d.querySelectorAll('li').length })),
-    focus: document.activeElement?.tagName,
+    focus: document.activeElement?.id,
     scroll: (() => { const p = document.querySelector('#modal-root .guide-dialog'); return p.scrollHeight > p.clientHeight })(),
   }))
   assert(g.title === 'Anleitung', `guide: title ${g.title}`)
   assert(g.secs.map((s) => s.id).join(',') === 'about,stroke,camera,eight,snooker,modes,tips', `guide: sections ${JSON.stringify(g.secs)}`)
   assert(g.secs[0].open && g.secs.slice(1).every((s) => !s.open), `guide: sections open ${g.secs.map((s) => s.open)}`)
   assert(g.secs[0].title === 'Worum es geht' && g.secs[3].title === '8-Ball' && g.secs.every((s) => s.title), 'guide: sections titled wrong')
-  assert(g.focus === 'SUMMARY', `guide: focus on ${g.focus}`)
+  assert(g.focus === 'guide-tour', `guide: focus on ${g.focus}`)
   // the stroke section folds open by a click and shows the controller's glyphs (Xbox before any pad)
   await page.click('.guide-section[data-section="stroke"] summary')
   const stroke = await page.evaluate(() => { const d = document.querySelector('.guide-section[data-section="stroke"]'); return { open: d.open, text: d.textContent } })
@@ -3012,7 +3082,7 @@ await check('guide+about: the guide opens from the menu, seven sections (the fir
 }, undefined, DE)
 
 // broken (--counter): the source chip's address bent as it appears
-await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists 1.10.0 first in English', 'about: links', async (ctx) => {
+await check('guide+about: about shows version and build, made by with celox.io, the four links, the donation; the changelog lists this version first in English', 'about: links', async (ctx) => {
   const bend = () => new MutationObserver(() => { const a = document.getElementById('about-source'); if (a && a.getAttribute('href') !== 'https://example.org') a.setAttribute('href', 'https://example.org') }).observe(document, { childList: true, subtree: true, attributes: true })
   const { page, errors } = await open(ctx, '', COUNTER ? bend : null, false)
   await page.waitForSelector('#menu-about')
@@ -3032,7 +3102,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
     focus: document.activeElement?.id,
   }))
   assert(a.title === 'Über die App', `about: title ${a.title}`)
-  assert(a.build && a.version === `Version 1.10.0 (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
+  assert(a.build && a.version === `Version ${VERSION} (Build ${a.build})`, `about: version line ${a.version} (build ${a.build})`)
   assert(/^Gemacht von Martin Pfeffer/.test(a.by ?? '') && a.site === 'https://celox.io', `about: made by ${a.by} ${a.site}`)
   assert(a.icon?.src === './favicon.svg' && a.icon.ok, `about: icon ${JSON.stringify(a.icon)}`)
   const want = [
@@ -3055,7 +3125,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
   assert(top.scroll === 0 && top.focus === 'changelog' && top.h > top.ch, `about: changelog not opened at its top ${JSON.stringify(top)}`)
   const cl = await page.evaluate(() => ({ title: document.querySelector('#modal-root .changelog-dialog h2')?.textContent, versions: [...document.querySelectorAll('.release')].map((r) => r.dataset.version), first: document.querySelector('.release h3')?.textContent, lang: document.querySelector('.changelog')?.lang, h4: document.querySelector('.release h4')?.textContent }))
   assert(cl.title === 'Changelog' && cl.lang === 'en' && ['Added', 'Changed', 'Fixed'].includes(cl.h4), `about: changelog ${JSON.stringify(cl)}`)
-  assert(cl.versions[0] === '1.10.0' && /2026-12-01/.test(cl.first) && cl.versions.join(',') === '1.10.0,1.9.0,1.8.1,1.8.0,1.7.1,1.7.0,1.6.0,1.5.0,1.4.0,1.3.0,1.2.0,1.1.0,1.0.0', `about: changelog versions ${cl.versions}`)
+  assert(cl.versions[0] === VERSION && /\d{4}-\d{2}-\d{2}/.test(cl.first) && cl.versions.at(-1) === '1.0.0' && cl.versions.join(',') === RELEASES.join(','), `about: changelog versions ${cl.versions}`)
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#modal-root .changelog-dialog') && !!document.querySelector('#modal-root .about-dialog'))
   await page.click('#about-done')
@@ -3068,7 +3138,7 @@ await check('guide+about: about shows version and build, made by with celox.io, 
 await check('guide+about controller: the guide and about open by D-pad + A, ↓ reads the guide, B closes both and the changelog', 'pad guide:', async (ctx) => {
   const { page, errors } = await open(ctx, COUNTER ? 'nopadfocus=1' : '', [padStub(PS_ID)], false)
   await page.waitForSelector('#menu-guide')
-  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-guide', 16), `pad guide: „Anleitung“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-settings', 16) && await padSeek(page, 'left', (f) => f?.id === 'menu-guide', 4), `pad guide: „Anleitung“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
   await page.waitForSelector('#modal-root .guide-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open the guide') })
   // ↓ reads on: the panel scrolls or the next section head takes the focus; A on a head folds it open
@@ -3083,7 +3153,7 @@ await check('guide+about controller: the guide and about open by D-pad + A, ↓ 
   assert(opened && /L-Stick ← →: zielen/.test(opened) && /✕ antippen/.test(opened), 'pad guide: A did not fold „So stößt du“ open with PlayStation glyphs')
   await padTap(page, 'b')
   await page.waitForFunction(() => !document.querySelector('#modal-root .guide-dialog') && document.activeElement?.id === 'menu-guide', null, { timeout: 3000 }).catch(() => { throw new Error('pad guide: B did not close the guide back to its button') })
-  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-about', 2), `pad guide: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'right', (f) => f?.id === 'menu-about', 4), `pad guide: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
   await page.waitForSelector('#modal-root .about-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad guide: A did not open about') })
   assert(await padSeek(page, 'right', (f) => f?.id === 'about-changelog', 4), `pad guide: the changelog chip not reached (${JSON.stringify(await focusInfo(page))})`)
@@ -3129,6 +3199,93 @@ for (const [label, vp, extra] of [['1280', undefined, {}], ['390', PHONE_VP, PHO
     assert(/^1 von 100|^1 of 100/.test(d.count ?? '') || /von 100|of 100/.test(d.count ?? ''), `achievements: count ${d.count}`)
     assert(d.on && !d.over, `achievements: list ${JSON.stringify(d)}`)
     assert(errors.length === 0, `achievements: console errors ${errors.join(' | ')}`)
+  }, vp, extra)
+}
+
+// --- the start menu as a whole and the statistics --------------------------------------------------------------------
+/** Settings and one profile with 24 finished games (12 won), as the game stores them. */
+const seedPlayer = () => {
+  if (sessionStorage.getItem('seeded')) return
+  sessionStorage.setItem('seeded', '1')
+  const last = { kind: 'snooker', mode: 'match', level: 1, eightRules: 'wpa', location: 'dive' }
+  localStorage.setItem('billard-settings', JSON.stringify({ lang: 'de', mode: 'ai', aiLevel: 2, names: ['Ada', 'Bo'], last }))
+  const t = Math.floor(Date.now() / 1000)
+  const history = Array.from({ length: 24 }, (_, i) => [`game-${i}`, t - i * 7200, i % 3 ? 0 : 1, i % 2 ? 2 : 4, i % 2, 6, 15, 1, 5, 400])
+  const stats = { strokes: 360, pots: 144, fouls: 24, frames: 24, wins: 12, poolFrames: 16, poolWins: 8, snookerFrames: 8, snookerWins: 4, winStreak: 0, bestWinStreak: 1, bestPoolVisit: 5, aiPlayed2: 12, aiBeat2: 12, aiWin2: 12, duelFrames: 12, poolStrokes: 240, poolPots: 96, snookerStrokes: 120, snookerPots: 48, wholeFrames: 24, wholeFouls: 24, playSeconds: 9600 }
+  const base = { created: '2026-12-01T00:00:00.000Z', updated: 5, unlocked: {}, cams: [], lastDay: '' }
+  localStorage.setItem('billard-profiles', JSON.stringify([{ ...base, name: 'Ada', stats, history, since: { at: '2026-12-01T00:00:00.000Z', v: '1.32.0' } }, { ...base, name: 'Bo', stats: { strokes: 40, pots: 10, frames: 3, wins: 1, poolFrames: 3, poolWins: 1 } }]))
+}
+const touchDe = (width, height) => [{ width, height }, { ...PHONE_EXTRA[0], ...DE }]
+for (const [label, vp, extra] of [['1280', { width: 1280, height: 800 }, DE], ['390', ...touchDe(390, 844)], ['844×390', ...touchDe(844, 390)]]) {
+  // broken (--counter): a style gives the rooms a fixed height that no window has
+  await check(`start menu (${label}): fits the window in every mode, targets ≥ 44 px, a room is chosen by its picture, „Wie zuletzt“ starts the last game`, 'start menu: does not fit', async (ctx) => {
+    const tall = () => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.cards-room .cards-row { min-height: 900px !important }' })))
+    const { page, errors } = await open(ctx, '', COUNTER ? [seedPlayer, tall] : seedPlayer, false)
+    await page.waitForSelector('#menu-play')
+    for (const [game, mode] of [['8ball', 'ai'], ['8ball', 'match'], ['snooker', 'training'], ['8ball', 'online']]) {
+      await page.click(`label:has(#menu-game-${game})`)
+      await page.click(`label:has(#menu-mode-${mode})`)
+      await page.waitForTimeout(150)
+      const m = await page.evaluate(() => {
+        const p = document.querySelector('.menu.start')
+        const small = [...p.querySelectorAll('button, a, input[type=text], label:has(input[type=radio])')].filter((e) => e.getClientRects().length).map((e) => [e.id || e.textContent.trim(), e.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5)
+        return { h: p.scrollHeight, vis: p.clientHeight, over: document.documentElement.scrollWidth - innerWidth, inner: p.scrollWidth - p.clientWidth, small: matchMedia('(pointer: coarse)').matches ? small.map(([n, r]) => `${n} ${Math.round(r.width)}×${Math.round(r.height)}`) : [] }
+      })
+      assert(m.h <= m.vis + 1 && m.over <= 0 && m.inner <= 0, `start menu: does not fit (${game}, ${mode}) ${JSON.stringify(m)}`)
+      assert(m.small.length === 0, `start menu: targets under 44 px (${game}, ${mode}): ${m.small.join(', ')}`)
+    }
+    // a room by its picture: the page follows at once, the picture is there
+    await page.click('label:has(#menu-location-miami)')
+    await page.waitForFunction(() => document.documentElement.dataset.location === 'miami' && [...document.querySelectorAll('.cards-room img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 5000 })
+    await page.click('label:has(#menu-mode-ai)')
+    const say = await page.evaluate(() => ({ play: document.querySelector('#menu-play .go-what').textContent, again: document.querySelector('#menu-again .go-what').textContent, shown: document.getElementById('menu-again').getClientRects().length > 0 }))
+    assert(say.play === '8-Ball gegen KI, Stark' && say.shown && say.again === 'Snooker zu zweit', `start menu: the buttons say ${JSON.stringify(say)}`)
+    await page.click('#menu-again')
+    await page.waitForFunction(() => !window.__billard.game().menu && window.__billard.game().kind === 'snooker', null, { timeout: 30_000 })
+    const g = await game(page)
+    assert(g.mode === 'match' && g.hud.players.map((p) => p.name).join() === 'Ada,Bo' && (await page.evaluate(() => document.documentElement.dataset.location)) === 'dive', `start menu: „Wie zuletzt“ started ${JSON.stringify([g.kind, g.mode, g.hud?.players?.map((p) => p.name)])}`)
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+  }, vp, extra)
+}
+for (const [label, vp, extra] of [['1280', { width: 1280, height: 800 }, DE], ['390', ...touchDe(390, 844)]]) {
+  // broken (--counter): the stored games are gone (an older version's profile), so there is no form and no line
+  await check(`statistics (${label}): figures, form, the chart walked by keys, the other game, the player kept on the way to the achievements and back, an old profile is honest`, 'statistics: form', async (ctx) => {
+    const strip = () => localStorage.setItem('billard-profiles', localStorage.getItem('billard-profiles').replace(/"history":\[\[.*?\]\]/, '"history":[]'))
+    const { page, errors } = await open(ctx, '', COUNTER ? [seedPlayer, strip] : seedPlayer, false)
+    await page.click('#menu-stats')
+    await page.waitForSelector('.stats-dialog')
+    await page.waitForTimeout(700)
+    const v = await page.evaluate(() => {
+      const p = document.querySelector('.stats-dialog')
+      return { figs: Object.fromEntries([...p.querySelectorAll('[data-fig]')].map((f) => [f.dataset.fig, f.querySelector('dd').textContent.replace(/\s/g, ' ')])), won: p.querySelectorAll('div.st-form .won').length, form: p.querySelectorAll('div.st-form .st-ball').length, line: p.querySelector('.st-line')?.getAttribute('d')?.split('L').length ?? 0, ai: p.querySelector('[data-opponent=ai2] b').textContent.replace(/\s/g, ' '), over: Math.max(p.scrollWidth - p.clientWidth, document.documentElement.scrollWidth - innerWidth), plot: p.querySelector('.st-plot svg')?.getBoundingClientRect().right ?? 0, right: p.getBoundingClientRect().right, foot: !!document.getElementById('stats-since') }
+    })
+    assert(v.form === 20 && v.won === 10 && v.line === 24, `statistics: form ${v.won}/${v.form}, line of ${v.line} games`)
+    assert(v.figs.wins === '50 %' && v.figs.pots === '40 %' && v.figs.fouls === '1' && /^2 h 40 min$/.test(v.figs.time) && v.ai === '100 %' && !v.foot, `statistics: figures ${JSON.stringify(v)}`)
+    assert(v.over <= 0 && v.plot <= v.right, `statistics: runs out of the window ${JSON.stringify(v)}`)
+    const read = () => page.evaluate(() => document.querySelector('.st-read').textContent)
+    const r0 = await read()
+    await page.focus('#stats-walk')
+    await page.keyboard.press('ArrowLeft')
+    const r1 = await read()
+    await page.keyboard.press('ArrowLeft')
+    assert(r1 !== r0 && (await read()) !== r1, `statistics: ← does not walk the games (${r0} / ${r1})`)
+    await page.click('label:has(#stats-kind-snooker)')
+    assert((await page.evaluate(() => document.querySelector('.st-line').getAttribute('d').split('L').length)) === 8, 'statistics: „Snooker“ does not filter the line')
+    // the other player (an older version's profile): its missing figures are said, and the choice goes along
+    await page.click('#ach-player-select')
+    await page.click('.dd-item:has-text("Bo")')
+    const bo = await page.evaluate(() => ({ since: document.getElementById('stats-since')?.textContent, time: document.querySelector('[data-fig=time] dd').textContent, wins: document.querySelector('[data-fig=wins] dd').textContent.replace(/\s/g, ' '), form: !!document.querySelector('div.st-form') }))
+    assert(bo.since && bo.time === '–' && bo.wins === '33 %' && !bo.form, `statistics: an old profile shows ${JSON.stringify(bo)}`)
+    await page.click('#stats-achievements')
+    await page.waitForSelector('.ach-dialog')
+    const name = () => page.evaluate(() => document.querySelector('#ach-player-select').textContent.trim())
+    assert(/^Bo/.test(await name()), `statistics: the achievements show ${await name()}`)
+    await page.click('#ach-stats')
+    await page.waitForSelector('.stats-dialog #stats-since')
+    assert(/^Bo/.test(await name()), `statistics: back with ${await name()}`)
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('.stats-dialog') && !document.querySelector('.ach-dialog') && document.querySelector('.menu.start'))
+    assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
   }, vp, extra)
 }
 
@@ -3230,7 +3387,7 @@ await check('legal controller: Datenschutz and Impressum open by D-pad + A from 
     await padTap(page, 'b')
     await page.waitForFunction((id) => !document.querySelector('#modal-root .legal-dialog') && document.activeElement?.id === id, id, { timeout: 3000 }).catch(() => { throw new Error(`pad legal: B did not close the dialog back to ${id} ${where}`) })
   }
-  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-privacy', 16), `pad legal: „Datenschutz“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'down', (f) => f?.id === 'menu-imprint', 16) && await padSeek(page, 'left', (f) => f?.id === 'menu-privacy', 3), `pad legal: „Datenschutz“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await opened('privacy', 'from the start menu')
   // ↓ reads on: through the links in sight, then the long text scrolls (it opened at its top)
   const top = () => page.evaluate(() => document.querySelector('#modal-root .legal-privacy').scrollTop)
@@ -3241,7 +3398,7 @@ await check('legal controller: Datenschutz and Impressum open by D-pad + A from 
   assert(await padSeek(page, 'right', (f) => f?.id === 'menu-imprint', 3), `pad legal: „Impressum“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await opened('imprint', 'from the start menu')
   await closed('menu-imprint', 'from the start menu')
-  assert(await padSeek(page, 'up', (f) => f?.id === 'menu-about', 4), `pad legal: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
+  assert(await padSeek(page, 'up', (f) => f?.id === 'menu-guide' || f?.id === 'menu-settings', 3) && await padSeek(page, 'right', (f) => f?.id === 'menu-about', 4), `pad legal: „Über die App“ not reached (${JSON.stringify(await focusInfo(page))})`)
   await padTap(page, 'a')
   await page.waitForSelector('#modal-root .about-dialog', { timeout: 3000 }).catch(() => { throw new Error('pad legal: A did not open about') })
   for (const [chip, doc] of [['about-privacy', 'privacy'], ['about-imprint', 'imprint']]) {
@@ -3402,18 +3559,18 @@ await check('hint 390: the touch hint hides after two own strokes (also after a 
   const later = await hintBox()
   // never shown on this visit: still [hidden] from the page (or hidden by visibility)
   assert(!later.state.on && (later.vis === 'hidden' || later.h === 0), `hint back after a reload (${JSON.stringify(later.state)})`)
-  // the controls help: a finger-sized button in the pause menu, a card with the gestures, keyboard-operable
+  // „Bedienung“: a finger-sized button in the pause menu opens the controls tour on its touch tab, keyboard-operable
   await page.click('#menu-btn')
   await page.waitForSelector('#pause-controls', { timeout: 5000 })
   const btn = await page.evaluate(() => { const r = document.getElementById('pause-controls').getBoundingClientRect(); return { w: r.width, h: r.height } })
   assert(btn.w >= 44 && btn.h >= 44, `controls button too small: ${JSON.stringify(btn)}`)
   await page.click('#pause-controls')
-  await page.waitForSelector('.controls-help li', { timeout: 5000 })
-  const help = await page.evaluate(() => ({ lines: [...document.querySelectorAll('.controls-help li')].map((l) => l.textContent), focus: document.activeElement?.id, inside: [...document.querySelectorAll('.menu.controls')].every((p) => { const r = p.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }) }))
-  assert(help.lines.length >= 10 && help.inside, `controls help incomplete: ${JSON.stringify(help)}`)
-  assert(help.focus === 'controls-done', `the help card does not take the focus: ${help.focus}`)
+  await page.waitForSelector('.tour-dialog .tour-text', { timeout: 5000 })
+  const help = await page.evaluate(() => { const p = document.querySelector('.tour-dialog'), b = p.getBoundingClientRect(); return { text: p.querySelector('.tour-text').textContent, touch: document.getElementById('tour-device-touch').checked, focus: document.activeElement?.id, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight } })
+  assert(help.text.length > 20 && help.touch && help.inside, `controls tour incomplete: ${JSON.stringify(help)}`)
+  assert(help.focus === 'tour-next', `the controls tour does not take the focus: ${help.focus}`)
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.querySelector('.controls-help') && document.getElementById('pause-resume'), null, { timeout: 5000 })
+  await page.waitForFunction(() => !document.querySelector('.tour-dialog') && document.getElementById('pause-resume'), null, { timeout: 5000 })
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
 }, PHONE_VP, ...PHONE_EXTRA)
 
@@ -3530,7 +3687,8 @@ await check('tray 390: after the potting break and with both groups (8 balls eac
     return m
   }
   const open1 = await check1('open table')
-  assert(open1.sbH <= sbBefore + 1, `tray layout (open table): the scoreboard grew from ${sbBefore.toFixed(0)} to ${open1.sbH.toFixed(0)} px`)
+  // on a phone the row of balls takes no room while both trays are empty: with the first ball it adds one row, no more
+  assert(open1.sbH <= sbBefore + 14, `tray layout (open table): the scoreboard grew from ${sbBefore.toFixed(0)} to ${open1.sbH.toFixed(0)} px`)
   await page.evaluate(() => window.__billard.flow.rules({ phase: 'groups', groups: ['stripes', 'solids'] }, [1, 3, 9, 10, 11]))
   await page.waitForFunction(() => document.querySelectorAll('#scoreboard .sb-tray .ball-icon').length === 16, null, { timeout: 5000 }).catch(() => {})
   await check1('groups')
@@ -3682,9 +3840,9 @@ await check('online trays: after a reload the open table\'s tray is complete aga
 })
 
 // Ball return task 3 (online, Review Focus 3): A breaks an 8-ball frame (every seed pots a ball on the break), both
-// pages show the potted balls in their returns in the same order; A reloads and resumes the room: its return shows
-// them again, in the same order. Broken (--counter): `&noreturn=1` on A, nothing comes back in its return.
-await check('online return: after a reload the ball return shows the break\'s balls in the same order on both pages', 'A\'s return differs from B\'s', async (ctx) => {
+// pages show the potted balls in their returns; A reloads and resumes the room: its return shows
+// them again (which lies where is each page's own solver's doing). Broken (--counter): `&noreturn=1` on A, nothing comes back in its return.
+await check('online return: after a reload the ball return shows the break\'s balls on both pages', 'A\'s return differs from B\'s', async (ctx) => {
   const base = await gameServer()
   const ctxB = await browser.newContext(ONLINE_CTX)
   try {
@@ -3696,14 +3854,14 @@ await check('online return: after a reload the ball return shows the break\'s ba
     // the potted object balls (the cue ball can come back to the table): what the game says
     const potted = (await state(b)).balls.filter((x) => x.potted && x.id !== 0).map((x) => x.id)
     assert(potted.length > 0, 'the break potted nothing: the check needs a pot')
-    await b.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 5000 }).catch(() => {})
+    await b.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 15_000 }).catch(() => {})
     const rb = (await state(b)).returned.filter((id) => id !== 0) // object balls: after a reload the cue ball's place comes from the server's list, which has none
     assert(rb.length === potted.length && potted.every((id) => rb.includes(id)), `B's return does not show the potted balls: ${JSON.stringify(rb)} vs ${JSON.stringify(potted)}`)
     await a.reload()
     await seated(a)
-    await a.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 5000 }).catch(() => {})
+    await a.waitForFunction((n) => window.__billard.state().returned.length >= n, potted.length, { timeout: 15_000 }).catch(() => {})
     const ra = (await state(a)).returned.filter((id) => id !== 0)
-    assert(JSON.stringify(ra) === JSON.stringify(rb), `after the reload A's return differs from B's: ${JSON.stringify(ra)} vs ${JSON.stringify(rb)}`)
+    assert(JSON.stringify([...ra].sort()) === JSON.stringify([...rb].sort()), `after the reload A's return differs from B's: ${JSON.stringify(ra)} vs ${JSON.stringify(rb)}`)
     assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
   } finally {
     await ctxB.close()

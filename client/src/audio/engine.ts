@@ -1,7 +1,9 @@
 import { HIT_KINDS, HitBank, type HitKind } from './hits.ts'
 import type { SimEvent } from '../../../shared/sim/simulate.ts'
 import { FADE, Mixer } from './mixer.ts'
-import { CUT_HARD, CUT_SOFT, cueVoice, returnVoice, rollCutoff, rollGain, rollSpeed, thudVoice, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
+import type { PintEvent } from '../render/pint-world.ts'
+import { CUT_HARD, CUT_SOFT, cueVoice, glassVoice, returnVoice, rollCutoff, rollGain, rollSpeed, knockVoice, underCutoff, underGain, voiceFor, type Clack, type TableKind, type Voice } from './voices.ts'
+import type { KnockKind } from '../render/pocket-world.ts'
 import type { Playback } from '../playback.ts'
 import { AHEAD as AMB_AHEAD, Ambience, ambienceBase } from './ambience.ts'
 import type { Location } from '../render/room.ts'
@@ -26,10 +28,12 @@ export interface SoundSink {
   strike(power: number): void
   /** The summed speed (m/s) of the balls rolling on the cloth this frame. */
   roll(speedSum: number): void
-  /** A potted ball sets off down the pool ball return. */
-  returnRoll(): void
-  /** A potted ball knocks inside the pocket (the back wall, or landing; `soft`: in a net) at `speed` m/s. */
-  thud(speed: number, soft: boolean): void
+  /** A potted ball knocks against something at `speed` m/s (`gully`: it sets off through the cabinet). */
+  knock(kind: KnockKind, speed: number): void
+  /** The tavern's pint: touched, knocked against something, spilling, burst on the floor. */
+  glass(kind: PintEvent['kind'], speed: number): void
+  /** The summed speeds of the balls rolling inside the cabinet and in the open ball return this frame. */
+  under(gully: number, tray: number): void
 }
 
 /** Events are scheduled this far ahead (s) so a whole frame's worth can be spread over the frame. */
@@ -72,12 +76,14 @@ export function makeNoise(ctx: BaseAudioContext): Noise {
 }
 
 /** Which recorded hit a voice kind plays (none: always synthesized). */
-const HIT_OF: Partial<Record<Voice['kind'], HitKind>> = { cue: 'cue', ball: 'ball', cushion: 'cushion', jaw: 'jaw', pocketNet: 'pocket', pocketLeather: 'pocketSnooker', returnRoll: 'returnRoll' }
+const HIT_OF: Partial<Record<Voice['kind'], HitKind>> = { cue: 'cue', smash: 'smash', ball: 'ball', cushion: 'cushion', jaw: 'jaw', pocketNet: 'pocket', pocketLeather: 'pocketSnooker', returnRoll: 'returnRoll' }
 
 export class Synth {
   private rollSrc: AudioBufferSourceNode | null = null
   private rollLp: BiquadFilterNode | null = null
   private lastRoll = -1
+  private under: { lp: BiquadFilterNode; g: GainNode } | null = null
+  private lastUnder = 0
   /** Recorded hits (assets/hit); a kind without clips is synthesized. Set once the bank has loaded. */
   hits: HitBank | null = null
   /** When set (offline renders), every voice that got a place is noted here. */
@@ -287,6 +293,38 @@ export class Synth {
         this.osc('sine', f, when, end, out, 0.9, 0.0015, 0.035, 0.75)
         this.burst(brown, 'lowpass', v.cut ?? 400, 0.7, when, end, out, 0.6, 0.002, 0.03)
         break
+      case 'glass':
+        // a full tumbler, damped by the beer in it: a few inharmonic partials over a short tick
+        this.osc('sine', f, when, end, out, 0.8, 0.0006, v.dur * 0.42)
+        this.osc('sine', f * 1.57, when, end, out, 0.5, 0.0005, v.dur * 0.3)
+        this.osc('sine', f * 2.81, when, end, out, 0.35, 0.0004, v.dur * 0.18)
+        this.burst(white, 'bandpass', 5200, 1.1, when, end, out, 0.35, 0.0004, 0.008)
+        break
+      case 'splash': {
+        // a gush: gurgling low-passed noise
+        const am = this.ctx.createGain()
+        am.gain.value = 0.65
+        const lfo = this.ctx.createOscillator()
+        lfo.frequency.value = 11
+        const depth = this.ctx.createGain()
+        depth.gain.value = 0.35
+        lfo.connect(depth).connect(am.gain)
+        lfo.start(when)
+        lfo.stop(end)
+        am.connect(out)
+        this.burst(white, 'bandpass', f, 0.7, when, end, am, 0.8, 0.09, v.dur)
+        this.burst(white, 'highpass', 3800, 0.6, when, end, am, 0.12, 0.05, v.dur * 0.7)
+        break
+      }
+      case 'smash':
+        // without the recording: a crack, then splinters ringing on for a moment
+        this.burst(white, 'highpass', 2200, 0.7, when, end, out, 1, 0.0005, 0.09)
+        this.burst(brown, 'lowpass', 500, 0.7, when, end, out, 0.7, 0.001, 0.06)
+        for (let i = 0; i < 16; i++) {
+          const at = when + 0.015 + 0.55 * ((i * 0.618034) % 1) ** 1.6
+          this.osc('sine', f * (0.8 + 1.7 * ((i * 0.7548) % 1)), at, end, out, 0.22 * (1 - i / 22), 0.0005, 0.09)
+        }
+        break
       case 'cue':
         // leather tip on phenolic: a short band-passed tick, a tone and a little body
         this.burst(white, 'bandpass', f * 1.6, 1.2, when, end, out, 0.8, 0.0005, 0.008)
@@ -319,6 +357,7 @@ export class Synth {
     src.start(when)
     this.rollSrc = src
     this.rollLp = lp
+    this.startUnder(when)
   }
 
   /** The rolling level for the summed speed, glided (updated only when it changes noticeably). */
@@ -329,6 +368,36 @@ export class Synth {
     this.lastRoll = g
     this.mix.roll.gain.setTargetAtTime(g, at, 0.05)
     this.rollLp.frequency.setTargetAtTime(rollCutoff(speedSum), at, 0.05)
+  }
+
+  /** The rumble under the table: the same noise, duller, with the cabinet's wooden body (`mix.voices`, 0 at rest). */
+  private startUnder(when: number): void {
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.noise.brown
+    src.loop = true
+    src.playbackRate.value = 0.83
+    const lp = this.ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = underCutoff(0, 0)
+    const body = this.ctx.createBiquadFilter()
+    body.type = 'peaking'
+    body.frequency.value = 138
+    body.Q.value = 2.2
+    body.gain.value = 8
+    const g = this.ctx.createGain()
+    g.gain.value = 0
+    src.connect(lp).connect(body).connect(g).connect(this.mix.voices)
+    src.start(when)
+    this.under = { lp, g }
+  }
+
+  setUnder(gully: number, tray: number, at: number): void {
+    if (!this.under) return
+    const v = underGain(gully, tray)
+    if (Math.abs(v - this.lastUnder) < 0.002 && (v > 0 || this.lastUnder === 0)) return
+    this.lastUnder = v
+    this.under.g.gain.setTargetAtTime(v, at, 0.07)
+    this.under.lp.frequency.setTargetAtTime(underCutoff(gully, tray), at, 0.07)
   }
 
   /**
@@ -430,6 +499,8 @@ export function createAudio(o: AudioDeps) {
   let ctx: AudioContext | null = null
   let synth: Synth | null = null
   let pendingRoll = 0
+  let pendingGully = 0
+  let pendingTray = 0
   let returns = 0
   let clinkTimer: ReturnType<typeof setTimeout> | null = null
   let ambTimer: ReturnType<typeof setInterval> | null = null
@@ -541,16 +612,23 @@ export function createAudio(o: AudioDeps) {
     roll(speedSum) {
       pendingRoll = speedSum
     },
-    returnRoll() {
+    knock(kind, speed) {
       if (!ctx || !synth || ctx.state !== 'running') return
-      returns = (returns + 0.618034) % 1 // a different clip each time, evenly spread
-      const v = returnVoice(returns)
+      let v: Voice | null
+      if (kind === 'gully') {
+        returns = (returns + 0.618034) % 1 // a different clip each time, evenly spread
+        v = returnVoice(returns)
+      } else v = knockVoice(kind, speed)
       if (v) synth.play(v, ctx.currentTime + 0.005)
     },
-    thud(speed, soft) {
+    glass(kind, speed) {
       if (!ctx || !synth || ctx.state !== 'running') return
-      const v = thudVoice(speed, soft)
+      const v = glassVoice(kind, speed)
       if (v) synth.play(v, ctx.currentTime + 0.005)
+    },
+    under(gully, tray) {
+      pendingGully = gully
+      pendingTray = tray
     },
   }
 
@@ -564,8 +642,11 @@ export function createAudio(o: AudioDeps) {
           create()
         }
       }
-      if (ctx && synth && ctx.state === 'running') synth.setRoll(pendingRoll, ctx.currentTime)
-      pendingRoll = 0
+      if (ctx && synth && ctx.state === 'running') {
+        synth.setRoll(pendingRoll, ctx.currentTime)
+        synth.setUnder(pendingGully, pendingTray, ctx.currentTime)
+      }
+      pendingRoll = pendingGully = pendingTray = 0
     },
     /** Makes the context now (idempotent). Only inside a user gesture, or the browser keeps it suspended. */
     unlockNow(): void {

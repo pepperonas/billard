@@ -7,8 +7,8 @@
  * that measures each contact's share (renderStroke) renders the stroke twice and must get the same clips both times.
  * A kind without clips (or before they are loaded, or offline before the first visit) is synthesized as before.
  */
-export type HitKind = 'cue' | 'ball' | 'cushion' | 'jaw' | 'pocket' | 'pocketSnooker' | 'returnRoll'
-export const HIT_KINDS: readonly HitKind[] = ['cue', 'ball', 'cushion', 'jaw', 'pocket', 'pocketSnooker', 'returnRoll']
+export type HitKind = 'cue' | 'ball' | 'cushion' | 'jaw' | 'pocket' | 'pocketSnooker' | 'returnRoll' | 'smash'
+export const HIT_KINDS: readonly HitKind[] = ['cue', 'ball', 'cushion', 'jaw', 'pocket', 'pocketSnooker', 'returnRoll', 'smash']
 /** files.json: per kind the clips, softest first, each with the level (dB) it was recorded at. */
 export type HitFiles = Partial<Record<HitKind, { file: string; level: number }[]>>
 /** Detune range (±, as a playback-rate factor): enough that two hits never sound like a loop, too little to hear as pitch. */

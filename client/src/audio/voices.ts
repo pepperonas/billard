@@ -13,7 +13,7 @@ import type { Playback, Snapshot } from '../playback.ts'
  * comes up, the transient's low-pass opens) and snappier (shorter attack), never higher.
  */
 export type TableKind = 'pool' | 'snooker'
-export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue' | 'returnRoll' | 'thud'
+export type VoiceKind = 'ball' | 'jaw' | 'cushion' | 'land' | 'pocketNet' | 'pocketLeather' | 'cue' | 'returnRoll' | 'thud' | 'glass' | 'smash' | 'splash'
 
 /**
  * The ball clack's synthesis parameters (all from the pair and the hit speed, see `clackFor`): the knock band `hi`
@@ -214,7 +214,42 @@ export function thudVoice(speed: number, soft: boolean): Voice | null {
   return keep({ kind: 'thud', gain: g, freq: (soft ? 85 : 120) + 40 * h, dur: soft ? 0.1 : 0.08, cut: (soft ? 300 : 420) + 150 * h })
 }
 
-/** Seconds a ball rolls down the pool ball return (= `RETURN_TIME` in render/ball-return.ts, pinned by a test). */
+/**
+ * What a potted ball knocks against on its computed way (render/pocket-world.ts): the leather, the boot under the
+ * pocket (deeper, hollow), a net, the wood of the ball return, another ball in there (a clack, muffled by distance).
+ */
+export function knockVoice(kind: 'leather' | 'boot' | 'net' | 'ball' | 'board', speed: number): Voice | null {
+  if (kind === 'ball') {
+    const v = voiceFor({ t: speed, type: 'ball', a: 1, b: 2, speed: speed * 0.8 }, 'pool')
+    return v && keep({ ...v, gain: v.gain * 0.6 })
+  }
+  const v = thudVoice(speed, kind === 'net')
+  if (!v) return null
+  if (kind === 'boot') return { ...v, freq: v.freq * 0.82, dur: 0.12 }
+  if (kind === 'board') return { ...v, freq: v.freq * 1.6, cut: 1100 }
+  return v
+}
+
+/**
+ * The tavern's pint (render/pint-world.ts): the cue or the rail against the glass (a ringing knock), beer running out,
+ * the glass bursting on the floor (a recording when the bank has one).
+ */
+export function glassVoice(kind: 'touch' | 'knock' | 'spill' | 'smash', speed: number): Voice | null {
+  if (kind === 'smash') return keep({ kind: 'smash', gain: 0.62, freq: 3100, dur: 1.6, hard: -1, seed: (speed * 7.31) % 1 })
+  if (kind === 'spill') return keep({ kind: 'splash', gain: 0.14, freq: 620, dur: 0.8 })
+  const h = Math.min(1, Math.max(0, speed) / 1.6)
+  return keep({ kind: 'glass', gain: 0.05 + 0.24 * Math.sqrt(h), freq: kind === 'touch' ? 2350 : 1720, dur: 0.12 + 0.25 * h })
+}
+
+/** Level of the rumble under the table: `gully` = the summed speed inside the cabinet, `tray` in the open return. */
+export function underGain(gully: number, tray: number): number {
+  const s = Math.max(0, gully) + 0.7 * Math.max(0, tray)
+  return s > 0.03 && Number.isFinite(s) ? 0.16 * Math.min(1, Math.sqrt(s / 3)) : 0
+}
+/** Its low-pass (Hz): dull inside the cabinet, brighter once a ball rolls in the open tray. */
+export const underCutoff = (gully: number, tray: number) => 170 + 110 * Math.min(1, gully / 1.5) + 260 * Math.min(1, tray)
+
+/** Seconds the recorded drop into the channel lasts (synthesized without a recording). */
 const RETURN_ROLL = 1.0
 
 /**
