@@ -178,6 +178,7 @@ class GameEngineController {
     fun mainMenu() = eval("window.__billardNative&&window.__billardNative.mainMenu()")
     fun setPaused(paused: Boolean) = eval("window.__billardNative&&window.__billardNative.setPaused($paused)")
     fun setHudTop(fraction: Float) = eval("window.__billardNative&&window.__billardNative.setHudTop($fraction)")
+    fun skipFilm() = eval("window.__billardNative&&window.__billardNative.skipFilm()")
     fun cycleCamera() = eval("window.__billardNative&&window.__billardNative.cycleCamera()")
     fun toggleReplay() = eval("window.__billardNative&&window.__billardNative.toggleReplay()")
     fun toggleStealthLens() = eval("window.__billardNative&&window.__billardNative.toggleStealthLens()")

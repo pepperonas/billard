@@ -265,7 +265,7 @@ export function createSession(d: SessionDeps) {
   let dragRepick = false
   let resetHeld = false
   let needFresh = false
-  let pointer: { active(): boolean } | null = null
+  let pointer: { active(): boolean; drop(): void } | null = null
   let pendingResult: (PlayResult & { ok: true }) | null = null
   let pendingStroke: StrokeDone | null = null
   /** The running stroke's clock (slow motion round its close moment), set when its playback starts. */
@@ -1332,6 +1332,14 @@ export function createSession(d: SessionDeps) {
       if (keyPulling) pull.cancel()
       keyPulling = false
       needFresh = true
+    },
+    /** Lets go of everything being dragged or pulled: nothing is struck or placed (the film of the pint begins). */
+    letGo(): void {
+      pointer?.drop()
+      if (keyPulling) pull.cancel()
+      keyPulling = false
+      needFresh = true
+      keys?.clear()
     },
     /** Takes a placed cue ball back into the hand (to place it anew). */
     replace(): void {

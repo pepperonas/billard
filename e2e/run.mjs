@@ -741,7 +741,7 @@ await check('dive: the cue knocks the pint off the rail, it breaks on the floor 
   assert((await page.evaluate(() => window.__billard.pint())).phase === 'standing', 'no pint stands on the rail at the start')
   const programs = await page.evaluate(() => window.__quality.programsList().length)
   await sweep()
-  await page.waitForFunction(() => window.__billard.pint().phase === 'broken', null, { timeout: 6000 }).catch(() => {})
+  await page.waitForFunction(() => window.__billard.pint().phase === 'broken', null, { timeout: 12_000 }).catch(() => {})
   const p = await page.evaluate(() => window.__billard.pint())
   assert(p.phase === 'broken' && p.beer === 0 && p.shards > 20, `the pint still stands: ${JSON.stringify(p)}`)
   await page.waitForTimeout(600)
@@ -752,6 +752,87 @@ await check('dive: the cue knocks the pint off the rail, it breaks on the floor 
   await page.waitForTimeout(300)
   assert((await page.evaluate(() => window.__billard.pint())).phase === 'standing', 'the new game brought no fresh pint')
   assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// The same fall is a film: it begins when the glass goes over, the game's controls are out of sight and the game stands
+// still, it runs through its shots, leaves a wet floor full of glass and gives the picture back; a tap ends it at once and
+// does nothing else. Broken (--counter): `&nofilm=1`.
+await check('dive: the falling pint is a film — shots in order, controls hidden, the floor wet afterwards; a tap skips it', 'no film of the falling pint', async (ctx) => {
+  const { page, errors } = await open(ctx, `table=pool&q=medium${COUNTER ? '&nofilm=1' : ''}`, `localStorage.setItem('billard-settings', JSON.stringify({ location: 'dive' }))`, false)
+  const pint = () => page.evaluate(() => window.__billard.pint())
+  const fell = async () => {
+    await page.evaluate(() => window.__billard.setGame('8ball', 'training'))
+    await page.waitForFunction(() => window.__billard.game().mode === 'training' && window.__billard.state().ready && window.__billard.state().warmed, null, { timeout: 40_000 })
+    await page.evaluate(() => { window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }); window.__billard.move(0, { x: -0.42, y: 0.42 }); window.__billard.aim({ dir: { x: -0.3, y: -1 } }) })
+    await page.waitForTimeout(200)
+    // (by the clock, not by the frame: a slow machine would only shove the glass)
+    await page.evaluate(() => new Promise((r) => {
+      const t0 = performance.now()
+      const go = () => {
+        const x = -0.3 + 0.0012 * (performance.now() - t0)
+        if (window.__billard.pint().film || x > 1) return r()
+        window.__billard.aim({ dir: { x, y: -1 } })
+        requestAnimationFrame(go)
+      }
+      go()
+    }))
+    await page.waitForFunction(() => window.__billard.pint().film !== null, null, { timeout: 3000 }).catch(() => {})
+  }
+  await page.evaluate(() => {
+    window.__shots = []
+    const see = () => { const s = window.__billard?.pint?.()?.film; if (s && window.__shots.at(-1) !== s) window.__shots.push(s); requestAnimationFrame(see) }
+    see()
+  })
+  await fell()
+  assert((await pint()).film !== null, 'no film of the falling pint')
+  const programs = await page.evaluate(() => window.__quality.programsList().length)
+  const hidden = await page.evaluate(() => ['menu-btn', 'cam-btn', 'scoreboard', 'spin-ui'].filter((id) => { const e = document.getElementById(id); return e && !e.hidden && getComputedStyle(e).visibility !== 'hidden' }))
+  assert(hidden.length === 0, `the game's controls lie over the film: ${hidden.join()}`)
+  await page.waitForFunction(() => window.__billard.pint().film === null, null, { timeout: 30_000 })
+  const p = await pint()
+  const shots = await page.evaluate(() => window.__shots)
+  assert(shots.join() === 'over,fall,break,after', `the film's shots: ${shots.join()}`)
+  assert(p.phase === 'broken' && p.wet > 0.04 && p.shards > 60, `no wet floor full of glass: ${JSON.stringify(p)}`)
+  assert((await page.evaluate(() => window.__quality.programsList().length)) === programs, 'the film compiled a new shader program')
+  await page.waitForFunction(() => window.__billard.state().settledMode === 'aim', null, { timeout: 5000 })
+  assert(await page.evaluate(() => getComputedStyle(document.getElementById('cam-btn')).visibility) === 'visible', 'the controls did not come back')
+  // again, and skipped by a click on the camera button's place
+  await fell()
+  const cam = await page.evaluate(() => { const r = document.getElementById('cam-btn').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, mode: window.__billard.mode() } })
+  assert((await pint()).film !== null, 'a fresh pint fell without its film')
+  await page.mouse.click(cam.x, cam.y)
+  await page.waitForTimeout(150)
+  assert((await pint()).film === null, 'a tap did not end the film')
+  assert((await page.evaluate(() => window.__billard.mode())) === cam.mode, 'the tap that ended the film pressed the button under it')
+  assert(errors.length === 0, `console errors: ${errors.join(' | ')}`)
+})
+
+// While the opponent plays the camera can be changed, and zoomed, as on one's own turn; that choice is kept for the
+// opponent's turns only. Broken (--counter): the key C swallowed.
+await check('the camera changes during the opponent\'s turn; the own one is back afterwards', 'the camera did not change', async (ctx) => {
+  const { page } = await open(ctx, 'table=pool&ai=0&q=low', COUNTER ? () => window.addEventListener('keydown', (e) => e.key === 'c' && e.stopImmediatePropagation(), true) : null)
+  const mode = () => page.evaluate(() => window.__billard.mode())
+  const label = () => page.evaluate(() => document.querySelector('#cam-btn .label').textContent)
+  await page.waitForFunction(() => window.__billard.state().ready)
+  const own = await label()
+  await page.evaluate(() => { window.__billard.state().phase !== 'place' || window.__billard.aim({ place: 'auto' }); window.__billard.flow.rules({ turn: 1, ballInHand: 'none', phase: 'open' }) })
+  await page.waitForFunction(() => window.__billard.mode() === 'top', null, { timeout: 8000 })
+  await page.keyboard.press('c')
+  await page.waitForTimeout(100)
+  const picked = await mode()
+  assert(picked !== 'top', `the camera did not change during the opponent's turn: ${picked}`)
+  assert((await label()) !== own, `the camera button names the wrong camera: ${await label()}`)
+  const before = (await state(page)).zoom
+  await page.mouse.move(640, 400)
+  await page.mouse.wheel(0, -240)
+  await page.waitForTimeout(150)
+  assert((await state(page)).zoom !== before, 'no zoom during the opponent\'s turn')
+  // it stays through the opponent's stroke
+  await page.waitForFunction(() => window.__billard.state().playing, null, { timeout: 20_000 })
+  assert((await mode()) === picked, `the opponent's stroke changed the camera: ${await mode()}`)
+  for (let i = 0; i < 40 && (await page.evaluate(() => window.__billard.state().playing)); i++) await page.waitForTimeout(500)
+  await page.evaluate(() => window.__billard.flow.rules({ turn: 0, ballInHand: 'none', phase: 'open' }))
+  await page.waitForFunction(() => window.__billard.mode() === 'aim', null, { timeout: 8000 })
 })
 
 // --- 4. a lost WebGL context -------------------------------------------------------------------------------------

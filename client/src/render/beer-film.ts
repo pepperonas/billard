@@ -26,6 +26,8 @@ export type FilmOptions = {
   /** How far the grain runs along x: the edge gives way more easily that way. */
   grain?: number
   seed?: number
+  /** How hard it is for the edge to move on (1: old varnish). */
+  hold?: number
 }
 
 export class Film {
@@ -89,7 +91,7 @@ export class Film {
       const y = j * o.dx
       const k = 0.5 * noise(x * 16, y * 16, seed) + 0.3 * noise(x * 41, y * 41, seed + 3) + 0.2 * noise(x * 105, y * 105, seed + 7)
       // (dry cloth beads it off at first)
-      this.hold[i + nx * j] = (this.cloth[j] ? 0.0034 : 0.0005) + 0.0062 * k * k
+      this.hold[i + nx * j] = (this.cloth[j] ? 0.0034 : 0.0005) + 0.0062 * (o.hold ?? 1) * k * k
     }
   }
 

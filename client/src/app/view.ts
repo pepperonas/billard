@@ -19,6 +19,8 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
   const rig = new CameraRig(camera, () => reducedMotion.matches)
   rig.mode = CAM_MODES.find((m) => m === o.params.get('cam')) ?? 'aim'
   let chosen: CamMode = rig.mode
+  /** The camera while the opponent plays: the whole table from above until the person picks another. */
+  let watching: CamMode = 'top'
   let lastSafe = ''
   const noSafe = o.params.get('debug') === '1' && o.params.get('nosafe') === '1'
   const spectator = () => (view === null ? isSpectator(rig.mode) : view === 'angle' || view === 'film' || view === 'wide')
@@ -32,6 +34,14 @@ export function createView(o: { renderer: WebGLRenderer; scene: Scene; camera: P
     set chosen(m: CamMode) {
       chosen = m
     },
+    get watching(): CamMode {
+      return watching
+    },
+    set watching(m: CamMode) {
+      watching = m
+    },
+    /** The opponent's turn is shown as the person wants it (a camera or a zoom picked), not as the plain overview. */
+    watchFree: false,
     configure(q: Quality): void {
       renderer.shadowMap.enabled = QUALITY[q].shadowMap > 0
       post.configure(QUALITY[q], { dof: spectator() && !reducedMotion.matches })

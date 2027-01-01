@@ -2,6 +2,18 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.34.0] - 2027-01-01
+
+### Added
+
+- The camera can be changed, and zoomed, while the opponent plays. It starts with the whole table from above; what you pick stays for the opponent's turns, and your own camera is back when it is your turn.
+- The tavern's pint falls in a film: four shots in slow motion, from the glass going over to what is left of it on the floor. It shows the fall as it is being computed, so no two are alike. Any key, tap or button skips it; the game stands still meanwhile.
+
+### Changed
+
+- The glass breaks into pieces of itself: cracks run out from the spot that hit the floor, and every piece tumbles and comes to rest on its own.
+- More of the beer reaches the floor: it bursts up in a crown, leaves a dark, wet puddle that mirrors the lamps, and the floor stays covered with pieces and splinters until the next game.
+
 ## [1.33.1] - 2027-01-01
 
 ### Changed

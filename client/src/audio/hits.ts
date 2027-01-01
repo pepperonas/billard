@@ -94,13 +94,13 @@ export class HitBank {
    * Plays a hit of kind `k` at `when` into `out` (the voice's own gain carries the loudness) and returns how long it
    * sounds (s), or 0 when the kind has no clips.
    */
-  play(ctx: BaseAudioContext, k: HitKind, when: number, hard: number, seed: number, out: AudioNode): number {
+  play(ctx: BaseAudioContext, k: HitKind, when: number, hard: number, seed: number, out: AudioNode, slow = 1): number {
     const list = this.clips.get(k)
     if (!list) return 0
     const c = list[pickClip(list.map((x) => x.level), hard, seed)]!
     const src = ctx.createBufferSource()
     src.buffer = c.buf
-    const rate = detune(seed)
+    const rate = detune(seed) * slow
     src.playbackRate.value = rate
     src.connect(out)
     src.start(when, c.offset)

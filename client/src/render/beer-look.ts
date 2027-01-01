@@ -43,7 +43,7 @@ export function clear<T extends THREE.MeshPhysicalMaterial>(m: T): T {
 }
 
 /** The films share one program; each has its own picture of depth, head and wetness. */
-function filmMaterial(film: Film, data: THREE.DataTexture, along: THREE.Vector3, across: THREE.Vector3): THREE.MeshStandardMaterial {
+function filmMaterial(film: Film, data: THREE.DataTexture, along: THREE.Vector3, across: THREE.Vector3, wood: number): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ name: 'beer-film', color: 0xffffff, roughness: 0.07, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
   // the mirror on top is not dimmed by how thin the beer is
   m.blending = THREE.CustomBlending
@@ -53,14 +53,14 @@ function filmMaterial(film: Film, data: THREE.DataTexture, along: THREE.Vector3,
   m.blendDstAlpha = THREE.OneFactor
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      uBeer: { value: data }, uGrid: { value: new THREE.Vector3(film.nx, film.ny, film.dx) }, uAlong: { value: along }, uAcross: { value: across },
+      uBeer: { value: data }, uGrid: { value: new THREE.Vector3(film.nx, film.ny, film.dx) }, uAlong: { value: along }, uAcross: { value: across }, uWood: { value: wood },
     })
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uAlong, uAcross;\nvarying vec2 vBeer;\nvarying vec3 vAlong, vAcross;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeer = uv;\nvAlong = normalMatrix * uAlong;\nvAcross = normalMatrix * uAcross;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uBeer; uniform vec3 uGrid; varying vec2 vBeer; varying vec3 vAlong, vAcross;
+uniform sampler2D uBeer; uniform vec3 uGrid; uniform float uWood; varying vec2 vBeer; varying vec3 vAlong, vAcross;
 ${NOISE}
 // smooth across the grid: a cubic B-spline in four looks
 vec4 bLook(vec2 uv){
@@ -99,7 +99,10 @@ vec2 bSlope;`)
   // wet wood is darker wood: what shows of the beer itself is little where it is thin
   bBody = bWet * (.30 * (1. - exp(-3. * d)) + .36 * (1. - exp(-.28 * d)) + .06 * edge);
   vec3 beer = gold * mix(vec3(.085, .060, .034), vec3(.24, .17, .10), smoothstep(.5, 2.2, d)) * (1. + 1.1 * edge);
-  vec3 froth = vec3(.90, .82, .64) * bFroth(m);
+  // bare boards drink a little and go dark; the lamp stands in them as in a mirror
+  beer = mix(beer, gold * vec3(.050, .026, .010) * (1. + 2.2 * edge), uWood);
+  bBody = mix(bBody, bWet * (.60 + .22 * (1. - exp(-.6 * d))), uWood);
+  vec3 froth = vec3(.90, .82, .64) * bFroth(m) * mix(1., .62, uWood);
   float a = mix(bBody, .97, bHead);
   vec3 col = mix(beer, froth, bHead);
   // soaked cloth: darker, without a shine
@@ -112,7 +115,7 @@ vec2 bSlope;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .92, max(bHead, bCloth * (1. - bWet)));')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize(normal - (normalize(vAlong) * bSlope.x + normalize(vAcross) * bSlope.y) * faceDirection);`)
-      .replace('#include <opaque_fragment>', 'gl_FragColor = vec4(totalDiffuse * diffuseColor.a + totalSpecular * max(bWet, bHead * .4), diffuseColor.a);')
+      .replace('#include <opaque_fragment>', 'gl_FragColor = vec4(totalDiffuse * diffuseColor.a + min(totalSpecular, vec3(1.15, 1.05, .95)) * max(bWet, bHead * .4), diffuseColor.a);')
   }
   m.customProgramCacheKey = () => 'beer-film'
   return m
@@ -127,7 +130,7 @@ export class FilmView {
   private readonly data: Uint16Array
   private readonly tex: THREE.DataTexture
   private seen = -1
-  constructor(name: string, private readonly film: Film, rows: number, at: (v: number) => THREE.Vector3, along: THREE.Vector3, across: THREE.Vector3) {
+  constructor(name: string, private readonly film: Film, rows: number, at: (v: number) => THREE.Vector3, along: THREE.Vector3, across: THREE.Vector3, /** 1: raw boards (the floor), 0: varnish and cloth. */ wood = 0) {
     const { nx, ny, dx } = film
     this.data = new Uint16Array(4 * nx * ny)
     this.tex = new THREE.DataTexture(this.data, nx, ny, THREE.RGBAFormat, THREE.HalfFloatType)
@@ -154,7 +157,7 @@ export class FilmView {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
     g.setIndex(idx)
     g.computeVertexNormals()
-    this.mesh = new THREE.Mesh(g, filmMaterial(film, this.tex, along, across))
+    this.mesh = new THREE.Mesh(g, filmMaterial(film, this.tex, along, across, wood))
     this.mesh.name = name
     this.mesh.receiveShadow = true
     this.mesh.renderOrder = 1
@@ -221,13 +224,16 @@ export class StreamView {
   }
 
   /** `flowing`: the chain still coming out of the glass; `landed`: chains whose first parcels have reached something. */
-  update(all: readonly Drop[], flowing: number, landed: ReadonlySet<number>): void {
+  update(all: readonly Drop[], flowing: number, landed: ReadonlySet<number>, streak = 1): void {
     // parcels lie in the order they left: neighbours of a chain follow each other
     const live = all.filter((d) => d.alive)
     const chains = new Map<number, Drop[]>()
     const loose: Drop[] = []
     for (const d of live) {
-      if (d.chain < 0) loose.push(d)
+      if (d.wide < 0) {
+        // the crown is its skin (CrownView) with beads along its fringe; torn, it is all drops
+        if (d.seq > 4 || d.age > 0.41) loose.push(d)
+      } else if (d.chain < 0) loose.push(d)
       else {
         const c = chains.get(d.chain)
         if (c) c.push(d)
@@ -240,7 +246,7 @@ export class StreamView {
       let from = 0
       const down = landed.has(c[0]!.chain)
       for (let i = 1; i <= c.length; i++) {
-        if (i < c.length && c[i]!.seq - c[i - 1]!.seq < 3 && c[i]!.p.distanceToSquared(c[i - 1]!.p) < 0.026 ** 2) continue
+        if (i < c.length && c[i]!.seq - c[i - 1]!.seq < 3 && c[i]!.p.distanceToSquared(c[i - 1]!.p) < tear(c[i]!.volume) ** 2) continue
         const run = c.slice(from, i)
         const first = from === 0
         from = i
@@ -265,7 +271,7 @@ export class StreamView {
       // it quivers, and is drawn out a little along its way
       const w = 1 + 0.16 * Math.sin(d.age * 95 + d.seq) + Math.min(0.5, v * 0.12)
       Q.setFromUnitVectors(UP, v > 0.05 ? P.copy(d.v).divideScalar(v) : UP)
-      this.drops.setMatrixAt(n, M.compose(d.p, Q, S.set((0.86 * r) / Math.sqrt(w), r * (w + v * 0.75), (0.86 * r) / Math.sqrt(w))))
+      this.drops.setMatrixAt(n, M.compose(d.p, Q, S.set((0.86 * r) / Math.sqrt(w), r * (w + v * 0.75 * streak), (0.86 * r) / Math.sqrt(w))))
       this.drops.setColorAt(n++, C.copy(DROP).lerp(CREAM, Math.min(1, d.foam)))
     }
     this.drops.count = n
@@ -286,8 +292,13 @@ export class StreamView {
     })
     for (let i = 0; i <= last; i++) {
       const reach = Math.min(5, Math.max(2, last >> 1))
-      const ia = Math.max(0, i - reach)
-      const ib = Math.min(last, i + reach)
+      let ia = Math.max(0, i - reach)
+      let ib = Math.min(last, i + reach)
+      // (where the parcels crowd, look further along it: a gush is one thick stream, not a row of beads)
+      for (let k = 0; k < 14 && line[ib]!.distanceToSquared(line[ia]!) < 0.024 ** 2 && (ia > 0 || ib < last); k++) {
+        if (ia > 0) ia--
+        if (ib < last) ib++
+      }
       T.copy(line[ib]!).sub(line[ia]!)
       const len = T.length()
       // as thick as the beer in it demands
@@ -295,7 +306,9 @@ export class StreamView {
       for (let k = ia; k <= ib; k++) vol += run[k]!.volume
       const d = run[i]!
       let r = Math.sqrt((vol * (ib - ia)) / (ib - ia + 1) / (Math.PI * Math.max(0.006, len)))
-      r = Math.min(0.017, r) * (1 + 0.12 * Math.sin(d.seq * 0.5 + d.age * 40))
+      r = Math.min(0.017, r) * (1 + 0.06 * Math.sin(d.seq * 0.31 + d.age * 40))
+      // thin beer is pale beer
+      const thin = Math.max(0, 1 - r / 0.0055)
       const end = Math.min(stands ? 9 : i, hangs ? 9 : last - i)
       if (end < 4) r *= [0.1, 0.5, 0.78, 0.94][end]!
       if (len < 1e-6) T.copy(d.v)
@@ -308,7 +321,7 @@ export class StreamView {
       // a sheet at the lip that draws together on its way down
       const flat = d.wide > 0 ? 1 + Math.min(1.3, Math.max(0, (0.42 * d.wide) / Math.max(0.001, r) - 1)) * Math.exp(-d.age / 0.07) : 1
       const f = Math.min(1, d.foam)
-      C.copy(AMBER).lerp(CREAM, f)
+      C.copy(AMBER).lerp(PALE, 0.8 * thin).lerp(CREAM, f)
       const o = ring + i
       for (let k = 0; k < RING; k++) {
         const t = (k / RING) * 2 * Math.PI
@@ -343,6 +356,80 @@ export class StreamView {
     return ni
   }
 }
+
+const JETS = 26
+/** Columns of the skin from one jet to the next, rows up it. */
+const ACROSS = 4
+const ROWS = 8
+/** The skin of beer between the jets of the burst: it stretches with them, and tears where it gets too wide. */
+export class CrownView {
+  readonly mesh: THREE.Mesh
+  private readonly pos = new Float32Array(3 * JETS * ACROSS * ROWS)
+  private readonly col = new Float32Array(4 * JETS * ACROSS * ROWS)
+  private readonly there = new Uint8Array(JETS * ACROSS * ROWS)
+  private readonly idx = new Uint16Array(6 * JETS * ACROSS * ROWS)
+  private readonly geo = new THREE.BufferGeometry()
+
+  constructor(mat: THREE.Material) {
+    const dyn = (a: Float32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage)
+    this.geo.setAttribute('position', dyn(this.pos, 3))
+    this.geo.setAttribute('normal', dyn(new Float32Array(this.pos.length), 3))
+    this.geo.setAttribute('color', dyn(this.col, 4))
+    this.geo.setIndex(new THREE.BufferAttribute(this.idx, 1).setUsage(THREE.DynamicDrawUsage))
+    this.geo.setDrawRange(0, 0)
+    this.mesh = new THREE.Mesh(this.geo, mat)
+    this.mesh.name = 'beer-skin'
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = 2
+    this.mesh.userData[SKIP_OVERRIDE] = true
+  }
+
+  update(ribs: readonly (readonly Drop[])[]): void {
+    const m = Math.min(JETS, ribs.length)
+    if (m < 3 && this.geo.drawRange.count === 0) return
+    const cols = m * ACROSS
+    for (let c = 0; c < cols; c++) {
+      const j = Math.floor(c / ACROSS)
+      const f = (c % ACROSS) / ACROSS
+      const r = [ribs[(j + m - 1) % m]!, ribs[j]!, ribs[(j + 1) % m]!, ribs[(j + 2) % m]!]
+      for (let i = 0; i < ROWS; i++) {
+        const o = c * ROWS + i
+        const [a, p, q, b] = [r[0]![i], r[1]![i], r[2]![i], r[3]![i]]
+        const wide = p && q ? p.p.distanceTo(q.p) : 9
+        // the top frays first, then it opens between the jets
+        const fray = bite(j * 3.7 + i * 1.9) * 0.4 + 0.6
+        this.there[o] = a && p && q && b && p.alive && q.alive && wide < 0.042 * fray * (1.25 - 0.45 * (i / ROWS)) ? 1 : 0
+        if (!this.there[o]) continue
+        for (let k = 0; k < 3; k++) {
+          const [w, x, y, z] = [a!.p.getComponent(k), p!.p.getComponent(k), q!.p.getComponent(k), b!.p.getComponent(k)]
+          this.pos[3 * o + k] = x + 0.5 * f * (y - w + f * (2 * w - 5 * x + 4 * y - z + f * (3 * (x - y) + z - w)))
+        }
+        // it hangs through a little between two jets, and quivers
+        this.pos[3 * o + 1] = this.pos[3 * o + 1]! - wide * 0.5 * f * (1 - f) * (i / ROWS) + 0.0009 * Math.sin(c * 1.9 + i * 2.3 + p!.age * 60)
+        // stretched thin it is nearly clear
+        const thin = Math.min(1, 0.012 / Math.max(0.004, wide))
+        this.col.set([1, 1, 1, 0.35 + 0.65 * thin * (1 - 0.5 * (i / ROWS))], 4 * o)
+      }
+    }
+    let n = 0
+    for (let c = 0; c < cols; c++) {
+      const d = ((c + 1) % cols) * ROWS
+      for (let i = 1; i < ROWS; i++) {
+        const o = c * ROWS + i
+        const u = d + i
+        if (!this.there[o] || !this.there[o - 1] || !this.there[u] || !this.there[u - 1]) continue
+        for (const k of [o - 1, o, u - 1, o, u, u - 1]) this.idx[n++] = k
+      }
+    }
+    this.geo.setDrawRange(0, n)
+    this.mesh.visible = n > 0
+    if (n === 0) return
+    for (const k of ['position', 'color']) this.geo.attributes[k]!.needsUpdate = true
+    this.geo.index!.needsUpdate = true
+    this.geo.computeVertexNormals()
+  }
+}
+const bite = (x: number) => 0.5 + 0.5 * Math.sin(x * 12.99) * Math.cos(x * 4.1)
 
 /** Drops that lie where they fell: flat domes. */
 export function placeBeads(m: THREE.InstancedMesh, beads: readonly Bead[]): void {
@@ -387,7 +474,7 @@ vec3 beer = mix(vec3(.46, .185, .022), vec3(.21, .066, .008), deep * .8);
 beer += vec3(.10, .055, .012) * smoothstep(.10, .02, bCells(round * vec2(330., 210.)).x) * step(.62, bHash(floor(round * vec2(330., 210.))));
 diffuseColor.rgb = mix(beer, vec3(.90, .825, .655) * bFroth(${lid ? 'vIn.xz' : 'round'}), froth *= smoothstep(-.12, .10, uLeft * 1.5 - .15 - bNoise(${lid ? 'vIn.xz' : 'round'} * 130.)));`)
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .93, froth);')
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += beer * (1. - froth) * .10;')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += beer * (1. - froth) * .22;')
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1. - froth;')
       }
       m.customProgramCacheKey = () => `pint-beer-${lid}`
@@ -517,8 +604,11 @@ export function lidOutline(n: THREE.Vector3, level: number, seg: number): { midd
   return { middle, pts }
 }
 
+/** Further apart than this (m) two parcels of a stream have torn: a thin thread tears sooner. */
+const tear = (volume: number) => Math.min(0.026, 5.2 * Math.cbrt((3 * volume) / (4 * Math.PI)))
+const PALE = new THREE.Color(0xe6b45c)
 const AMBER = new THREE.Color(0xb8690f)
-const DROP = new THREE.Color(0x7a4210)
+const DROP = new THREE.Color(0xb9741c)
 const CREAM = new THREE.Color(0xf1e4c2)
 const UP = new THREE.Vector3(0, 1, 0)
 const M = new THREE.Matrix4()

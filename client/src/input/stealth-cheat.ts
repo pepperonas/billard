@@ -64,7 +64,7 @@ export function scaleRumble(fx: RumbleEffect, strength: StealthStrength): Rumble
 
 export const RUMBLE_ACTIVATE: RumbleEffect = { duration: 90, strongMagnitude: 0.08, weakMagnitude: 0.18 }
 /** The tavern's pint: a tap on the glass, the glass going over, and — everything the motors have — its end on the floor. */
-export const PINT_RUMBLE: Partial<Record<'touch' | 'knock' | 'spill' | 'smash', RumbleEffect>> = {
+export const PINT_RUMBLE: Partial<Record<'touch' | 'knock' | 'spill' | 'smash' | 'chink', RumbleEffect>> = {
   touch: { duration: 60, strongMagnitude: 0.1, weakMagnitude: 0.35 },
   knock: { duration: 110, strongMagnitude: 0.45, weakMagnitude: 0.4 },
   smash: { duration: 900, strongMagnitude: 1, weakMagnitude: 1 },

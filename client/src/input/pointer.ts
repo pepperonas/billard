@@ -139,7 +139,7 @@ type Drag =
   | { kind: 'turn'; id: number; last: Px; lastT: number; emaSpeed: number; lastCloth: Vec2 | null; touch: boolean }
   | { kind: 'two'; ids: [number, number]; d0: number; start: [Px, Px]; last: [Px, Px]; pinch: boolean }
 
-export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): boolean; turning(): boolean } {
+export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): boolean; turning(): boolean; /** Lets go of everything as `pointercancel` does. */ drop(): void } {
   const { canvas } = d
   const pts = new Map<number, Px>()
   let drag: Drag | null = null
@@ -451,10 +451,11 @@ export function bindPointer(d: PointerDeps, signal?: AbortSignal): { active(): b
   on(window, 'pointercancel', (e) => end(e, true))
   // The window lost focus (another app, an alert, a tab switch mid-drag): the pointer's up may never reach this page.
   // Every pointer is let go as by pointercancel, so a re-pick drag does not keep the camera hold and the safe area frozen.
-  on(window, 'blur', () => {
+  const drop = () => {
     fingers.clear()
     many = false
     dropDrag()
-  })
-  return { active: () => drag !== null, turning: () => turnMoving }
+  }
+  on(window, 'blur', drop)
+  return { drop, active: () => drag !== null, turning: () => turnMoving }
 }

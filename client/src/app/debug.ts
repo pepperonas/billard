@@ -1,4 +1,5 @@
 import type { PintView } from '../render/pint.ts'
+import { FULL } from '../render/pint-world.ts'
 import type { AiLevel } from '../../../shared/ai/index.ts'
 import { texturesOf } from '../render/dispose.ts'
 import { Vector3, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
@@ -39,6 +40,8 @@ export interface DebugDeps {
   playing: () => boolean
   session: () => { debugShoot(pull: number): boolean; toggleReplay(): void; debugMove(id: number, p: { x: number; y: number }): boolean; marker(): unknown }
   /** Replay, slow motion, the zoom of the camera on now (step 5 / task 6). */
+  /** The shot of the pint's film on screen now, null without one. */
+  film?: () => string | null
   play: () => { stroking: boolean; replaying: boolean; slow: boolean; canReplay: boolean; zoom: number; playT: number; warmed: boolean; sharp: boolean; hint: { strokes: number; coarse: boolean; on: boolean; repick: { seen: number; on: boolean } } }
   frames: () => number
   lost: () => boolean
@@ -223,7 +226,7 @@ export function installDebug(d: DebugDeps): Debug {
       /** The tavern's pint: standing, loose or broken, the beer left in it (0–1), its pieces; null in the other rooms. */
       pint: () => {
         const w = (d.stage().table.userData.pint as PintView | undefined)?.world
-        return w ? { phase: w.phase, beer: w.volume / 1.75e-4, shards: w.shards.length } : null
+        return w ? { phase: w.phase, beer: w.volume / FULL, shards: w.shards.length, film: d.film?.() ?? null, floor: w.floor.volume, wet: w.floor.h.reduce((n, h) => n + (h > 1e-4 ? w.floor.dx ** 2 : 0), 0) } : null
       },
       troughSlots: () => (d.table().kind === 'pool' ? troughFor(d.table(), d.table().R).slots.map((s) => ({ ...s })) : null),
       /**

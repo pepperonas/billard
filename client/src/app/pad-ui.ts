@@ -317,6 +317,8 @@ export interface PadSession {
   cancelPull(): void
 }
 export interface PadUiDeps {
+  /** A film runs over the table: any press ends it and does nothing else. */
+  film?: () => { on: boolean; skip(): void }
   session: () => PadSession
   /** Something other than a dialog keeps the table off (the start menu before its dialog, the online lobby wait). */
   off: () => boolean
@@ -449,6 +451,7 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     context() {
       if (topModal()) return 'modal'
       const s = d.session()
+      if (d.film?.().on) return 'replay'
       if (d.off() || !s.interactive) return 'off'
       if (s.replaying) return 'replay'
       // a class test only: this runs every frame (no style read while the hotspots move)
@@ -461,7 +464,8 @@ export function createPadUi(d: PadUiDeps): PadRouter {
     replay: () => d.session().toggleReplay(),
     skipReplay: () => {
       const s = d.session()
-      if (s.replaying) s.toggleReplay()
+      if (d.film?.().on) d.film().skip()
+      else if (s.replaying) s.toggleReplay()
     },
     repick: () => d.session().replace(),
     recall: () => d.session().recall?.(),

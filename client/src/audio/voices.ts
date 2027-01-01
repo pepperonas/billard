@@ -44,7 +44,7 @@ export type Clack = {
  * `cut` (ball, jaw) the low-pass cut-off (Hz) of its noise transient — how bright the hit is; `clack` (ball only) the
  * clack's parameters.
  */
-export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number; clack?: Clack; hard?: number; seed?: number }
+export type Voice = { kind: VoiceKind; gain: number; freq: number; dur: number; cut?: number; clack?: Clack; hard?: number; seed?: number; /** A recording played slower (slow motion). */ rate?: number }
 
 /** A value 0..1 from an event alone (the pair and its time): picks and detunes a recorded hit the same way in every render. */
 export function eventSeed(a: number, b: number, t: number): number {
@@ -234,11 +234,15 @@ export function knockVoice(kind: 'leather' | 'boot' | 'net' | 'ball' | 'board', 
  * The tavern's pint (render/pint-world.ts): the cue or the rail against the glass (a ringing knock), beer running out,
  * the glass bursting on the floor (a recording when the bank has one).
  */
-export function glassVoice(kind: 'touch' | 'knock' | 'spill' | 'smash', speed: number): Voice | null {
-  if (kind === 'smash') return keep({ kind: 'smash', gain: 0.62, freq: 3100, dur: 1.6, hard: -1, seed: (speed * 7.31) % 1 })
-  if (kind === 'spill') return keep({ kind: 'splash', gain: 0.14, freq: 620, dur: 0.8 })
+export function glassVoice(kind: 'touch' | 'knock' | 'spill' | 'smash' | 'chink', speed: number, slow = 1): Voice | null {
+  // in slow motion everything is drawn out and deeper — not as much as the picture, or nothing would be left of it
+  const r = slow < 0.9 ? 0.34 + 0.4 * Math.min(1, slow / 0.5) : 1
+  // a piece of it on the boards: thin and high, each its own note
+  if (kind === 'chink') return keep({ kind: 'glass', gain: 0.015 + 0.03 * Math.min(1, speed / 3), freq: (3300 + 2600 * ((speed * 13.7) % 1)) * r, dur: 0.1 / r })
+  if (kind === 'smash') return keep({ kind: 'smash', gain: 0.62, freq: 3100 * r, dur: 1.6 / r, hard: -1, seed: (speed * 7.31) % 1, ...(r < 1 ? { rate: r } : {}) })
+  if (kind === 'spill') return keep({ kind: 'splash', gain: 0.14, freq: 620 * r, dur: 0.8 / r })
   const h = Math.min(1, Math.max(0, speed) / 1.6)
-  return keep({ kind: 'glass', gain: 0.05 + 0.24 * Math.sqrt(h), freq: kind === 'touch' ? 2350 : 1720, dur: 0.12 + 0.25 * h })
+  return keep({ kind: 'glass', gain: 0.05 + 0.24 * Math.sqrt(h), freq: (kind === 'touch' ? 2350 : 1720) * r, dur: (0.12 + 0.25 * h) / r })
 }
 
 /** Level of the rumble under the table: `gully` = the summed speed inside the cabinet, `tray` in the open return. */

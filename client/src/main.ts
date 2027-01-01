@@ -1,7 +1,7 @@
 import { Color, PerspectiveCamera, Scene } from 'three'
 import { advance, type Clock } from './clock.ts'
 import { setLang, t } from './i18n.ts'
-import { CAM_MODES, isSpectator } from './render/camera.ts'
+import { CAM_MODES, isSpectator, type CamMode } from './render/camera.ts'
 import { readParams, GUIDE_LEVELS, type GuideLevel } from './params.ts'
 import { updateLamp } from './render/lighting.ts'
 import type { PropState } from './render/room-kit.ts'
@@ -11,6 +11,9 @@ import { useOldPockets } from './render/table-geom.ts'
 import { useNoReturn, useOldFade, type BallSet } from './render/balls.ts'
 import { cueAxis, type CueView } from './render/cue.ts'
 import type { PintView } from './render/pint.ts'
+import type { CueRod } from './render/pint-world.ts'
+import { tableDims } from './render/table-geom.ts'
+import { createPintScene } from './app/pint-scene.ts'
 import { BUTT_D, CUE_LENGTH, TIP_D } from './input/aim.ts'
 import { useLoosePockets } from './render/pocket-world.ts'
 import { createStageLife } from './app/stage-life.ts'
@@ -89,6 +92,8 @@ useOldPockets(params.get('debug') === '1' && params.get('oldpocket') === '1')
 useNoReturn(params.get('debug') === '1' && params.get('noreturn') === '1')
 // debug `&oldfade=1`: a potted pool ball fades out in the hole instead of darkening (the e2e check's broken variant)
 useOldFade(params.get('debug') === '1' && params.get('oldfade') === '1')
+/** Debug `&nofilm=1`: the pint falls without its film (the browser check's broken variant). */
+const noFilm = params.get('debug') === '1' && params.get('nofilm') === '1'
 /** Debug `&stillpint=1` (the e2e check's broken variant): the cue passes through the tavern's pint. */
 const stillPint = params.get('debug') === '1' && params.get('stillpint') === '1'
 useLoosePockets(params.get('debug') === '1' && params.get('flatnet') === '1')
@@ -227,6 +232,9 @@ let frames = 0
 const hudHidden = view !== null || params.get('hud') === '0'
 /** The start menu waits over the table (no input on it) until a game is chosen. */
 let menuUp = !direct && !hudHidden
+/** The pint's fall (made further down, once the table stands). */
+let pintScene: ReturnType<typeof createPintScene> | null = null
+const filming = () => pintScene?.on ?? false
 /**
  * The installable app (app/pwa.ts): the service worker (built game only; debug `&nosw=1` skips it — the offline check's
  * broken variant), the online/offline flag for the start menu, and the quiet update toast. The toast shows only at
@@ -294,6 +302,7 @@ const stealthPlayerKey = (): string | null => {
   return `p${s.shots.game.rules.turn}`
 }
 /** The table at the start: the one asked for in the address, else (the start menu) the game played last. */
+const blocked = () => menuUp || modalOpen() || nativePaused || filming()
 const firstKind: GameKind = menuUp && !params.has('table') && settings.last ? settings.last.kind : tableParam === 'pool' ? '8ball' : 'snooker'
 // everything the first table needs, side by side from now on: what is built below takes it from there
 startSmall(!isNativeApp && !navigator.serviceWorker?.controller && !(params.get('debug') === '1' && params.get('small') === '0'))
@@ -305,7 +314,7 @@ const host = createGameHost({
   level: auto.level,
   session: (t, mode, seed, eightRules) => ({
     canvas, camera, rig, table: t.table, kind: t.kind, mode, seed, eightRules, runner, demo, freezeAt,
-    lost: () => context.lost, blocked: () => menuUp || modalOpen() || nativePaused || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
+    lost: () => context.lost, blocked: () => blocked() || onlineWaiting(), setCam, chosenCam: () => vw.chosen,
     cheat: () => cheat,
     stealth: () => stealthCheat.isActive(stealthPlayerKey()),
     preview: previewRunner,
@@ -388,15 +397,47 @@ function showBalls(b: BallSet, step: number): void {
 }
 showBalls(stage().balls, 0)
 
+/** The tavern's pint (easter egg): the cue can knock it over; its fall is a film, heard and felt. */
+const cueRod = (cv: CueView): CueRod => {
+  const at = cueAxis(cv, host.ts.table.R)
+  return { tip: at.tip, axis: at.toButt, length: CUE_LENGTH, r0: TIP_D / 2, r1: BUTT_D / 2 }
+}
+const pintRail = () => ({ y: host.ts.table.railH, out: -(host.ts.table.width / 2 + tableDims(host.ts.table).rail) })
+pintScene = createPintScene({
+  camera,
+  renderer,
+  pint: () => stage().table.userData.pint as PintView | undefined,
+  skipFilm: () =>
+    noFilm || view !== null || menuUp || modalOpen() || nativePaused || vw.reducedMotion.matches || host.session.replaying ||
+    // online: never on the last seconds of one's own clock
+    (online !== null && !host.session.watchingOpponent() && (online.clockLeft() ?? Infinity) < 20_000),
+  heard(e, slow) {
+    audio.sink.glass(e.kind, e.speed, slow)
+    const felt = PINT_RUMBLE[e.kind]
+    if (!felt) return
+    pad.rumble(felt)
+    if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(e.kind === 'smash' ? [180, 40, 320] : felt.duration)
+  },
+  began: () => host.session.letGo(),
+  ended: () => resize(),
+  focus: (m) => post.setFocus(m),
+})
 function cycleCam(): void {
   if (view !== null) return
-  vw.chosen = CAM_MODES[(CAM_MODES.indexOf(vw.chosen) + 1) % CAM_MODES.length]!
+  const next = (m: CamMode) => CAM_MODES[(CAM_MODES.indexOf(m) + 1) % CAM_MODES.length]!
+  // while the opponent plays: a choice of its own, the person's camera for the own turn stays what it was
+  const watch = host.session.watchingOpponent()
+  if (watch) {
+    vw.watching = next(vw.watching)
+    vw.watchFree = true
+  } else vw.chosen = next(vw.chosen)
   // the choice holds during a stroke too (the aim camera rises behind it); a replay keeps its tv camera
-  if (!host.session.replaying && !host.session.watchingOpponent()) setCam(vw.chosen)
+  if (!host.session.replaying && !(watch && host.session.camHeld())) setCam(shownCam())
   hud.update()
-  flow.cameraUsed(vw.chosen)
+  flow.cameraUsed(shownCam())
 }
-const blocked = () => menuUp || modalOpen() || nativePaused
+/** The camera the button names: the one for the opponent's turn while the opponent plays. */
+const shownCam = (): CamMode => (host.session.watchingOpponent() ? vw.watching : vw.chosen)
 /** The first game started from the start menu: the controls help opens once by itself (`started`). */
 let autoTour = false
 /** The animated controls help („So spielst du“): the ⓘ button, key H, the pause menu, the guide, the first game. */
@@ -409,7 +450,7 @@ function openTour(): void {
 let padState: (() => { vendor: PadVendor; used: boolean; connected?: boolean }) | null = null
 const hud = createHud({
   pad: () => padState?.() ?? null,
-  hidden: hudHidden, chosenCam: () => vw.chosen, cycleCam, guideLevel: () => guideLevel,
+  hidden: hudHidden, chosenCam: shownCam, cycleCam, guideLevel: () => guideLevel,
   menu: () => flow.pause(), undo: () => host.session.undo(), rerack: () => host.session.rerack(), replace: () => host.session.replace(),
   help: () => openTour(),
   recall: () => host.session.recall(), replay: () => host.session.toggleReplay(),
@@ -551,6 +592,7 @@ const padDebug = params.get('debug') === '1'
 const padForced = padDebug ? params.get('padvendor') : null
 const pad = createPadUi({
   session: () => host.session,
+  film: () => ({ on: filming(), skip: () => pintScene?.skip() }),
   // debug counters of the e2e: the pads ignored, no pad focus, the glyph vendor forced
   ...(padDebug && params.get('nopad') === '1' ? { poll: () => ({ intents: NO_INTENTS, pads: [] }) } : {}),
   noFocus: padDebug && params.get('nopadfocus') === '1',
@@ -581,13 +623,19 @@ const pad = createPadUi({
 })
 padState = () => pad.state()
 // zoom: mouse wheel and a two-finger pinch on the table (two-finger quick tap resets to 1×)
-if (view === null) bindZoom(canvas, { zoom: (f) => rig.zoomBy(f), reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.pulling || host.session.watchingOpponent() })
+if (view === null) bindZoom(canvas, {
+  zoom: (f) => {
+    if (host.session.watchingOpponent()) vw.watchFree = true
+    rig.zoomBy(f)
+  },
+  reset: () => rig.resetZoom(), blocked: () => blocked() || host.session.pulling,
+})
 const debug = installDebug({
   params, scene, renderer, camera, canvas, table: () => host.ts.table, kind: () => host.ts.kind, post, levels: () => host.ts.levels, ceiling: () => auto.max,
   stage, shots: () => host.session.strikes, playing: () => host.session.playing(), frames: () => frames,
   session: () => host.session,
   play: () => ({ stroking: rig.stroking, holding: rig.holding, safe: rig.safeArea, replaying: host.session.replaying, slow: host.session.slow, canReplay: host.session.canReplay(), zoom: rig.zoom, playT: host.session.playT, warmed: warmer.done, sharp, hint: hud.hintState() }),
-  lost: () => context.lost, settled: () => view !== null || rig.settled,
+  lost: () => context.lost, film: () => pintScene?.shot ?? null, settled: () => view !== null || rig.settled,
   sim: () => (runner === syncRunner ? { mode: 'sync' } : workerRunner.stats),
   cue: () => (host.session.interactive ? host.session.cueOnScreen() : null), snap: () => host.session.snap,
   aim: () => host.session.debugState(), ai: () => host.session.aiState(), debugAim: (p) => host.session.debugAim(p),
@@ -630,7 +678,7 @@ const uiDeps = {
   camera, fixedView: view !== null, hudHidden, reduced: () => vw.reducedMotion.matches, guideLevel: () => guideLevel, cheat: () => cheat,
   trajOverlay: createTrajOverlay(document.getElementById('traj-overlay')!, document.getElementById('traj-verdict')),
   menuUp: () => menuUp, opponentOverview: (on: boolean) => { rig.opponentOverview = on },
-  chosenCam: () => vw.chosen, setCam, hud, flow, spin: spinUi,
+  chosenCam: () => vw.chosen, watchCam: () => vw.watching, watchFree: () => vw.watchFree, setCam, hud, flow, spin: spinUi,
   badges: createBadges(document.getElementById('play-badges')!), measureSafe: () => vw.measureSafe(hudHidden),
   // reads the camera's matrices only; layout and style when the camera has stopped, the window changed or the board was rebuilt
   pocketMask: () => {
@@ -649,7 +697,8 @@ function frame(now: number): void {
   pad.frame(now)
   host.tickLocation(context.lost)
   const session = host.session
-  const { step, played } = session.advance(dt)
+  // while the glass falls the game stands still
+  const { step, played } = session.advance(filming() ? 0 : dt)
   audio.tick()
   const st = stage()
   if (played || session.interactive) {
@@ -705,6 +754,7 @@ function frame(now: number): void {
     strokeGoalSeen = goal !== null
     if (isSpectator(rig.mode)) post.setFocus(rig.focusDistance())
   }
+  if (!context.lost) pintScene?.frame(dt, cv && !stillPint ? cueRod(cv) : null, pintRail())
   if (!context.lost) {
     context.tick(raw)
     if (!noWarm && (frames > 0 || warmer.booting)) warmer.tick()
@@ -737,7 +787,6 @@ function frame(now: number): void {
     const sloshImpulse = curStrikes > lastStrikes ? 0.5 + Math.min(0.85, host.session.lastStroke()?.power ?? 0.6) : 0
     lastStrikes = curStrikes
     if (!reduced) (stage().table.userData.update as ((d: number, c: typeof camera, imp?: number) => void) | undefined)?.(dt, camera, sloshImpulse)
-    knockPint(dt, cv)
     post.render()
     frames++
   }
@@ -747,21 +796,6 @@ function frame(now: number): void {
   }
   nativeBridge?.tick(now)
   requestAnimationFrame(frame)
-}
-/** The tavern's pint (easter egg): the cue can knock it over; what happens to it is heard and felt. */
-function knockPint(dt: number, cv: CueView | null): void {
-  const pint = stage().table.userData.pint as PintView | undefined
-  if (!pint) return
-  const at = cv && !stillPint ? cueAxis(cv, host.ts.table.R) : null
-  pint.world.update(dt, at && { tip: at.tip, axis: at.toButt, length: CUE_LENGTH, r0: TIP_D / 2, r1: BUTT_D / 2 })
-  pint.update(dt)
-  for (const e of pint.world.takeEvents()) {
-    audio.sink.glass(e.kind, e.speed)
-    const felt = PINT_RUMBLE[e.kind]
-    if (!felt) continue
-    pad.rumble(felt)
-    if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(e.kind === 'smash' ? [180, 40, 320] : felt.duration)
-  }
 }
 // the surfaces that started at half their size (a first visit) get their full one, one after the other, never mid-stroke
 void started.then(() => {
@@ -784,7 +818,9 @@ const nativeBridge = isNativeApp
       setPaused: (on) => {
         nativePaused = on
       },
-      chosenCam: () => vw.chosen,
+      chosenCam: shownCam,
+      film: filming,
+      skipFilm: () => pintScene?.skip(),
       lens: () => lastLens as '' | 'good' | 'bad',
       room: () => online,
       start: (c, loc) => {

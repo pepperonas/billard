@@ -56,6 +56,7 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     const kind = opts.kind ?? '8ball'
     const game = opts.game ?? newGame(kind, 1, 0)
     let menuUp = opts.menuUp ?? false
+    let filmOn = false
     let paused = opts.paused ?? false
     let playing = opts.playing ?? false
     let striking = opts.striking ?? false
@@ -101,6 +102,8 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
 
     const deps: NativeBridgeDeps = { shown: () => true,
       session: () => session,
+      film: () => filmOn,
+      skipFilm: () => calls.push('skipFilm'),
       kind: () => kind,
       location: () => 'club',
       menuUp: () => menuUp,
@@ -125,6 +128,7 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
       setPlaying: (v: boolean) => { playing = v },
       setStriking: (v: boolean) => { striking = v },
       setMenuUp: (v: boolean) => { menuUp = v },
+      setFilm: (v: boolean) => { filmOn = v },
       last: () => snapshots.at(-1)!,
     }
   }
@@ -158,6 +162,20 @@ describe('native-bridge (Android state synchronization & event integrity)', () =
     h.bridge.pushNow()
     expect(h.last().screen).toBe('over')
     expect((h.last().over as { winner: string }).winner).toBe('Spieler 1')
+  })
+
+  it('clears the screen for the film of the falling pint, and lets the app skip it', () => {
+    const h = harness({ game: newGame('8ball', 1, 0) })
+    expect(h.last().screen).toBe('playing')
+    h.setFilm(true)
+    h.bridge.pushNow()
+    expect(h.last().screen).toBe('film')
+    ;(window.__billardNative as { skipFilm(): void }).skipFilm()
+    expect(h.calls).toContain('skipFilm')
+    // the menu comes before it
+    h.setMenuUp(true)
+    h.bridge.pushNow()
+    expect(h.last().screen).toBe('menu')
   })
 
   it('suppresses Snooker nomination chips and decision dialogs during playback, then displays them accurately', () => {

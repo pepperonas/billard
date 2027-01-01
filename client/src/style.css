@@ -170,6 +170,17 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .badge { visibility: hidden; padding: 6px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line-gold); color: var(--gold); font: 700 12px/1.2 system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
 #replay-badge { color: var(--ink); letter-spacing: .04em; text-transform: none; font-weight: 600; font-size: 13px; }
 .badge.on { visibility: visible; }
+/* the film of the falling pint: black bars slide in, everything of the game's is out of sight (visibility: no layout) */
+#film { position: fixed; inset: 0; z-index: 16; visibility: hidden; pointer-events: none; transition: visibility 0s .45s; }
+#film i { position: absolute; left: 0; right: 0; height: 10.5vh; background: #000; transform: translateY(-101%); transition: transform .45s cubic-bezier(.3, 0, .1, 1); }
+#film i + i { bottom: 0; transform: translateY(101%); }
+#film .film-skip { position: absolute; right: max(20px, var(--safe-r)); bottom: calc(5.25vh - .6em); color: #cfc8ba; font: 500 13px/1.2 system-ui, sans-serif; opacity: 0; transition: opacity .4s; }
+body.filming #film { visibility: visible; transition-delay: 0s; }
+body.filming #film i { transform: none; }
+body.filming #film .film-skip { opacity: .7; transition-delay: .9s; }
+body.filming :is(#hud, #prompt, #pocket-spots, #actions, #banner, #online-line, #play-badges, #spin-ui, #hint, #repick-hint, #note, #ach-toast, #update-toast, #traj-overlay, #traj-verdict),
+body.filming :is(#hud, #prompt, #pocket-spots, #actions, #banner, #online-line, #play-badges, #spin-ui, #ach-toast, #traj-overlay, #traj-verdict) * { visibility: hidden !important; }
+@media (prefers-reduced-motion: reduce) { #film, #film * { transition: none !important; } }
 
 /* training / ball-in-hand buttons, bottom left */
 #actions { position: fixed; z-index: 5; left: var(--safe-l); bottom: var(--safe-b); display: flex; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 200px); }

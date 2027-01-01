@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { makeTable } from '../../shared/sim/index.ts'
-import { inner, PINT, pintOf, PintWorld, refillPint, type CueRod, type PintEvent } from '../../client/src/render/pint-world.ts'
+import { FULL, inner, PINT, pintOf, PintWorld, refillPint, type CueRod, type PintEvent } from '../../client/src/render/pint-world.ts'
+import { cueAxis, type CueView } from '../../client/src/render/cue.ts'
 import { lidOutline } from '../../client/src/render/beer-look.ts'
 import { buildPint } from '../../client/src/render/pint.ts'
 import { tableDims } from '../../client/src/render/table-geom.ts'
@@ -46,10 +47,24 @@ describe('the pint on the rail', () => {
       expect(w.volume).toBe(0)
       const d = tableDims(table)
       for (const s of w.shards) {
-        expect(s.p.y).toBeGreaterThan(d.floor - 1e-6)
-        expect(s.p.y).toBeLessThan(d.floor + 0.05)
+        const y = (s.held ? w.foot : s.body).p.y
+        expect(y).toBeGreaterThan(d.floor - 1e-3)
+        expect(y).toBeLessThan(d.floor + 0.05)
       }
       expect(w.foot.p.y).toBeLessThan(d.floor + 0.05)
+    }
+  })
+
+  it('goes all the way down however the cue swings into it: no glass is left lying on the rail', () => {
+    for (const elev of [0.05, 0.087, 0.16]) for (const speed of [0.6, 1.2, 2.4]) for (let k = 0; k < 4; k++) {
+      const w = new PintWorld(table)
+      for (let i = 0; i < 60 * 4 && w.phase !== 'broken'; i++) {
+        // turned round a cue ball in front of it, as one aims
+        const dir = new THREE.Vector2(Math.min(1, -0.3 - k * 0.0034 + (speed * i) / 60), -1).normalize()
+        const at = cueAxis({ ball: { x: -0.42, y: 0.42 }, z: 0, dir, a: 0, b: 0, elev, back: 0.02 } as unknown as CueView, table.R)
+        w.update(DT, { tip: at.tip, axis: at.toButt, length: 1.45, r0: 0.0065, r1: 0.015 })
+      }
+      expect(w.phase, `${elev} ${speed} ${k}`).toBe('broken')
     }
   })
 
@@ -84,14 +99,14 @@ describe('the pint on the rail', () => {
     w.update(DT, null)
     expect(w.surfaceHeight(0.02, 0)).toBeGreaterThan(w.surfaceHeight(-0.02, 0) + 0.01)
     expect((w.surfaceHeight(0.02, 0) - w.surfaceHeight(-0.02, 0)) / 0.04).toBeCloseTo(Math.tan(0.35), 2)
-    expect(w.volume).toBeCloseTo(1.75e-4, 9)
+    expect(w.volume).toBeCloseTo(FULL, 9)
   })
 
   it('no beer is lost: it is in the glass, in the air, on the rail, the cabinet, the floor or in the cloth', () => {
     const w = new PintWorld(table)
     for (let t = 0; t < 9; t += DT) {
       w.update(DT, rod(w, Math.min(0.1, -0.09 + 0.8 * t), 0.07))
-      expect(w.books).toBeCloseTo(1.75e-4, 8)
+      expect(w.books).toBeCloseTo(FULL, 8)
     }
     expect(w.volume).toBe(0)
     expect(w.rail.volume).toBeGreaterThan(1e-5)
@@ -146,7 +161,7 @@ describe('the pint on the rail', () => {
     refillPint(t)
     expect(w.phase).toBe('standing')
     expect(w.shards.length + w.beads.length + w.drops.length + w.rail.volume + w.floor.volume).toBe(0)
-    expect(w.volume).toBeCloseTo(1.75e-4, 9)
+    expect(w.volume).toBeCloseTo(FULL, 9)
   })
 })
 
@@ -181,12 +196,8 @@ describe('its picture', () => {
     }
     const before = count()
     const wall = props.getObjectByName('pint-wall')!
-    const shards = props.getObjectByName('pint-shards-0') as THREE.InstancedMesh
-    const size = () => {
-      const m = new THREE.Matrix4()
-      shards.getMatrixAt(0, m)
-      return m.getMaxScaleOnAxis()
-    }
+    const pieces = props.getObjectByName('pint-pieces') as THREE.Mesh
+    const size = () => pieces.geometry.drawRange.count
     expect(wall.visible).toBe(true)
     expect(size()).toBe(0)
     for (let k = 0; k < 360; k++) {
@@ -195,7 +206,9 @@ describe('its picture', () => {
     }
     expect(view.world.phase).toBe('broken')
     expect(wall.visible).toBe(false)
-    expect(size()).toBeGreaterThan(0.3)
+    expect(size()).toBeGreaterThan(5000)
+    // (none left out for want of room)
+    expect(size()).toBe(view.world.shards.reduce((n, x) => n + x.piece.idx.length, 0))
     expect(count()).toBe(before)
     refillPint(t)
     view.update(DT)

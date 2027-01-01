@@ -33,6 +33,9 @@ export interface NativeBridgeDeps {
   paused: () => boolean
   setPaused: (on: boolean) => void
   chosenCam: () => CamMode
+  /** The film of the falling pint runs: nothing of Compose's lies over it. */
+  film: () => boolean
+  skipFilm: () => void
   lens: () => '' | 'good' | 'bad'
   room: () => OnlineGame | null
   start: (c: MenuChoice, loc: Location) => void
@@ -120,7 +123,9 @@ export function installNativeBridge(d: NativeBridgeDeps) {
         ? 'lobby'
         : gameOver
           ? 'over'
-          : 'playing'
+          : d.film()
+            ? 'film'
+            : 'playing'
 
     // Decision options (e.g. foul / free ball / snooker miss)
     let decision: { prompt: string; options: { id: string; title: string; help: string }[] } | null = null
@@ -352,6 +357,10 @@ export function installNativeBridge(d: NativeBridgeDeps) {
     },
     setPaused(on: boolean) {
       d.setPaused(on)
+      pushNow()
+    },
+    skipFilm() {
+      d.skipFilm()
       pushNow()
     },
     cycleCamera() {

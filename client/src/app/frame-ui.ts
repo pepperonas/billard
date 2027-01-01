@@ -21,6 +21,9 @@ export interface FrameUiDeps {
   menuUp: () => boolean
   opponentOverview: (on: boolean) => void
   chosenCam: () => CamMode
+  /** The camera for the opponent's turn, and whether the person picked it (then the zoom counts as well). */
+  watchCam: () => CamMode
+  watchFree: () => boolean
   setCam: (m: CamMode) => void
   hud: ReturnType<typeof createHud>
   flow: ReturnType<typeof createFlow>
@@ -35,7 +38,8 @@ export interface FrameUiDeps {
 /**
  * Everything on the table and round it that follows the session once per frame: the cue guides, the place marker and
  * the called pocket, the spin panel, the flow (scoreboard, prompt, dialogs) and the HUD buttons. The camera shows the
- * whole table while placing the cue ball or calling the 8, then restores the selected camera.
+ * whole table while placing the cue ball or calling the 8, then restores the selected camera. While the opponent plays it
+ * is the one picked for that (the table from above, until the person picks another).
  * While a stroke starts and runs (`busy`) the page's DOM stays as it is (flow and HUD hold their state).
  */
 export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number): void {
@@ -71,8 +75,9 @@ export function frameUi(d: FrameUiDeps, ts: TableScene, s: Session, time: number
   const opponent = !d.fixedView && !menu && s.watchingOpponent()
   if (!s.camHeld()) {
     const tableTask = !d.fixedView && !menu && !busy && !hold && (s.placing() || s.calling())
-    d.opponentOverview(opponent || tableTask)
-    if (opponent || tableTask) d.setCam('top')
+    d.opponentOverview(tableTask || (opponent && !d.watchFree()))
+    if (tableTask) d.setCam('top')
+    else if (opponent) d.setCam(d.watchCam())
     else if (!d.fixedView && !busy && !hold) d.setCam(d.chosenCam())
   }
   if (!busy && !hold) {

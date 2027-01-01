@@ -16,17 +16,17 @@
 
 <!-- Die vier Zahlen unten erzeugt tools/update-badges.mjs; tests/tools/readme-badges.test.ts prüft sie. -->
 <!-- badges:start — erzeugt von tools/update-badges.mjs, nicht von Hand ändern -->
-[![Unit-Tests: 1495](https://img.shields.io/badge/Unit--Tests-1495-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![Codezeilen: 42,6k](https://img.shields.io/badge/Codezeilen-42%2C6k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
-[![Testcode: 26,5k](https://img.shields.io/badge/Testcode-26%2C5k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
-[![e2e-Prüfstellen: 112](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-112-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
+[![Unit-Tests: 1507](https://img.shields.io/badge/Unit--Tests-1507-2E9E5B?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![Codezeilen: 43,4k](https://img.shields.io/badge/Codezeilen-43%2C4k-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](client)
+[![Testcode: 26,8k](https://img.shields.io/badge/Testcode-26%2C8k-7F52FF?style=for-the-badge&logo=vitest&logoColor=white)](tests)
+[![e2e-Prüfstellen: 114](https://img.shields.io/badge/e2e--Pr%C3%BCfstellen-114-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](e2e/run.mjs)
 <!-- badges:end -->
 
 </div>
 
 <!-- GitHub -->
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.33.1" src="https://img.shields.io/badge/Version-1.33.1-F5BF48?logo=semver&logoColor=white"></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.34.0" src="https://img.shields.io/badge/Version-1.34.0-F5BF48?logo=semver&logoColor=white"></a>
   <a href="https://github.com/pepperonas/billard/commits/main"><img alt="Letzter Commit" src="https://img.shields.io/github/last-commit/pepperonas/billard?label=letzter%20Commit&logo=github"></a>
   <a href="https://github.com/pepperonas/billard/graphs/commit-activity"><img alt="Commit-Aktivität" src="https://img.shields.io/github/commit-activity/m/pepperonas/billard?label=Commits&logo=github"></a>
   <img alt="Codegröße" src="https://img.shields.io/github/languages/code-size/pepperonas/billard?label=Codegr%C3%B6%C3%9Fe&logo=github">
@@ -339,7 +339,7 @@ Regeln nach WPBSA: Rot und Farbe im Wechsel, Wiederaufsetzen der Farben, Miss-Re
 - **Ton:** die Treffer sind echte Aufnahmen (CC0): Queue-Leder auf dem Spielball, Kugel an Kugel, Bande, Pool- und Snooker-Tasche, die Kugelrückgabe (Mikrofon im Tisch). Jeder Treffer spielt die Aufnahme, die bei seiner Stärke gemacht wurde (ein leiser Kuss ist eine leise Aufnahme, keine heruntergedrehte laute), leicht verstimmt, damit sich nichts wiederholt; die gut 30 kurzen Dateien (etwa 0,4 MB) sind beim ersten Besuch dabei. Fehlen sie, werden die Treffer erzeugt. Rollgeräusch und der Schnabel bleiben erzeugt. Die Bar im Hintergrund sind echte Aufnahmen (CC0) passend zur gewählten Location – im **Club** ruhiges Bar-Gemurmel, in **Miami Vice** gedämpfter Nachtclub-Synthwave & Club-Atmosphäre, in der **Rocker-Kneipe** Kneipen-Gemurmel & ferne Blues-Rock-Jukebox samt Gläserklirren –, zufällig gemischt und weich überblendet (auch beim Live-Wechsel zwischen den Räumen); sie werden erst geladen, wenn der Ton läuft (je Stück 40 s, etwa 0,5 MB), und danach offline gespeichert. Der Ton startet erst nach der ersten Eingabe.
 - **Einstellungen** (Pausenmenü): Location (**Club** / **Miami Vice** / **Rocker-Kneipe**), Grafik (automatisch oder fest), Zielhilfe, Ton an/aus, **Hintergrundgeräusche an/aus** (Raumgemurmel und Gläserklirren; die Spielgeräusche bleiben), Lautstärke, Sprache (Deutsch/Englisch).
 
-Bei KI- und Online-Gegnern zeigt die Kamera den Tisch in der Übersicht und blendet die gegnerische Ziellinie ein, sobald die Richtung vorliegt. Danach kehrt sie zur gewählten Ansicht zurück.
+Bei KI- und Online-Gegnern zeigt die Kamera den Tisch zunächst in der Übersicht (Kamera und Zoom sind auch dann frei wählbar) und blendet die gegnerische Ziellinie ein, sobald die Richtung vorliegt. Danach kehrt sie zur gewählten Ansicht zurück.
 
 ## Grafik und Geräte
 

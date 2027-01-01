@@ -9,6 +9,7 @@
 import * as THREE from 'three'
 import type { Table } from '../../../shared/sim/index.ts'
 import { Film } from './beer-film.ts'
+import { breakWall, type Piece } from './glass-break.ts'
 import { cushionProfile, tableDims } from './table-geom.ts'
 
 const V3 = THREE.Vector3
@@ -19,35 +20,40 @@ const MAX_FRAME = 0.1
 /** The glass: outer radii at foot and rim, height, the beer's space inside (from `inside` above the foot). */
 export const PINT = { foot: 0.0258, rim: 0.0358, height: 0.132, inside: 0.015, wall: 0.0024, coaster: 0.0024, x: -0.5, mass: 0.36 } as const
 /** Beer in a fresh glass (m³) and the densities that matter. */
-const FULL = 1.75e-4
+export const FULL = 2.3e-4
 const BEER = 1010
 /** A parcel of beer in the air (m³). */
 const PARCEL = 5.5e-7
 /** From this impact on the floor (m/s) the glass breaks. */
 const BREAK_AT = 1.4
+/** How far up the glass a brisk cue pushes at least (m). */
+const CLIMB = 0.042
 /** The rail's edge is followed in stretches of so many cells. */
 const EDGE_STEP = 5
 
-export type PintEvent = { kind: 'touch' | 'knock' | 'spill' | 'smash'; speed: number }
+export type PintEvent = { kind: 'touch' | 'knock' | 'spill' | 'smash' | 'chink'; speed: number }
 /** The cue as a rod in three space: tip, unit axis to the butt, length, radius at both ends. */
 export type CueRod = { tip: THREE.Vector3; axis: THREE.Vector3; length: number; r0: number; r1: number }
 /**
  * A bit of beer in the air. Neighbours of one `chain` (their `seq` one apart) belong to the same stream; `wide`: how
- * flat the stream still is from the lip it came over, along `side`.
+ * flat the stream still is from the lip it came over, along `side` (−1: a fine jet of the crown).
  */
 export type Drop = { p: THREE.Vector3; v: THREE.Vector3; volume: number; foam: number; alive: boolean; chain: number; seq: number; age: number; side: THREE.Vector3; wide: number }
 /** A single small drop lying somewhere (too small for the film). */
 export type Bead = { p: THREE.Vector3; r: number; turn: number; flat: number }
 /** A trickle on the cabinet's side, its head at (x along the rail, y three space). */
 export type Trickle = { x: number; y: number; volume: number; lean: number }
-export type Shard = { p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; size: number; shape: number; still: boolean }
+/** A piece of the glass's wall; `held`: still joined to the heavy foot and moving with it (`at`: where, in the foot's frame). */
+export type Shard = { piece: Piece; body: Rigid; held: THREE.Vector3 | null; /** Where it was a moment ago. */ was: { p: THREE.Vector3; q: THREE.Quaternion }; /** Seconds on the floor. */ lain: number }
+/** A splinter: too small for a shape of its own. */
+export type Splinter = { p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; spin: THREE.Vector3; size: number; still: boolean }
 
 /** Radius of the glass's outside / of the beer's space at `y` above the foot. */
 export const outer = (y: number) => PINT.foot + ((PINT.rim - PINT.foot) * y) / PINT.height
 export const inner = (y: number) => outer(y) - PINT.wall
 
 /** A rigid turned piece: its hull as points round its own y axis (relative to its centre of mass). */
-class Rigid {
+export class Rigid {
   readonly p = new V3()
   readonly q = new THREE.Quaternion()
   readonly v = new V3()
@@ -128,7 +134,7 @@ const RR = new V3()
 
 /** The rail film's strip: from the rail's outer edge inwards over the wood, the cushion and a hand's breadth of cloth. */
 export const RAIL_FILM = { nx: 225, dx: 0.004, x0: PINT.x - 0.45, beyond: 0.13 } as const
-export const FLOOR_FILM = { nx: 160, ny: 116, dx: 0.01, x0: PINT.x - 0.8, out: 0.86 } as const
+export const FLOOR_FILM = { nx: 230, ny: 116, dx: 0.01, x0: PINT.x - 1.15, out: 0.86 } as const
 
 /** Height of what lies `s` metres inwards of the rail's outer edge (above the cloth). */
 export function railHeight(t: Table): (s: number) => number {
@@ -164,7 +170,10 @@ export class PintWorld {
   /** After the break: the heavy foot of the glass. */
   readonly foot: Rigid
   shards: Shard[] = []
+  splinters: Splinter[] = []
   readonly drops: Drop[] = []
+  /** The crown of the burst: its jets in order round it (each from its foot to its tip); a skin of beer hangs between them. */
+  crown: Drop[][] = []
   readonly beads: Bead[] = []
   /** The beer on the rail (row 0 = its outer edge), on the cabinet's side (row 0 = its top; only trails) and the floor. */
   readonly rail: Film
@@ -209,6 +218,14 @@ export class PintWorld {
   private readonly outZ: number
   private readonly inZ: number
   readonly floorY: number
+  /** Where the floor's film begins along the table: it goes with the glass until the first drop is down there. */
+  floorX: number = FLOOR_FILM.x0
+  private readonly footHull: number
+  /** The step (s): `H`, or finer in slow motion. */
+  private h = H
+  private owing = 0
+  /** Seconds the glass has been lying on the rail. */
+  private lying = 0
 
   constructor(table: Table) {
     const d = tableDims(table)
@@ -229,13 +246,14 @@ export class PintWorld {
     this.sideTop = table.railH - d.edge
     this.sideEnd = table.kind === 'pool' ? d.bodyBottom : -0.03
     this.side = new Film({ nx, ny: Math.ceil((this.sideTop - this.sideEnd) / dx), dx })
-    this.floor = new Film({ nx: FLOOR_FILM.nx, ny: FLOOR_FILM.ny, dx: FLOOR_FILM.dx, grain: 2.2, seed: 9 })
+    this.floor = new Film({ nx: FLOOR_FILM.nx, ny: FLOOR_FILM.ny, dx: FLOOR_FILM.dx, grain: 2.2, seed: 9, hold: 0.42 })
     const c = 0.0095
     this.chalk = new Rigid(0.024, 0.024 * c * c * 0.67, 0.024 * c * c * 0.67, [], 0)
     for (const x of [-0.012, 0.012]) for (const y of [-0.0085, 0.0085]) for (const z of [-0.0115, 0.0115]) this.chalk.pts.push(new V3(x, y, z))
     this.chalkAt.set((-0.54 * table.length) / 2, table.railH + 0.0085, -(table.width / 2 + d.rail * 0.67))
     const f = 0.02
     this.foot = new Rigid(0.12, 0.12 * (0.026 * 0.026 / 4 + f * f / 12), 0.12 * 0.026 * 0.026 / 2, [[0.0255, -f / 2], [0.0268, f / 2]], 10)
+    this.footHull = this.foot.pts.length
     this.serve()
   }
 
@@ -244,17 +262,21 @@ export class PintWorld {
     const m = PINT.mass + FULL * BEER
     const r = 0.03
     // (the beer turns only partly with the glass)
+    this.foot.pts.length = this.footHull
     this.glass = new Rigid(m, m * (r * r / 4 + PINT.height ** 2 / 12), m * r * r * 0.62,
       [0, 0.33, 0.67, 1].map((k) => [outer(k * PINT.height), k * PINT.height - this.com] as const), 28)
     this.glass.p.set(PINT.x, this.railY + PINT.coaster + this.com, this.railZ)
     this.phase = 'standing'
     this.shards = []
+    this.splinters = []
+    this.crown = []
     this.drops.length = 0
     this.beads.length = 0
     this.trickles.length = 0
     this.rail.clear()
     this.side.clear()
     this.floor.clear()
+    this.floorX = FLOOR_FILM.x0
     this.lost = 0
     this.landed.clear()
     for (const e of this.edge) Object.assign(e, { wait: 0, foam: 0, since: 9 })
@@ -268,6 +290,7 @@ export class PintWorld {
     this.foam = 1
     Object.assign(this.lean, { x: 0, z: 0, vx: 0, vz: 0 })
     this.spilled = 0
+    this.lying = 0
     this.ghost = true
     this.events = []
     this.served++
@@ -288,13 +311,34 @@ export class PintWorld {
   }
 
   get busy(): boolean {
-    return (this.phase !== 'broken' && !this.glass.asleep) || this.drops.some((d) => d.alive) || this.rail.awake || this.floor.awake || this.rail.foaming || this.floor.foaming || this.trickles.length > 0 || !this.chalk.asleep || this.shards.some((s) => !s.still) || (this.phase === 'broken' && !this.foot.asleep)
+    return (this.phase !== 'broken' && !this.glass.asleep) || this.drops.some((d) => d.alive) || this.rail.awake || this.floor.awake || this.rail.foaming || this.floor.foaming || this.trickles.length > 0 || !this.chalk.asleep || this.shards.some((s) => !s.body.asleep) || this.splinters.some((s) => !s.still) || (this.phase === 'broken' && !this.foot.asleep)
   }
 
-  update(dt: number, cue: CueRod | null): void {
-    this.rest += Math.min(MAX_FRAME, Math.max(0, dt))
-    const steps = Math.floor(this.rest / H)
-    this.rest -= steps * H
+  /** The glass has gone over for good: nothing holds it on the rail any more. */
+  get falling(): boolean {
+    return this.phase === 'loose' && (B1.copy(UP).applyQuaternion(this.glass.q).y < 0.72 || this.glass.p.z < this.outZ)
+  }
+
+  /** The glass's middle has left the rail. */
+  get offRail(): boolean {
+    return this.phase === 'broken' || this.glass.p.z < this.outZ || this.glass.p.y < this.railY
+  }
+
+  /** `smooth`: slow motion — every frame gets its own fine steps, so nothing moves by fits and starts. */
+  update(dt: number, cue: CueRod | null, smooth = false): void {
+    let steps: number
+    if (smooth) {
+      const t = Math.min(MAX_FRAME, Math.max(0, dt))
+      steps = Math.ceil(t / H)
+      this.h = steps > 0 ? t / steps : H
+      this.rest = 0
+    } else {
+      this.h = H
+      this.rest += Math.min(MAX_FRAME, Math.max(0, dt))
+      steps = Math.floor(this.rest / H)
+      this.rest -= steps * H
+    }
+    const span = steps * this.h
     // the cue's way over this frame; a jump (another player's turn, a new position) is no push
     let from: { tip: THREE.Vector3; axis: THREE.Vector3 } | null = null
     if (cue) {
@@ -308,7 +352,7 @@ export class PintWorld {
         if (cue && this.phase !== 'broken') {
           const tip = from ? A1.copy(from.tip).lerp(cue.tip, k) : A1.copy(cue.tip)
           const axis = from ? A2.copy(from.axis).lerp(cue.axis, k).normalize() : A2.copy(cue.axis)
-          this.cue(cue, tip, axis, from, cue, steps * H)
+          this.cue(cue, tip, axis, from, cue, span)
         }
         this.tick()
       }
@@ -317,8 +361,13 @@ export class PintWorld {
         this.prev.axis.copy(cue.axis)
       }
       this.hadCue = cue !== null
-      this.beer(steps * H)
-      this.spread(steps * H)
+      this.beer(span)
+      // the films want steps one can see: in slow motion several frames share one
+      this.owing += span
+      if (this.owing >= 0.004) {
+        this.spread(this.owing)
+        this.owing = 0
+      }
     }
   }
 
@@ -346,18 +395,21 @@ export class PintWorld {
     const reach = c.r0 + ((c.r1 - c.r0) * s) / c.length + outer(y)
     if (dist >= reach || dist < 1e-6) {
       if (dist > reach + 0.004) this.ghost = false
-      this.touching = Math.max(0, this.touching - H)
+      this.touching = Math.max(0, this.touching - this.h)
       return
     }
     if (this.ghost) return
     N.divideScalar(dist)
     // the push comes from the side, never through the glass's own axis
-    RR.copy(at).addScaledVector(N, -outer(y)).sub(g.p)
     const u = B6.set(0, 0, 0)
     if (from && dt > 0) {
       u.copy(to.tip).addScaledVector(to.axis, s).sub(B7.copy(from.tip).addScaledVector(from.axis, s)).divideScalar(dt)
       if (u.length() > 3) u.setLength(3)
     }
+    // a cue held flat meets it just over its foot. Shoved slowly it slides along; met briskly the foot sticks to the wet
+    // coaster and the shaft climbs the slanting wall — it goes over
+    const climb = up.y > 0.72 ? Math.max(y, CLIMB * Math.min(1, u.length() / 0.3)) : y
+    RR.copy(at).addScaledVector(up, climb - y).addScaledVector(N, -outer(climb)).sub(g.p)
     const hit = g.contact(RR, N, u, 0.2, 0.22)
     g.p.addScaledVector(N, Math.min(0.004, reach - dist))
     if (this.touching <= 0 && hit > 0.02) this.events.push({ kind: 'touch', speed: hit })
@@ -375,20 +427,29 @@ export class PintWorld {
     if (this.phase !== 'broken') {
       const g = this.glass
       if (!g.asleep) {
-        g.v.y -= G * H
+        g.v.y -= G * this.h
         const up = B1.copy(UP).applyQuaternion(g.q)
         // an old rail, worn round towards its outer edge: what rolls on it ends up on the floor, not on the cloth
-        if (up.y < 0.7 && g.p.y > this.railY) g.v.z -= 1.25 * H
-        g.move(H)
-        const hit = this.collide(g, up.y > 0.9)
+        // (held up by the cue or its own dent it works itself loose: the longer it lies, the harder it pulls)
+        if (up.y < 0.7 && g.p.y > this.railY) {
+          this.lying += this.h
+          g.v.z -= (2.1 + 5 * Math.max(0, this.lying - 0.5)) * this.h
+          if (this.lying > 0.5) g.calm = 0
+        }
+        g.move(this.h)
+        // (as it came down: the pieces know nothing yet of the blow that broke it)
+        this.fell.v.copy(g.v)
+        this.fell.w.copy(g.w)
+        // (its foot's edge holds until it has gone over: let go at the tipping point it would slide back onto its feet)
+        const hit = this.collide(g, up.y > 0.72)
         this.nudge()
         if (hit.floor > BREAK_AT) {
           this.smash(hit.floor)
           return
         }
         if (hit.other > 0.35) this.events.push({ kind: 'knock', speed: hit.other })
-        g.w.multiplyScalar(1 - 0.9 * H)
-        if (g.v.length() < 0.012 && g.w.length() < 0.25) g.calm++
+        g.w.multiplyScalar(1 - 0.9 * this.h)
+        if (g.v.length() < 0.012 && g.w.length() < 0.25) g.calm += this.h / H
         else g.calm = 0
         if (g.calm > 120) {
           g.asleep = true
@@ -399,27 +460,28 @@ export class PintWorld {
       }
     } else if (!this.foot.asleep) {
       const f = this.foot
-      f.v.y -= G * H
-      f.move(H)
+      f.v.y -= G * this.h
+      f.move(this.h)
       const hit = this.collide(f, false)
       if (Math.max(hit.floor, hit.other) > 0.5) this.events.push({ kind: 'knock', speed: Math.max(hit.floor, hit.other) * 0.6 })
-      f.w.multiplyScalar(1 - 2.5 * H)
-      if (f.v.length() < 0.03 && f.w.length() < 0.6) f.calm++
+      f.w.multiplyScalar(1 - 2.5 * this.h)
+      if (f.v.length() < 0.03 && f.w.length() < 0.6) f.calm += this.h / H
       else f.calm = 0
       if (f.calm > 100) f.asleep = true
     }
     const c = this.chalk
     if (!c.asleep) {
-      c.v.y -= G * H
-      c.move(H)
+      c.v.y -= G * this.h
+      c.move(this.h)
       const hit = this.collide(c, false)
       if (Math.max(hit.floor, hit.other) > 0.6) this.events.push({ kind: 'knock', speed: Math.max(hit.floor, hit.other) * 0.25 })
-      c.w.multiplyScalar(1 - 3 * H)
-      c.calm = c.v.length() < 0.02 && c.w.length() < 0.8 ? c.calm + 1 : 0
+      c.w.multiplyScalar(1 - 3 * this.h)
+      c.calm = c.v.length() < 0.02 && c.w.length() < 0.8 ? c.calm + this.h / H : 0
       if (c.calm > 80) c.asleep = true
     }
     this.fly()
-    for (const s of this.shards) if (!s.still) this.shard(s)
+    for (const s of this.shards) if (!s.body.asleep) this.shard(s)
+    for (const s of this.splinters) if (!s.still) this.splinter(s)
   }
 
   /** The glass against the cube of chalk (a ball of its size, near enough). */
@@ -592,7 +654,7 @@ export class PintWorld {
     this.gulp += dt
     const gulp = head > 0.6 * r ? 0.78 + 0.22 * Math.sin(this.gulp * 44) : 1
     const width = Math.min(2 * r, 2 * Math.sqrt(2 * r * head))
-    const out = Math.min(this.volume, 0.42 * Math.sqrt(2 * pull) * width * head ** 1.5 * gulp * dt)
+    const out = Math.min(this.volume, 0.31 * Math.sqrt(2 * pull) * width * head ** 1.5 * gulp * dt)
     const before = this.volume
     this.volume -= out
     if (this.volume < FULL * 0.012) this.volume = 0
@@ -662,8 +724,17 @@ export class PintWorld {
   private readonly lipAt = new V3()
   private readonly lipV = new V3()
 
+  /** The floor's film under the place the glass is going to come down. */
+  private follow(): void {
+    if (this.phase !== 'loose' || this.floor.awake || this.beads.some((b) => b.p.y < 0 && b.p.z < this.outZ)) return
+    const t = Math.sqrt((2 * Math.max(0, this.glass.p.y - this.floorY)) / G)
+    this.floorX = this.glass.p.x + this.glass.v.x * t - (FLOOR_FILM.nx * FLOOR_FILM.dx) / 2
+  }
+
   private fly(): void {
-    this.time += H
+    this.follow()
+    this.time += this.h
+    this.chink -= this.h
     let dead = 0
     const { x0 } = RAIL_FILM
     for (const d of this.drops) {
@@ -671,9 +742,9 @@ export class PintWorld {
         dead++
         continue
       }
-      d.age += H
-      d.v.y -= G * H
-      d.p.addScaledVector(d.v, H)
+      d.age += this.h
+      d.v.y -= G * this.h
+      d.p.addScaledVector(d.v, this.h)
       const s = d.p.z - this.outZ
       if (s > 0) {
         const y = this.heightAt(s)
@@ -682,6 +753,13 @@ export class PintWorld {
           // from outside against the cabinet
           this.trickle(d.p.x, Math.min(this.sideTop, d.p.y), d.volume)
           d.alive = false
+          continue
+        }
+        // beside the part of the rail that is computed: it runs over the edge at once
+        if (d.p.x < x0 + 0.01 || d.p.x > x0 + RAIL_FILM.nx * RAIL_FILM.dx - 0.01) {
+          d.p.set(d.p.x, this.sideTop - 0.002, this.outZ - 0.004 - 0.01 * this.rnd())
+          d.v.set(d.v.x * 0.4, -0.15, -0.05 - 0.15 * this.rnd())
+          d.chain = -1
           continue
         }
         d.alive = false
@@ -694,7 +772,7 @@ export class PintWorld {
         d.alive = false
         if (d.chain > 0) this.landed.add(d.chain)
         if (d.volume < 1.2e-7 && this.bead(d, this.floorY)) this.lost += d.volume
-        else if (!this.floor.add(d.p.x - FLOOR_FILM.x0, d.p.z - (this.outZ - FLOOR_FILM.out), d.volume, d.foam * 0.3, 0.014, d.v.x * 0.45, d.v.z * 0.45)) this.lost += d.volume
+        else if (!this.floor.add(d.p.x - this.floorX, d.p.z - (this.outZ - FLOOR_FILM.out), d.volume, d.foam * 0.08, 0.014, d.v.x * 0.45, d.v.z * 0.45)) this.lost += d.volume
         else this.splash(d, this.floorY)
       }
     }
@@ -731,7 +809,7 @@ export class PintWorld {
   }
 
   private wetAt(x: number, s: number): boolean {
-    const [f, u, v] = s > 0 ? [this.rail, x - RAIL_FILM.x0, s] : [this.floor, x - FLOOR_FILM.x0, s + FLOOR_FILM.out]
+    const [f, u, v] = s > 0 ? [this.rail, x - RAIL_FILM.x0, s] : [this.floor, x - this.floorX, s + FLOOR_FILM.out]
     const i = Math.floor(u / f.dx)
     const j = Math.floor(v / f.dx)
     return i >= 0 && j >= 0 && i < f.nx && j < f.ny && f.h[i + f.nx * j]! > 0.00015
@@ -855,6 +933,11 @@ export class PintWorld {
 
   // --- the break ------------------------------------------------------------------------------------------------
 
+  /** The glass's velocity just before the last contact. */
+  private readonly fell = { v: new V3(), w: new V3() }
+  /** Where it hit the floor. */
+  readonly hit = new V3()
+
   private smash(speed: number): void {
     const g = this.glass
     this.phase = 'broken'
@@ -862,71 +945,192 @@ export class PintWorld {
     const up = new V3(0, 1, 0).applyQuaternion(g.q)
     const foot = g.p.clone().addScaledVector(up, -this.com)
     const k = () => this.rnd() - 0.5
-    // the wall in pieces, each from where it was in the glass
-    for (let i = 0; i < SHARDS; i++) {
-      // a few large pieces of the wall, many smaller ones, splinters
-      const kind = i < 8 ? 0 : i < 32 ? 1 : 2
-      const y = PINT.height * (0.14 + 0.84 * this.rnd())
-      const a = (2 * Math.PI * (i + 0.7 * this.rnd())) / 9
-      const n = new V3(Math.cos(a), 0, Math.sin(a)).applyQuaternion(g.q)
-      const p = foot.clone().addScaledVector(up, y).addScaledVector(n, outer(y))
-      p.y = Math.max(p.y, this.floorY + 0.003)
-      const v = g.velocityAt(p.clone().sub(g.p), new V3())
-      // what came down goes outwards along the floor
-      const go = n.clone().setY(0).multiplyScalar((kind === 0 ? 0.16 : kind === 1 ? 0.36 : 0.52) * speed * (0.3 + this.rnd()))
-      v.multiplyScalar(0.35).add(go).add(new V3(k() * 0.7, Math.abs(k()) * 0.75 * speed + 0.2, k() * 0.7))
-      const q = g.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, -a))
-      this.shards.push({ p, q, v, w: new V3(k() * 40, k() * 40, k() * 40), size: kind === 0 ? 1.35 + 0.6 * this.rnd() : kind === 1 ? 0.5 + 0.6 * this.rnd() : 0.12 + 0.26 * this.rnd(), shape: i % 3, still: false })
+    g.v.copy(this.fell.v)
+    g.w.copy(this.fell.w)
+    // the lowest point of the glass is where it was hit
+    let low = Infinity
+    const local = new V3()
+    for (const q of g.pts) {
+      const y = RR.copy(q).applyQuaternion(g.q).y
+      if (y < low) {
+        low = y
+        local.copy(q)
+      }
+    }
+    this.hit.copy(local).applyQuaternion(g.q).add(g.p).setY(this.floorY)
+    const wall = { outer, thick: PINT.wall, from: PINT.inside - 0.001, to: PINT.height }
+    const pieces = breakWall(wall, { a: Math.atan2(local.z, local.x), y: local.y + this.com }, SHARDS, () => this.rnd())
+    const size = (p: Piece) => Math.sqrt(p.area)
+    // (new lists: the view lays them out once)
+    this.shards = []
+    this.splinters = []
+    for (const piece of pieces) {
+      const mass = Math.max(2e-5, piece.area * PINT.wall * 2500)
+      let r2 = 0
+      for (const q of piece.hull) r2 += q.lengthSq() / piece.hull.length
+      const i = mass * Math.max(4e-6, r2 * 0.55)
+      const b = new Rigid(mass, i, i, [], 0)
+      b.pts.push(...piece.hull)
+      b.q.copy(g.q)
+      b.p.copy(piece.at).applyQuaternion(g.q).add(foot)
+      const off = b.p.clone().sub(g.p)
+      g.velocityAt(off, b.v)
+      // it bursts: away from the blow, and the wall springs open; the further from it, the calmer
+      const n = new V3(piece.at.x, 0, piece.at.z).normalize().applyQuaternion(g.q)
+      const away = b.p.clone().sub(this.hit).setY(0)
+      if (away.lengthSq() > 1e-8) away.normalize()
+      const near = 1 / (1 + (piece.far / 0.028) ** 2)
+      b.v.addScaledVector(away, speed * (0.05 + 0.1 * this.rnd() + near * (0.16 + 0.34 * this.rnd())))
+      b.v.addScaledVector(n, 0.12 + 0.4 * this.rnd())
+      b.v.y += speed * near * 0.35 * this.rnd()
+      b.v.add(new V3(k(), k(), k()).multiplyScalar(0.25))
+      const turn = Math.min(46, 0.28 / size(piece))
+      b.w.copy(g.w).add(new V3(k(), k(), k()).multiplyScalar(turn))
+      b.asleep = false
+      // some of the wall stays on the thick foot, a crown of teeth
+      const held = piece.far > 0.02 && piece.hull.every((q) => q.y + piece.at.y < 0.05) && this.rnd() < 0.6
+      this.shards.push({ piece, body: b, held: held ? piece.at.clone().setY(piece.at.y - 0.01) : null, was: { p: b.p.clone(), q: b.q.clone() }, lain: 0 })
+      if (held) {
+        b.asleep = true
+        for (const q of piece.hull) this.foot.pts.push(q.clone().add(piece.at).setY(q.y + piece.at.y - 0.01))
+      }
+    }
+    for (let i = 0; i < SPLINTERS; i++) {
+      // most of them where it hit, thrown flat and far
+      const a = 2 * Math.PI * this.rnd()
+      const t = speed * (0.06 + 0.62 * this.rnd() ** 2)
+      const r = 0.02 * this.rnd()
+      this.splinters.push({
+        p: this.hit.clone().add(new V3(Math.cos(a) * r, 0.003 + 0.03 * this.rnd() ** 2, Math.sin(a) * r)),
+        v: new V3(Math.cos(a) * t + g.v.x * 0.5, speed * (0.05 + 0.5 * this.rnd() ** 2), Math.sin(a) * t + g.v.z * 0.5),
+        q: new THREE.Quaternion().setFromEuler(new THREE.Euler(k() * 6, k() * 6, k() * 6)), spin: new V3(k() * 90, k() * 90, k() * 90),
+        size: 0.001 + 0.0032 * this.rnd() ** 2.4, still: false,
+      })
     }
     this.foot.p.copy(foot).addScaledVector(up, 0.01)
-    this.foot.p.y = Math.max(this.foot.p.y, this.floorY + 0.012)
     this.foot.q.copy(g.q)
-    this.foot.v.copy(g.v).multiplyScalar(0.3)
-    this.foot.v.y = Math.abs(g.v.y) * 0.22
-    this.foot.w.copy(g.w).multiplyScalar(0.5)
+    g.velocityAt(this.foot.p.clone().sub(g.p), this.foot.v)
+    this.foot.w.copy(g.w)
     this.foot.asleep = false
     this.foot.calm = 0
-    // the rest of the beer splashes out
+    this.burst(speed)
+  }
+
+  /** What was still in it: a rush along the floor, a crown of jets that tear into drops, and spray. */
+  private burst(speed: number): void {
+    const k = () => this.rnd() - 0.5
+    const g = this.glass
     const left = this.volume
     this.volume = 0
     this.foam = 0
-    const c = g.p.clone()
-    c.y = this.floorY + 0.02
-    const n = Math.ceil(left / PARCEL)
-    // a crown: most of it low and outwards, some of it up
-    for (let i = 0; i < n; i++) {
-      const a = this.rnd() * 2 * Math.PI
-      const t = speed * (0.1 + 0.4 * this.rnd() * this.rnd())
+    if (left <= 0) return
+    const on = { x: g.v.x * 0.45, z: g.v.z * 0.45 }
+    const rush = 14
+    for (let i = 0; i < rush; i++) {
+      const a = (2 * Math.PI * (i + 0.6 * this.rnd())) / rush
+      const r = 0.018 + 0.03 * this.rnd()
+      const t = speed * (0.2 + 0.3 * this.rnd())
+      const v = (left * 0.36) / rush
+      if (!this.floor.add(this.hit.x + Math.cos(a) * r - this.floorX, this.hit.z + Math.sin(a) * r - (this.outZ - FLOOR_FILM.out), v, 0.12, 0.018, Math.cos(a) * t + on.x, Math.sin(a) * t + on.z)) this.lost += v
+    }
+    const jets = 24
+    const each = 8
+    const unit = (left * 0.5) / (jets * each)
+    const sway = 6.283 * this.rnd()
+    let short = 0
+    for (let j = 0; j < jets; j++) {
+      const a = (2 * Math.PI * (j + 0.5 * this.rnd())) / jets
+      // neighbours go nearly alike: it is one sheet that frays at its top
+      const wave = 0.5 + 0.28 * Math.sin(2 * a + sway) + 0.22 * Math.sin(5 * a + 2.1 * sway)
+      const out = speed * (0.16 + 0.07 * wave + 0.05 * this.rnd())
+      const rise = speed * (0.13 + 0.14 * wave + 0.06 * this.rnd())
+      const bend = 0.16 * (this.rnd() - 0.5)
+      const rib: Drop[] = []
+      this.crown.push(rib)
+      const chain = ++this.chain
+      const weight = 0.25 + 0.6 * this.rnd()
+      for (let i = 0; i < each; i++) {
+        // the tip is the fastest
+        const f = 0.42 + (0.58 * (i + 1)) / each
+        const t = 0.0035 * f
+        // (no jet flies straight, and none tears evenly)
+        const b = a + bend * f * f + 0.04 * k()
+        const up = rise * f * (1 + 0.1 * k())
+        rib.push({
+          p: new V3(this.hit.x + Math.cos(a) * (0.016 + out * f * 4 * t), this.floorY + 0.004 + rise * f * 4 * t, this.hit.z + Math.sin(a) * (0.016 + out * f * 4 * t)),
+          v: new V3(Math.cos(b) * out * f + on.x, up, Math.sin(b) * out * f + on.z),
+          volume: unit * weight * (0.5 + (1.1 * i) / (each - 1)) * (0.6 + 0.8 * this.rnd()), foam: 0.12 * this.rnd(), alive: true, chain, seq: i, age: 0.3, side: new V3(-Math.sin(a), 0, Math.cos(a)), wide: -1,
+        })
+      }
+      for (const d of rib) short += unit - d.volume
+      this.drops.push(...rib)
+    }
+    // what the crown did not take stays where it hit
+    if (!this.floor.add(this.hit.x - this.floorX, this.hit.z - (this.outZ - FLOOR_FILM.out), Math.max(0, short), 0.1, 0.03)) this.lost += Math.max(0, short)
+    const spray = 120
+    for (let i = 0; i < spray; i++) {
+      const a = 2 * Math.PI * this.rnd()
+      const t = speed * (0.1 + 0.75 * this.rnd() ** 2)
+      const w = 0.25 + 1.5 * this.rnd() ** 3
+      const v = (left * 0.14) / spray
+      this.lost += v * (1 - w)
       this.drops.push({
-        p: c.clone().add(new V3(k() * 0.05, 0, k() * 0.05)), v: new V3(Math.cos(a) * t + g.v.x * 0.3, speed * (0.06 + 0.42 * this.rnd() ** 3), Math.sin(a) * t + g.v.z * 0.3),
-        volume: left / n, foam: 0.35 * this.rnd(), alive: true, chain: -1, seq: 0, age: 1, side: new V3(1, 0, 0), wide: 0,
+        p: new V3(this.hit.x + Math.cos(a) * 0.02, this.floorY + 0.004, this.hit.z + Math.sin(a) * 0.02),
+        v: new V3(Math.cos(a) * t + on.x, speed * (0.06 + 0.5 * this.rnd() ** 2), Math.sin(a) * t + on.z),
+        volume: v * w, foam: 0.1, alive: true, chain: -1, seq: i, age: 1, side: new V3(1, 0, 0), wide: 0,
       })
     }
   }
 
+  /** A piece of the wall on the floor: it tumbles over its own corners until it lies. */
   private shard(s: Shard): void {
-    s.v.y -= G * H
-    s.p.addScaledVector(s.v, H)
-    const a = s.w.length() * H
-    if (a > 1e-9) s.q.premultiply(Q1.setFromAxisAngle(T1.copy(s.w).normalize(), a)).normalize()
-    // under the table the cabinet's legs stand further in: only the floor counts
-    const lie = this.floorY + 0.0015
+    const b = s.body
+    b.v.y -= G * this.h
+    b.move(this.h)
+    let deep = 0
+    let hard = 0
+    for (const q of b.pts) {
+      RR.copy(q).applyQuaternion(b.q)
+      const d = this.floorY + 0.0004 - b.p.y - RR.y
+      if (d <= 0) continue
+      if (d > deep) deep = d
+      hard = Math.max(hard, b.contact(RR, N.set(0, 1, 0), null, 0.38, 0.3))
+    }
+    b.p.y += deep * 0.6
+    if (deep > 0) {
+      // (beer and old boards hold it, the longer the more)
+      s.lain += this.h
+      b.w.multiplyScalar(1 - Math.min(0.2, (5 + 14 * s.lain) * this.h))
+      b.v.multiplyScalar(1 - 1.2 * this.h)
+      if (hard > 0.9 && b.mass > 6e-4 && this.chink <= 0) {
+        this.events.push({ kind: 'chink', speed: hard })
+        this.chink = 0.03
+      }
+    }
+    // at rest = it has not got anywhere for a quarter of a second (lying on its corners it trembles for ever)
+    b.calm += this.h
+    if (b.calm < 0.25) return
+    b.calm = 0
+    const near = s.lain > 3 ? 5 : 1
+    if (deep > 0 && s.was.p.distanceTo(b.p) < 0.0005 * near && s.was.q.angleTo(b.q) < 0.03 * near) b.asleep = true
+    s.was.p.copy(b.p)
+    s.was.q.copy(b.q)
+  }
+  private chink = 0
+
+  private splinter(s: Splinter): void {
+    s.v.y -= G * this.h
+    s.p.addScaledVector(s.v, this.h)
+    const a = s.spin.length() * this.h
+    if (a > 1e-9) s.q.premultiply(Q1.setFromAxisAngle(T1.copy(s.spin).normalize(), a)).normalize()
+    const lie = this.floorY + s.size * 0.4
     if (s.p.y > lie) return
     s.p.y = lie
-    if (s.v.y < -0.25) {
-      s.v.y *= -0.3
-      s.w.multiplyScalar(0.55)
-    } else s.v.y = 0
-    s.v.x *= 0.94
-    s.v.z *= 0.94
-    // it settles on its hollow side or its back
-    const n = B1.set(1, 0, 0).applyQuaternion(s.q)
-    const flat = B2.set(0, n.y >= 0 ? 1 : -1, 0)
-    Q1.setFromUnitVectors(n, flat)
-    Q2.identity().slerp(Q1, 0.05)
-    s.q.premultiply(Q2).normalize()
-    s.w.multiplyScalar(0.9)
-    if (s.v.length() < 0.03 && Math.abs(n.y) > 0.985) s.still = true
+    s.v.y = s.v.y < -0.3 ? s.v.y * -0.34 : 0
+    s.v.x *= 0.8
+    s.v.z *= 0.8
+    s.spin.multiplyScalar(0.7)
+    if (s.v.lengthSq() < 0.0016) s.still = true
   }
 }
 const Q2 = new THREE.Quaternion()
@@ -941,7 +1145,9 @@ const B6 = new V3()
 const B7 = new V3()
 const B8 = new V3()
 
-export const SHARDS = 72
+/** Cracks start from so many points (about as many pieces). */
+export const SHARDS = 96
+export const SPLINTERS = 260
 export const MAX_BEADS = 220
 /** Slices the beer's volume is summed over. */
 const SLICES = 16

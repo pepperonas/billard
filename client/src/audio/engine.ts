@@ -31,7 +31,8 @@ export interface SoundSink {
   /** A potted ball knocks against something at `speed` m/s (`gully`: it sets off through the cabinet). */
   knock(kind: KnockKind, speed: number): void
   /** The tavern's pint: touched, knocked against something, spilling, burst on the floor. */
-  glass(kind: PintEvent['kind'], speed: number): void
+  /** `slow`: how slowly time runs in the picture (1: as ever) — the sound is drawn out and sinks with it. */
+  glass(kind: PintEvent['kind'], speed: number, slow?: number): void
   /** The summed speeds of the balls rolling inside the cabinet and in the open ball return this frame. */
   under(gully: number, tray: number): void
 }
@@ -229,7 +230,7 @@ export class Synth {
     out.connect(this.mix.voices)
     // a recorded hit where the bank has one for this kind (the voice's gain carries the loudness)
     const hk = HIT_OF[v.kind]
-    if (hk && this.hits?.has(hk) && this.hits.play(this.ctx, hk, when, v.hard ?? 0.5, v.seed ?? 0.5, out) > 0) return
+    if (hk && this.hits?.has(hk) && this.hits.play(this.ctx, hk, when, v.hard ?? 0.5, v.seed ?? 0.5, out, v.rate) > 0) return
     const { white, brown } = this.noise
     const f = v.freq
     switch (v.kind) {
@@ -621,9 +622,9 @@ export function createAudio(o: AudioDeps) {
       } else v = knockVoice(kind, speed)
       if (v) synth.play(v, ctx.currentTime + 0.005)
     },
-    glass(kind, speed) {
+    glass(kind, speed, slow = 1) {
       if (!ctx || !synth || ctx.state !== 'running') return
-      const v = glassVoice(kind, speed)
+      const v = glassVoice(kind, speed, slow)
       if (v) synth.play(v, ctx.currentTime + 0.005)
     },
     under(gully, tray) {

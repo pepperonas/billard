@@ -243,6 +243,7 @@ private fun BillardApp(
             subDialog != SubDialog.NONE -> closeSub()
             state.screen == "playing" && state.paused -> engine.setPaused(false)
             state.screen == "playing" -> engine.setPaused(true)
+            state.screen == "film" -> engine.skipFilm()
             state.screen == "lobby" -> engine.mainMenu()
             else -> onExitApp()
         }
