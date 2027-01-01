@@ -3910,20 +3910,20 @@ const IPAD = [{ width: 834, height: 1194 }, { deviceScaleFactor: 2, hasTouch: tr
 
 // The loading screen (client/src/loading): the game's own code is held back for a moment, as on a slow line.
 for (const [name, viewport, extra] of [['1280', { width: 1280, height: 800 }, {}], ['390, touch', { width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: PHONE_UA }]])
-  await check(`loading (${name}): the chalk drawing and the rolling ball while the game is on its way, then a complete picture at once`, 'loading: ', async (ctx) => {
+  await check(`loading (${name}): the chalk drawing and the filling bar while the game is on its way, then a complete picture at once`, 'loading: ', async (ctx) => {
     const page = await ctx.newPage()
     let go = () => {}
     const held = new Promise((ok) => (go = ok))
     await page.route(/assets\/main-.*\.js$/, async (r) => { await held; await r.continue() })
     if (COUNTER) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.querySelector('.ld-board').style.visibility = 'hidden' }))
     await page.goto(`${BASE}?debug=1`, { waitUntil: 'commit' })
-    await page.waitForSelector('#loading .ld-ball')
+    await page.waitForSelector('#loading .ld-fill')
     await page.waitForTimeout(3200)
     const box = await page.evaluate(() => {
       const at = (c) => { const r = document.querySelector(`#loading ${c}`).getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom } }
-      return { foot: at('.ld-foot'), ball: at('.ld-ball'), now: Number(document.getElementById('loading').getAttribute('aria-valuenow')), status: document.querySelector('.ld-status').textContent, caption: document.querySelector('.ld-caption').textContent, w: innerWidth, h: innerHeight, wide: document.documentElement.scrollWidth }
+      return { foot: at('.ld-foot'), fill: at('.ld-fill'), share: document.querySelector('.ld-share').textContent, now: Number(document.getElementById('loading').getAttribute('aria-valuenow')), status: document.querySelector('.ld-status').textContent, caption: document.querySelector('.ld-caption').textContent, w: innerWidth, h: innerHeight, wide: document.documentElement.scrollWidth }
     })
-    assert(box.now > 5 && box.now < 30 && box.ball.x > box.foot.x + 5, `loading: the ball does not roll ${JSON.stringify(box)}`)
+    assert(box.now > 5 && box.now < 30 && box.fill.r > box.foot.x + 5 && box.fill.r < box.foot.r - 5 && box.share === `${box.now} %`, `loading: the bar does not fill ${JSON.stringify(box)}`)
     assert(box.status && /km\/h/.test(box.caption), `loading: no words ${JSON.stringify(box)}`)
     assert(box.foot.x >= 0 && box.foot.r <= box.w && box.foot.b <= box.h && box.wide <= box.w, `loading: outside the window ${JSON.stringify(box)}`)
     // chalk on the slate: bright pixels in the upper part

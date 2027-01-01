@@ -118,7 +118,7 @@ describe('the page', () => {
   const html = readFileSync('client/index.html', 'utf8')
   it('starts with the small script and holds everything the screen writes to', () => {
     expect(html).toContain('src="./src/boot.ts"')
-    for (const c of ['ld-board', 'ld-caption', 'ld-name', 'ld-bar', 'ld-status', 'ld-message', 'ld-foot']) expect(html).toContain(`"${c}"`)
+    for (const c of ['ld-board', 'ld-caption', 'ld-name', 'ld-bar', 'ld-fill', 'ld-status', 'ld-share', 'ld-message', 'ld-foot']) expect(html).toContain(`"${c}"`)
     // the first script must not pull the game in: only the loading screen, and the game by import()
     expect(readFileSync('client/src/boot.ts', 'utf8').match(/^import .*$/gm)).toEqual(["import { loading } from './loading/loading.ts'"])
     expect(existsSync('client/src/loading/chalk-worker.ts')).toBe(true)

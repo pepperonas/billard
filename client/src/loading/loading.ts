@@ -3,16 +3,16 @@ import type { ChalkAsk } from './chalk-worker.ts'
 import type { PainterOptions } from './chalk-painter.ts'
 
 /**
- * The loading screen: a break drawn with chalk (chalk-painter.ts) and, below it, a cue ball rolling along a cushion as
- * the progress. It starts with the page's first small script (boot.ts), long before the game itself has arrived, and
- * goes when the game's first complete picture is on the canvas. The picture is drawn in a worker and the ball is moved
+ * The loading screen: a break drawn with chalk (chalk-painter.ts) and, below it, a plain bar with the
+ * step and the percentage. It starts with the page's first small script (boot.ts), long before the game itself has arrived, and
+ * goes when the game's first complete picture is on the canvas. The picture is drawn in a worker and the bar is moved
  * by the browser's compositor, so both keep moving while the page builds the room.
  */
 
 /** Shares of the way: the code is here / the files are here / the shaders are built. The rest is the last touch. */
 export const STEP = { code: 0.22, files: 0.72, built: 0.94 }
 
-/** Where the ball creeps while nothing is known (s since the start): towards the code's step, never there. */
+/** Where the bar creeps while nothing is known (s since the start): towards the code's step, never there. */
 export const creep = (s: number): number => STEP.code * (1 - Math.exp(-s / 1.1))
 
 /** The bar's place from what the game reports; never backwards. */
@@ -96,12 +96,15 @@ function createLoading() {
       document.documentElement.dataset.location = look.room
       lang = look.lang
       document.documentElement.lang = lang
-      const bar = page.querySelector<HTMLElement>('.ld-bar')!
+        const bar = page.querySelector<HTMLElement>('.ld-bar')!
+      const number = page.querySelector('.ld-share')!
       page.setAttribute('aria-label', say(lang, 'label'))
       page.querySelector('.ld-name')!.textContent = say(lang, 'name')
       progress = new Progress((share) => {
         bar.style.setProperty('--at', share.toFixed(3))
-        page.setAttribute('aria-valuenow', String(Math.round(share * 100)))
+        const percent = Math.round(share * 100)
+        page.setAttribute('aria-valuenow', String(percent))
+        number.textContent = `${percent} %`
         status(share)
       })
       status(0)
@@ -131,7 +134,7 @@ function createLoading() {
       el.classList.remove('error')
       el.hidden = true
     },
-    /** After the first drawn frame: the ball drops, the board fades, then it leaves the page (and the accessibility tree). */
+    /** After the first drawn frame: the bar is full, the board fades, then it leaves the page (and the accessibility tree). */
     firstFrame(): void {
       if (shown || !el) return
       shown = true

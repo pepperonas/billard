@@ -16,17 +16,14 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 #loading .ld-caption { min-height: 1.3em; opacity: .74; font-variant-numeric: tabular-nums; }
 #loading .ld-name { font: 700 clamp(34px, 6vw, 54px)/1 Georgia, 'Times New Roman', serif; letter-spacing: .02em; }
 #loading .ld-status { min-height: 1.3em; opacity: .74; }
-#loading .ld-bar { position: relative; width: 100%; height: 26px; }
-#loading .ld-line { position: absolute; left: 0; right: 24px; bottom: 3px; height: 2px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--chalk) 0 5px, rgb(244 240 228 / .55) 5px 7px, var(--chalk) 7px 12px); opacity: .5; }
-#loading .ld-pocket { position: absolute; right: 0; bottom: -3px; width: 28px; height: 12px; border: 2px solid var(--chalk); border-radius: 50%; background: rgb(0 0 0 / .5); opacity: .8; }
+/* one clean line in the room's colour: a dark groove, the fill slides in from the left (transform only) */
+#loading .ld-bar { position: relative; width: 100%; height: 6px; margin-top: 6px; border-radius: 99px; overflow: hidden; background: rgb(0 0 0 / .38); box-shadow: inset 0 1px 2px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .09); }
+#loading .ld-fill { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--gold-deep), var(--gold)); transform: translateX(calc((var(--at, 0) - 1) * 100%)); transition: transform .5s cubic-bezier(.25, .6, .35, 1); }
+#loading .ld-row { width: 100%; display: flex; justify-content: space-between; gap: 16px; }
+#loading .ld-share { opacity: .74; font-variant-numeric: tabular-nums; }
 /* moved by transform alone, so the ball rolls on while the page is busy */
-#loading .ld-run { position: absolute; inset: 0 34px 4px 0; transform: translateX(calc(var(--at) * 100%)); transition: transform .5s cubic-bezier(.25, .6, .35, 1); }
-#loading .ld-ball { position: absolute; left: 0; bottom: 0; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff, #f1ead9 46%, #b9b09a 100%); transform: rotate(calc(var(--at) * 2300deg)); transition: transform .5s cubic-bezier(.25, .6, .35, 1); }
-#loading .ld-ball::after { content: ''; position: absolute; left: 12px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: #c2413a; }
 #loading .ld-message { display: none; }
 #loading.done { opacity: 0; transform: scale(1.03); pointer-events: none; }
-#loading.done .ld-ball { animation: ld-drop .22s cubic-bezier(.5, 0, 1, .7) both; }
-@keyframes ld-drop { to { transform: translate(12px, 14px) scale(.5) rotate(2500deg); opacity: 0; } }
 #loading[hidden] { display: none; }
 #loading.error { opacity: 1; transform: none; display: grid; place-items: center; padding: 24px; background: #0d1a14; }
 #loading.error > :not(.ld-message) { display: none; }
@@ -38,9 +35,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   #loading .ld-caption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #loading, #loading .ld-run, #loading .ld-ball { transition-duration: .01s; }
+  #loading, #loading .ld-fill { transition-duration: .01s; }
   #loading.done { transform: none; }
-  #loading.done .ld-ball { animation: none; }
 }
 /* --- adaptive dark-glass theme: neutral obsidian base + live location accent (club / miami / dive) --- */
 :root {

@@ -2,6 +2,11 @@
 
 All notable changes to Billard are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). The game shows this file in its About dialog.
 
+## [1.33.1] - 2027-01-01
+
+### Changed
+- Loading screen: a plain bar in the room's colour with the percentage instead of the ball rolling to a pocket.
+
 ## [1.33.0] - 2026-12-31
 
 ### Added
